@@ -14,10 +14,14 @@ var _watchman_slots: Array[Dictionary] = []
 
 func _on_build_diorama() -> Dictionary:
 	px_per_m = DioramaBuilder.PX_PER_M
-	default_pitch_deg = 35.0
-	default_dist = 15.8
-	vista_pitch_deg = 39.0
-	vista_dist = 29.0
+	default_pitch_deg = 30.5
+	default_dist = 21.0
+	default_fov_deg = 39.0
+	vista_pitch_deg = 34.0
+	vista_dist = 35.0
+	vista_fov_deg = 43.0
+	max_dist = 44.0
+	boy_base_pixel_size = 0.048
 	world_3d.name = "BrugesPortDiorama3D"
 	return DioramaBuilder.build_diorama(world_3d, region, assets)
 
@@ -60,48 +64,33 @@ func _on_create_dynamic_actors() -> void:
 	}
 	for key: String in specs.keys():
 		var tname: String = specs[key]
-		var spr := HD2DLib.make_sprite3d(assets.get_tex(tname), tname, 0.056)
+		var spr := HD2DLib.make_sprite3d(assets.get_tex(tname), tname, 0.048, true, 0.0, true, true, 0.34, 0.22)
 		world_3d.add_child(spr)
 		_npc_sprs[key] = spr
 
 	_amb_sprs.clear()
 	var amb_specs := {
-		"anchor": {"tex": "npc_brotherhood_guard_0.png", "ps": 0.056},
-		"rider_l": {"tex": "npc_brotherhood_guard_0.png", "ps": 0.056},
-		"rider_r": {"tex": "npc_brotherhood_guard_0.png", "ps": 0.056},
-		"anna": {"tex": "npc_anna_0.png", "ps": 0.056},
-		"virelai": {"tex": "dragon_anna_0.png", "ps": 0.068},
+		"anchor": {"tex": "npc_brotherhood_guard_0.png", "ps": 0.048, "sh": true},
+		"rider_l": {"tex": "npc_brotherhood_guard_0.png", "ps": 0.048, "sh": true},
+		"rider_r": {"tex": "npc_brotherhood_guard_0.png", "ps": 0.048, "sh": true},
+		"anna": {"tex": "npc_anna_0.png", "ps": 0.048, "sh": true},
+		"virelai": {"tex": "dragon_anna_0.png", "ps": 0.068, "sh": false},
 	}
 	for akey: String in amb_specs.keys():
 		var ad: Dictionary = amb_specs[akey]
-		var aspr := HD2DLib.make_sprite3d(assets.get_tex(ad["tex"]), ad["tex"], float(ad["ps"]))
+		var aspr := HD2DLib.make_sprite3d(assets.get_tex(ad["tex"]), ad["tex"], float(ad["ps"]), true, 0.0, true, bool(ad["sh"]), 0.34, 0.22)
 		aspr.visible = false
 		world_3d.add_child(aspr)
 		_amb_sprs[akey] = aspr
 
 	_watchman_slots.clear()
 	for wi in range(6):
-		var wspr := HD2DLib.make_sprite3d(assets.get_tex("npc_watchman_down_0.png"), "npc_watchman_down_0.png", 0.056)
+		var wspr := HD2DLib.make_sprite3d(assets.get_tex("npc_watchman_down_0.png"), "npc_watchman_down_0.png", 0.048, true, 0.0, true, true, 0.34, 0.22)
 		wspr.visible = false
 		world_3d.add_child(wspr)
 
-		var cone_mesh := ArrayMesh.new()
-		var cone_mi := MeshInstance3D.new()
-		cone_mi.mesh = cone_mesh
-		cone_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		cone_mi.visible = false
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mat.vertex_color_use_as_albedo = true
-		mat.vertex_color_is_srgb = true
-		mat.albedo_color = Color.WHITE
-		mat.render_priority = 4
-		cone_mi.material_override = mat
-		world_3d.add_child(cone_mi)
-
-		_watchman_slots.append({"spr": wspr, "cone": cone_mi, "mesh": cone_mesh})
+		var cone_slot := make_vision_cone_instance()
+		_watchman_slots.append({"spr": wspr, "cone": cone_slot["mi"], "mesh": cone_slot["mesh"]})
 
 
 func _on_sync_stage(_delta: float, t_now: float) -> void:
@@ -281,6 +270,70 @@ func _sync_world_handles(t_now: float) -> void:
 		if pouch.visible:
 			pouch.position = DioramaBuilder.to_3d(region.BOBBING_POUCH_POS, DioramaBuilder.WATER_Y + 0.05 + sin(t_now * 2.6 + 1.1) * 0.035)
 
+	# Expanding V-wake foam behind De Zwaan when sailing (subtle lap ripples once moored)
+	var wake_ribbons: Array = _handles.get("ship_wake_ribbons", [])
+	if ship != null and not wake_ribbons.is_empty():
+		var moving_ship: bool = (not GameState.ship_docked) or bool(region.ship_intro_active)
+		var base_stern := ship.position + Vector3(0.0, 0.0, -1.65)
+		for wi in range(wake_ribbons.size()):
+			var wd: Dictionary = wake_ribbons[wi]
+			var mi: MeshInstance3D = wd["mesh"]
+			var wmat: StandardMaterial3D = wd["mat"]
+			if moving_ship:
+				var pair_i: int = wi / 2
+				var side_s: float = -1.0 if (wi % 2 == 0) else 1.0
+				var life: float = fmod(t_now * 1.15 + float(pair_i) * 0.20, 1.0)
+				mi.visible = true
+				mi.position = Vector3(
+					base_stern.x + side_s * (0.78 + life * 2.05),
+					DioramaBuilder.WATER_Y + 0.045,
+					base_stern.z - life * 4.8
+				)
+				mi.rotation.y = side_s * 0.24
+				var sc: float = 0.75 + life * 1.45
+				mi.scale = Vector3(sc, 1.0, 1.15 + life * 0.9)
+				wmat.albedo_color = Color(0.88, 0.96, 1.0, (1.0 - life * 0.85) * 0.80)
+			else:
+				var lap: float = 0.5 + 0.5 * sin(t_now * 2.4 + float(wi) * 1.3)
+				mi.visible = wi < 4
+				if mi.visible:
+					var s_side: float = -1.0 if (wi % 2 == 0) else 1.0
+					var z_off: float = -1.1 + float(wi / 2) * 2.1
+					mi.position = Vector3(ship.position.x + s_side * 1.32, DioramaBuilder.WATER_Y + 0.032, ship.position.z + z_off)
+					mi.rotation.y = 0.0
+					mi.scale = Vector3(0.55 + lap * 0.25, 1.0, 1.35)
+					wmat.albedo_color = Color(0.80, 0.92, 0.98, 0.20 + lap * 0.14)
+
+	# Circling Zwin sea gulls with flapping wings (droop closer into view in [O] Vista)
+	var gulls: Array = _handles.get("harbor_gulls", [])
+	var is_vista := wide_vista or _cam_dist_cur >= 20.0
+	for gd in gulls:
+		if not (gd is Dictionary):
+			continue
+		var g: Dictionary = gd
+		var g_root: Node3D = g.get("root")
+		var lw: Node3D = g.get("lw")
+		var rw: Node3D = g.get("rw")
+		if g_root == null:
+			continue
+		var ang: float = t_now * float(g["spd"]) + float(g["phase"])
+		var rx: float = float(g["rx"]) * (1.28 if is_vista else 1.0)
+		var rz: float = float(g["rz"]) * (1.28 if is_vista else 1.0)
+		var center: Vector3 = Vector3(g["center"])
+		var base_y: float = float(g["base_y"]) - (1.35 if is_vista else 0.0)
+		var gx: float = center.x + cos(ang) * rx
+		var gz: float = center.z + sin(ang) * rz
+		var gy: float = base_y + sin(ang * 2.0 + float(g["phase"])) * 0.42
+		g_root.position = Vector3(gx, gy, gz)
+		var tangent := Vector3(-sin(ang) * rx, 0.0, cos(ang) * rz)
+		if tangent.length_squared() > 0.001:
+			g_root.look_at(g_root.position + tangent, Vector3.UP)
+		var flap: float = sin(t_now * 7.8 + float(g["phase"]) * 2.3) * 0.45
+		if lw != null:
+			lw.rotation.z = flap
+		if rw != null:
+			rw.rotation.z = -flap
+
 
 func _set_npc(key: String, vis: bool, pos2d: Vector2, tex_prefix: String, t_now: float, y_off: float = NAN) -> void:
 	var spr: Sprite3D = _npc_sprs.get(key)
@@ -367,12 +420,13 @@ func _sync_watchmen(t_now: float) -> void:
 		var facing: Vector2 = Vector2(wp.get("dir", wp.get("facing", Vector2.DOWN))).normalized()
 		if facing.length_squared() < 0.01:
 			facing = Vector2.DOWN
+		var view_face: Vector2 = facing.rotated(_cam_yaw_cur)
 		var dkey := "side"
 		var flip_x := false
-		if absf(facing.x) > absf(facing.y) * 1.1:
+		if absf(view_face.x) > absf(view_face.y) * 1.1:
 			dkey = "side"
-			flip_x = facing.x < 0.0
-		elif facing.y < 0.0:
+			flip_x = view_face.x < 0.0
+		elif view_face.y < 0.0:
 			dkey = "up"
 		else:
 			dkey = "down"
@@ -386,40 +440,12 @@ func _sync_watchmen(t_now: float) -> void:
 
 		# Raycasted 3D vision cone matching PortOfBrugesAmbush.gd (eye offset y-6)
 		var cone_mesh: ArrayMesh = slot["mesh"]
-		cone_mesh.clear_surfaces()
 		cone_mi.visible = true
 		var susp: float = float(wp.get("suspicion", 0.0))
 		var alrt: float = float(wp.get("alert", 0.0))
 		var alert_mix: float = clampf(maxf(susp, 1.0 if alrt > 0.0 else 0.0), 0.0, 1.0)
 		var col := Color(1.0, 0.78, 0.24, 0.48).lerp(Color(1.0, 0.22, 0.14, 0.58), alert_mix)
-		var edge_col := Color(col.r, col.g, col.b, col.a * 0.45)
-		var base_ang := facing.angle()
-		var half_fov := deg_to_rad(36.0)
-		var segs := 18
-		var w_eye := wpos + Vector2(0, -6)
-		var origin3 := _to_3d(w_eye, 0.085)
-		var verts := PackedVector3Array()
-		var cols := PackedColorArray()
-		var prev3 := origin3
-		for k in range(segs + 1):
-			var a := base_ang - half_fov + (half_fov * 2.0) * (float(k) / float(segs))
-			var rdir := Vector2.from_angle(a)
-			var hit2: Vector2 = region.cast_vision_ray(w_eye, rdir, 145.0, region.sight_blockers)
-			var cur3 := _to_3d(hit2, 0.085)
-			if k > 0:
-				verts.append(origin3)
-				verts.append(prev3)
-				verts.append(cur3)
-				cols.append(col)
-				cols.append(edge_col)
-				cols.append(edge_col)
-			prev3 = cur3
-		if verts.size() >= 3:
-			var arrays := []
-			arrays.resize(Mesh.ARRAY_MAX)
-			arrays[Mesh.ARRAY_VERTEX] = verts
-			arrays[Mesh.ARRAY_COLOR] = cols
-			cone_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		build_vision_cone_mesh(cone_mesh, wpos + Vector2(0, -6), facing, 145.0, deg_to_rad(36.0), region.sight_blockers, col, 0.085, 18)
 
 
 func _compute_camera_focus() -> Dictionary:

@@ -203,6 +203,7 @@ var control_prompts_enabled: bool = true
 var dialogue_speed_mode: String = "normal"
 var screen_shake_enabled: bool = true
 var display_mode: String = "windowed"
+var show_fps: bool = false
 var show_playtest_hud_btn: bool = false
 var hd2d_mode_enabled: bool = true
 var invert_cam_x_arrows: bool = false
@@ -540,6 +541,7 @@ func _apply_gameplay_defaults() -> void:
 	dialogue_speed_mode = str(defs["dialogue_speed_mode"])
 	screen_shake_enabled = bool(defs["screen_shake_enabled"])
 	display_mode = str(defs["display_mode"])
+	show_fps = bool(defs["show_fps"])
 	show_playtest_hud_btn = bool(defs["show_playtest_hud_btn"])
 	hd2d_mode_enabled = bool(defs["hd2d_mode_enabled"])
 	invert_cam_x_arrows = bool(defs["invert_cam_x_arrows"])

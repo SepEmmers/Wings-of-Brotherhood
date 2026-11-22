@@ -9,6 +9,87 @@ static var _sprite_mat_cache: Dictionary = {}
 static var _surface_mat_cache: Dictionary = {}
 static var _assets_rev_cache: Dictionary = {}
 static var _soft_radial_tex: Texture2D = null
+static var _tex_bot_pad_cache: Dictionary = {}
+static var _contact_shadow_tex: Texture2D = null
+
+const LIGHT_POOL_SLOTS := 6
+
+
+static func create_light_pool(parent: Node3D, slot_count: int = LIGHT_POOL_SLOTS) -> Array[OmniLight3D]:
+	var pool: Array[OmniLight3D] = []
+	if parent == null:
+		return pool
+	for i in range(maxi(0, slot_count)):
+		var lgt := OmniLight3D.new()
+		lgt.name = "PooledLight_%d" % i
+		lgt.shadow_enabled = false
+		lgt.light_specular = 0.35
+		lgt.omni_range = 8.0
+		lgt.omni_attenuation = 1.55
+		lgt.light_energy = 2.0
+		lgt.visible = false
+		parent.add_child(lgt)
+		pool.append(lgt)
+	return pool
+
+
+static func sync_light_pool(
+	pool: Array[OmniLight3D],
+	candidates: Array,
+	focus_pos3: Vector3,
+	cam: Camera3D,
+	t_now: float,
+	max_dist: float = 28.0
+) -> void:
+	if pool.is_empty():
+		return
+	var max_dist_sq: float = max_dist * max_dist
+	var has_cam: bool = cam != null and cam.is_inside_tree()
+	var vp_size := Vector2(1280.0, 720.0)
+	if has_cam and cam.get_viewport() != null:
+		var rsz := cam.get_viewport().get_visible_rect().size
+		if rsz.x > 16.0 and rsz.y > 16.0:
+			vp_size = rsz
+	var pad := 240.0
+
+	var scored: Array = []
+	for c in candidates:
+		if not (c is Dictionary):
+			continue
+		var d: Dictionary = c
+		var lpos: Vector3 = Vector3(d.get("pos", Vector3.ZERO))
+		var dist_sq: float = lpos.distance_squared_to(focus_pos3)
+		if dist_sq > max_dist_sq:
+			continue
+		if has_cam and dist_sq > 20.25:
+			if cam.is_position_behind(lpos):
+				continue
+			var sp: Vector2 = cam.unproject_position(lpos)
+			if sp.x < -pad or sp.y < -pad or sp.x > vp_size.x + pad or sp.y > vp_size.y + pad:
+				continue
+		var bias: float = float(d.get("priority_bias", 0.0))
+		scored.append({"score": dist_sq - bias, "data": d})
+
+	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) < float(b["score"]))
+	for i in range(pool.size()):
+		var lgt: OmniLight3D = pool[i]
+		if lgt == null:
+			continue
+		if i < scored.size():
+			var d: Dictionary = scored[i]["data"]
+			var energy: float = float(d.get("energy", 2.0))
+			var ph: float = float(d.get("flicker_phase", -1.0))
+			if ph >= 0.0:
+				var amp: float = float(d.get("flicker_amp", 0.08))
+				energy *= 1.0 + amp * sin(t_now * 7.1 + ph) + (amp * 0.5) * cos(t_now * 13.4 + ph)
+			lgt.position = Vector3(d.get("pos", Vector3.ZERO))
+			lgt.light_color = Color(d.get("color", Color(1.0, 0.78, 0.42)))
+			lgt.light_energy = energy
+			lgt.omni_range = float(d.get("range", 8.0))
+			lgt.omni_attenuation = float(d.get("attenuation", 1.55))
+			lgt.visible = true
+		else:
+			lgt.visible = false
 
 
 static func load_png(res_path: String) -> Texture2D:
@@ -77,13 +158,74 @@ static func make_sprite_material(tex: Texture2D, tex_name: String, emissive_boos
 	return mat
 
 
+static func get_tex_bottom_pad(tex: Texture2D) -> int:
+	if tex == null:
+		return 0
+	var key := tex.get_rid().get_id()
+	if _tex_bot_pad_cache.has(key):
+		return int(_tex_bot_pad_cache[key])
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		_tex_bot_pad_cache[key] = 0
+		return 0
+	var w := img.get_width()
+	var h := img.get_height()
+	var bot_y := -1
+	for y in range(h - 1, -1, -1):
+		for x in range(w):
+			if img.get_pixel(x, y).a > 0.15:
+				bot_y = y
+				break
+		if bot_y >= 0:
+			break
+	var pad := clampi((h - 1) - bot_y, 0, 6) if bot_y >= 0 else 0
+	_tex_bot_pad_cache[key] = pad
+	return pad
+
+
+static func _get_contact_shadow_tex() -> Texture2D:
+	if _contact_shadow_tex != null:
+		return _contact_shadow_tex
+	var s := 32
+	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	var half := (float(s) - 1.0) * 0.5
+	for y in range(s):
+		for x in range(s):
+			var dx := (float(x) - half) / half
+			var dy := (float(y) - half) / half
+			var r := sqrt(dx * dx + dy * dy)
+			var a := pow(maxf(0.0, 1.0 - r), 1.85)
+			img.set_pixel(x, y, Color(0.03, 0.04, 0.07, a))
+	_contact_shadow_tex = ImageTexture.create_from_image(img)
+	return _contact_shadow_tex
+
+
+static func make_contact_shadow(radius_x: float = 0.34, radius_z: float = 0.22, opacity: float = 0.52, y_lift: float = 0.022) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(radius_x * 2.0, radius_z * 2.0)
+	mi.mesh = pm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = _get_contact_shadow_tex()
+	mat.albedo_color = Color(1.0, 1.0, 1.0, opacity)
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.render_priority = 2
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(0.0, y_lift, 0.0)
+	return mi
+
+
 static func apply_sprite3d_frame(spr: Sprite3D, tex: Texture2D, tex_name: String, emissive_boost: float = 0.0, fixed_y_billboard: bool = true) -> void:
 	if spr == null or tex == null:
 		return
 	if spr.texture != tex or spr.material_override == null:
 		spr.texture = tex
 		spr.material_override = make_sprite_material(tex, tex_name, emissive_boost, fixed_y_billboard)
-		spr.offset = Vector2(0.0, float(tex.get_height()) * 0.5)
+		var pad_bot := get_tex_bottom_pad(tex)
+		spr.offset = Vector2(0.0, float(tex.get_height()) * 0.5 - float(pad_bot))
 
 
 static func make_sprite3d(
@@ -92,7 +234,10 @@ static func make_sprite3d(
 	pixel_size: float = 0.056,
 	cast_shadow: bool = true,
 	emissive_boost: float = 0.0,
-	fixed_y_billboard: bool = true
+	fixed_y_billboard: bool = true,
+	add_contact_shadow: bool = false,
+	shadow_rx: float = 0.34,
+	shadow_rz: float = 0.22
 ) -> Sprite3D:
 	var spr := Sprite3D.new()
 	spr.pixel_size = pixel_size
@@ -101,6 +246,8 @@ static func make_sprite3d(
 	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if tex != null:
 		apply_sprite3d_frame(spr, tex, tex_name, emissive_boost, fixed_y_billboard)
+	if add_contact_shadow:
+		spr.add_child(make_contact_shadow(shadow_rx, shadow_rz))
 	return spr
 
 
@@ -244,6 +391,25 @@ static func make_glow_bulb(pos: Vector3, radius: float = 0.14, col: Color = Colo
 	mat.emission_enabled = true
 	mat.emission = col
 	mat.emission_energy_multiplier = energy
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	return mi
+
+
+static func make_soft_glow_halo(pos: Vector3, size: float = 0.44, col: Color = Color(1.0, 0.76, 0.32), alpha: float = 0.26) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(size, size)
+	mi.mesh = qm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_texture = _get_soft_radial_tex()
+	mat.albedo_color = Color(col.r, col.g, col.b, alpha)
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos

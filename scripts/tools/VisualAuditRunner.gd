@@ -56,6 +56,13 @@ func start(main_node) -> void:
 		{"id": "hd2d_bruges_cottage_2d_compare", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_bruges_cottage_2d_compare")},
 		{"id": "hd2d_bruges_dawn_stealth", "preset": "ambush", "setup": Callable(self, "_setup_hd2d_bruges_dawn_stealth")},
 		{"id": "hd2d_settings_gameplay", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_settings_gameplay")},
+		{"id": "hd2d_boy_orbit_remap", "preset": "book2_brabant_hd2d", "setup": Callable(self, "_setup_hd2d_boy_orbit_remap")},
+		{"id": "hd2d_willem_house_evening", "preset": "house_evening", "setup": Callable(self, "_setup_hd2d_willem_house_evening")},
+		{"id": "hd2d_willem_house_dawn", "preset": "dawn_clue", "setup": Callable(self, "_setup_hd2d_willem_house_dawn")},
+		{"id": "hd2d_bruges_ship_wake_vista", "preset": "boat_sailing", "setup": Callable(self, "_setup_hd2d_bruges_ship_wake_vista")},
+		{"id": "hd2d_bruges_city_markt", "preset": "act4_bruges_city", "setup": Callable(self, "_setup_hd2d_bruges_city_markt")},
+		{"id": "hd2d_bruges_city_canal_tail", "preset": "act4_priest_tail", "setup": Callable(self, "_setup_hd2d_bruges_city_canal_tail")},
+		{"id": "hd2d_bruges_outskirts_bridge", "preset": "act4_outskirts", "setup": Callable(self, "_setup_hd2d_bruges_outskirts_bridge")},
 		{"id": "louvain_west_gate", "preset": "book2_louvain_city", "setup": Callable(self, "_setup_louvain_west_gate")},
 		{"id": "louvain_vismarkt", "preset": "book2_louvain_city", "setup": Callable(self, "_setup_louvain_vismarkt")},
 		{"id": "louvain_grote_markt", "preset": "book2_louvain_city", "setup": Callable(self, "_setup_louvain_grote_markt")},
@@ -340,7 +347,7 @@ func _setup_hd2d_bruges_ship_quay() -> void:
 	main.player.is_moving = false
 	main.active_region.update_nearest_interactable(main.player.position)
 	if main.active_region.get("hd2d_stage") != null:
-		main.active_region.hd2d_stage.set_orbit(-16.0, 34.0, 15.8)
+		main.active_region.hd2d_stage.set_orbit(-14.0, 30.5, 21.0)
 
 
 func _setup_hd2d_bruges_bakery_square() -> void:
@@ -350,7 +357,7 @@ func _setup_hd2d_bruges_bakery_square() -> void:
 	main.player.is_moving = false
 	main.active_region.update_nearest_interactable(main.player.position)
 	if main.active_region.get("hd2d_stage") != null:
-		main.active_region.hd2d_stage.set_orbit(10.0, 35.0, 16.5)
+		main.active_region.hd2d_stage.set_orbit(10.0, 30.5, 21.0)
 
 
 func _setup_hd2d_bruges_cottage_2d_compare() -> void:
@@ -376,12 +383,88 @@ func _setup_hd2d_bruges_dawn_stealth() -> void:
 		main.active_region.watchman_patrols[0]["dir"] = Vector2.LEFT
 		main.active_region.watchman_patrols[0]["pause"] = 0.0
 	if main.active_region.get("hd2d_stage") != null:
-		main.active_region.hd2d_stage.set_orbit(-8.0, 37.0, 16.2)
+		main.active_region.hd2d_stage.set_orbit(-8.0, 31.5, 21.5)
 
 
 func _setup_hd2d_settings_gameplay() -> void:
 	main.ui.hide_all_overlays()
 	main.ui.open_settings(1)
+
+
+func _setup_hd2d_boy_orbit_remap() -> void:
+	_setup_hd2d_brabant_camp_close()
+	main.player.facing = Vector2.UP
+	main.companion.facing = Vector2.UP
+	main.player.set_camera_yaw(deg_to_rad(90.0))
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(90.0, 34.0, 14.5)
+
+
+func _setup_hd2d_willem_house_evening() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(640, 488)
+	main.player.facing = Vector2.UP
+	main.player.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(0.0, 38.0, 13.5)
+
+
+func _setup_hd2d_willem_house_dawn() -> void:
+	main.ui.hide_all_overlays()
+	main.active_region.dawn_clue_pan_timer = 0.0
+	main.player.position = Vector2(640, 492)
+	main.player.facing = Vector2.DOWN
+	main.player.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(0.0, 38.0, 13.2)
+
+
+func _setup_hd2d_bruges_ship_wake_vista() -> void:
+	main.ui.hide_all_overlays()
+	main.active_region.ship_pos = Vector2(150, 310)
+	main.player.position = main.active_region.ship_pos + Vector2(0, 26)
+	main.player.facing = Vector2.DOWN
+	main.player.is_moving = false
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_wide_vista(true)
+
+
+func _setup_hd2d_bruges_city_markt() -> void:
+	main.ui.hide_all_overlays()
+	main.active_region.city_cam_focus_t = 0.0
+	main.player.position = Vector2(1445, 1265)
+	main.player.facing = Vector2.UP
+	main.player.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(-10.0, 30.0, 23.0)
+
+
+func _setup_hd2d_bruges_city_canal_tail() -> void:
+	main.ui.hide_all_overlays()
+	main.active_region.city_cam_focus_t = 0.0
+	main.player.position = Vector2(2070, 502)
+	main.player.facing = Vector2.RIGHT
+	main.player.is_moving = false
+	main.active_region.priest_pos = Vector2(2205, 498)
+	main.active_region.priest_state = "glance"
+	main.active_region.priest_state_timer = 1.4
+	main.active_region.priest_base_look_dir = Vector2(0.75, 0.66).normalized()
+	main.active_region.priest_look_dir = Vector2(0.75, 0.66).normalized()
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(8.0, 31.0, 22.0)
+
+
+func _setup_hd2d_bruges_outskirts_bridge() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(1060, 548)
+	main.player.facing = Vector2.RIGHT
+	main.player.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(-10.0, 30.5, 21.0)
 
 
 func _setup_louvain_west_gate() -> void:

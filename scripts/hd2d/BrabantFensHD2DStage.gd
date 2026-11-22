@@ -34,7 +34,7 @@ func _should_hide_stage() -> bool:
 
 
 func _on_create_dynamic_actors() -> void:
-	_hatchling_spr = HD2DLib.make_sprite3d(assets.get_tex("dragon_gold_s1_down_0.png"), "dragon_gold_s1_down_0.png", 0.050)
+	_hatchling_spr = HD2DLib.make_sprite3d(assets.get_tex("dragon_gold_s1_down_0.png"), "dragon_gold_s1_down_0.png", 0.050, true, 0.0, true, true, 0.30, 0.20)
 	_hatchling_spr.visible = false
 	world_3d.add_child(_hatchling_spr)
 
@@ -171,26 +171,28 @@ func _sync_companion(t_now: float) -> void:
 	if show_dragon:
 		var step_idx := int(comp.walk_phase) % 2 if comp.is_moving else (1 if fmod(comp._idle_t * 0.48, 1.0) > 0.68 else 0)
 		var bob := (-2.2 * absf(sin(comp.walk_phase * 0.6))) if comp.is_moving else (-1.2 + sin(comp._idle_t * 1.45) * 1.9)
+		var view_face: Vector2 = comp.facing.rotated(_cam_yaw_cur)
+		var view_aim: Vector2 = comp._cmd_aim.rotated(_cam_yaw_cur)
 		var dir_key := "down"
 		var flip_x := false
-		if absf(comp.facing.x) > 0.30 and absf(comp.facing.y) > 0.30:
-			dir_key = "diag_down" if comp.facing.y >= 0.0 else "diag_up"
-			flip_x = comp.facing.x < 0.0
-		elif absf(comp.facing.x) > absf(comp.facing.y) * 1.05:
+		if absf(view_face.x) > 0.30 and absf(view_face.y) > 0.30:
+			dir_key = "diag_down" if view_face.y >= 0.0 else "diag_up"
+			flip_x = view_face.x < 0.0
+		elif absf(view_face.x) > absf(view_face.y) * 1.05:
 			dir_key = "side"
-			flip_x = comp.facing.x < 0.0
-		elif comp.facing.y < 0.0:
+			flip_x = view_face.x < 0.0
+		elif view_face.y < 0.0:
 			dir_key = "up"
 		var tex_key := "dragon_gold_s1_%s_%d.png" % [dir_key, step_idx]
 		var lunge := Vector2.ZERO
 		if comp._eat_active and comp._eat_t >= 0.32:
-			flip_x = comp.facing.x < 0.0
+			flip_x = view_face.x < 0.0
 			var is_open: bool = (comp._eat_t < 1.38) and (fmod(comp._eat_t - 0.32, 0.36) < 0.17)
 			tex_key = "dragon_gold_s1_eat_%d.png" % (0 if is_open else 1)
 			if is_open:
 				lunge = comp.facing * 3.0
-		elif comp._cmd_phase == "spew" and (absf(comp._cmd_aim.x) >= 0.25 or comp._cmd_aim.y >= 0.0):
-			flip_x = comp._cmd_aim.x < 0.0
+		elif comp._cmd_phase == "spew" and (absf(view_aim.x) >= 0.25 or view_aim.y >= 0.0):
+			flip_x = view_aim.x < 0.0
 			tex_key = "dragon_gold_s1_eat_0.png"
 			lunge = comp._cmd_aim * 4.0
 
@@ -244,25 +246,36 @@ func _sync_vent_crawl(t_now: float) -> void:
 	var prog := 1.0 - clampf(vt / float(region.VENT_CRAWL_DUR), 0.0, 1.0)
 	var step_i := int(t_now * 7.5) % 2
 	var dpos := Vector2(region.VENT_POS)
-	var dkey := "side"
-	var flip_d := false
+	var move_dir := Vector2.RIGHT
 	if prog < 0.16:
 		dpos = Vector2(1322, 558).lerp(Vector2(1354, 554), prog / 0.16)
+		move_dir = Vector2.RIGHT
 	elif prog < 0.42:
 		dpos = Vector2(1354, 554).lerp(Vector2(1414, 554), (prog - 0.16) / 0.26)
+		move_dir = Vector2.RIGHT
 	elif prog < 0.66:
-		dkey = "down"
+		move_dir = Vector2.DOWN
 		dpos = Vector2(1416, 554).lerp(region.LEVER_POS + Vector2(2, 0), (prog - 0.42) / 0.24)
 	elif prog < 0.74:
-		dkey = "down"
+		move_dir = Vector2.DOWN
 		step_i = 0
 		dpos = region.LEVER_POS + Vector2(2, 0)
 	elif prog < 0.88:
-		dkey = "down"
+		move_dir = Vector2.DOWN
 		dpos = (region.LEVER_POS + Vector2(2, 0)).lerp(Vector2(1414, 702), (prog - 0.74) / 0.14)
 	else:
-		flip_d = true
+		move_dir = Vector2.LEFT
 		dpos = Vector2(1414, 702).lerp(Vector2(1332, 704), (prog - 0.88) / 0.12)
+	var vdir := move_dir.rotated(_cam_yaw_cur)
+	var dkey := "side"
+	var flip_d := false
+	if absf(vdir.x) > absf(vdir.y) * 1.05:
+		dkey = "side"
+		flip_d = vdir.x < 0.0
+	elif vdir.y < 0.0:
+		dkey = "up"
+	else:
+		dkey = "down"
 	var fname := "dragon_gold_s1_%s_%d.png" % [dkey, step_i]
 	_vent_hatchling_spr.visible = true
 	_vent_hatchling_spr.flip_h = flip_d
@@ -286,18 +299,31 @@ func _compute_camera_focus() -> Dictionary:
 	var ppos: Vector2 = region.player.position
 	var focus2: Vector2 = ppos
 	var focus_y := DioramaBuilder.ground_y_at(ppos) + 0.85
+	var dist_mult := 1.0
 	var is_dlg: bool = region.ui != null and region.ui.dialogue_active and not region.ui.cutscene_active
+	var comp = region.director.companion if (region.director != null) else null
 
 	if region.intro_active and region.kestrel_visible:
 		focus2 = Vector2(region.kestrel_pos).lerp(ppos, 0.5)
 		focus_y += float(region.kestrel_alt) * 0.25 / DioramaBuilder.PX_PER_M
 	elif float(region.vent_crawl_t) > 0.0:
 		focus2 = ppos.lerp(region.GATE_RECT.get_center(), 0.45)
+	elif not is_dlg and comp != null and comp.is_companion_enabled():
+		if comp._cmd_phase != "":
+			var cpos: Vector2 = comp.global_position
+			var c_tgt: Vector2 = comp._cmd_target_pos
+			var cmd_mid: Vector2 = cpos.lerp(c_tgt, 0.55)
+			focus2 = ppos.lerp(cmd_mid, 0.44)
+			dist_mult = 0.94
+		elif comp._eat_active:
+			var epos: Vector2 = comp.global_position
+			focus2 = ppos.lerp(epos, 0.40)
+			dist_mult = 0.88
 	elif is_dlg:
 		var ipos: Vector2 = region.last_interacted_pos
 		if ipos.is_finite() and ipos.distance_to(ppos) <= 190.0:
 			focus2 = ppos.lerp(ipos, 0.45)
-	return {"pos2": focus2, "focus_y": focus_y, "is_dlg": is_dlg}
+	return {"pos2": focus2, "focus_y": focus_y, "is_dlg": is_dlg, "dist_mult": dist_mult}
 
 
 func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:

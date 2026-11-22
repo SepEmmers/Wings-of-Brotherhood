@@ -41,6 +41,7 @@ var _knot_slot: PanelContainer
 var _knot_icon_rect: TextureRect
 var hud_playtest_btn: Button
 var hud_menu_btn: Button
+var _fps_lbl: Label
 
 var _full_heart_tex: Texture2D
 var _empty_heart_tex: Texture2D
@@ -57,8 +58,33 @@ func setup(assets_ref) -> void:
 	_slot_style = assets.make_ui_9slice_style("ui_zelda_slot_9slice.png", 6.0, 5.0, 5.0)
 	_build_top_left_vitals()
 	_build_top_right_slots()
+	_build_fps_label()
 	apply_post_theme_fixes()
 	refresh_current()
+
+
+func _build_fps_label() -> void:
+	_fps_lbl = Label.new()
+	_fps_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_fps_lbl.offset_left = 14
+	_fps_lbl.offset_top = -30
+	_fps_lbl.offset_right = 110
+	_fps_lbl.offset_bottom = -8
+	_fps_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fps_lbl.add_theme_font_size_override("font_size", 13)
+	_fps_lbl.add_theme_color_override("font_color", Color(0.95, 0.90, 0.72, 0.92))
+	_fps_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.05, 0.08, 0.95))
+	_fps_lbl.add_theme_constant_override("outline_size", 3)
+	_fps_lbl.text = "60 FPS"
+	_fps_lbl.visible = GameState.show_fps
+	add_child(_fps_lbl)
+
+
+func _process(_delta: float) -> void:
+	if _fps_lbl != null:
+		_fps_lbl.visible = GameState.show_fps
+		if GameState.show_fps:
+			_fps_lbl.text = "%d FPS" % Engine.get_frames_per_second()
 
 
 func _build_top_left_vitals() -> void:
@@ -349,6 +375,8 @@ func set_hud_visible(show_hud: bool) -> void:
 func sync_playtest_btn_visibility() -> void:
 	if hud_playtest_btn != null:
 		hud_playtest_btn.visible = GameState.show_playtest_hud_btn
+	if _fps_lbl != null:
+		_fps_lbl.visible = GameState.show_fps
 
 
 func set_flight_mode(active: bool, mission_status: String = "") -> void:

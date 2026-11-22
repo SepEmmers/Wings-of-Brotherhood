@@ -19,8 +19,10 @@ var _force_mode: int = 0  # 0 = follow GameState.hd2d_mode_enabled, 1 = force HD
 var default_yaw_deg: float = 0.0
 var default_pitch_deg: float = 34.5
 var default_dist: float = 15.2
+var default_fov_deg: float = 34.0
 var vista_pitch_deg: float = 38.0
 var vista_dist: float = 27.5
+var vista_fov_deg: float = 36.0
 var min_pitch_deg: float = 14.0
 var max_pitch_deg: float = 68.0
 var min_dist: float = 7.0
@@ -110,8 +112,8 @@ func setup(region_ref, assets_ref) -> void:
 	subviewport.add_child(world_3d)
 
 	cam_3d = Camera3D.new()
-	cam_3d.fov = 34.0
-	cam_3d.far = 160.0
+	cam_3d.fov = default_fov_deg
+	cam_3d.far = 280.0
 	cam_3d.current = true
 	world_3d.add_child(cam_3d)
 
@@ -176,19 +178,7 @@ func _on_draw_extra_prompts(_canvas: Node2D, _font: Font, _blocked: bool) -> voi
 
 
 func _init_light_pool() -> void:
-	_pooled_lights.clear()
-	if world_3d == null:
-		return
-	for i in range(MAX_POOLED_LIGHTS):
-		var lgt := OmniLight3D.new()
-		lgt.name = "PooledLight_%d" % i
-		lgt.shadow_enabled = false
-		lgt.omni_range = 8.0
-		lgt.omni_attenuation = 1.55
-		lgt.light_energy = 2.0
-		lgt.visible = false
-		world_3d.add_child(lgt)
-		_pooled_lights.append(lgt)
+	_pooled_lights = HD2DLib.create_light_pool(world_3d, MAX_POOLED_LIGHTS)
 
 
 func hide_pooled_lights() -> void:
@@ -197,42 +187,75 @@ func hide_pooled_lights() -> void:
 			lgt.visible = false
 
 
-func sync_pooled_lights(candidates: Array, focus_pos3: Vector3, t_now: float) -> void:
-	if _pooled_lights.is_empty():
+func sync_pooled_lights(candidates: Array, focus_pos3: Vector3, t_now: float, max_dist: float = 28.0) -> void:
+	HD2DLib.sync_light_pool(_pooled_lights, candidates, focus_pos3, cam_3d, t_now, max_dist)
+
+
+func make_vision_cone_instance() -> Dictionary:
+	var cone_mesh := ArrayMesh.new()
+	var cone_mi := MeshInstance3D.new()
+	cone_mi.mesh = cone_mesh
+	cone_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cone_mi.visible = false
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.albedo_color = Color.WHITE
+	mat.render_priority = 4
+	cone_mi.material_override = mat
+	if world_3d != null:
+		world_3d.add_child(cone_mi)
+	return {"mi": cone_mi, "mesh": cone_mesh}
+
+
+func build_vision_cone_mesh(
+	cone_mesh: ArrayMesh,
+	origin2: Vector2,
+	facing: Vector2,
+	max_dist: float,
+	half_fov: float,
+	blockers: Array[Rect2],
+	col: Color,
+	y_height: float = 0.085,
+	segs: int = 18
+) -> void:
+	if cone_mesh == null or region == null:
 		return
-	var scored: Array = []
-	for c in candidates:
-		if not (c is Dictionary):
-			continue
-		var d: Dictionary = c
-		var lpos: Vector3 = Vector3(d.get("pos", Vector3.ZERO))
-		var bias: float = float(d.get("priority_bias", 0.0))
-		scored.append({"score": lpos.distance_squared_to(focus_pos3) - bias, "data": d})
-	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) < float(b["score"]))
-	for i in range(_pooled_lights.size()):
-		var lgt: OmniLight3D = _pooled_lights[i]
-		if lgt == null:
-			continue
-		if i < scored.size():
-			var d: Dictionary = scored[i]["data"]
-			var energy: float = float(d.get("energy", 2.0))
-			var ph: float = float(d.get("flicker_phase", -1.0))
-			if ph >= 0.0:
-				var amp: float = float(d.get("flicker_amp", 0.08))
-				energy *= 1.0 + amp * sin(t_now * 7.1 + ph) + (amp * 0.5) * cos(t_now * 13.4 + ph)
-			lgt.position = Vector3(d.get("pos", Vector3.ZERO))
-			lgt.light_color = Color(d.get("color", Color(1.0, 0.78, 0.42)))
-			lgt.light_energy = energy
-			lgt.omni_range = float(d.get("range", 8.0))
-			lgt.omni_attenuation = float(d.get("attenuation", 1.55))
-			lgt.visible = true
-		else:
-			lgt.visible = false
+	cone_mesh.clear_surfaces()
+	var dir_n := facing.normalized() if facing.length_squared() > 0.001 else Vector2.DOWN
+	var base_ang := dir_n.angle()
+	var edge_col := Color(col.r, col.g, col.b, col.a * 0.45)
+	var origin3 := _to_3d(origin2, y_height)
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var prev3 := origin3
+	for k in range(segs + 1):
+		var a := base_ang - half_fov + (half_fov * 2.0) * (float(k) / float(segs))
+		var rdir := Vector2.from_angle(a)
+		var hit2: Vector2 = region.cast_vision_ray(origin2, rdir, max_dist, blockers)
+		var cur3 := _to_3d(hit2, y_height)
+		if k > 0:
+			verts.append(origin3)
+			verts.append(prev3)
+			verts.append(cur3)
+			cols.append(col)
+			cols.append(edge_col)
+			cols.append(edge_col)
+		prev3 = cur3
+	if verts.size() >= 3:
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_COLOR] = cols
+		cone_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 
 func _create_boy_3d_actors() -> void:
 	var init_tex_name := "boy17_down_0.png" if GameState.boy_age >= 17 else "boy_down_0.png"
-	_boy_spr = HD2DLib.make_sprite3d(assets.get_tex(init_tex_name, "boy_down_0.png"), init_tex_name, boy_base_pixel_size)
+	_boy_spr = HD2DLib.make_sprite3d(assets.get_tex(init_tex_name, "boy_down_0.png"), init_tex_name, boy_base_pixel_size, true, 0.0, true, true, 0.36, 0.24)
 	world_3d.add_child(_boy_spr)
 
 	var carry_fb := _get_boy_carry_fallback_tex()
@@ -338,7 +361,10 @@ func _sync_visibility() -> void:
 		subviewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if vis else SubViewport.UPDATE_DISABLED
 	_set_arrow_keys_captured(vis)
 	if not vis and region != null and region.player != null:
-		region.player.set("camera_yaw_rad", 0.0)
+		if region.player.has_method("set_camera_yaw"):
+			region.player.set_camera_yaw(0.0)
+		else:
+			region.player.set("camera_yaw_rad", 0.0)
 
 
 func _set_arrow_keys_captured(capture: bool) -> void:
@@ -457,8 +483,8 @@ func step(delta: float, t_now: float) -> void:
 		return
 
 	_on_sync_stage(delta, t_now)
-	sync_player_3d()
 	_update_camera(delta)
+	sync_player_3d()
 	if prompt_overlay != null:
 		prompt_overlay.queue_redraw()
 
@@ -555,6 +581,7 @@ func _update_camera(delta: float) -> void:
 	var focus2: Vector2 = Vector2(focus_pack.get("pos2", region.player.position))
 	var focus_y: float = float(focus_pack.get("focus_y", _ground_y_at(focus2) + 0.85))
 	var is_dlg: bool = bool(focus_pack.get("is_dlg", false))
+	var dist_mult: float = float(focus_pack.get("dist_mult", 1.0))
 
 	var blocked: bool = region.ui != null and region.ui.is_blocking_gameplay()
 	if not blocked and (region.ui == null or not region.ui.cutscene_active) and delta < 0.95:
@@ -569,8 +596,8 @@ func _update_camera(delta: float) -> void:
 		if absf(pitch_in) > 0.01:
 			_cam_pitch = clampf(_cam_pitch + pitch_in * delta * 1.15, deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
 
-	var target_dist := (_cam_dist * 0.68) if is_dlg else _cam_dist
-	var target_fov := 32.0 if is_dlg else (36.0 if wide_vista else 34.0)
+	var target_dist := _cam_dist * (0.68 if is_dlg else dist_mult)
+	var target_fov := minf(default_fov_deg - 2.0, 34.0) if is_dlg else (vista_fov_deg if wide_vista else default_fov_deg)
 	var look_pt := _to_3d(focus2, focus_y)
 
 	var alpha := 1.0 if (not _cam_snapped or delta >= 0.95) else clampf(delta * 7.5, 0.0, 1.0)
@@ -588,11 +615,14 @@ func _update_camera(delta: float) -> void:
 	cam_3d.look_at(_cam_focus, Vector3.UP)
 	_cam_snapped = true
 
-	region.player.set("camera_yaw_rad", _cam_yaw_cur)
+	if region.player.has_method("set_camera_yaw"):
+		region.player.set_camera_yaw(_cam_yaw_cur)
+	else:
+		region.player.set("camera_yaw_rad", _cam_yaw_cur)
 
 	if tilt_mat != null:
-		tilt_mat.set_shader_parameter("blur_strength", 1.45 if wide_vista else (2.4 if is_dlg else 2.1))
-		tilt_mat.set_shader_parameter("focus_band", 0.22 if wide_vista else (0.24 if is_dlg else 0.19))
+		tilt_mat.set_shader_parameter("blur_strength", 0.90 if wide_vista else (1.75 if is_dlg else 1.25))
+		tilt_mat.set_shader_parameter("focus_band", 0.30 if wide_vista else (0.24 if is_dlg else 0.27))
 
 
 func _project_world_pt(p2d: Vector2, extra_y: float = 1.65) -> Variant:

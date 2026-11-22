@@ -8,6 +8,7 @@ extends "res://scripts/regions/RegionBase.gd"
 
 const BrugesCityMapDataScript := preload("res://scripts/regions/BrugesCityMapData.gd")
 const BrugesCityDrawScript := preload("res://scripts/regions/BrugesCityDraw.gd")
+const BrugesCityHD2DStageScript := preload("res://scripts/hd2d/BrugesCityHD2DStage.gd")
 const PlayerCombatHelperScript := preload("res://scripts/systems/PlayerCombatHelper.gd")
 
 const NPC_JORIS_POS := Vector2(1448, 1210)
@@ -57,6 +58,7 @@ var priest_state_timer: float = 3.8
 var city_cam_focus_pos: Vector2 = Vector2.ZERO
 var city_cam_focus_t: float = 0.0
 var eavesdrop_scrape_t: float = 0.0
+var hd2d_stage = null
 
 func _ready() -> void:
 	static_colliders = BrugesCityMapDataScript.get_static_colliders()
@@ -103,6 +105,9 @@ func _ready() -> void:
 	BrugesCityBoatsScript.init_boats(self)
 	boat_interactable_item = {"id": "city_boat_hop", "name": "Hop Aboard", "pos": Vector2(-9999, -9999), "radius": 68.0, "callback": func(): BrugesCityBoatsScript.try_hop(self)}
 	interactables.append(boat_interactable_item)
+	hd2d_stage = BrugesCityHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func enter_region(opts: Dictionary = {}) -> void:
@@ -154,9 +159,13 @@ func enter_region(opts: Dictionary = {}) -> void:
 		city_cam_focus_pos = NPC_JORIS_POS
 		city_cam_focus_t = 0.85
 		SoundManager.play_ship_bell()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 
 
 func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 	BrugesCityBoatsScript.reset_player_boat_state(self)
 	city_cam_focus_t = 0.0
 	eavesdrop_scrape_t = 0.0
@@ -254,6 +263,8 @@ func step_region(delta: float) -> void:
 
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _has_living_enemies() -> bool:
@@ -262,6 +273,7 @@ func _has_living_enemies() -> bool:
 	return false
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event): return true
 	if BrugesCityBoatsScript.is_hopping(self): return true
 	if ui.is_blocking_gameplay(): return false
 	if event.is_action_pressed("dodge") and (BrugesCityBoatsScript.is_aboard_or_hopping(self) or not _has_living_enemies()):

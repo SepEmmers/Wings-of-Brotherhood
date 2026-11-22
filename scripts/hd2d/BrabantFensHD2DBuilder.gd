@@ -243,8 +243,15 @@ static func _build_sluice_weir(root: Node3D, region, assets, flicker_lights: Arr
 	barbican_cap.position = Vector3(gx, 4.96, gz)
 	root.add_child(barbican_cap)
 
-	# Hanging warm archway lantern (#3 of 7)
-	root.add_child(HD2DLib.make_glow_bulb(Vector3(gx - 0.85, 2.38, gz), 0.13))
+	# Hanging warm archway iron sconce (#3 of 7 — no floating light orb)
+	var gate_sconce := HD2DLib.make_color_box(Vector3(0.20, 0.16, 0.10), Color(0.18, 0.19, 0.22), 0.72)
+	gate_sconce.position = Vector3(gx - 0.98, 2.38, gz)
+	root.add_child(gate_sconce)
+	var gate_flame := HD2DLib.make_color_box(Vector3(0.06, 0.12, 0.06), Color(1.0, 0.86, 0.44), 0.28, Color(1.0, 0.74, 0.30), 2.2)
+	gate_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gate_flame.position = Vector3(gx - 0.98, 2.50, gz)
+	root.add_child(gate_flame)
+	root.add_child(HD2DLib.make_soft_glow_halo(Vector3(gx - 0.98, 2.50, gz), 0.42, Color(1.0, 0.78, 0.36), 0.24))
 	var gate_lgt := OmniLight3D.new()
 	gate_lgt.position = Vector3(gx - 1.15, 2.30, gz)
 	gate_lgt.light_color = Color(1.0, 0.78, 0.44)
@@ -321,12 +328,12 @@ static func _build_bridges_and_gates(root: Node3D, assets, flicker_lights: Array
 	root.add_child(coil)
 
 	var bl_pos := to_3d(Vector2(1752, 664), 0.16)
-	var lan := HD2DLib.make_sprite3d(assets.get_tex("prop_lantern.png"), "prop_lantern.png", 0.058)
+	var lan := HD2DLib.make_sprite3d(assets.get_tex("prop_lantern.png"), "prop_lantern.png", 0.058, true, 0.22)
 	lan.position = bl_pos
 	root.add_child(lan)
-	root.add_child(HD2DLib.make_glow_bulb(bl_pos + Vector3(0.0, 1.05, 0.06), 0.12))
+	root.add_child(HD2DLib.make_soft_glow_halo(bl_pos + Vector3(0.0, 17.0 * 0.058, 0.0), 0.48, Color(1.0, 0.76, 0.32), 0.26))
 	var bridge_lgt := OmniLight3D.new()
-	bridge_lgt.position = bl_pos + Vector3(0.0, 1.25, 0.30)
+	bridge_lgt.position = bl_pos + Vector3(0.0, 1.02, 0.18)
 	bridge_lgt.light_color = Color(1.0, 0.80, 0.46)
 	bridge_lgt.light_energy = 2.2
 	bridge_lgt.omni_range = 8.0
@@ -345,7 +352,14 @@ static func _build_bridges_and_gates(root: Node3D, assets, flicker_lights: Array
 		var banner := HD2DLib.make_color_box(Vector3(0.14, 1.35, 0.65), Color(0.62, 0.12, 0.14), 0.82)
 		banner.position = tp + Vector3(-1.26, 2.15, 0.0)
 		root.add_child(banner)
-		root.add_child(HD2DLib.make_glow_bulb(tp + Vector3(-1.35, 1.65, 0.0), 0.12, Color(1.0, 0.56, 0.26), 2.5))
+		var b_sconce := HD2DLib.make_color_box(Vector3(0.18, 0.14, 0.10), Color(0.18, 0.19, 0.22), 0.72)
+		b_sconce.position = tp + Vector3(-1.35, 1.65, 0.0)
+		root.add_child(b_sconce)
+		var b_flame := HD2DLib.make_color_box(Vector3(0.06, 0.12, 0.06), Color(1.0, 0.78, 0.38), 0.28, Color(1.0, 0.56, 0.26), 2.2)
+		b_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b_flame.position = tp + Vector3(-1.35, 1.78, 0.0)
+		root.add_child(b_flame)
+		root.add_child(HD2DLib.make_soft_glow_halo(tp + Vector3(-1.35, 1.82, 0.0), 0.40, Color(1.0, 0.56, 0.26), 0.24))
 
 	var east_arch := HD2DLib.make_textured_box(Vector3(1.6, 0.95, 4.8), TEX_DIR + "tex_weir_stone.png", 0.58)
 	east_arch.position = to_3d(Vector2(2116, 718), 3.75)
@@ -400,7 +414,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 		var b_spr := HD2DLib.make_sprite3d(assets.get_tex("prop_wall_brazier.png"), "prop_wall_brazier.png", 0.056)
 		b_spr.position = bp
 		root.add_child(b_spr)
-		var bulb := HD2DLib.make_glow_bulb(bp + Vector3(0.0, 1.05, 0.06), 0.14, Color(1.0, 0.72, 0.24), 2.8)
+		var bulb := HD2DLib.make_soft_glow_halo(bp + Vector3(0.0, 14.5 * 0.056, 0.0), 0.58, Color(1.0, 0.66, 0.20), 0.34)
 		bulb.visible = false
 		root.add_child(bulb)
 		var blgt := OmniLight3D.new()
@@ -412,7 +426,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 		root.add_child(blgt)
 		flicker_lights.append({"light": blgt, "base": 2.8, "phase": 4.2 + float(bi) * 2.1, "brazier_idx": bi})
 		var b_embers := HD2DLib.make_ember_particles(Vector3(0.20, 0.14, 0.20), 20)
-		b_embers.position = bp + Vector3(0.0, 1.05, 0.0)
+		b_embers.position = bp + Vector3(0.0, 0.84, 0.0)
 		b_embers.emitting = false
 		root.add_child(b_embers)
 		brazier_nodes.append({"bulb": bulb, "light": blgt, "embers": b_embers})
@@ -438,7 +452,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 	var cairn_spr := HD2DLib.make_sprite3d(assets.get_tex("prop_cairn_stone.png"), "prop_cairn_stone.png", 0.056)
 	cairn_spr.position = cairn_pos
 	root.add_child(cairn_spr)
-	var cairn_glow := HD2DLib.make_glow_bulb(cairn_pos + Vector3(0.0, 0.95, 0.12), 0.15, Color(0.98, 0.84, 0.34), 2.2)
+	var cairn_glow := HD2DLib.make_soft_glow_halo(cairn_pos + Vector3(0.0, 20.5 * 0.056, 0.04), 0.62, Color(0.98, 0.84, 0.34), 0.32)
 	root.add_child(cairn_glow)
 
 	var sign_spr := HD2DLib.make_sprite3d(assets.get_tex("prop_noticeboard.png"), "prop_noticeboard.png", 0.056)

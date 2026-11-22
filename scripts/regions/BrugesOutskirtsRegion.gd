@@ -1,5 +1,7 @@
 extends "res://scripts/regions/RegionBase.gd"
 
+const BrugesOutskirtsHD2DStageScript := preload("res://scripts/hd2d/BrugesOutskirtsHD2DStage.gd")
+
 ## Bruges Coastal Outskirts: interconnecting countryside linking
 ## Bruges City East Gate (west), Port of Bruges North Gate (southwest),
 ## and the Brotherhood Sanctuary West Gate (east) across the Zwin feeder canal.
@@ -72,6 +74,13 @@ var wardens: Array[Dictionary] = []
 var last_entry_opts: Dictionary = {}
 var alert_cooldown: float = 0.0
 var fail_triggered: bool = false
+var hd2d_stage = null
+
+
+func _ready() -> void:
+	hd2d_stage = BrugesOutskirtsHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func enter_region(opts: Dictionary = {}) -> void:
@@ -116,6 +125,13 @@ func enter_region(opts: Dictionary = {}) -> void:
 	step_water_layer()
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
+
+
+func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 
 
 func _setup_collisions() -> void:
@@ -282,6 +298,14 @@ func step_region(delta: float) -> void:
 		_step_wardens(delta, hostile_patrol)
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
+
+
+func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
+	return false
 
 
 func _step_wardens(delta: float, hostile: bool) -> void:

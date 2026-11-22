@@ -356,6 +356,12 @@ func _physics_process(delta: float) -> void:
 	_update_sprite()
 	queue_redraw()
 
+func set_camera_yaw(yaw: float) -> void:
+	if absf(yaw - camera_yaw_rad) > 0.002:
+		camera_yaw_rad = yaw
+		_update_sprite()
+
+
 func set_carry_prop(tex_name: String = "", posture: String = "cradle", prop_scale: float = 1.4) -> void:
 	custom_carry_tex = tex_name
 	custom_carry_posture = posture
@@ -490,11 +496,15 @@ func _update_sprite() -> void:
 		sprite.scale = Vector2(1.55, 1.55)
 
 	var base_y := _base_sprite_y()
+	var view_facing: Vector2 = facing.rotated(camera_yaw_rad)
+	var view_dodge: Vector2 = dodge_dir.rotated(camera_yaw_rad)
+	var view_knife: Vector2 = knife_dir.rotated(camera_yaw_rad)
+	var view_rope: Vector2 = rope_dir.rotated(camera_yaw_rad)
 
 	if not cutscene_pose.is_empty() and anim_textures.has(cutscene_pose):
 		_hide_carry_prop()
 		_hide_sling_prop()
-		sprite.flip_h = (cutscene_pose in ["boy_kneel.png", "boy_roll.png", "boy_knife_0.png", "boy_knife_1.png"]) and facing.x < -0.1
+		sprite.flip_h = (cutscene_pose in ["boy_kneel.png", "boy_roll.png", "boy_knife_0.png", "boy_knife_1.png"]) and view_facing.x < -0.1
 		sprite.texture = _boy_tex(cutscene_pose)
 		sprite.position = Vector2(0, base_y)
 		return
@@ -502,7 +512,7 @@ func _update_sprite() -> void:
 	if cutscene_blindfolded and anim_textures.has("boy_blindfold.png"):
 		_hide_carry_prop()
 		_hide_sling_prop()
-		sprite.flip_h = facing.x < -0.1
+		sprite.flip_h = view_facing.x < -0.1
 		sprite.texture = _boy_tex("boy_blindfold.png")
 		sprite.position = Vector2(0, base_y)
 		return
@@ -512,10 +522,10 @@ func _update_sprite() -> void:
 		var roll_phase := 0 if rp < 0.28 else (1 if rp < 0.74 else 2)
 		var rdir := "down"
 		var rflip := false
-		if absf(dodge_dir.x) > absf(dodge_dir.y) * 1.05:
+		if absf(view_dodge.x) > absf(view_dodge.y) * 1.05:
 			rdir = "side"
-			rflip = dodge_dir.x < 0.0
-		elif dodge_dir.y < 0.0:
+			rflip = view_dodge.x < 0.0
+		elif view_dodge.y < 0.0:
 			rdir = "up"
 		var rkey := "boy_roll_%s_%d.png" % [rdir, roll_phase]
 		if anim_textures.has(rkey):
@@ -530,28 +540,28 @@ func _update_sprite() -> void:
 		_hide_carry_prop()
 		_hide_sling_prop()
 		var kp := 1.0 - (knife_timer / knife_duration)
-		sprite.flip_h = knife_dir.x < -0.1
+		sprite.flip_h = view_knife.x < -0.1
 		sprite.texture = _boy_tex("boy_knife_1.png" if kp >= 0.38 else "boy_knife_0.png")
-		sprite.position = Vector2(knife_dir.x * 4.0, base_y + knife_dir.y * 2.0)
+		sprite.position = Vector2(view_knife.x * 4.0, base_y + view_knife.y * 2.0)
 		return
 
 	if rope_timer > 0.0 and anim_textures.has("boy_throw.png"):
 		_hide_carry_prop()
 		_hide_sling_prop()
-		sprite.flip_h = rope_dir.x < -0.1
+		sprite.flip_h = view_rope.x < -0.1
 		sprite.texture = _boy_tex("boy_throw.png")
 		sprite.position = Vector2(0, base_y)
 		return
 
 	var dir_key := "down"
 	var dir_flip := false
-	if absf(facing.x) > 0.30 and absf(facing.y) > 0.30:
-		dir_key = "diag_down" if facing.y >= 0.0 else "diag_up"
-		dir_flip = facing.x < 0.0
-	elif absf(facing.x) > absf(facing.y) * 1.05:
+	if absf(view_facing.x) > 0.30 and absf(view_facing.y) > 0.30:
+		dir_key = "diag_down" if view_facing.y >= 0.0 else "diag_up"
+		dir_flip = view_facing.x < 0.0
+	elif absf(view_facing.x) > absf(view_facing.y) * 1.05:
 		dir_key = "side"
-		dir_flip = facing.x < 0.0
-	elif facing.y < 0.0:
+		dir_flip = view_facing.x < 0.0
+	elif view_facing.y < 0.0:
 		dir_key = "up"
 
 	var step_idx := (1 if int(walk_phase * 1.3) % 2 == 0 else 2) if is_moving else 0

@@ -3,7 +3,10 @@ extends "res://scripts/regions/RegionBase.gd"
 ## Uncle Willem & Clara's Cottage Interior (Book I — Chapter 1).
 ## Evening supper conversation, bedtime cliffhanger, and Misty Dawn missing-Clara threshold clue.
 
+const WillemHouseHD2DStageScript := preload("res://scripts/hd2d/WillemHouseHD2DStage.gd")
+
 var hearth_light: PointLight2D
+var hd2d_stage = null
 
 var sleep_cutscene_active: bool = false
 var sleep_stage: int = 0
@@ -56,6 +59,9 @@ func _ready() -> void:
 		{"id": "knot_clue", "name": "Torn Dragon-Leather Strap", "pos": Vector2(640, 514), "radius": 62.0, "callback": _on_inspect_knot_clue},
 	]
 	register_walk_portal("house_exit", Rect2(610, 524, 60, 34), Vector2.DOWN, _on_exit_house_door, "v Port of Bruges Wharf", "PORT OF BRUGES", "Harbor Cottage Step")
+	hd2d_stage = WillemHouseHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func enter_region(opts: Dictionary = {}) -> void:
@@ -104,6 +110,13 @@ func enter_region(opts: Dictionary = {}) -> void:
 			{"speaker": "Uncle Willem", "portrait": "portrait_uncle.png", "text": "Evening, %s. Set the loaf by the hearth and scrub the salt off your hands before supper." % GameState.player_name},
 			{"speaker": "Clara", "portrait": "portrait_clara.png", "text": "Sit a spell if your legs aren't giving out—pottage is still hot."}
 		])
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
+
+
+func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 
 
 func get_ambience_track() -> String:
@@ -156,6 +169,14 @@ func step_region(delta: float) -> void:
 	if sleep_cutscene_active:
 		_process_sleep_cutscene(delta)
 	queue_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
+
+
+func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
+	return false
 
 
 func get_interactable_pos(item: Dictionary) -> Vector2:

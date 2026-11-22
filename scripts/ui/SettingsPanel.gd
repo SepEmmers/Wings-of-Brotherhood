@@ -40,6 +40,7 @@ var prompts_btn: Button
 var speed_btn: Button
 var shake_btn: Button
 var display_btn: Button
+var show_fps_btn: Button
 var playtest_hud_btn: Button
 var hd2d_mode_btn: Button
 var invert_cam_x_btn: Button
@@ -506,6 +507,16 @@ func _build_gameplay_tab(parent: VBoxContainer) -> void:
 			GameState.apply_and_save_settings()
 	)["btn"]
 
+	show_fps_btn = _add_toggle_row(
+		list_vbox,
+		"Show FPS Counter",
+		"Displays a compact frames-per-second counter in the bottom-left corner.",
+		"ui_icon_display.png",
+		func():
+			GameState.show_fps = not GameState.show_fps
+			GameState.apply_and_save_settings()
+	)["btn"]
+
 	var reset_row := HBoxContainer.new()
 	box.add_child(reset_row)
 	var sp := Control.new()
@@ -723,6 +734,8 @@ func sync_from_state() -> void:
 		invert_cam_y_btn.text = "ON" if GameState.invert_cam_y_arrows else "OFF"
 	if playtest_hud_btn != null:
 		playtest_hud_btn.text = "Shown" if GameState.show_playtest_hud_btn else "Hidden"
+	if show_fps_btn != null:
+		show_fps_btn.text = "ON" if GameState.show_fps else "OFF"
 
 	_refresh_keybind_labels()
 	_syncing_ui = false
@@ -810,6 +823,7 @@ func apply_post_theme_fixes() -> void:
 	_apply_toggle_style(invert_cam_x_btn, GameState.invert_cam_x_arrows)
 	_apply_toggle_style(invert_cam_y_btn, GameState.invert_cam_y_arrows)
 	_apply_toggle_style(playtest_hud_btn, GameState.show_playtest_hud_btn)
+	_apply_toggle_style(show_fps_btn, GameState.show_fps)
 	_apply_cycle_style(speed_btn)
 	_apply_cycle_style(display_btn)
 	if _assets != null:

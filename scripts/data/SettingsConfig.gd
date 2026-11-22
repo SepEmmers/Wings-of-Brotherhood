@@ -13,6 +13,7 @@ const DEFAULTS: Dictionary = {
 	"dialogue_speed_mode": "normal",
 	"screen_shake_enabled": true,
 	"display_mode": "windowed",
+	"show_fps": false,
 	"show_playtest_hud_btn": false,
 	"hd2d_mode_enabled": true,
 	"invert_cam_x_arrows": false,
@@ -237,6 +238,7 @@ static func load_into_state(state) -> void:
 	state.dialogue_speed_mode = str(DEFAULTS["dialogue_speed_mode"])
 	state.screen_shake_enabled = bool(DEFAULTS["screen_shake_enabled"])
 	state.display_mode = str(DEFAULTS["display_mode"])
+	state.show_fps = bool(DEFAULTS["show_fps"])
 	state.show_playtest_hud_btn = bool(DEFAULTS["show_playtest_hud_btn"])
 	state.hd2d_mode_enabled = bool(DEFAULTS["hd2d_mode_enabled"])
 	state.invert_cam_x_arrows = bool(DEFAULTS["invert_cam_x_arrows"])
@@ -266,6 +268,7 @@ static func load_into_state(state) -> void:
 	var disp := str(cfg.get_value("display", "display_mode", state.display_mode))
 	if DISPLAY_MODE_LABELS.has(disp):
 		state.display_mode = disp
+	state.show_fps = bool(cfg.get_value("display", "show_fps", state.show_fps))
 
 	for row in REBINDABLE_ACTIONS:
 		var act: String = row["action"]
@@ -293,6 +296,7 @@ static func save_from_state(state) -> void:
 	cfg.set_value("gameplay", "invert_cam_y_arrows", state.invert_cam_y_arrows)
 
 	cfg.set_value("display", "display_mode", state.display_mode)
+	cfg.set_value("display", "show_fps", state.show_fps)
 
 	for row in REBINDABLE_ACTIONS:
 		var act: String = row["action"]
