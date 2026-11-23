@@ -8,6 +8,7 @@ extends Node
 ## compliant with Godot 4.3 GL Compatibility per-surface light caps.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
 const MAX_POOLED_LIGHTS := 6
 
 var region = null
@@ -23,12 +24,13 @@ var default_fov_deg: float = 34.0
 var vista_pitch_deg: float = 38.0
 var vista_dist: float = 27.5
 var vista_fov_deg: float = 36.0
-var min_pitch_deg: float = 14.0
-var max_pitch_deg: float = 68.0
-var min_dist: float = 7.0
+var min_pitch_deg: float = 8.0
+var max_pitch_deg: float = 74.0
+var min_dist: float = 4.5
 var max_dist: float = 32.0
 var px_per_m: float = 48.0
 var boy_base_pixel_size: float = 0.056
+var camera_collision_enabled: bool = true
 
 var canvas_layer: CanvasLayer
 var viewport_container: SubViewportContainer
@@ -47,6 +49,7 @@ var _slash_spr: Sprite3D
 var _rope_mesh: MeshInstance3D
 var _pooled_lights: Array[OmniLight3D] = []
 
+var _cam_rig: CameraRig = CameraRig.new()
 var _cam_snapped: bool = false
 var _cam_focus: Vector3 = Vector3.ZERO
 var _cam_yaw: float = 0.0
@@ -113,11 +116,14 @@ func setup(region_ref, assets_ref) -> void:
 
 	cam_3d = Camera3D.new()
 	cam_3d.fov = default_fov_deg
+	cam_3d.near = 0.12
 	cam_3d.far = 280.0
 	cam_3d.current = true
 	world_3d.add_child(cam_3d)
 
 	_handles = _on_build_diorama()
+	_cam_rig.rebuild_occluders(world_3d)
+	_cam_rig.reset_state(default_dist)
 	_init_light_pool()
 	_create_boy_3d_actors()
 	_on_create_dynamic_actors()
@@ -155,6 +161,20 @@ func _ground_y_at(_p2d: Vector2) -> float:
 func _to_3d(p2d: Vector2, y_val: float = NAN) -> Vector3:
 	var y: float = _ground_y_at(p2d) if is_nan(y_val) else y_val
 	return Vector3(p2d.x / px_per_m, y, p2d.y / px_per_m)
+
+
+func _from_3d_xz(pos3: Vector3) -> Vector2:
+	var origin3 := _to_3d(Vector2.ZERO, 0.0)
+	return Vector2((pos3.x - origin3.x) * px_per_m, (pos3.z - origin3.z) * px_per_m)
+
+
+func _ground_y_at_3d(pos3: Vector3) -> float:
+	return _ground_y_at(_from_3d_xz(pos3))
+
+
+func rebuild_camera_occluders() -> void:
+	if _cam_rig != null and world_3d != null:
+		_cam_rig.rebuild_occluders(world_3d)
 
 
 func _get_boy_carry_fallback_tex() -> String:
@@ -409,6 +429,9 @@ func snap_camera() -> void:
 	_cam_yaw_cur = _cam_yaw
 	_cam_pitch_cur = _cam_pitch
 	_cam_dist_cur = _cam_dist
+	if _cam_rig != null:
+		var ppos3 := _to_3d(region.player.position) if (region != null and region.player != null) else Vector3.ZERO
+		_cam_rig.reset_state(_cam_dist, ppos3)
 	_cam_snapped = false
 	_update_camera(1.0)
 
@@ -459,7 +482,13 @@ func handle_input(event: InputEvent) -> bool:
 				return true
 			elif _mouse_dragging and mb.button_index == _drag_button:
 				_mouse_dragging = false
-				if _drag_button == MOUSE_BUTTON_RIGHT and _drag_total_px <= 6.0 and region.player != null:
+				if _drag_button == MOUSE_BUTTON_MIDDLE and _drag_total_px <= 6.0:
+					wide_vista = false
+					_cam_yaw = deg_to_rad(default_yaw_deg)
+					_cam_pitch = deg_to_rad(default_pitch_deg)
+					_cam_dist = default_dist
+					SoundManager.play_ui_click()
+				elif _drag_button == MOUSE_BUTTON_RIGHT and _drag_total_px <= 6.0 and region.player != null:
 					var p = region.player
 					if bool(p.get("can_move")) and bool(p.get("allow_tools")) and GameState.rope_unlocked and not GameState.carrying_crate and float(p.get("rope_timer")) <= 0.0 and float(p.get("dodge_timer")) <= 0.0:
 						p.call("_trigger_rope_cast")
@@ -600,18 +629,43 @@ func _update_camera(delta: float) -> void:
 	var target_fov := minf(default_fov_deg - 2.0, 34.0) if is_dlg else (vista_fov_deg if wide_vista else default_fov_deg)
 	var look_pt := _to_3d(focus2, focus_y)
 
-	var alpha := 1.0 if (not _cam_snapped or delta >= 0.95) else clampf(delta * 7.5, 0.0, 1.0)
-	var ang_alpha := 1.0 if (not _cam_snapped or delta >= 0.95) else clampf(delta * 10.0, 0.0, 1.0)
-	_cam_focus = look_pt if alpha >= 0.99 else _cam_focus.lerp(look_pt, alpha)
+	var is_snap: bool = (not _cam_snapped or delta >= 0.95)
+	var allow_lead: bool = (not is_snap) and (not is_dlg) and (not blocked) and (region.ui == null or not bool(region.ui.cutscene_active))
+	var ppos3 := _to_3d(region.player.position, focus_y)
+	var lead_off := _cam_rig.compute_velocity_lead(ppos3, delta, allow_lead) if _cam_rig != null else Vector3.ZERO
+	var target_focus := look_pt + lead_off
+
+	var focus_alpha := 1.0 if is_snap else CameraRig.exp_alpha(CameraRig.FOCUS_SMOOTH_RATE, delta)
+	var ang_alpha := 1.0 if is_snap else CameraRig.exp_alpha(CameraRig.ANGLE_SMOOTH_RATE, delta)
+	var zoom_alpha := 1.0 if is_snap else CameraRig.exp_alpha(CameraRig.ZOOM_SMOOTH_RATE, delta)
+
+	_cam_focus = target_focus if focus_alpha >= 0.99 else _cam_focus.lerp(target_focus, focus_alpha)
 	_cam_yaw_cur = lerp_angle(_cam_yaw_cur, _cam_yaw, ang_alpha)
 	_cam_pitch_cur = lerpf(_cam_pitch_cur, _cam_pitch, ang_alpha)
-	_cam_dist_cur = lerpf(_cam_dist_cur, target_dist, alpha)
-	cam_3d.fov = lerpf(cam_3d.fov, target_fov, alpha)
+	_cam_dist_cur = lerpf(_cam_dist_cur, target_dist, zoom_alpha)
 
-	var horiz := cos(_cam_pitch_cur) * _cam_dist_cur
-	var vert := sin(_cam_pitch_cur) * _cam_dist_cur
-	var offset := Vector3(sin(_cam_yaw_cur) * horiz, vert, cos(_cam_yaw_cur) * horiz)
-	cam_3d.position = _cam_focus + offset
+	var collision_ratio := 1.0
+	if camera_collision_enabled and _cam_rig != null:
+		var resolved := _cam_rig.resolve_camera_placement(
+			_cam_focus,
+			_cam_yaw_cur,
+			_cam_pitch_cur,
+			_cam_dist_cur,
+			deg_to_rad(max_pitch_deg),
+			delta,
+			is_snap,
+			Callable(self, "_ground_y_at_3d")
+		)
+		cam_3d.position = Vector3(resolved["cam_pos"])
+		collision_ratio = float(resolved["collision_ratio"])
+	else:
+		var horiz := cos(_cam_pitch_cur) * _cam_dist_cur
+		var vert := sin(_cam_pitch_cur) * _cam_dist_cur
+		var offset := Vector3(sin(_cam_yaw_cur) * horiz, vert, cos(_cam_yaw_cur) * horiz)
+		cam_3d.position = _cam_focus + offset
+
+	var dyn_fov := target_fov - clampf((1.0 - collision_ratio) * 3.5, 0.0, 3.0)
+	cam_3d.fov = dyn_fov if is_snap else lerpf(cam_3d.fov, dyn_fov, zoom_alpha)
 	cam_3d.look_at(_cam_focus, Vector3.UP)
 	_cam_snapped = true
 
@@ -621,7 +675,9 @@ func _update_camera(delta: float) -> void:
 		region.player.set("camera_yaw_rad", _cam_yaw_cur)
 
 	if tilt_mat != null:
-		tilt_mat.set_shader_parameter("blur_strength", 0.90 if wide_vista else (1.75 if is_dlg else 1.25))
+		var base_blur := 0.90 if wide_vista else (1.75 if is_dlg else 1.25)
+		var eff_blur := base_blur * lerpf(0.60, 1.0, collision_ratio)
+		tilt_mat.set_shader_parameter("blur_strength", eff_blur)
 		tilt_mat.set_shader_parameter("focus_band", 0.30 if wide_vista else (0.24 if is_dlg else 0.27))
 
 
