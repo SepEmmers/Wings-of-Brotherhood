@@ -7,6 +7,7 @@ extends "res://scripts/regions/RegionBase.gd"
 const DrawHelper := preload("res://scripts/regions/CustomDungeonDraw.gd")
 const LogicScript := preload("res://scripts/regions/CustomDungeonLogic.gd")
 const HazardScript := preload("res://scripts/regions/CustomDungeonHazards.gd")
+const CustomDungeonHD2DStageScript := preload("res://scripts/hd2d/CustomDungeonHD2DStage.gd")
 
 const SOLID_TYPES: Array[String] = [
 	"boulder", "sarcophagus", "treasure", "grapple_post", "ember_brazier", "lever", "breakable_pot",
@@ -59,11 +60,15 @@ var florins: int = 0
 var dart_bolts: Array[Dictionary] = []
 var fx_sparks: Array[Dictionary] = []
 var _last_command_kind: String = ""
+var hd2d_stage = null
 
 
 func _ready() -> void:
 	colliders = StaticBody2D.new()
 	add_child(colliders)
+	hd2d_stage = CustomDungeonHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func _load_dungeon_data(opts: Dictionary) -> void:
@@ -270,6 +275,13 @@ func enter_region(opts: Dictionary = {}) -> void:
 	ui.update_world_map_state("custom_dungeon", player.position)
 	ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
+
+
+func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 
 
 func is_node_enabled(target_id: String) -> bool:
@@ -311,6 +323,8 @@ func is_spike_up(n: Dictionary) -> bool:
 
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if player == null or not player.visible or (ui != null and ui.is_blocking_gameplay()):
 		return false
 	if event.is_action_pressed("rope_action"):
@@ -351,6 +365,8 @@ func step_region(delta: float) -> void:
 		update_nearest_interactable(player.position)
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _step_push_blocks(delta: float) -> void:

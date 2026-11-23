@@ -6,6 +6,7 @@ extends "res://scripts/regions/RegionBase.gd"
 
 const VirelaiFlightCutsceneScript := preload("res://scripts/regions/VirelaiFlightCutscene.gd")
 const VirelaiFlightDrawScript := preload("res://scripts/regions/VirelaiFlightDraw.gd")
+const VirelaiFlightHD2DStageScript := preload("res://scripts/hd2d/VirelaiFlightHD2DStage.gd")
 const SKY_BOUNDS := Rect2(80, 80, 2240, 1440)
 
 var sortie_id: int = 1
@@ -50,11 +51,15 @@ var blk_visible: bool = false
 var boy_fall_active: bool = false
 var boy_fall_pos: Vector2 = Vector2.ZERO
 var boy_fall_rot: float = 0.0
+var hd2d_stage = null
 
 
 func _ready() -> void:
 	interactables = []
 	VirelaiFlightDrawScript.setup_layers(self)
+	hd2d_stage = VirelaiFlightHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func uses_standard_player_movement() -> bool:
@@ -113,11 +118,15 @@ func enter_region(opts: Dictionary = {}) -> void:
 		step_water_layer()
 		ui.set_hud_visible(true)
 		_sync_flight_hud()
+		if hd2d_stage != null:
+			hd2d_stage.on_region_enter(opts)
 		VirelaiFlightCutsceneScript.start_attack(self)
 		return
 
 	cam.position = dragon_pos
 	step_water_layer()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 
 	ui.set_hud_visible(true)
 	_sync_flight_hud()
@@ -136,6 +145,8 @@ func enter_region(opts: Dictionary = {}) -> void:
 
 
 func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 	if attack_cutscene_active and ui != null:
 		ui.set_cinematic_mode(false)
 	ui.set_flight_hud_mode(false)
@@ -160,6 +171,8 @@ func get_surface_at(_pos: Vector2) -> String:
 
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if ui.is_blocking_gameplay() or ending_triggered:
 		return false
 
@@ -293,11 +306,11 @@ func step_region(delta: float) -> void:
 				hit_puffs.remove_at(i)
 		if not attack_wait_dlg:
 			VirelaiFlightCutsceneScript.process_attack(self, delta)
-		_redraw_world()
+		_redraw_world(delta)
 		return
 
 	if ui.is_blocking_gameplay():
-		_redraw_world()
+		_redraw_world(delta)
 		return
 
 	hurt_timer = maxf(0.0, hurt_timer - delta)
@@ -472,12 +485,14 @@ func step_region(delta: float) -> void:
 
 	_sync_flight_hud()
 	_check_sortie_completion()
-	_redraw_world()
+	_redraw_world(delta)
 
 
-func _redraw_world() -> void:
+func _redraw_world(delta: float = 0.0) -> void:
 	step_water_layer()
 	queue_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _longwing_assist_scorch() -> void:

@@ -47,7 +47,12 @@ var _boy_sling_spr: Sprite3D
 var _boy_held_spr: Sprite3D
 var _slash_spr: Sprite3D
 var _rope_mesh: MeshInstance3D
+var _comp_spr: Sprite3D
+var _comp_eat_morsel_spr: Sprite3D
+var _comp_gold_sense_halo: MeshInstance3D
+var _comp_ember_orbs: Array[MeshInstance3D] = []
 var _pooled_lights: Array[OmniLight3D] = []
+var _cutaway_walls: Array[Node3D] = []
 
 var _cam_rig: CameraRig = CameraRig.new()
 var _cam_snapped: bool = false
@@ -185,12 +190,25 @@ func _compute_camera_focus() -> Dictionary:
 	var ppos: Vector2 = region.player.position if (region != null and region.player != null) else Vector2.ZERO
 	var focus2: Vector2 = ppos
 	var focus_y: float = _ground_y_at(ppos) + 0.85
+	var dist_mult := 1.0
 	var is_dlg: bool = region != null and region.ui != null and region.ui.dialogue_active and not region.ui.cutscene_active
+	var comp = region.director.companion if (region != null and region.director != null) else null
 	if is_dlg and region.last_interacted_pos is Vector2:
 		var ipos: Vector2 = region.last_interacted_pos
 		if ipos.is_finite() and ipos.distance_to(ppos) <= 190.0:
 			focus2 = ppos.lerp(ipos, 0.45)
-	return {"pos2": focus2, "focus_y": focus_y, "is_dlg": is_dlg}
+	elif not is_dlg and comp != null and comp.is_companion_enabled() and GameState.active_perspective != "anna":
+		if comp._cmd_phase != "":
+			var cpos: Vector2 = comp.global_position
+			var c_tgt: Vector2 = comp._cmd_target_pos
+			var cmd_mid: Vector2 = cpos.lerp(c_tgt, 0.55)
+			focus2 = ppos.lerp(cmd_mid, 0.42)
+			dist_mult = 0.94
+		elif comp._eat_active:
+			var epos: Vector2 = comp.global_position
+			focus2 = ppos.lerp(epos, 0.38)
+			dist_mult = 0.88
+	return {"pos2": focus2, "focus_y": focus_y, "is_dlg": is_dlg, "dist_mult": dist_mult}
 
 
 func _on_draw_extra_prompts(_canvas: Node2D, _font: Font, _blocked: bool) -> void:
@@ -300,6 +318,25 @@ func _create_boy_3d_actors() -> void:
 	_rope_mesh.visible = false
 	world_3d.add_child(_rope_mesh)
 
+	_comp_spr = HD2DLib.make_sprite3d(assets.get_tex("dragon_gold_s1_down_0.png"), "dragon_gold_s1_down_0.png", 0.048, true, 0.0, true, true, 0.30, 0.20)
+	_comp_spr.visible = false
+	world_3d.add_child(_comp_spr)
+
+	_comp_eat_morsel_spr = HD2DLib.make_sprite3d(assets.get_tex("prop_meat_cut.png"), "prop_meat_cut.png", 0.044, false)
+	_comp_eat_morsel_spr.visible = false
+	world_3d.add_child(_comp_eat_morsel_spr)
+
+	_comp_gold_sense_halo = HD2DLib.make_soft_glow_halo(Vector3.ZERO, 0.48, Color(0.98, 0.84, 0.34), 0.34)
+	_comp_gold_sense_halo.visible = false
+	world_3d.add_child(_comp_gold_sense_halo)
+
+	_comp_ember_orbs.clear()
+	for _i in range(12):
+		var orb := HD2DLib.make_glow_bulb(Vector3.ZERO, 0.09, Color(1.0, 0.68, 0.24), 2.6)
+		orb.visible = false
+		world_3d.add_child(orb)
+		_comp_ember_orbs.append(orb)
+
 
 func is_hd2d_active() -> bool:
 	if _force_mode > 0:
@@ -326,6 +363,7 @@ func on_region_enter(opts: Dictionary = {}) -> void:
 	else:
 		_force_mode = 0
 	_mouse_dragging = false
+	_collect_cutaway_walls()
 	set_wide_vista(bool(opts.get("wide_vista", false)))
 	_sync_visibility()
 	step(0.0, Time.get_ticks_msec() * 0.001)
@@ -514,6 +552,7 @@ func step(delta: float, t_now: float) -> void:
 	_on_sync_stage(delta, t_now)
 	_update_camera(delta)
 	sync_player_3d()
+	sync_companion_3d(t_now)
 	if prompt_overlay != null:
 		prompt_overlay.queue_redraw()
 
@@ -603,6 +642,100 @@ func sync_player_3d() -> void:
 		_rope_mesh.visible = false
 
 
+func sync_companion_3d(t_now: float) -> void:
+	if _comp_spr == null:
+		return
+	var comp = region.director.companion if (region != null and region.director != null) else null
+	if comp == null or not comp.is_companion_enabled() or GameState.active_perspective == "anna":
+		_comp_spr.visible = false
+		if _comp_eat_morsel_spr != null:
+			_comp_eat_morsel_spr.visible = false
+		if _comp_gold_sense_halo != null:
+			_comp_gold_sense_halo.visible = false
+		for orb: MeshInstance3D in _comp_ember_orbs:
+			orb.visible = false
+		return
+
+	var vent_t: float = 0.0
+	if region.get("vent_crawl_t") != null:
+		vent_t = maxf(vent_t, float(region.get("vent_crawl_t")))
+	if region.get("abbey_vent_crawl_t") != null:
+		vent_t = maxf(vent_t, float(region.get("abbey_vent_crawl_t")))
+
+	var show_dragon: bool = GameState.companion_posture != "sling" and vent_t <= 0.0
+	_comp_spr.visible = show_dragon
+	if show_dragon:
+		var step_idx := int(comp.walk_phase) % 2 if comp.is_moving else (1 if fmod(comp._idle_t * 0.48, 1.0) > 0.68 else 0)
+		var bob := (-2.2 * absf(sin(comp.walk_phase * 0.6))) if comp.is_moving else (-1.2 + sin(comp._idle_t * 1.45) * 1.9)
+		var view_face: Vector2 = comp.facing.rotated(_cam_yaw_cur)
+		var view_aim: Vector2 = comp._cmd_aim.rotated(_cam_yaw_cur)
+		var dir_key := "down"
+		var flip_x := false
+		if absf(view_face.x) > 0.30 and absf(view_face.y) > 0.30:
+			dir_key = "diag_down" if view_face.y >= 0.0 else "diag_up"
+			flip_x = view_face.x < 0.0
+		elif absf(view_face.x) > absf(view_face.y) * 1.05:
+			dir_key = "side"
+			flip_x = view_face.x < 0.0
+		elif view_face.y < 0.0:
+			dir_key = "up"
+		var tex_key := "dragon_gold_s1_%s_%d.png" % [dir_key, step_idx]
+		var lunge := Vector2.ZERO
+		if comp._eat_active and comp._eat_t >= 0.32:
+			flip_x = view_face.x < 0.0
+			var is_open: bool = (comp._eat_t < 1.38) and (fmod(comp._eat_t - 0.32, 0.36) < 0.17)
+			tex_key = "dragon_gold_s1_eat_%d.png" % (0 if is_open else 1)
+			if is_open:
+				lunge = comp.facing * 3.0
+		elif comp._cmd_phase == "spew" and (absf(view_aim.x) >= 0.25 or view_aim.y >= 0.0):
+			flip_x = view_aim.x < 0.0
+			tex_key = "dragon_gold_s1_eat_0.png"
+			lunge = comp._cmd_aim * 4.0
+
+		var cpos2d: Vector2 = comp.global_position + lunge
+		var cgy := _ground_y_at(cpos2d)
+		_comp_spr.position = _to_3d(cpos2d, cgy + maxf(0.0, -bob * 0.045))
+		_comp_spr.flip_h = flip_x
+		_comp_spr.pixel_size = 0.048 + float(GameState.active_companion_stage - 1) * 0.008
+		HD2DLib.apply_sprite3d_frame(_comp_spr, assets.get_tex(tex_key), tex_key)
+
+	if _comp_gold_sense_halo != null:
+		if comp._gold_sense_glow > 0.0:
+			_comp_gold_sense_halo.visible = true
+			var anchor := _comp_spr.position if show_dragon else (_boy_spr.position + Vector3(0, 0.65, 0))
+			_comp_gold_sense_halo.position = anchor + Vector3(0.0, 1.05, 0.0)
+			var sc := 0.85 + 0.30 * sin(t_now * 6.5)
+			_comp_gold_sense_halo.scale = Vector3(sc, sc, sc)
+		else:
+			_comp_gold_sense_halo.visible = false
+
+	if _comp_eat_morsel_spr != null:
+		if comp._eat_active and comp._eat_t < 1.24:
+			_comp_eat_morsel_spr.visible = true
+			var mp: Vector2 = comp._eat_morsel_pos
+			var arc_h := 0.0
+			if comp._eat_t < 0.34:
+				var pu := clampf(comp._eat_t / 0.34, 0.0, 1.0)
+				mp = comp._eat_morsel_start.lerp(comp._eat_morsel_pos, pu)
+				arc_h = sin(pu * PI) * 0.65
+			_comp_eat_morsel_spr.position = _to_3d(mp, _ground_y_at(mp) + arc_h)
+		else:
+			_comp_eat_morsel_spr.visible = false
+
+	var motes: Array = comp._ember_motes
+	for oi in range(_comp_ember_orbs.size()):
+		if oi < motes.size():
+			var m: Dictionary = motes[oi]
+			var w2: Vector2 = comp.global_position + Vector2(m["pos"])
+			var orb := _comp_ember_orbs[oi]
+			orb.visible = true
+			orb.position = _to_3d(w2, _ground_y_at(w2) + 0.45)
+			var os := clampf(float(m["life"]) / maxf(0.01, float(m["max_life"])), 0.25, 1.0)
+			orb.scale = Vector3(os, os, os)
+		else:
+			_comp_ember_orbs[oi].visible = false
+
+
 func _update_camera(delta: float) -> void:
 	if cam_3d == null or region == null or region.player == null:
 		return
@@ -679,6 +812,40 @@ func _update_camera(delta: float) -> void:
 		var eff_blur := base_blur * lerpf(0.60, 1.0, collision_ratio)
 		tilt_mat.set_shader_parameter("blur_strength", eff_blur)
 		tilt_mat.set_shader_parameter("focus_band", 0.30 if wide_vista else (0.24 if is_dlg else 0.27))
+
+	_update_cutaway_walls(delta)
+
+
+func _collect_cutaway_walls() -> void:
+	_cutaway_walls.clear()
+	if world_3d == null:
+		return
+	var queue: Array[Node] = [world_3d]
+	while not queue.is_empty():
+		var n: Node = queue.pop_back()
+		if n is Node3D and not n.is_queued_for_deletion() and n.has_meta("cutaway_dir"):
+			_cutaway_walls.append(n as Node3D)
+		for c in n.get_children():
+			queue.append(c)
+
+
+func _update_cutaway_walls(delta: float) -> void:
+	if _cutaway_walls.is_empty():
+		return
+	var cam_dir_2d := Vector2(sin(_cam_yaw_cur), cos(_cam_yaw_cur)).normalized()
+	var step_w := 1.0 if delta >= 0.95 else clampf(delta * 10.0, 0.0, 1.0)
+	for w in _cutaway_walls:
+		if not is_instance_valid(w) or w.is_queued_for_deletion():
+			continue
+		var wdir: Vector2 = Vector2(w.get_meta("cutaway_dir", Vector2.ZERO))
+		var blocked := wdir.dot(cam_dir_2d) > 0.32
+		var base_y: float = float(w.get_meta("cutaway_base_y", w.position.y))
+		var base_sy: float = float(w.get_meta("cutaway_base_sy", 1.0))
+		var factor := 0.16 if blocked else 1.0
+		var tgt_sy := base_sy * factor
+		var tgt_y := base_y * factor
+		w.scale.y = lerpf(w.scale.y, tgt_sy, step_w)
+		w.position.y = lerpf(w.position.y, tgt_y, step_w)
 
 
 func _project_world_pt(p2d: Vector2, extra_y: float = 1.65) -> Variant:

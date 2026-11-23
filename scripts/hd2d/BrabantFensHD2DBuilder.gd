@@ -499,18 +499,10 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 
 
 static func _build_horizon_and_weather(root: Node3D, _assets) -> void:
-	var hor_tex := HD2DLib.load_png(TEX_DIR + "tex_horizon_treeline.png")
-	if hor_tex != null:
-		for hx in [12.0, 30.0, 48.0, 66.0]:
-			var card := HD2DLib.make_sprite3d(hor_tex, "tex_horizon_treeline", 0.11, false, 0.0, false)
-			card.position = Vector3(hx, -0.35, -6.5)
-			card.modulate = Color(0.68, 0.76, 0.88)
-			root.add_child(card)
-		var east_card := HD2DLib.make_sprite3d(hor_tex, "tex_horizon_treeline", 0.11, false, 0.0, false)
-		east_card.position = Vector3(78.0, -0.35, 22.0)
-		east_card.rotation_degrees.y = -90.0
-		east_card.modulate = Color(0.68, 0.76, 0.88)
-		root.add_child(east_card)
+	var hor_anchor := Node3D.new()
+	hor_anchor.position = Vector3(33.0, -0.4, 21.0)
+	root.add_child(hor_anchor)
+	HD2DLib.build_horizon_treeline_3d(hor_anchor, 46.0, 32.0, Color(0.11, 0.17, 0.16))
 
 	var fireflies := HD2DLib.make_firefly_particles(Vector3(28.0, 1.4, 15.0), 64)
 	fireflies.position = Vector3(33.0, 1.6, 21.0)

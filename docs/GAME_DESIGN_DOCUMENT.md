@@ -1,9 +1,11 @@
 # Wings of the Brotherhood — Game Design Document
 
-> **Genre:** 2D Top-Down Zelda-Like Action-Adventure RPG  
+> **IMPORTANT — SANDBOX PIVOT BLUEPRINT:** See [`docs/SANDBOX_PIVOT_MASTER_PLAN.md`](SANDBOX_PIVOT_MASTER_PLAN.md) for the authoritative **GTA + TOTK + Automation Medieval Dragon Sandbox** design approved on 2026-11-22 (retrofitting Book I → Leuven with universal sandbox rules & rising burnout dialogue, the Boy's post-Leuven *"Fuck it, I'm living on a farm with my dragon"* flip, universal rope/fire/throw/size-shifting dragon physics, organic witness/grudge crime simulation with zero star meters or stealth resets, the Brabant mega-farm & pulley/dragon-boiler automation empire, and scrapping playable Anna to focus 100% on the Boy + Golden Dragon).
+>
+> **Genre:** 2D / HD-2D Top-Down Zelda-Like + GTA/TOTK Reactive Dragon Sandbox & Automation RPG  
 > **Engine:** Godot 4.3 (`GL Compatibility`, GDScript)  
 > **Setting:** Original Dark-Medieval Dragon Fantasy across Flanders, Brabant & the Meuse Borderlands  
-> **Perspective:** Classic Top-Down / Three-Quarter 2D (_A Link to the Past_ / _CrossCode_ / _Tunic_ feel) with multi-altitude sky parallax, Y-sorted depth, and `PointLight2D` dynamic lighting
+> **Perspective:** Classic Top-Down / Three-Quarter 2D & live-toggleable Octopath-style HD-2D (`[H]`) with multi-altitude sky parallax, Y-sorted depth, and dynamic lighting
 
 ---
 

@@ -25,6 +25,7 @@ const TEX_PLASTER := "res://assets/hd2d/textures/tex_plaster_timber.png"
 const TEX_CLAY_ROOF := "res://assets/hd2d/textures/tex_clay_roof.png"
 const TEX_SLATE_ROOF := "res://assets/hd2d/textures/tex_slate_roof.png"
 const TEX_BRICK := "res://assets/hd2d/textures/tex_flemish_brick.png"
+const TEX_TRACERY := "res://assets/hd2d/textures/tex_gothic_tracery.png"
 const TEX_HORIZON := "res://assets/hd2d/textures/tex_horizon_treeline.png"
 
 
@@ -132,33 +133,8 @@ static func _build_ground_and_canals(root: Node3D) -> void:
 		else:
 			_add_slab(root, pr, 0.012, 0.03, TEX_FLEMISH_COBBLE, 0.60, Color(1.06, 1.02, 0.96))
 
-	# Distant treeline horizon silhouettes ringing North, South, West & East plains
-	var hor_tex := HD2DLib.load_png(TEX_HORIZON)
-	for seg_x: float in [-42.0, -14.0, 14.0, 42.0]:
-		for z_edge: float in [-58.0, 58.0]:
-			var card := Sprite3D.new()
-			card.texture = hor_tex
-			card.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			card.pixel_size = 0.14
-			card.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-			card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			card.modulate = Color(0.72, 0.78, 0.86, 0.78)
-			card.position = Vector3(seg_x, 3.6, z_edge)
-			if z_edge > 0.0:
-				card.rotation_degrees.y = 180.0
-			root.add_child(card)
-	for seg_z: float in [-28.0, 0.0, 28.0]:
-		for x_edge: float in [-66.0, 66.0]:
-			var scard := Sprite3D.new()
-			scard.texture = hor_tex
-			scard.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			scard.pixel_size = 0.14
-			scard.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-			scard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			scard.modulate = Color(0.72, 0.78, 0.86, 0.78)
-			scard.position = Vector3(x_edge, 3.6, seg_z)
-			scard.rotation_degrees.y = 90.0 if x_edge < 0.0 else -90.0
-			root.add_child(scard)
+	# 3D treeline horizon perimeter ridges (no 2D sprite cards)
+	HD2DLib.build_horizon_treeline_3d(root, 64.0, 58.0, Color(0.11, 0.16, 0.18))
 
 
 static func _build_bridges_and_winches(root: Node3D, assets_ref) -> void:
@@ -378,10 +354,13 @@ static func _build_city_buildings(root: Node3D) -> void:
 		match tname:
 			"bldg_bruges_belfry.png":
 				var hall := _build_stepped_gable(root, r, 3.0, 1.4, TEX_BRICK, TEX_SLATE_ROOF, false, Color(1.0, 0.78, 0.38))
-				var tower := HD2DLib.make_textured_box(Vector3(2.55, 5.2, 2.55), TEX_BRICK, 0.65, 0.88)
+				var bw: float = maxf(48.0, r.size.x - 24.0) / PX_PER_M
+				var bd: float = maxf(44.0, r.size.y * 0.62) / PX_PER_M
+				HD2DLib.add_landmark_turrets_and_buttresses(hall, Vector3(bw, 3.0, bd), TEX_TRACERY, TEX_SLATE_ROOF, 4, false)
+				var tower := HD2DLib.make_textured_box(Vector3(2.55, 5.2, 2.55), TEX_TRACERY, 0.65, 0.88)
 				tower.position = Vector3(0.0, 5.2, -0.25)
 				hall.add_child(tower)
-				var lantern := HD2DLib.make_textured_box(Vector3(1.85, 1.9, 1.85), TEX_STONE, 0.72, 0.88)
+				var lantern := HD2DLib.make_textured_box(Vector3(1.85, 1.9, 1.85), TEX_TRACERY, 0.72, 0.88)
 				lantern.position = Vector3(0.0, 8.75, -0.25)
 				hall.add_child(lantern)
 				var crown := HD2DLib.make_textured_cylinder(0.18, 1.25, 1.55, TEX_SLATE_ROOF, 0.75, 0.84)
@@ -390,27 +369,23 @@ static func _build_city_buildings(root: Node3D) -> void:
 				_add_glowing_window(hall, Vector3(0.0, 6.4, 1.04), Vector2(0.85, 0.85), Color(1.0, 0.84, 0.42), 2.2)
 
 			"bldg_bruges_cathedral.png":
-				var cath := _build_stepped_gable(root, r, 3.3, 1.85, TEX_STONE, TEX_SLATE_ROOF, false, Color(1.0, 0.76, 0.38))
-				var spire_base := HD2DLib.make_textured_box(Vector3(2.2, 4.0, 2.2), TEX_STONE, 0.68, 0.88)
+				var cath := _build_stepped_gable(root, r, 3.3, 1.85, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(1.0, 0.76, 0.38))
+				var cw: float = maxf(48.0, r.size.x - 24.0) / PX_PER_M
+				var cd: float = maxf(44.0, r.size.y * 0.62) / PX_PER_M
+				HD2DLib.add_landmark_turrets_and_buttresses(cath, Vector3(cw, 3.3, cd), TEX_TRACERY, TEX_SLATE_ROOF, 4, false)
+				var spire_base := HD2DLib.make_textured_box(Vector3(2.2, 4.0, 2.2), TEX_TRACERY, 0.68, 0.88)
 				spire_base.position = Vector3(0.0, 5.2, -0.45)
 				cath.add_child(spire_base)
 				var spire := HD2DLib.make_textured_cylinder(0.10, 1.15, 3.2, TEX_SLATE_ROOF, 0.72, 0.84)
 				spire.position = Vector3(0.0, 8.8, -0.45)
 				cath.add_child(spire)
-				var cath_d: float = maxf(44.0, r.size.y * 0.62) / PX_PER_M
-				_add_glowing_window(cath, Vector3(0.0, 2.15, cath_d * 0.5), Vector2(1.25, 1.65), Color(0.98, 0.56, 0.28), 2.3)
+				_add_glowing_window(cath, Vector3(0.0, 2.15, cd * 0.5), Vector2(1.25, 1.65), Color(0.98, 0.56, 0.28), 2.0)
 
 			"bldg_bruges_keep.png":
-				var keep := _build_stepped_gable(root, r, 3.3, 1.45, TEX_STONE, TEX_SLATE_ROOF, false, Color(1.0, 0.72, 0.32))
+				var keep := _build_stepped_gable(root, r, 3.3, 1.45, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(1.0, 0.72, 0.32))
 				var kw: float = maxf(48.0, r.size.x - 24.0) / PX_PER_M
 				var kd: float = maxf(44.0, r.size.y * 0.62) / PX_PER_M
-				for kx: float in [-kw * 0.46, kw * 0.46]:
-					var turret := HD2DLib.make_textured_cylinder(0.45, 0.50, 4.2, TEX_STONE, 0.72, 0.88)
-					turret.position = Vector3(kx, 2.1, kd * 0.42)
-					keep.add_child(turret)
-					var tcap := HD2DLib.make_textured_cylinder(0.08, 0.55, 0.95, TEX_SLATE_ROOF, 0.75, 0.84)
-					tcap.position = Vector3(kx, 4.65, kd * 0.42)
-					keep.add_child(tcap)
+				HD2DLib.add_landmark_turrets_and_buttresses(keep, Vector3(kw, 3.3, kd), TEX_STONE, TEX_SLATE_ROOF, 4, true)
 
 			"bldg_beguinage_court.png":
 				var beg := _build_stepped_gable(root, r, 2.55, 1.75, TEX_BRICK, TEX_SLATE_ROOF, true, Color(1.0, 0.78, 0.40))

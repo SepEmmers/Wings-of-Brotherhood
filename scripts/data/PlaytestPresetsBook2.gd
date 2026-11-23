@@ -147,6 +147,18 @@ const PRESETS: Array = [
 		"summary": "Playtest the custom multi-room dungeon, logic wires, and dragon puzzles built in the In-Browser Creator Studio.",
 		"kit": "Stage 1 Hatchling • Custom Puzzles & Reliquary",
 	},
+	{
+		"id": "book2_sandbox_playground",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "SANDBOX",
+		"title": "Phase 1: TOTK Physics & GTA Crime Sandbox (Louvain)",
+		"label": "Sandbox: Louvain Physics, Ropes, Fire & Witness AI",
+		"region": "louvain",
+		"location": "Louvain Grote Markt (Sandbox Playground)",
+		"summary": "Test Universal 2-Point Rope Tethering [F], Grab/Throw Props [E], Spreading Fire & Keg Explosions [R], and Organic Witness/Grudge/Faction Brawl AI.",
+		"kit": "Stage 1 Hatchling • All 4 Knots • 25 Groschen • Interactive Market",
+	},
 ]
 
 
@@ -317,4 +329,18 @@ static func apply_preset(scene_id: String, unlock_post_sanctuary: Callable) -> D
 			GameState.dragon_bond = 50
 			GameState.current_step = GameState.QuestStep.BOOK2_OLD_HEVERLEE
 			return {"region": "custom_dungeon", "params": {}}
+		"book2_sandbox_playground":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.brabant_hatched = true
+			GameState.brabant_feed_intro_done = true
+			GameState.hatchling_fed_count = 1
+			GameState.active_companion_stage = 1
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.dragon_bond = 35
+			GameState.player_coins = 25
+			GameState.resonance_chimes = 3
+			GameState.smoke_pellets = 3
+			GameState.current_step = GameState.QuestStep.BOOK2_LOUVAIN_HATCH
+			return {"region": "louvain", "params": {"spawn": Vector2(1000, 960), "facing": Vector2.UP}}
 	return {}

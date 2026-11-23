@@ -6,6 +6,7 @@ extends "res://scripts/regions/RegionBase.gd"
 ## dodge ringing bell sonar bursts with [Shift] Barrel Roll, free captive wild dragons, and send Kestrel west!
 
 const DrawHelper := preload("res://scripts/regions/VirelaiConvoyRaidDraw.gd")
+const HD2DStageScript := preload("res://scripts/hd2d/VirelaiConvoyRaidHD2DStage.gd")
 
 var dragon_pos: Vector2 = Vector2(1200, 1340)
 var dragon_vel: Vector2 = Vector2.ZERO
@@ -22,18 +23,22 @@ var freed_dragons: Array[Dictionary] = []
 var player_bolts: Array[Dictionary] = []
 var enemy_bolts: Array[Dictionary] = []
 var hit_puffs: Array[Dictionary] = []
+var hd2d_stage = null
 
 
 func _ready() -> void:
 	interactables = []
 	DrawHelper.setup_layers(self)
+	hd2d_stage = HD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func uses_standard_player_movement() -> bool:
 	return false
 
 
-func enter_region(_opts: Dictionary = {}) -> void:
+func enter_region(opts: Dictionary = {}) -> void:
 	GameState.active_perspective = "anna"
 	GameState.book2_started = true
 	if int(GameState.current_step) < int(GameState.QuestStep.BOOK2_ANNA_SORTIE_1):
@@ -83,12 +88,21 @@ func enter_region(_opts: Dictionary = {}) -> void:
 	ui.update_world_map_state("brabant_fens", dragon_pos)
 	ui.refresh_hud()
 	SoundManager.set_ambience("amb_combat")
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 	ui.show_dialogue([
 		{"speaker": "Captain Anna", "portrait": "portrait_anna.png", "text": "Three iron blood-harvest barges below the mist, Virelai! Snap their boom-chains, dodge those Ward-Bell rings, and tear the cages open!"}
 	])
 
 
+func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
+
+
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if raid_ended or (ui != null and ui.is_blocking_gameplay()):
 		return false
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -153,6 +167,8 @@ func step_region(delta: float) -> void:
 	if director != null and director.camera != null:
 		director.camera.position = dragon_pos
 	queue_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _step_player_bolts(delta: float) -> void:

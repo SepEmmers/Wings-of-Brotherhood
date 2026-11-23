@@ -131,10 +131,13 @@ static func _build_plinth_and_floor(root: Node3D, handles: Dictionary) -> void:
 	handles["dawn_draft_floor"] = draft_plane
 
 
-static func _build_wall_with_cap(parent: Node3D, rect: Rect2, height: float, cap_h: float = 0.09) -> void:
-	_add_box_at_rect(parent, rect, 0.0, height, TEX_PLASTER, 0.65)
+static func _build_wall_with_cap(parent: Node3D, rect: Rect2, height: float, cap_h: float = 0.09, cutaway_dir: Vector2 = Vector2.ZERO) -> void:
+	var wm := _add_box_at_rect(parent, rect, 0.0, height, TEX_PLASTER, 0.65)
 	var cap_rect := Rect2(rect.position - Vector2(2, 2), rect.size + Vector2(4, 4))
-	_add_box_at_rect(parent, cap_rect, height, cap_h, TEX_TIMBER, 0.78, Color(0.76, 0.68, 0.58))
+	var cap := _add_box_at_rect(parent, cap_rect, height, cap_h, TEX_TIMBER, 0.78, Color(0.76, 0.68, 0.58))
+	if cutaway_dir.length_squared() > 0.01:
+		HD2DLib.tag_cutaway_wall(wm, cutaway_dir)
+		HD2DLib.tag_cutaway_wall(cap, cutaway_dir)
 
 
 static func _add_north_moonlight_window(parent: Node3D, x2d: float, y_wall_inner: float, win_sz: Vector2, handles_list: Array) -> void:
@@ -171,15 +174,17 @@ static func _add_north_moonlight_window(parent: Node3D, x2d: float, y_wall_inner
 
 
 static func _build_cutaway_walls(root: Node3D, handles: Dictionary) -> void:
-	# Full-height (2.6m) North, West, East outer plaster-and-timber walls
-	_build_wall_with_cap(root, Rect2(328, 120, 624, 34), 2.6, 0.12)
-	_build_wall_with_cap(root, Rect2(314, 140, 34, 420), 2.6, 0.12)
-	_build_wall_with_cap(root, Rect2(932, 140, 34, 420), 2.6, 0.12)
+	# Full-height (2.6m) North, West, East outer plaster-and-timber walls (tagged for 360 orbit lowering)
+	_build_wall_with_cap(root, Rect2(328, 120, 624, 34), 2.6, 0.12, Vector2(0, -1))
+	_build_wall_with_cap(root, Rect2(314, 140, 34, 420), 2.6, 0.12, Vector2(-1, 0))
+	_build_wall_with_cap(root, Rect2(932, 140, 34, 420), 2.6, 0.12, Vector2(1, 0))
 
-	# Two glowing moonlight leaded windows in the north wall
+	# Two glowing moonlight leaded windows in the north wall + cool moonlight shafts
 	var win_mats: Array = []
 	_add_north_moonlight_window(root, 434.0, 154.0, Vector2(0.76, 0.88), win_mats)
 	_add_north_moonlight_window(root, 836.0, 154.0, Vector2(0.76, 0.88), win_mats)
+	root.add_child(HD2DLib.make_god_ray_beam(to_3d(Vector2(434.0, 210.0), 1.35), 2.9, 0.62, Color(0.64, 0.78, 1.0, 0.07)))
+	root.add_child(HD2DLib.make_god_ray_beam(to_3d(Vector2(836.0, 210.0), 1.35), 2.9, 0.62, Color(0.64, 0.78, 1.0, 0.07)))
 	handles["north_window_mats"] = win_mats
 
 	# Low cutaway (0.42m tall) South front wall leaving doorway (x=616..664) open

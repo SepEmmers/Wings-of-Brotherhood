@@ -4,15 +4,28 @@ extends RefCounted
 ## Provides headless-safe texture/normal loading, material caching, normal-mapped Sprite3Ds,
 ## triplanar PBR world geometry, shader water planes, and atmospheric GPU particles.
 
+const PropFactory := preload("res://scripts/hd2d/HD2DPropFactory.gd")
+
 static var _tex_cache: Dictionary = {}
 static var _sprite_mat_cache: Dictionary = {}
 static var _surface_mat_cache: Dictionary = {}
 static var _assets_rev_cache: Dictionary = {}
 static var _soft_radial_tex: Texture2D = null
+static var _god_ray_tex: Texture2D = null
 static var _tex_bot_pad_cache: Dictionary = {}
 static var _contact_shadow_tex: Texture2D = null
+static var _empty_1x1_tex: Texture2D = null
 
 const LIGHT_POOL_SLOTS := 6
+
+
+static func _get_empty_1x1_tex() -> Texture2D:
+	if _empty_1x1_tex != null:
+		return _empty_1x1_tex
+	var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	img.set_pixel(0, 0, Color(0, 0, 0, 0))
+	_empty_1x1_tex = ImageTexture.create_from_image(img)
+	return _empty_1x1_tex
 
 
 static func create_light_pool(parent: Node3D, slot_count: int = LIGHT_POOL_SLOTS) -> Array[OmniLight3D]:
@@ -219,7 +232,29 @@ static func make_contact_shadow(radius_x: float = 0.34, radius_z: float = 0.22, 
 
 
 static func apply_sprite3d_frame(spr: Sprite3D, tex: Texture2D, tex_name: String, emissive_boost: float = 0.0, fixed_y_billboard: bool = true) -> void:
-	if spr == null or tex == null:
+	if spr == null:
+		return
+	var is_living: bool = tex_name.is_empty() or PropFactory.is_living_tex(tex_name)
+	if not is_living:
+		var sig := "%s|%.2f|%.3f" % [tex_name, emissive_boost, spr.pixel_size]
+		if str(spr.get_meta("prop3d_sig", "")) != sig:
+			var old_mesh := spr.get_node_or_null("PropMesh3D")
+			if old_mesh != null:
+				old_mesh.queue_free()
+			var mesh_root := PropFactory.build_prop_3d(tex_name, spr.pixel_size, emissive_boost)
+			spr.add_child(mesh_root)
+			spr.set_meta("prop3d_sig", sig)
+		spr.texture = _get_empty_1x1_tex()
+		spr.material_override = null
+		spr.offset = Vector2.ZERO
+		spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return
+
+	var old_mesh2 := spr.get_node_or_null("PropMesh3D")
+	if old_mesh2 != null:
+		old_mesh2.queue_free()
+		spr.set_meta("prop3d_sig", "")
+	if tex == null:
 		return
 	if spr.texture != tex or spr.material_override == null:
 		spr.texture = tex
@@ -244,9 +279,11 @@ static func make_sprite3d(
 	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if tex != null:
+	if not tex_name.is_empty() and not PropFactory.is_living_tex(tex_name):
 		apply_sprite3d_frame(spr, tex, tex_name, emissive_boost, fixed_y_billboard)
-	if add_contact_shadow:
+	elif tex != null:
+		apply_sprite3d_frame(spr, tex, tex_name, emissive_boost, fixed_y_billboard)
+	if add_contact_shadow and (tex_name.is_empty() or PropFactory.is_living_tex(tex_name)):
 		spr.add_child(make_contact_shadow(shadow_rx, shadow_rz))
 	return spr
 
@@ -508,3 +545,154 @@ static func make_mist_particles(box_extents: Vector3, amount: int = 38) -> GPUPa
 	pm.gravity = Vector3.ZERO
 	gp.process_material = pm
 	return gp
+
+
+static func make_sea_spray_particles(box_extents: Vector3, amount: int = 24) -> GPUParticles3D:
+	var gp := _make_particle_base(amount, 2.6, box_extents, Color(0.84, 0.92, 0.98, 0.28), Vector2(0.45, 0.28), true)
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = box_extents
+	pm.direction = Vector3(0.45, 0.55, 0.10)
+	pm.spread = 32.0
+	pm.initial_velocity_min = 0.45
+	pm.initial_velocity_max = 1.15
+	pm.gravity = Vector3(0.0, -0.45, 0.0)
+	gp.process_material = pm
+	return gp
+
+
+static func _get_god_ray_tex() -> Texture2D:
+	if _god_ray_tex != null:
+		return _god_ray_tex
+	var w := 32
+	var h := 64
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in range(h):
+		var v := float(y) / float(h - 1)
+		var vert_fade := pow(sin(v * PI), 1.35) * (1.0 - v * 0.35)
+		for x in range(w):
+			var u := (float(x) / float(w - 1)) * 2.0 - 1.0
+			var horiz_fade := pow(maxf(0.0, 1.0 - absf(u)), 1.8)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(vert_fade * horiz_fade, 0.0, 1.0)))
+	_god_ray_tex = ImageTexture.create_from_image(img)
+	return _god_ray_tex
+
+
+static func make_god_ray_beam(pos: Vector3, length: float = 3.4, width: float = 0.95, col: Color = Color(1.0, 0.92, 0.68, 0.22), rot_deg: Vector3 = Vector3(-34.0, -22.0, 0.0)) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(width * 1.35, length)
+	mi.mesh = qm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	mat.albedo_texture = _get_god_ray_tex()
+	mat.albedo_color = Color(col.r, col.g, col.b, clampf(col.a * 2.1, 0.14, 0.36))
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	return mi
+
+
+static func add_landmark_turrets_and_buttresses(
+	parent: Node3D,
+	size_3d: Vector3,
+	wall_tex: String,
+	roof_tex: String,
+	turret_count: int = 4,
+	add_fleche_spire: bool = false
+) -> void:
+	if parent == null:
+		return
+	var w: float = size_3d.x
+	var h: float = size_3d.y
+	var d: float = size_3d.z
+	var corners: Array[Vector2] = [
+		Vector2(-w * 0.48, d * 0.48),
+		Vector2(w * 0.48, d * 0.48),
+		Vector2(-w * 0.48, -d * 0.48),
+		Vector2(w * 0.48, -d * 0.48),
+	]
+	for ti in range(mini(turret_count, corners.size())):
+		var c: Vector2 = corners[ti]
+		var shaft := make_textured_cylinder(0.28, 0.32, h + 1.05, wall_tex, 0.75, 0.88)
+		shaft.position = Vector3(c.x, (h + 1.05) * 0.5, c.y)
+		parent.add_child(shaft)
+		var cone := make_textured_cylinder(0.03, 0.40, 0.92, roof_tex, 0.80, 0.84)
+		cone.position = Vector3(c.x, h + 1.05 + 0.46, c.y)
+		parent.add_child(cone)
+
+	# Side & front stone buttresses + roof dormer accents
+	var but_count := clampi(int(round(w / 1.9)), 2, 4)
+	for bi in range(but_count):
+		var bx := -w * 0.34 + (w * 0.68) * (float(bi) / maxf(1.0, float(but_count - 1)))
+		for bz_s: float in [-1.0, 1.0]:
+			var pier := make_textured_box(Vector3(0.24, h * 0.78, 0.28), wall_tex, 0.82, 0.90)
+			pier.position = Vector3(bx, h * 0.39, bz_s * (d * 0.5 + 0.12))
+			parent.add_child(pier)
+		if bi % 2 == 0:
+			var dorm := make_textured_box(Vector3(0.54, 0.52, 0.52), wall_tex, 0.80, 0.88)
+			dorm.position = Vector3(bx, h + 0.48, d * 0.28)
+			parent.add_child(dorm)
+			var dcap := make_textured_box(Vector3(0.62, 0.24, 0.60), roof_tex, 0.82, 0.84)
+			dcap.position = Vector3(bx, h + 0.84, d * 0.28)
+			parent.add_child(dcap)
+
+	if add_fleche_spire:
+		var base_f := make_textured_box(Vector3(0.62, 1.25, 0.62), wall_tex, 0.78, 0.88)
+		base_f.position = Vector3(0.0, h + 1.75, 0.0)
+		parent.add_child(base_f)
+		var fleche := make_textured_cylinder(0.04, 0.42, 1.85, roof_tex, 0.80, 0.82)
+		fleche.position = Vector3(0.0, h + 3.25, 0.0)
+		parent.add_child(fleche)
+
+
+static func build_horizon_treeline_3d(root: Node3D, rx: float, rz: float, col: Color = Color(0.11, 0.17, 0.16)) -> void:
+	if root == null:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = 0.94
+	var hill_m := CylinderMesh.new()
+	hill_m.top_radius = 0.25
+	hill_m.bottom_radius = 2.6
+	hill_m.height = 4.6
+	hill_m.radial_segments = 7
+	var step := 6.5
+	var x := -rx
+	while x <= rx:
+		for z_s: float in [-rz, rz]:
+			var m := MeshInstance3D.new()
+			m.mesh = hill_m
+			m.material_override = mat
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var h_sc := 0.85 + 0.45 * absf(sin(x * 0.37))
+			m.scale = Vector3(1.15, h_sc, 1.15)
+			m.position = Vector3(x, 2.0 * h_sc, z_s)
+			root.add_child(m)
+		x += step
+	var z := -rz + step
+	while z <= rz - step:
+		for x_s: float in [-rx, rx]:
+			var m2 := MeshInstance3D.new()
+			m2.mesh = hill_m
+			m2.material_override = mat
+			m2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var h_sc2 := 0.85 + 0.45 * absf(cos(z * 0.41))
+			m2.scale = Vector3(1.15, h_sc2, 1.15)
+			m2.position = Vector3(x_s, 2.0 * h_sc2, z)
+			root.add_child(m2)
+		z += step
+
+
+static func tag_cutaway_wall(node: Node3D, side_dir: Vector2) -> Node3D:
+	if node != null:
+		node.set_meta("cutaway_dir", side_dir.normalized())
+		node.set_meta("cutaway_base_y", node.position.y)
+		node.set_meta("cutaway_base_sy", node.scale.y)
+	return node

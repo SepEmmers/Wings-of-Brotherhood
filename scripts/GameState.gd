@@ -138,6 +138,10 @@ var resonance_chimes: int = 0
 var smoke_pellets: int = 0
 var raw_rations: int = 0
 var campfire_rests: int = 0
+var npc_grudges: Dictionary = {}
+var district_notoriety: Dictionary = {}
+var confiscated_loot: Array[String] = []
+var player_coins: int = 12
 var last_campfire_region: String = "brabant_fens"
 var last_campfire_pos: Vector2 = Vector2.ZERO
 var discovered_realm_nodes: Array[String] = ["bruges_port"]
@@ -288,6 +292,10 @@ func reset_prologue(chosen_name: String) -> void:
 	act4_lied_to_council = false
 	act4_egg_stolen_back = false
 	act4_kestrel_escaped = false
+	npc_grudges.clear()
+	district_notoriety.clear()
+	confiscated_loot.clear()
+	player_coins = 12
 	reset_book2_state(false)
 	rope_unlocked = true
 	unlocked_knots = ["clove_hitch"]
@@ -309,6 +317,10 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 	smoke_pellets = 1 if from_book1_finale else 0
 	raw_rations = 1 if from_book1_finale else 0
 	campfire_rests = 0
+	npc_grudges.clear()
+	district_notoriety.clear()
+	confiscated_loot.clear()
+	player_coins = 12
 	last_campfire_region = "brabant_fens"
 	last_campfire_pos = Vector2.ZERO
 	if from_book1_finale:
@@ -397,6 +409,30 @@ func cycle_companion_posture() -> String:
 func add_city_heat(delta_heat: float) -> void:
 	city_heat = clampf(city_heat + delta_heat, 0.0, 100.0)
 	emit_signal("state_updated")
+
+
+func add_npc_grudge(npc_id: String, amount: float) -> void:
+	if npc_id.is_empty():
+		return
+	var cur := float(npc_grudges.get(npc_id, 0.0))
+	npc_grudges[npc_id] = clampf(cur + amount, 0.0, 100.0)
+	emit_signal("state_updated")
+
+
+func get_npc_grudge(npc_id: String) -> float:
+	return float(npc_grudges.get(npc_id, 0.0))
+
+
+func add_district_notoriety(region_id: String, amount: float) -> void:
+	if region_id.is_empty():
+		return
+	var cur := float(district_notoriety.get(region_id, 0.0))
+	district_notoriety[region_id] = clampf(cur + amount, 0.0, 100.0)
+	emit_signal("state_updated")
+
+
+func get_district_notoriety(region_id: String) -> float:
+	return float(district_notoriety.get(region_id, 0.0))
 
 
 func get_hatchling_portrait() -> String:

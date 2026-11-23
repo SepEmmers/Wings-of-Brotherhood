@@ -9,8 +9,10 @@ extends "res://scripts/regions/RegionBase.gd"
 const MapData := preload("res://scripts/regions/LouvainCatacombsMapData.gd")
 const DrawHelper := preload("res://scripts/regions/LouvainCatacombsDraw.gd")
 const CityMapData := preload("res://scripts/regions/LouvainCityMapData.gd")
+const LouvainCatacombsHD2DStageScript := preload("res://scripts/hd2d/LouvainCatacombsHD2DStage.gd")
 
 var static_colliders: Array[Rect2] = []
+var hd2d_stage = null
 var current_floor: int = 0
 var floor_switch_cd: float = 0.0
 
@@ -56,6 +58,9 @@ func _ready() -> void:
 
 	DrawHelper.setup_layers(self)
 	_build_interactables()
+	hd2d_stage = LouvainCatacombsHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func _build_interactables() -> void:
@@ -131,14 +136,20 @@ func enter_region(opts: Dictionary = {}) -> void:
 	ui.update_world_map_state("louvain_catacombs", player.position)
 	ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 
 
 func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 	if director != null and director.companion != null:
 		director.companion.clear_hint_context()
 
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if current_floor != 1 or player == null or not player.visible or (ui != null and ui.is_blocking_gameplay()):
 		return false
 	if event.is_action_pressed("rope_action"):
@@ -235,6 +246,8 @@ func step_region(delta: float) -> void:
 		update_nearest_interactable(player.position)
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _step_open_trap_beds() -> void:

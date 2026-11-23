@@ -8,6 +8,7 @@ Welcome to the **Wings of the Brotherhood** workspace. This repository contains 
 
 Always consult these files before writing narrative, quests, characters, or lore:
 
+- **GTA + TOTK + Automation Sandbox Pivot Master Plan (PRIMARY BLUEPRINT):** `docs/SANDBOX_PIVOT_MASTER_PLAN.md` (authoritative 4-pillar sandbox design: pre-flip burnout dialogue + universal sandbox rules, the post-Leuven *"Fuck it, I'm going to live on a farm with my dragon"* flip, TOTK universal rope/fire/throw/size-shifting dragon physics, GTA organic witness/grudge/notoriety AI with zero star meters or stealth resets, Brabant megabase farm + pulley/boiler automation empire, and accidental hustle-driven story collisions; supersedes playable Anna segments)
 - **Core Story Outline:** `docs/game story.txt` (authoritative plot, Book I Prologue & Book II+ Main Story)
 - **Game Design Document:** `docs/GAME_DESIGN_DOCUMENT.md`
 - **Lore Compendium:** `docs/LORE_COMPENDIUM.md` (original Golden Dragon prophecy, Devildragon ritual, dragon stages & factions)

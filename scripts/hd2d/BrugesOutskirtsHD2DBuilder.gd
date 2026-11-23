@@ -99,17 +99,8 @@ static func _build_terrain_and_canal(root: Node3D) -> void:
 		_add_ground_slab(root, Rect2(curb_x, -1100, 14, 1596), 0.016, 1.70, TEX_STONE, 0.72, Color(0.82, 0.84, 0.88))
 		_add_ground_slab(root, Rect2(curb_x, 592, 14, 1708), 0.016, 1.70, TEX_STONE, 0.72, Color(0.82, 0.84, 0.88))
 
-	# Distant northern treeline horizon silhouette cards
-	for seg: float in [-28.0, -14.0, 0.0, 14.0, 28.0]:
-		var card := Sprite3D.new()
-		card.texture = HD2DLib.load_png(TEX_HORIZON)
-		card.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		card.pixel_size = 0.12
-		card.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-		card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		card.modulate = Color(0.58, 0.64, 0.76, 0.82)
-		card.position = Vector3(seg, 3.0, -34.0)
-		root.add_child(card)
+	# 3D treeline perimeter ridges (no 2D horizon sprite cards)
+	HD2DLib.build_horizon_treeline_3d(root, 38.0, 34.0, Color(0.11, 0.16, 0.18))
 
 
 static func _build_bridge_and_roads(root: Node3D) -> void:

@@ -7,6 +7,7 @@ extends "res://scripts/regions/RegionBase.gd"
 
 const MapData := preload("res://scripts/regions/OldHeverleeShrineMapData.gd")
 const DrawHelper := preload("res://scripts/regions/OldHeverleeShrineDraw.gd")
+const OldHeverleeShrineHD2DStageScript := preload("res://scripts/hd2d/OldHeverleeShrineHD2DStage.gd")
 
 var static_colliders: Array[Rect2] = []
 var boulder_body: StaticBody2D
@@ -18,6 +19,7 @@ var sconce_w_lit: bool = false
 var sconce_e_lit: bool = false
 var fx_sparks: Array[Dictionary] = []
 var _last_command_kind: String = ""
+var hd2d_stage = null
 
 
 func _ready() -> void:
@@ -37,6 +39,9 @@ func _ready() -> void:
 	clear_walk_portals()
 	register_walk_portal("shrine_exit_south", MapData.EXIT_SOUTH_RECT, Vector2.DOWN, _on_exit_south, "v Return to Old Heverlee", "OLD HEVERLEE WOODS", "Zoet Water Creek")
 	register_walk_portal("shrine_escape_east", MapData.BACK_STAIRS_RECT, Vector2.RIGHT, _on_exit_back_tunnel, "-> Ascend Cliffside Overlook", "OLD HEVERLEE LOOKOUT", "Cliffside Campfire & Kestrel")
+	hd2d_stage = OldHeverleeShrineHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func _rebuild_colliders() -> void:
@@ -100,14 +105,20 @@ func enter_region(opts: Dictionary = {}) -> void:
 	ui.update_world_map_state("old_heverlee", player.position)
 	ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 
 
 func exit_region() -> void:
 	if director != null and director.companion != null:
 		director.companion.clear_hint_context()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if player == null or not player.visible or (ui != null and ui.is_blocking_gameplay()):
 		return false
 	if event.is_action_pressed("rope_action") and not GameState.shrine_gate1_open and player.position.distance_to(boulder_pos) <= 46.0:
@@ -131,6 +142,8 @@ func step_region(delta: float) -> void:
 		update_nearest_interactable(player.position)
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _step_boulder_push(delta: float) -> void:

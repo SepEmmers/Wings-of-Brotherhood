@@ -21,31 +21,14 @@ NORM_OUT_DIR = ROOT_DIR / "assets" / "hd2d" / "normals"
 BAYER_2X2 = np.array([[0.0, 0.5], [0.75, 0.25]], dtype=np.float32)
 
 SPRITE_PREFIXES = (
-    "boy17_",
-    "boy14_",
-    "boy_",
-    "boy_carry_hands_",
-    "boy_cradle_hands_",
-    "boy_roll_",
-    "boy_knife_",
-    "dragon_gold_s1_",
-    "dragon_greyling_",
-    "dragon_anna",
-    "npc_anna",
-    "npc_baker",
-    "npc_brotherhood_guard",
-    "npc_church_hunter",
-    "npc_city_",
-    "npc_clara",
-    "npc_dockhand",
-    "npc_inquisitor",
-    "npc_piet",
-    "npc_quartermaster",
-    "npc_shipmaster",
-    "npc_uncle",
-    "npc_watchman",
-    "prop_hatchling_sling_",
-    "prop_dragon_egg",
+    "boy",
+    "npc_",
+    "dragon_",
+    "prop_",
+    "bldg_",
+    "building_",
+    "city_",
+    "furn_",
 )
 
 SPRITE_EXACT = {
@@ -546,6 +529,97 @@ def _bake_sprite_normal(src_path: Path, out_path: Path) -> None:
     Image.fromarray(n_rgba, "RGBA").save(out_path)
 
 
+def _sculpt_louvain_speklagen(out_path: Path) -> None:
+    """Alternating red Flemish brick courses & pale Gobertange sandstone bands."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n = _hash_noise(s, s, 3401)
+    band_y = yy % 16
+    is_stone_band = band_y >= 11
+    row = yy // 4
+    ry = yy % 4
+    bx = (xx + (row % 2) * 8) % 16
+    sx = (xx + ((yy // 16) % 2) * 10) % 20
+    mortar_brick = (~is_stone_band) & ((ry == 0) | (bx == 0))
+    mortar_stone = is_stone_band & ((band_y == 11) | (band_y == 15) | (sx == 0))
+    mortar = mortar_brick | mortar_stone
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    b_tid = (row * 5 + ((xx + (row % 2) * 8) // 16) * 11) % 4
+    brick_col = np.array([152.0, 74.0, 56.0], dtype=np.float32)
+    stone_col = np.array([216.0, 204.0, 178.0], dtype=np.float32)
+    m_col = np.array([98.0, 92.0, 86.0], dtype=np.float32)
+    for c in range(3):
+        b = brick_col[c] + (b_tid - 1.5) * 9.0 + (n - 0.5) * 14.0
+        st = stone_col[c] + (n - 0.5) * 12.0
+        wall = np.where(is_stone_band, st, b)
+        rgb[:, :, c] = np.where(mortar, m_col[c] + n * 8.0, wall)
+    height = np.where(mortar, 0.35, np.where(is_stone_band, 2.35 + n * 0.35, 1.95 + n * 0.30))
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.35)
+
+
+def _sculpt_gothic_tracery(out_path: Path) -> None:
+    """Gobertange limestone ashlar with recessed vertical lancet tracery bays."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n = _hash_noise(s, s, 3501)
+    bx = xx % 16
+    ry = yy % 16
+    in_lancet = (bx >= 3) & (bx <= 12) & (yy % 32 >= 4) & (yy % 32 <= 28)
+    arch_groove = ((yy % 32 == 4) | (yy % 32 == 5)) & (bx >= 5) & (bx <= 10)
+    seam = (bx == 0) | (ry == 0)
+    base = np.array([204.0, 194.0, 174.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        col = base[c] + (n - 0.5) * 12.0
+        col = np.where(in_lancet, col - 24.0, col)
+        col = np.where(arch_groove | seam, col - 38.0, col)
+        rgb[:, :, c] = col
+    height = np.where(seam | arch_groove, 0.40, np.where(in_lancet, 1.15 + n * 0.25, 2.35 + n * 0.30))
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.40)
+
+
+def _sculpt_shrine_basalt(out_path: Path) -> None:
+    """Dark subterranean basalt masonry with mossy mortar crevices and faint bronze veins."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n = _hash_noise(s, s, 3601)
+    row = yy // 12
+    ry = yy % 12
+    bx = (xx + (row % 2) * 10) % 20
+    seam = (ry == 0) | (bx == 0)
+    moss = (ry <= 1) & (n > 0.72)
+    gold_fleck = (~seam) & (n > 0.94)
+    base = np.array([56.0, 58.0, 68.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        rgb[:, :, c] = np.where(seam, 24.0 + n * 8.0, base[c] + (n - 0.5) * 18.0)
+    rgb[moss] = np.array([54.0, 86.0, 58.0], dtype=np.float32)
+    rgb[gold_fleck] = np.array([196.0, 156.0, 74.0], dtype=np.float32)
+    height = np.where(seam, 0.25, 2.10 + n * 0.45)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.45)
+
+
+def _sculpt_pine_needles(out_path: Path) -> None:
+    """Forest floor pine-needle carpet over dark damp moss loam."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 3701)
+    n2 = _hash_noise(s, s, 3702)
+    is_needle = ((xx * 3 + yy * 5) % 11 == 0) & (n1 > 0.45)
+    is_moss = n2 > 0.68
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    loam = np.array([58.0, 48.0, 36.0], dtype=np.float32)
+    needle = np.array([104.0, 74.0, 44.0], dtype=np.float32)
+    moss_c = np.array([48.0, 78.0, 46.0], dtype=np.float32)
+    for c in range(3):
+        val = loam[c] + (n1 - 0.5) * 14.0
+        val = np.where(is_moss, moss_c[c] + (n2 - 0.5) * 12.0, val)
+        val = np.where(is_needle, needle[c] + (n1 - 0.5) * 10.0, val)
+        rgb[:, :, c] = val
+    height = 1.0 + n1 * 0.45 + np.where(is_needle, 0.35, 0.0)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.15)
+
+
 def main() -> None:
     TEX_OUT_DIR.mkdir(parents=True, exist_ok=True)
     NORM_OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -563,6 +637,10 @@ def main() -> None:
     _sculpt_flemish_brick(TEX_OUT_DIR / "tex_flemish_brick.png")
     _sculpt_harbor_cobble(TEX_OUT_DIR / "tex_harbor_cobble.png")
     _sculpt_sail_canvas(TEX_OUT_DIR / "tex_sail_canvas.png")
+    _sculpt_louvain_speklagen(TEX_OUT_DIR / "tex_louvain_speklagen.png")
+    _sculpt_gothic_tracery(TEX_OUT_DIR / "tex_gothic_tracery.png")
+    _sculpt_shrine_basalt(TEX_OUT_DIR / "tex_shrine_basalt.png")
+    _sculpt_pine_needles(TEX_OUT_DIR / "tex_pine_needles.png")
     _sculpt_horizon_treeline(TEX_OUT_DIR / "tex_horizon_treeline.png")
 
     norm_count = 0
@@ -572,7 +650,7 @@ def main() -> None:
             _bake_sprite_normal(p, NORM_OUT_DIR / f"{p.stem}_n.png")
             norm_count += 1
 
-    print(f"HD2D_FORGE_DONE textures=14 normals={norm_count}")
+    print(f"HD2D_FORGE_DONE textures=18 normals={norm_count}")
 
 
 if __name__ == "__main__":

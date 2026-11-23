@@ -6,6 +6,8 @@ extends Node2D
 ## region renders efficiently by default.
 
 const RegionNavHelperScript := preload("res://scripts/regions/RegionNavHelper.gd")
+const SandboxPhysicsHelperScript := preload("res://scripts/systems/SandboxPhysicsHelper.gd")
+const OrganicCrimeHelperScript := preload("res://scripts/systems/OrganicCrimeHelper.gd")
 
 var director: Node
 var assets
@@ -33,6 +35,9 @@ var _roadblock_badge_timer: float = 0.0
 var _wayboard_style: StyleBox = null
 
 var _nav := RegionNavHelperScript.new()
+var sandbox_physics = SandboxPhysicsHelperScript.new()
+var organic_crime = OrganicCrimeHelperScript.new()
+var _sandbox_layer: RegionForegroundLayer = null
 
 
 class RegionForegroundLayer extends Node2D:
@@ -118,6 +123,8 @@ func on_knife_slash(_tip_pos: Vector2, _dir: Vector2) -> void:
 
 
 func interact_with_nearest() -> bool:
+	if sandbox_physics.is_player_carrying_prop() and player != null:
+		return sandbox_physics.throw_carried_prop(self, player.facing)
 	if player != null:
 		update_nearest_interactable(player.position)
 	if nearest_interactable.is_empty():
@@ -343,6 +350,29 @@ func is_interactable_active(_id: String) -> bool:
 	return true
 
 
+func init_sandbox_systems(region_id: String) -> void:
+	sandbox_physics.setup_for_region(self, region_id)
+	organic_crime.setup_for_region(self, region_id)
+	if _sandbox_layer == null or not is_instance_valid(_sandbox_layer):
+		_sandbox_layer = RegionForegroundLayer.new()
+		_sandbox_layer.name = "SandboxOverlayLayer"
+		_sandbox_layer.z_as_relative = false
+		_sandbox_layer.z_index = 12
+		_sandbox_layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_sandbox_layer.assets = assets
+		_sandbox_layer.draw_cb = func(canvas: Node2D):
+			sandbox_physics.draw_sandbox(canvas, self, assets)
+			organic_crime.draw_crime_overlays(canvas, self, assets)
+		add_child(_sandbox_layer)
+
+
+func step_sandbox_systems(delta: float) -> void:
+	sandbox_physics.step(delta, self)
+	organic_crime.step(delta, self)
+	if _sandbox_layer != null and is_instance_valid(_sandbox_layer):
+		_sandbox_layer.queue_redraw()
+
+
 func update_nearest_interactable(pos: Vector2) -> void:
 	nearest_interactable = {}
 	var best_dist := INF
@@ -355,6 +385,21 @@ func update_nearest_interactable(pos: Vector2) -> void:
 			best_dist = d
 			nearest_interactable = item.duplicate()
 			nearest_interactable["pos"] = ipos
+	if nearest_interactable.is_empty():
+		if sandbox_physics.is_player_carrying_prop():
+			var cp: Dictionary = sandbox_physics.get_carried_prop()
+			nearest_interactable = {"id": "sb_throw", "name": "Throw " + str(cp.get("name", "Prop")), "pos": pos, "radius": 42.0, "callback": func(): sandbox_physics.throw_carried_prop(self, player.facing)}
+		else:
+			var bw: Dictionary = organic_crime.find_nearest_bribeable_witness(pos, 56.0)
+			if not bw.is_empty():
+				var wid := str(bw["id"])
+				var wlbl := "Silence Witness" if (GameState.active_companion_stage >= 1 and GameState.companion_posture != "sling") else "Bribe Witness (2g)"
+				nearest_interactable = {"id": "sb_bribe", "name": wlbl, "pos": Vector2(bw["pos"]), "radius": 56.0, "callback": func(): organic_crime.bribe_or_intimidate_witness(self, wid)}
+			else:
+				var gp: Dictionary = sandbox_physics.find_nearest_grabbable_prop(pos, 50.0)
+				if not gp.is_empty():
+					var gid := str(gp["id"])
+					nearest_interactable = {"id": "sb_grab_" + gid, "name": "Grab " + str(gp["name"]), "pos": Vector2(gp["pos"]), "radius": 50.0, "callback": func(): sandbox_physics.grab_prop(self, gid)}
 	if _portal_hint_layer != null and is_instance_valid(_portal_hint_layer):
 		_portal_hint_layer.queue_redraw()
 

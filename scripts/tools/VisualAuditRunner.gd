@@ -85,6 +85,11 @@ func start(main_node) -> void:
 		{"id": "polish_bruges_south_gate", "preset": "act4_bruges_city", "setup": Callable(self, "_setup_polish_bruges_south_gate")},
 		{"id": "polish_bruges_dropped_note", "preset": "act4_bruges_city", "setup": Callable(self, "_setup_polish_bruges_dropped_note")},
 		{"id": "polish_sanctuary_scout", "preset": "act4_egg_debate", "setup": Callable(self, "_setup_polish_sanctuary_scout")},
+		{"id": "hd2d_sanctuary_courtyard", "preset": "act2_year5", "setup": Callable(self, "_setup_hd2d_sanctuary_courtyard")},
+		{"id": "hd2d_virelai_flight", "preset": "virelai_sortie1", "setup": Callable(self, "_setup_hd2d_virelai_flight")},
+		{"id": "hd2d_frontier_wilds_hollow", "preset": "act3_wilds", "setup": Callable(self, "_setup_hd2d_frontier_wilds_hollow")},
+		{"id": "hd2d_watchtower_hearth", "preset": "cutscene_hatching", "setup": Callable(self, "_setup_hd2d_watchtower_hearth")},
+		{"id": "hd2d_custom_dungeon", "preset": "book2_custom_dungeon", "setup": Callable(self, "_setup_hd2d_custom_dungeon")},
 	]
 	var flt := _get_filter()
 	_shots.clear()
@@ -510,11 +515,13 @@ func _setup_louvain_lakenhalle() -> void:
 
 
 func _setup_louvain_cloister() -> void:
+	main.ui.hide_all_overlays()
 	main.player.position = Vector2(1410, 480)
 	main.companion.global_position = Vector2(1382, 496)
 
 
 func _setup_louvain_dungeon_nave() -> void:
+	main.ui.hide_all_overlays()
 	GameState.louvain_brazier_lit = true
 	main.active_region.nave_candles.assign([true, true, true, true])
 	main.active_region.altar_slide_k = 1.0
@@ -523,6 +530,7 @@ func _setup_louvain_dungeon_nave() -> void:
 
 
 func _setup_louvain_dungeon_catacombs() -> void:
+	main.ui.hide_all_overlays()
 	main.active_region.crypt_torches.assign([true, true, true, true, true])
 	main.active_region.grave_states["r2c2"] = true
 	main.active_region.grave_anim_offsets["r2c2"] = 44.0
@@ -535,16 +543,19 @@ func _setup_louvain_dungeon_catacombs() -> void:
 
 
 func _setup_louvain_dungeon_library() -> void:
+	main.ui.hide_all_overlays()
 	main.active_region._switch_floor(2, Vector2(2360, 470), Vector2.UP, true)
 
 
 func _setup_old_heverlee_woods() -> void:
+	main.ui.hide_all_overlays()
 	main.player.position = Vector2(540, 526)
 	main.player.facing = Vector2.UP
 	main.companion.global_position = Vector2(512, 534)
 
 
 func _setup_old_heverlee_shrine() -> void:
+	main.ui.hide_all_overlays()
 	main.player.position = Vector2(328, 326)
 	main.player.facing = Vector2.UP
 	main.companion.global_position = Vector2(300, 336)
@@ -624,3 +635,45 @@ func _setup_polish_sanctuary_scout() -> void:
 	if main.ui.dialogue_panel != null:
 		main.ui.dialogue_panel.dialogue_visible_chars = main.ui.dialogue_panel.dialogue_full_text.length()
 		main.ui.dialogue_panel.dialogue_label.text = main.ui.dialogue_panel.dialogue_full_text
+
+
+func _setup_hd2d_sanctuary_courtyard() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(560, 560)
+	if main.active_region != null and main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(-8.0, 34.0, 22.0)
+
+
+func _setup_hd2d_virelai_flight() -> void:
+	main.ui.hide_all_overlays()
+	if main.active_region != null and main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(0.0, 34.0, 23.0)
+
+
+func _setup_hd2d_frontier_wilds_hollow() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(1420, 920)
+	if main.active_region != null and main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(-8.0, 35.0, 22.0)
+
+
+func _setup_hd2d_watchtower_hearth() -> void:
+	main.load_region("hearth", {"skip_cutscene": true})
+	main.ui.hide_all_overlays()
+	var r = main.active_region
+	if r != null:
+		r.set("cutscene_active", false)
+		r.set("egg_warmed_glow", true)
+		r.set("anna_arrived", true)
+		main.player.position = Vector2(560, 368)
+		if r.get("hd2d_stage") != null:
+			r.hd2d_stage.set_orbit(-8.0, 36.0, 16.5)
+
+
+func _setup_hd2d_custom_dungeon() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(320, 620)
+	if main.companion != null:
+		main.companion.global_position = Vector2(288, 632)
+	if main.active_region != null and main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(-8.0, 34.0, 20.0)

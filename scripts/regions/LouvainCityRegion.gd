@@ -8,6 +8,7 @@ extends "res://scripts/regions/RegionBase.gd"
 const MapData := preload("res://scripts/regions/LouvainCityMapData.gd")
 const DrawHelper := preload("res://scripts/regions/LouvainCityDraw.gd")
 const QuestsHelper := preload("res://scripts/regions/LouvainCityQuests.gd")
+const LouvainCityHD2DStageScript := preload("res://scripts/hd2d/LouvainCityHD2DStage.gd")
 const CityHeatHelperScript := preload("res://scripts/systems/CityHeatHelper.gd")
 const PlayerCombatHelperScript := preload("res://scripts/systems/PlayerCombatHelper.gd")
 
@@ -41,6 +42,7 @@ var _last_command_kind: String = ""
 var _ambush_triggered: bool = false
 var _torn_posters: Dictionary = {}
 var _checkpoint_state: Dictionary = {}
+var hd2d_stage = null
 
 
 func _ready() -> void:
@@ -71,6 +73,9 @@ func _ready() -> void:
 	register_walk_portal("louvain_west_fens", Rect2(60, 976, 52, 128), Vector2.LEFT, _on_exit_west, "<- Brabant Fens", "BRABANT REED-FENS", "Mill Ruins & Dikes")
 	register_walk_portal("louvain_to_catacombs", MapData.CATHEDRAL_DOOR_PORTAL_RECT, Vector2.UP, _on_enter_catacombs, "^ Enter Abbey Cathedral", "ABBEY CATHEDRAL & CATACOMBS", "Nave, Crypt & Hidden Library")
 	register_walk_portal("louvain_south_heverlee", Rect2(986, 1986, 128, 70), Vector2.DOWN, _on_exit_south, "v Old Heverlee Woods", "OLD HEVERLEE TRAIL", "Hunters' Woods South")
+	hd2d_stage = LouvainCityHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func _build_interactables() -> void:
@@ -148,14 +153,20 @@ func enter_region(opts: Dictionary = {}) -> void:
 	step_water_layer()
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 
 
 func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 	if director != null and director.companion != null:
 		director.companion.clear_hint_context()
 
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_1 and heat_helper.drop_resonance_chime(player.position):
 			_spawn_sparks(player.position, Color(0.96, 0.84, 0.40), 16)
@@ -211,6 +222,8 @@ func step_region(delta: float) -> void:
 			ui.update_world_map_state("louvain", player.position)
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _step_patrols(delta: float) -> bool:

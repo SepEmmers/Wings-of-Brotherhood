@@ -312,23 +312,24 @@ func _step_wardens(delta: float, hostile: bool) -> void:
 	var any_seen := false
 	for w in wardens:
 		var pos := Vector2(w["pos"])
-		var pause_t := float(w["pause"])
-		if pause_t > 0.0:
-			w["pause"] = pause_t - delta
-			var sweep := sin(assets.time_elapsed * 2.2) * 0.35
-			w["dir"] = Vector2(w["dir"]).rotated(sweep * delta)
-		else:
-			var wps: Array = w["waypoints"]
-			var idx := int(w["wp_idx"])
-			var tgt := Vector2(wps[idx])
-			if pos.distance_to(tgt) < 16.0:
-				w["wp_idx"] = (idx + 1) % wps.size()
-				w["pause"] = 0.85
+		if not bool(w.get("chasing", false)):
+			var pause_t := float(w["pause"])
+			if pause_t > 0.0:
+				w["pause"] = pause_t - delta
+				var sweep := sin(assets.time_elapsed * 2.2) * 0.35
+				w["dir"] = Vector2(w["dir"]).rotated(sweep * delta)
 			else:
-				var move_d := compute_nav_move_dir(pos, tgt, solid_rects, 12.0)
-				if move_d.length_squared() > 0.01:
-					w["dir"] = move_d.normalized()
-					w["pos"] = steer_and_move_actor(pos, move_d, 72.0, delta, solid_rects, 12.0)
+				var wps: Array = w["waypoints"]
+				var idx := int(w["wp_idx"])
+				var tgt := Vector2(wps[idx])
+				if pos.distance_to(tgt) < 16.0:
+					w["wp_idx"] = (idx + 1) % wps.size()
+					w["pause"] = 0.85
+				else:
+					var move_d := compute_nav_move_dir(pos, tgt, solid_rects, 12.0)
+					if move_d.length_squared() > 0.01:
+						w["dir"] = move_d.normalized()
+						w["pos"] = steer_and_move_actor(pos, move_d, 72.0, delta, solid_rects, 12.0)
 
 		if not hostile:
 			w["alert"] = 0.0
@@ -338,29 +339,37 @@ func _step_wardens(delta: float, hostile: bool) -> void:
 		if see_player:
 			any_seen = true
 			w["alert"] = minf(1.0, float(w["alert"]) + delta * 1.95)
-			if float(w["alert"]) >= 1.0:
-				_trigger_warden_fail()
-				return
+			if float(w["alert"]) >= 1.0 and not bool(w.get("chasing", false)):
+				w["chasing"] = true
+				SoundManager.play_alert_horn()
+				if organic_crime != null:
+					organic_crime.report_crime(self, "assault", player.position, "", 25.0)
+		elif bool(w.get("chasing", false)):
+			var dp := pos.distance_to(player.position)
+			if dp > 380.0:
+				w["chasing"] = false
+				w["alert"] = 0.0
+			else:
+				var cd := compute_nav_move_dir(pos, player.position, solid_rects, 12.0)
+				if cd.length_squared() > 0.01:
+					w["dir"] = cd.normalized()
+					w["pos"] = steer_and_move_actor(pos, cd, 104.0, delta, solid_rects, 12.0)
+				if dp <= 26.0 and alert_cooldown <= 0.0 and not player.is_invulnerable():
+					alert_cooldown = 1.2
+					player.trigger_hurt_flash()
+					SoundManager.play_hit()
+					GameState.boy_hp = maxi(0, GameState.boy_hp - 1)
+					if GameState.boy_hp <= 0:
+						GameState.boy_hp = GameState.boy_max_hp
+						w["chasing"] = false
+						w["alert"] = 0.0
+						player.position = Vector2(160, 560)
+					ui.refresh_hud()
 		else:
 			w["alert"] = maxf(0.0, float(w["alert"]) - delta * 1.1)
 	if any_seen and alert_cooldown <= 0.0:
 		alert_cooldown = 0.65
 		SoundManager.play_ui_click()
-
-
-func _trigger_warden_fail() -> void:
-	fail_triggered = true
-	player.can_move = false
-	SoundManager.play_alert_horn()
-	var retry_cb := func():
-		GameState.boy_hp = GameState.boy_max_hp
-		director.load_region("outskirts", last_entry_opts)
-	if GameState.boy_hp <= 1:
-		GameState.boy_hp = 0
-		ui.refresh_hud()
-		ui.show_death_screen("Cornered on the Zwin causeway by Church Road-Wardens.", retry_cb)
-	else:
-		ui.show_mission_failed_screen("A Church Road-Warden spotted you crossing the Bruges outskirts!", retry_cb)
 
 
 func get_active_npc_colliders() -> Array:

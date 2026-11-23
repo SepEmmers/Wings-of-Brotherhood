@@ -599,6 +599,90 @@ func _verify_book2_systems() -> bool:
 	main.ui.hide_all_overlays()
 	GameState.hints_enabled = prev_hints
 	GameState.dialogue_speed_mode = prev_speed
+	if not _verify_phase1_sandbox_systems():
+		return false
+	return true
+
+
+func _verify_phase1_sandbox_systems() -> bool:
+	main._playtest_jump_to("book2_sandbox_playground")
+	main.ui.hide_all_overlays()
+	var reg = main.active_region
+	if reg == null or reg.get("sandbox_physics") == null or reg.get("organic_crime") == null:
+		_fail("Phase 1 sandbox helpers missing on active_region.")
+		return false
+	var sb = reg.sandbox_physics
+	var oc = reg.organic_crime
+
+	# 1. HUD heat bar must stay hidden (zero star/bell meter)
+	if main.ui.hud_overlay._heat_row.visible:
+		_fail("HudOverlay _heat_row should stay hidden under organic crime model.")
+		return false
+
+	# 2. Universal Grab & Parabolic Throw [E]
+	var crate: Dictionary = sb.spawn_prop({"id": "test_crate", "kind": "crate", "name": "Test Crate", "pos": main.player.position + Vector2(20, 0), "weight": 1.2, "flammable": true})
+	if not sb.grab_prop(reg, "test_crate") or not sb.is_player_carrying_prop():
+		_fail("SandboxPhysicsHelper failed to grab prop.")
+		return false
+	if not sb.throw_carried_prop(reg, Vector2.RIGHT) or sb.is_player_carrying_prop():
+		_fail("SandboxPhysicsHelper failed to throw carried prop.")
+		return false
+	for _i in range(8):
+		sb.step(0.05, reg)
+	if Vector2(crate["pos"]).x <= main.player.position.x + 25.0:
+		_fail("Thrown prop did not travel along throw trajectory.")
+		return false
+
+	# 3. Universal 2-Point Rope Tethering & Tripwire Clothesline [F]
+	var anc_a: Dictionary = sb.spawn_prop({"id": "post_a", "kind": "crate", "pos": Vector2(1000, 900), "weight": 2.0})
+	var anc_b: Dictionary = sb.spawn_prop({"id": "post_b", "kind": "crate", "pos": Vector2(1070, 900), "weight": 2.0})
+	sb.on_rope_cast_hit(reg, Vector2(1000, 900), "clove_hitch")
+	sb.on_rope_cast_hit(reg, Vector2(1070, 900), "clove_hitch")
+	if sb.tethers.is_empty() or not bool(sb.tethers[-1].get("is_tripwire", false)):
+		_fail("Two-point rope cast did not establish a tripwire tether.")
+		return false
+	var chaser: Dictionary = oc.register_agent({"id": "test_chaser", "faction": "watch", "courage": 0.8, "pos": Vector2(1035, 900), "state": "pursue_player"})
+	sb.step(0.02, reg)
+	if float(chaser["stun_t"]) <= 0.0:
+		_fail("Tripwire clothesline did not stun pursuing guard.")
+		return false
+
+	# 4. Systemic Fire, Spread & Powder Keg Detonation [R]
+	var hay: Dictionary = sb.spawn_prop({"id": "test_hay", "kind": "hay_bale", "pos": Vector2(1200, 900), "flammable": true})
+	var keg: Dictionary = sb.spawn_prop({"id": "test_keg", "kind": "powder_keg", "pos": Vector2(1224, 900), "flammable": true, "explosive": true})
+	var victim_burn: Dictionary = oc.register_agent({"id": "test_burn_ag", "faction": "civilian", "pos": Vector2(1216, 916)})
+	sb.ignite_at(reg, Vector2(1200, 900), 22.0)
+	for _ft in range(28):
+		sb.step(0.05, reg)
+	if float(hay["burning_t"]) <= 0.0 or not bool(keg["detonated"]) or str(victim_burn["state"]) != "burning_panic":
+		_fail("Systemic fire spread, keg detonation, or burning panic failed.")
+		return false
+
+	# 5. Organic Witness, Bribe, Dragon Hesitation & Faction Infighting
+	var unseen_cnt: int = oc.report_crime(reg, "theft", Vector2(1800, 1800), "", 20.0)
+	if unseen_cnt != 0:
+		_fail("Unseen crime triggered phantom witnesses.")
+		return false
+	var merch: Dictionary = oc.register_agent({"id": "test_merch", "faction": "merchant", "courage": 0.7, "pos": Vector2(1020, 960)})
+	var civ: Dictionary = oc.register_agent({"id": "test_civ", "faction": "civilian", "courage": 0.2, "pos": Vector2(1040, 960)})
+	var lone_g: Dictionary = oc.register_agent({"id": "test_lone_guard", "faction": "watch", "courage": 0.4, "pos": Vector2(1500, 1500)})
+	oc.report_crime(reg, "theft", Vector2(1030, 960), "test_merch", 25.0)
+	if str(merch["state"]) != "brawl_player" or GameState.get_npc_grudge("test_merch") <= 0.0:
+		_fail("Merchant witness did not brawl and record personal grudge.")
+		return false
+	if str(civ["state"]) != "flee_to_guard":
+		_fail("Cowardly witness did not flee toward guard.")
+		return false
+	if not oc.bribe_or_intimidate_witness(reg, "test_civ") or str(civ["state"]) != "normal":
+		_fail("Witness bribe/intimidation failed to silence fleeing witness.")
+		return false
+	oc.report_crime(reg, "dragon_menace", Vector2(1510, 1500), "", 35.0)
+	if str(lone_g["state"]) != "hesitate_dragon":
+		_fail("Lone underpaid watchman did not hesitate when facing dragon menace.")
+		return false
+	if not oc.trigger_faction_hit(reg, "watch", "merchant", Vector2(1020, 960)) or str(merch["state"]) != "fight_faction":
+		_fail("Faction infighting failed to trigger street brawl.")
+		return false
 	return true
 
 

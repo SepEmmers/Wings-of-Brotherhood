@@ -412,10 +412,7 @@ func refresh(flight_mode: bool = false, flight_status: String = "") -> void:
 			var w_pct := clampf(GameState.egg_warmth / 100.0, 0.0, 1.0)
 			_egg_bar_fill.size.x = BAR_SIZE.x * w_pct
 			_egg_bar_fill.color = Color(0.96, 0.62, 0.20) if GameState.egg_warmth >= 35.0 else Color(0.92, 0.24, 0.20)
-		_heat_row.visible = GameState.city_heat >= 2.0
-		if _heat_row.visible:
-			var c_pct := clampf(GameState.city_heat / 100.0, 0.0, 1.0)
-			_heat_bar_fill.size.x = BAR_SIZE.x * c_pct
+		_heat_row.visible = false
 
 	if _knot_slot != null:
 		_knot_slot.visible = GameState.rope_unlocked and not flight_mode

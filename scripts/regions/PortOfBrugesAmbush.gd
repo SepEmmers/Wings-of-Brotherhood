@@ -51,7 +51,7 @@ static func update_watchmen(r, delta: float) -> void:
 		wl.energy = 0.85
 		wp["alert"] = maxf(0.0, float(wp["alert"]) - delta)
 
-		if not r.ui.is_blocking_gameplay():
+		if not r.ui.is_blocking_gameplay() and not bool(wp.get("chasing", false)):
 			var a: Vector2 = wp["a"]
 			var b: Vector2 = wp["b"]
 			var base_dir := (b - a).normalized()
@@ -83,37 +83,37 @@ static func update_watchmen(r, delta: float) -> void:
 				var fill_rate := 3.8 if dist < 44.0 else 1.85
 				wp["suspicion"] = minf(1.0, float(wp["suspicion"]) + delta * fill_rate)
 				if float(wp["suspicion"]) >= 1.0:
-					for w_rst in r.watchman_patrols:
-						w_rst["suspicion"] = 0.0
-						w_rst["alert"] = 0.0
-						w_rst["pause"] = 0.9
-					r.watchman_patrols[0]["t"] = 0.0
-					r.watchman_patrols[0]["dir_sign"] = 1.0
-					if r.watchman_patrols.size() > 1:
-						r.watchman_patrols[1]["t"] = 0.5
-						r.watchman_patrols[1]["dir_sign"] = 1.0
-					r.alert_cooldown = 2.6
-					wp["alert"] = 1.6
-					SoundManager.play_alert_horn()
-					r.director.trigger_camera_shake(6.5, 0.30)
+					if not bool(wp.get("chasing", false)):
+						wp["chasing"] = true
+						wp["alert"] = 1.6
+						SoundManager.play_alert_horn()
+						if r.get("organic_crime") != null:
+							r.organic_crime.report_crime(r, "assault", r.player.position, "", 25.0)
+		if bool(wp.get("chasing", false)) and not r.ui.is_blocking_gameplay():
+			var d_p: float = Vector2(wp["pos"]).distance_to(r.player.position)
+			if d_p > 360.0 and not in_beam:
+				wp["chasing"] = false
+				wp["suspicion"] = 0.0
+			else:
+				var chase_dir: Vector2 = (r.player.position - Vector2(wp["pos"])).normalized() if d_p > 1.0 else Vector2.DOWN
+				wp["dir"] = chase_dir
+				wp["pos"] = Vector2(wp["pos"]) + chase_dir * 96.0 * delta
+				wl.position = Vector2(wp["pos"]) + chase_dir * 24.0
+				if d_p <= 24.0 and r.alert_cooldown <= 0.0 and not r.player.is_invulnerable():
+					r.alert_cooldown = 1.35
+					r.director.trigger_camera_shake(5.5, 0.24)
 					r.player.trigger_hurt_flash()
+					SoundManager.play_hit()
 					GameState.bruges_stealth_alerts += 1
 					GameState.boy_hp = maxi(0, GameState.boy_hp - 1)
-					GameState.emit_signal("state_updated")
 					if GameState.boy_hp <= 0:
-						r.ui.show_death_screen("Cornered and seized by the Dawn Church Watchmen before reaching the Harbor Square.", func():
-							GameState.boy_hp = GameState.boy_max_hp
-							GameState.emit_signal("state_updated")
-							r.director.load_region("house", {"spawn": Vector2(640, 445), "step": GameState.QuestStep.SNITCH_TO_CHURCH, "caught_return": true})
-						)
-						return
-					r.ui.show_mission_failed_screen("Spotted by a Church Watchman's lantern beam! Stay behind buildings and cargo stacks. (%d/%d HP left)" % [GameState.boy_hp, GameState.boy_max_hp], func():
+						GameState.boy_hp = GameState.boy_max_hp
+						wp["chasing"] = false
+						wp["suspicion"] = 0.0
 						r.player.position = Vector2(1310, 902)
-						r.player.facing = Vector2.DOWN
-						r.ui.refresh_hud()
-					)
-					return
-		if not in_beam:
+					GameState.emit_signal("state_updated")
+					r.ui.refresh_hud()
+		elif not in_beam:
 			wp["suspicion"] = maxf(0.0, float(wp["suspicion"]) - delta * 2.1)
 
 

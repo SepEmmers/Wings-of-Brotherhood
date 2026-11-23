@@ -8,6 +8,7 @@ extends "res://scripts/regions/RegionBase.gd"
 const MapData := preload("res://scripts/regions/OldHeverleeMapData.gd")
 const DrawHelper := preload("res://scripts/regions/OldHeverleeDraw.gd")
 const PlayerCombatHelperScript := preload("res://scripts/systems/PlayerCombatHelper.gd")
+const OldHeverleeHD2DStageScript := preload("res://scripts/hd2d/OldHeverleeHD2DStage.gd")
 
 var static_colliders: Array[Rect2] = []
 var scouts: Array[Dictionary] = []
@@ -15,6 +16,7 @@ var enemy_bolts: Array[Dictionary] = []
 var fx_sparks: Array[Dictionary] = []
 var wood_lights: Array[PointLight2D] = []
 var _last_command_kind: String = ""
+var hd2d_stage = null
 
 
 func _ready() -> void:
@@ -31,6 +33,9 @@ func _ready() -> void:
 	clear_walk_portals()
 	register_walk_portal("hev_to_louvain", MapData.NORTH_PORTAL_RECT, Vector2.UP, _on_exit_north, "^ Louvain South Gate", "LOUVAIN — NAAMSEPOORT", "Walled University City")
 	register_walk_portal("hev_to_shrine", MapData.SHRINE_DOOR_RECT, Vector2.UP, _on_enter_shrine, "^ Descend to Golden Shrine", "FIRST GOLDEN DRAGON SHRINE", "Subterranean Relic Vault")
+	hd2d_stage = OldHeverleeHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func _rebuild_colliders() -> void:
@@ -90,11 +95,21 @@ func enter_region(opts: Dictionary = {}) -> void:
 	ui.update_world_map_state("old_heverlee", player.position)
 	ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 
 
 func exit_region() -> void:
 	if director != null and director.companion != null:
 		director.companion.clear_hint_context()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
+
+
+func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
+	return false
 
 
 func step_region(delta: float) -> void:
@@ -108,6 +123,8 @@ func step_region(delta: float) -> void:
 		update_nearest_interactable(player.position)
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _step_scouts(delta: float) -> void:

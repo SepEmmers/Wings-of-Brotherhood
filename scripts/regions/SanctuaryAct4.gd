@@ -296,7 +296,7 @@ static func step_phase5(r, delta: float) -> void:
 				gl.energy = 0.0
 			continue
 
-		if not r.ui.is_blocking_gameplay():
+		if not r.ui.is_blocking_gameplay() and not bool(g.get("chasing", false)):
 			var a: Vector2 = Vector2(g["a"])
 			var b: Vector2 = Vector2(g["b"])
 			if float(g["pause"]) > 0.0:
@@ -332,36 +332,39 @@ static func step_phase5(r, delta: float) -> void:
 				var rate: float = 4.2 if dist < 56.0 else 2.2
 				g["suspicion"] = minf(1.0, float(g["suspicion"]) + delta * rate)
 				if float(g["suspicion"]) >= 1.0:
-					_trigger_heist_catch(r)
+					_trigger_heist_catch(r, g)
 					return
-		if not seen:
+		if bool(g.get("chasing", false)) and not r.ui.is_blocking_gameplay():
+			var d_p: float = gpos.distance_to(r.player.position)
+			if d_p > 340.0 and not seen:
+				g["chasing"] = false
+				g["suspicion"] = 0.0
+			else:
+				var cdir: Vector2 = (r.player.position - gpos).normalized() if d_p > 1.0 else Vector2.DOWN
+				g["dir"] = cdir
+				g["pos"] = gpos + cdir * 96.0 * delta
+				if d_p <= 26.0 and r.act4_alert_cooldown <= 0.0 and not r.player.is_invulnerable():
+					_trigger_heist_catch(r, g)
+		elif not seen:
 			g["suspicion"] = maxf(0.0, float(g["suspicion"]) - delta * 1.9)
 
 
-static func _trigger_heist_catch(r) -> void:
-	for g: Dictionary in r.act4_guards:
-		g["suspicion"] = 0.0
-	r.act4_alert_cooldown = 2.4
+static func _trigger_heist_catch(r, g: Dictionary = {}) -> void:
+	if not g.is_empty():
+		g["chasing"] = true
+	r.act4_alert_cooldown = 1.4
 	SoundManager.play_alert_horn()
-	r.director.trigger_camera_shake(6.5, 0.28)
+	r.director.trigger_camera_shake(5.5, 0.24)
 	r.player.trigger_hurt_flash()
 	GameState.boy_hp = maxi(0, GameState.boy_hp - 1)
-	r.ui.refresh_hud()
 	if GameState.boy_hp <= 0:
-		r.ui.show_death_screen("Apprehended by the Brotherhood Night-Watch before reaching Kestrel's harness rack.", func():
-			GameState.boy_hp = GameState.boy_max_hp
-			GameState.act4_egg_stolen_back = false
-			GameState.carrying_egg = false
-			r.player.position = Vector2(184, 212)
-			r.player.facing = Vector2.DOWN
-			r.ui.refresh_hud()
-		)
-		return
-	r.ui.show_mission_failed_screen("Spotted in a Night-Watch sentry's lantern cone! Stay behind cottages and timber stacks. (%d/%d HP left)" % [GameState.boy_hp, GameState.boy_max_hp], func():
+		GameState.boy_hp = GameState.boy_max_hp
+		for gx: Dictionary in r.act4_guards:
+			gx["suspicion"] = 0.0
+			gx["chasing"] = false
 		r.player.position = Vector2(238, 535) if GameState.act4_egg_stolen_back else Vector2(184, 212)
 		r.player.facing = Vector2.DOWN
-		r.ui.refresh_hud()
-	)
+	r.ui.refresh_hud()
 
 
 static func handle_knife_slash(r, tip_pos: Vector2) -> bool:

@@ -11,6 +11,7 @@ const SanctuaryMontageCutsceneScript := preload("res://scripts/regions/Sanctuary
 const SanctuaryArrivalCutsceneScript := preload("res://scripts/regions/SanctuaryArrivalCutscene.gd")
 const SanctuaryAct4Script := preload("res://scripts/regions/SanctuaryAct4.gd")
 const SanctuaryHeistCutsceneScript := preload("res://scripts/regions/SanctuaryHeistCutscene.gd")
+const SanctuaryHD2DStageScript := preload("res://scripts/hd2d/SanctuaryHD2DStage.gd")
 
 const ACT2_ANNA_POS := Vector2(310, 495)
 const ACT2_VIRELAI_RING_POS := Vector2(365, 455)
@@ -106,6 +107,7 @@ var act4_escape_stage: int = 0
 var act4_escape_t: float = 0.0
 var act4_escape_wait_dlg: bool = false
 var heist_cutscene: CanvasLayer = null
+var hd2d_stage = null
 
 
 func _ready() -> void:
@@ -176,6 +178,9 @@ func _ready() -> void:
 	]
 	clear_walk_portals()
 	register_walk_portal("act4_west_gate", Rect2(0, 416, 108, 208), Vector2.LEFT, func(): SanctuaryAct4Script.interact_to_bruges_city(self), "<- Toward Bruges Outskirts", "BRUGES OUTSKIRTS", "Eastern Coastal Trail")
+	hd2d_stage = SanctuaryHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func enter_region(opts: Dictionary = {}) -> void:
@@ -259,6 +264,13 @@ func enter_region(opts: Dictionary = {}) -> void:
 	if not arrival_active and not act4_intro_active and not montage_active and not act4_escape_active:
 		cam.position = player.position
 	ui.refresh_hud()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
+
+
+func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 
 
 func get_ambience_track() -> String:
@@ -306,6 +318,8 @@ func spawn_fx_burst(origin: Vector2, count: int, col: Color, min_spd: float = 36
 
 
 func step_region(delta: float) -> void:
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 	virelai_splice_flash = maxf(0.0, virelai_splice_flash - delta)
 	virelai_eye_flare = maxf(0.0, virelai_eye_flare - delta)
 	npc_wave_timer = maxf(0.0, npc_wave_timer - delta)
@@ -464,6 +478,8 @@ func _update_spatial_audio() -> void:
 
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not player.winch_dash_active:

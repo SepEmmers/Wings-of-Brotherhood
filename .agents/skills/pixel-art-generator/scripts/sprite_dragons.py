@@ -12,138 +12,229 @@ from pixel_art_lib import PAL, PixelCanvas, blend_color
 # ============================================================================
 
 def make_dragons(sprites_dir: str):
-    def _draw_swept_wing(
+    def _draw_wing_quad(
         canvas: PixelCanvas,
-        cx: int,
-        sh_dx: int,
-        sh_y: int,
-        armpit_y: int,
-        elbow_i: int,
-        wr_y: int,
-        span: int,
-        tip_y: int,
+        sh: tuple,
+        elb: tuple,
+        wri: tuple,
+        tips: list,
         colors: dict,
-        arch_depth: float = 4.5,
+        arch_depth: float = 2.6,
     ):
-        """Draw paired top-down swept dragon wings (leading bone + thumb claw facing +y head, scalloped membrane trailing -y tail)."""
-        bays = 3
-        cusp_indices = [round((span - 1) * k / bays) for k in range(1, bays)]
-        for side in (-1, 1):
-            cusp_pts = []
-            for i in range(span):
-                wx = cx + side * (sh_dx + i)
-                if i <= elbow_i:
-                    t_arm = i / max(1, elbow_i)
-                    front_y = int(round(sh_y + (wr_y - sh_y) * t_arm))
-                else:
-                    t_out = (i - elbow_i) / max(1, span - 1 - elbow_i)
-                    front_y = int(round(wr_y + (tip_y - wr_y) * t_out))
-                t_span = i / max(1, span - 1)
-                base_back_y = int(round(armpit_y + ((tip_y - 2) - armpit_y) * t_span))
-                u = t_span * bays
-                arch_in = int(round(math.sin((u % 1.0) * math.pi) * arch_depth)) if i < span - 1 else 0
-                back_y = min(front_y - (1 if i >= span - 2 else 2), base_back_y + arch_in)
-                if i in cusp_indices:
-                    cusp_pts.append((wx, back_y))
-                for wy in range(back_y, front_y + 1):
-                    if wy >= front_y - 2:
-                        col = colors["hi"]
-                    elif wy <= back_y + 1:
-                        col = colors["rim"]
-                    elif (wx + wy) % colors.get("pat_mod", 7) == 0:
-                        col = colors["pat"]
-                    else:
-                        col = colors["mid"]
-                    canvas.pset(wx, wy, col)
+        """Draw a single 3/4 elevated anatomical bat-wing (shoulder -> elbow -> wrist -> 3 trailing scalloped cusps)."""
+        shx, shy = sh
+        elbx, elby = elb
+        wrx, wry = wri
+        bays = len(tips) - 1
+        pts_all = [sh] + tips
+        # Rasterize triangle strips from shoulder/wrist out to wingtip rays with scalloped trailing arch
+        segs = [(sh, wri, tips[-1])]
+        for bi in range(bays):
+            segs.append((wri, tips[bi], tips[bi + 1]))
+        cw, ch = canvas.w, canvas.h
+        for p0, p1, p2 in segs:
+            minx = max(0, int(min(p0[0], p1[0], p2[0])))
+            maxx = min(cw - 1, int(max(p0[0], p1[0], p2[0])))
+            miny = max(0, int(min(p0[1], p1[1], p2[1])))
+            maxy = min(ch - 1, int(max(p0[1], p1[1], p2[1])))
+            denom = (p1[1] - p2[1]) * (p0[0] - p2[0]) + (p2[0] - p1[0]) * (p0[1] - p2[1])
+            if abs(denom) < 1e-5:
+                continue
+            for py in range(miny, maxy + 1):
+                for px in range(minx, maxx + 1):
+                    a = ((p1[1] - p2[1]) * (px - p2[0]) + (p2[0] - p1[0]) * (py - p2[1])) / denom
+                    b = ((p2[1] - p0[1]) * (px - p2[0]) + (p0[0] - p2[0]) * (py - p2[1])) / denom
+                    c = 1.0 - a - b
+                    if a >= -0.02 and b >= -0.02 and c >= -0.02:
+                        # Subtle scalloped curve between adjacent wing-finger tips (b & c near trailing edge)
+                        if p0 == wri and a < 0.24 and abs(b - c) < 0.34:
+                            scallop = (0.14 * arch_depth * 0.4) * (1.0 - abs(b - c) * 2.8)
+                            if a + scallop < 0.20:
+                                continue
+                        if a > 0.62:
+                            col = colors["hi"]
+                        elif a < 0.16:
+                            col = colors["rim"]
+                        elif (px + py) % colors.get("pat_mod", 7) == 0:
+                            col = colors["pat"]
+                        else:
+                            col = colors["mid"]
+                        canvas.pset(px, py, col)
 
-            sx0 = cx + side * sh_dx
-            wr_x = cx + side * (sh_dx + elbow_i)
-            tip_x = cx + side * (sh_dx + span - 1)
-            # Wing-finger ribs fanning backward from wrist to trailing scallop points
-            for cx_pt, cy_pt in cusp_pts:
-                canvas.line(wr_x, wr_y - 1, cx_pt, cy_pt + 1, colors["rib"])
-            # Leading arm bone + outer wingtip spar along front (+y) edge
-            canvas.line(sx0, sh_y - 1, wr_x, wr_y - 1, colors["bone_shad"])
-            canvas.line(wr_x, wr_y - 1, tip_x, tip_y - 1, colors["bone_shad"])
-            canvas.line(sx0, sh_y, wr_x, wr_y, colors["bone"])
-            canvas.line(wr_x, wr_y, tip_x, tip_y, colors.get("outer_bone", colors["bone"]))
-            # Forward-pointing ivory wrist claw & wingtip spur
-            canvas.pset(wr_x, wr_y + 1, colors["claw"])
-            canvas.pset(wr_x + side, wr_y + 1, colors["claw"])
-            canvas.pset(tip_x, tip_y + 1, colors["claw"])
+        # Trailing wing-finger ribs fanning from wrist to finger tips
+        for ti, tip in enumerate(tips):
+            src = wri if ti < len(tips) - 1 else sh
+            canvas.line(int(src[0]), int(src[1]), int(tip[0]), int(tip[1]), colors["rib"])
+        # Shaded leading arm spar + outer wingtip leading edge
+        canvas.line(int(shx), int(shy) + 1, int(elbx), int(elby) + 1, colors["bone_shad"])
+        canvas.line(int(elbx), int(elby) + 1, int(wrx), int(wry) + 1, colors["bone_shad"])
+        canvas.line(int(wrx), int(wry) + 1, int(tips[0][0]), int(tips[0][1]) + 1, colors["bone_shad"])
+        canvas.line(int(shx), int(shy), int(elbx), int(elby), colors["bone"])
+        canvas.line(int(elbx), int(elby), int(wrx), int(wry), colors["bone"])
+        canvas.line(int(wrx), int(wry), int(tips[0][0]), int(tips[0][1]), colors.get("outer_bone", colors["bone"]))
+        # Ivory wrist thumb-spur & outer wingtip talon
+        canvas.pset(int(wrx), int(wry) - 1, colors["claw"])
+        canvas.pset(int(wrx) + (1 if wrx > shx else -1), int(wry) - 1, colors["claw"])
+        canvas.pset(int(tips[0][0]), int(tips[0][1]), colors["claw"])
 
-    # 1. Anna's Emerald Dragon 'Virelai' (88x72 -> 176x144, idle 0/1 & happy feeding eat_0/eat_1)
+    def _paint_34_dragon_head(
+        canvas: PixelCanvas,
+        hx: int,
+        hy: int,
+        col_hi: str,
+        col_mid: str,
+        col_rim: str,
+        col_horn: str,
+        col_eye: str,
+        scale: float = 1.0,
+        open_mouth: bool = False,
+        facing_dir: int = 1,
+    ):
+        """Draw a proud 3/4 elevated horned dragon head with tapered snout, jaw & gleaming eyes."""
+        hrx = max(3.0, 5.8 * scale)
+        hry = max(2.6, 4.8 * scale)
+        canvas.ellipse(hx, hy, hrx + 1.0, hry + 0.9, col_rim)
+        canvas.ellipse(hx, hy, hrx, hry, col_mid)
+        canvas.ellipse(hx - facing_dir, hy - 1, hrx * 0.65, hry * 0.62, col_hi)
+
+        # Tapered 3/4 muzzle pointing down-forward
+        sn_len = max(4, int(round(8 * scale)))
+        for si in range(sn_len):
+            u = si / max(1, sn_len - 1)
+            sx = hx + facing_dir * int(round(3 * scale + u * sn_len))
+            sy = hy + int(round(1.0 + u * 2.2 * scale))
+            r_half = max(1, int(round((3.0 * scale) * (1.0 - u * 0.45))))
+            for py in range(sy - r_half, sy + r_half + 1):
+                canvas.pset(sx, py, col_hi if py == sy - r_half else (col_rim if py == sy + r_half else col_mid))
+        # Nose tip + nostril crest
+        ntx = hx + facing_dir * int(round(3 * scale + sn_len))
+        nty = hy + int(round(2.5 * scale))
+        canvas.pset(ntx - facing_dir, nty - 1, col_hi)
+        canvas.pset(ntx, nty, col_rim)
+
+        if open_mouth:
+            jaw_x0 = hx + facing_dir * int(round(2 * scale))
+            jaw_x1 = ntx
+            canvas.line(jaw_x0, hy + int(round(3.5 * scale)), jaw_x1, nty + int(round(4.0 * scale)), col_mid)
+            canvas.rect(min(jaw_x0, jaw_x1) + 1, hy + int(round(2.2 * scale)), max(2, abs(jaw_x1 - jaw_x0) - 2), 2, "I1")
+            canvas.pset(jaw_x1 - facing_dir, nty + int(round(2.0 * scale)), "L0")
+            canvas.pset(jaw_x0 + facing_dir * 2, hy + int(round(2.0 * scale)), "L0")
+
+        # Swept ivory/cream crown horns arching back-upward
+        h1x = hx - facing_dir * int(round(2 * scale))
+        h1y = hy - int(round(3 * scale))
+        canvas.line(h1x, h1y, h1x - facing_dir * int(round(6 * scale)), h1y - int(round(6 * scale)), col_horn)
+        canvas.line(h1x + facing_dir, h1y, h1x - facing_dir * int(round(4 * scale)), h1y - int(round(5 * scale)), "C4")
+        h2x = hx + facing_dir * int(round(1 * scale))
+        canvas.line(h2x, h1y, h2x - facing_dir * int(round(4 * scale)), h1y - int(round(5 * scale)), col_horn)
+
+        # Near & far golden eyes with pupil slit
+        canvas.rect(hx + facing_dir * int(round(1 * scale)), hy - 1, 2, 2, col_eye)
+        canvas.pset(hx + facing_dir * int(round(2 * scale)), hy, "K")
+        if scale >= 0.75:
+            canvas.pset(hx + facing_dir * int(round(4 * scale)), hy - 1, col_eye)
+
+    # 1. Anna's Emerald Dragon 'Virelai' (88x72, true 3/4 elevated perched HD-2D pose: idle 0/1 & eat_0/eat_1)
     def _paint_virelai(frame: int, eat_mode: bool = False) -> None:
         da = PixelCanvas(88, 72)
-        wr_y = (41 if frame == 1 else 43) if not eat_mode else (41 if frame == 0 else 39)
-        tip_y = (20 if frame == 1 else 26) if not eat_mode else (24 if frame == 0 else 19)
-        armpit_y = 25 if frame == 0 else 23
-        _draw_swept_wing(
-            da, cx=44, sh_dx=7, sh_y=38, armpit_y=armpit_y,
-            elbow_i=12, wr_y=wr_y, span=34, tip_y=tip_y,
-            colors={"hi": "E2", "mid": "E1", "rim": "E0", "pat": "E2", "pat_mod": 7, "bone": "E3", "bone_shad": "G2", "rib": "E2", "claw": "C4"},
+        flap = -3 if frame == 1 else 0
+        bob = -1 if frame == 1 else 0
+
+        # Subtle ground shadow anchor at base
+        da.ellipse(43, 66, 23.0, 4.0, (12, 16, 18, 86))
+
+        # Far/Left & Near/Right Arched Wings rising majestically above the shoulders (never flat top-down)
+        w_cols = {"hi": "E2", "mid": "E1", "rim": "E0", "pat": "E2", "pat_mod": 7, "bone": "E3", "bone_shad": "G2", "rib": "E2", "claw": "C4"}
+        _draw_wing_quad(
+            da,
+            sh=(36, 36 + bob), elb=(27, 23 + flap), wri=(21, 13 + flap),
+            tips=[(6, 22 + flap), (12, 36 + flap), (21, 41 + flap), (30, 42 + bob)],
+            colors=w_cols, arch_depth=2.5,
+        )
+        _draw_wing_quad(
+            da,
+            sh=(48, 36 + bob), elb=(58, 22 + flap), wri=(65, 13 + flap),
+            tips=[(82, 21 + flap), (76, 35 + flap), (66, 40 + flap), (55, 42 + bob)],
+            colors=w_cols, arch_depth=2.5,
         )
 
-        # Curled armored emerald tail (idle gently waves; eat_mode wags left _0 -> right _1)
-        tail_bias = 0.0 if not eat_mode else (-6.5 if frame == 0 else 6.5)
-        for ty in range(5, 22):
-            u_tail = max(0.0, (22 - ty) / 17.0)
-            tx = int(round(44 + math.sin(ty * 0.35) * 4 + tail_bias * u_tail))
-            w = 2 if ty < 12 else 3
-            da.rect(tx - w, ty, w * 2, 1, "E1")
-            da.pset(tx, ty, "E3")
-        da.ellipse(45 + tail_bias, 5, 4, 2.5, "E2")
+        # Low sinuous coiled armored emerald tail resting along the ground left of hip (no vertical needle)
+        tail_wag = 0.0 if not eat_mode else (-2.5 if frame == 0 else 2.5)
+        for ti in range(26):
+            u = ti / 25.0
+            tx = int(round(33 - u * 24 + math.sin(u * math.pi * 1.4) * 2.0))
+            ty = int(round(52 + math.sin(u * math.pi * 1.1) * 8.0 - u * 4.0 + tail_wag * u))
+            tr = max(1.2, 3.4 * (1.0 - u * 0.60))
+            da.ellipse(tx, ty + 1, tr, tr * 0.85, "E0")
+            da.ellipse(tx, ty, tr * 0.82, tr * 0.72, "E1")
+            if ti % 4 == 0:
+                da.pset(tx, ty - int(tr * 0.6), "E3")
+        da.ellipse(8, 49 + tail_wag, 3.8, 2.2, "E2")
+        da.pset(6, int(49 + tail_wag), "E3")
 
-        # Muscular torso & dorsal scales
-        da.ellipse(44, 31, 9.5, 13.0, "E0")
-        da.ellipse(44, 31, 8.0, 11.5, "E1")
-        da.ellipse(44, 30, 5.5, 9.0, "E2")
-        for sy in range(20, 42, 3):
-            da.rect(43, sy, 2, 2, "E3")
+        # Far & near hind legs with 3-toed ivory claws resting firmly on ground (`y = 63..66`)
+        for hx_c, hcol in ((31, "E0"), (53, "E1")):
+            da.ellipse(hx_c, 53 + bob, 6.0, 6.2, "E0")
+            da.ellipse(hx_c, 52 + bob, 4.6, 4.8, hcol)
+            da.rect(hx_c - 2, 57 + bob, 4, 7, hcol)
+            da.ellipse(hx_c, 65, 4.2, 2.2, "E0")
+            da.pset(hx_c - 3, 66, "C4")
+            da.pset(hx_c, 67, "C4")
+            da.pset(hx_c + 3, 66, "C4")
 
-        # Medieval Oiled-Leather & Hemp Brotherhood Rider Harness
-        da.rect(36, 25, 16, 3, "T1")
-        da.line(36, 25, 51, 25, "T3")
-        da.rect(36, 34, 16, 3, "H1")
-        da.line(36, 34, 51, 34, "H2")
-        da.rect(42, 23, 4, 16, "T2")
-        for cx in (38, 49):
-            da.pset(cx, 26, "Y2")
-            da.pset(cx, 35, "Y2")
-        da.rect(33, 28, 4, 7, "T0")
-        da.rect(51, 28, 4, 7, "T0")
-        da.rect(34, 29, 2, 5, "T2")
-        da.rect(52, 29, 2, 5, "T2")
+        # 3/4 Muscular Barrel Torso & Warm Cream-Gold Ventral Sternum
+        da.ellipse(43, 45 + bob, 13.5, 11.2, "E0")
+        da.ellipse(43, 44 + bob, 11.8, 9.6, "E1")
+        da.ellipse(44, 42 + bob, 8.6, 6.8, "E2")
+        # Lighter emerald/brass chest keel in front
+        da.ellipse(47, 48 + bob, 6.5, 5.2, "E3")
+        for sy in range(35, 54, 3):
+            da.rect(36 + (sy % 2), sy + bob, 2, 2, "E3")
 
-        # Neck & Noble Horned Head
-        hdy = 0 if not eat_mode else (3 if frame == 0 else -1)
-        da.ellipse(44, 46 + hdy // 2, 5.2, 5.0, "E1")
-        da.ellipse(44, 46 + hdy // 2, 3.2, 4.0, "E2")
-        da.ellipse(44, 54 + hdy, 7.2, 6.8, "E0")
-        da.ellipse(44, 54 + hdy, 6.0, 5.5, "E1")
-        da.ellipse(44, 55 + hdy, 4.0, 4.2, "E2")
-        da.ellipse(44, 58 + hdy, 3.0, 2.2, "E3")
-        da.line(39, 49 + hdy, 34, 43 + hdy, "C3")
-        da.line(40, 50 + hdy, 35, 44 + hdy, "C2")
-        da.line(49, 49 + hdy, 54, 43 + hdy, "C3")
-        da.line(48, 50 + hdy, 53, 44 + hdy, "C2")
-        da.rect(39, 55 + hdy, 2, 2, "Y2")
-        da.rect(47, 55 + hdy, 2, 2, "Y2")
-        da.pset(40, 56 + hdy, "K")
-        da.pset(48, 56 + hdy, "K")
+        # Brotherhood Oiled-Leather Saddle, Girth Strap & Saddlebags on Upper Withers (`y = 31..43`)
+        da.ellipse(42, 37 + bob, 8.2, 4.8, "T0")
+        da.ellipse(42, 36 + bob, 6.8, 3.6, "T2")
+        da.line(37, 34 + bob, 47, 34 + bob, "T3")  # saddle pommel crest
+        # Girth belt & hemp shoulder harness around front chest
+        da.line(36, 40 + bob, 48, 43 + bob, "H1")
+        da.line(36, 41 + bob, 48, 44 + bob, "H2")
+        da.line(43, 39 + bob, 54, 44 + bob, "T1")
+        da.pset(42, 41 + bob, "Y2")
+        da.pset(49, 44 + bob, "Y3")
+        # Flank saddlebags
+        da.rect(32, 39 + bob, 5, 6, "T0")
+        da.rect(33, 40 + bob, 3, 4, "T2")
+        da.rect(48, 40 + bob, 5, 6, "T0")
+        da.rect(49, 41 + bob, 3, 4, "T2")
 
-        if eat_mode and frame == 0:
-            # Parted lower jaws & ivory fangs reaching for ration
-            da.rect(40, 59 + hdy, 8, 5, "I0")
-            da.rect(41, 60 + hdy, 6, 3, "I1")
-            da.pset(41, 59 + hdy, "L0")
-            da.pset(46, 59 + hdy, "L0")
-            da.rect(42, 61 + hdy, 4, 2, "R3")
-        elif eat_mode and frame == 1:
-            # Happy chomp gleam & celebration sparks
-            da.pset(38, 56 + hdy, "R3")
-            da.pset(49, 56 + hdy, "R3")
-            for sx, sy in ((30, 52), (57, 52), (33, 59), (54, 59)):
+        # Forelegs planted cleanly at bottom (`y = 63..67`)
+        for fx_c in (39, 51):
+            da.rect(fx_c - 2, 50 + bob, 4, 14, "E1")
+            da.line(fx_c - 1, 51 + bob, fx_c - 1, 62 + bob, "E2")
+            da.ellipse(fx_c, 65, 3.6, 2.0, "E0")
+            da.pset(fx_c - 2, 66, "C4")
+            da.pset(fx_c + 1, 67, "C4")
+            da.pset(fx_c + 3, 66, "C4")
+
+        # Arched Sinuous Neck + Noble 3/4 Horned Head
+        hdx = 0 if not eat_mode else (4 if frame == 0 else -1)
+        hdy = 0 if not eat_mode else (7 if frame == 0 else -4)
+        for ni in range(10):
+            u = ni / 9.0
+            nx = int(round(46 + u * (4 + hdx * 0.6)))
+            ny = int(round(41 + bob - u * (16 - hdy * 0.85)))
+            nr = 4.6 - u * 1.1
+            da.ellipse(nx, ny, nr + 0.8, nr, "E0")
+            da.ellipse(nx, ny, nr, nr * 0.85, "E1")
+            da.ellipse(nx + 1, ny + 1, nr * 0.55, nr * 0.55, "E3" if ni % 2 == 0 else "E2")
+
+        _paint_34_dragon_head(
+            da, 51 + hdx, 24 + bob + hdy,
+            col_hi="E2", col_mid="E1", col_rim="E0", col_horn="C3", col_eye="Y2",
+            scale=1.12, open_mouth=(eat_mode and frame == 0), facing_dir=1,
+        )
+        if eat_mode and frame == 1:
+            for sx, sy in ((60, 14), (66, 20), (42, 14), (64, 28)):
                 da.pset(sx, sy, "Y2")
                 da.pset(sx, sy - 1, "Y3")
 
@@ -157,184 +248,167 @@ def make_dragons(sprites_dir: str):
         _paint_virelai(frame, eat_mode=False)
         _paint_virelai(frame, eat_mode=True)
 
-        # Top-down saddle rider sprite facing +y to match flight direction cleanly
+        # 3/4 Elevated Rider sitting upright in saddle facing down-right (20x22)
         sr = PixelCanvas(20, 22)
-        lean = 1 if frame == 1 else 0
-        # Stirrup boots straddling harness ribs
-        sr.rect(3, 5 + lean, 3, 5, "T0")
-        sr.rect(4, 6 + lean, 1, 3, "T2")
-        sr.rect(14, 5 + lean, 3, 5, "T0")
-        sr.rect(15, 6 + lean, 1, 3, "T2")
-        # Leather reins reaching forward toward dragon neck
-        sr.line(5, 15 + lean, 7, 19, "T0")
-        sr.line(14, 15 + lean, 12, 19, "T0")
-        # Coat torso & diagonal Brotherhood hemp shoulder sling
-        sr.ellipse(10, 8 + lean, 4.5, 4.0, "U0")
-        sr.ellipse(10, 8 + lean, 3.6, 3.0, "U1")
-        sr.line(7, 6 + lean, 12, 11 + lean, "H1")
-        sr.pset(10, 9 + lean, "Y2")
-        # Arms & hands gripping reins ahead
-        sr.rect(4, 9 + lean, 2, 5, "U2")
-        sr.rect(14, 9 + lean, 2, 5, "U2")
-        sr.rect(4, 14 + lean, 2, 2, "P2")
-        sr.rect(14, 14 + lean, 2, 2, "P2")
-        # Chestnut hair crown seen from top-behind + brow/nose peeking forward (+y)
-        sr.ellipse(10, 12 + lean, 3.8, 3.6, "B0")
-        sr.ellipse(10, 11 + lean, 3.2, 3.0, "B1")
-        sr.pset(9, 10 + lean, "B2")
-        sr.pset(11, 10 + lean, "B2")
-        sr.rect(9, 15 + lean, 2, 1, "P2")
+        bob_r = -1 if frame == 1 else 0
+        # Stirrup legs straddling barrel below
+        sr.rect(5, 13 + bob_r, 3, 6, "T0")
+        sr.rect(6, 14 + bob_r, 1, 4, "T2")
+        sr.rect(12, 13 + bob_r, 3, 6, "T0")
+        sr.rect(13, 14 + bob_r, 1, 4, "T2")
+        # Flight jacket torso + diagonal Brotherhood hemp strap + buckle
+        sr.ellipse(10, 11 + bob_r, 4.2, 4.4, "U0")
+        sr.ellipse(10, 11 + bob_r, 3.2, 3.5, "U1")
+        sr.line(7, 9 + bob_r, 13, 14 + bob_r, "H1")
+        sr.pset(10, 12 + bob_r, "Y2")
+        # Reins gripping hands reaching forward-right
+        sr.rect(12, 10 + bob_r, 3, 3, "U2")
+        sr.rect(14, 12 + bob_r, 2, 2, "P2")
+        sr.line(15, 13 + bob_r, 18, 17, "T0")
+        # 3/4 Head & chestnut hair crown at top
+        sr.ellipse(10, 6 + bob_r, 3.4, 3.4, "P1")
+        sr.ellipse(11, 7 + bob_r, 2.2, 2.2, "P2")
+        sr.ellipse(9, 4 + bob_r, 3.6, 2.6, "B0")
+        sr.ellipse(9, 4 + bob_r, 2.6, 1.8, "B2")
+        sr.pset(12, 6 + bob_r, "K")
         sr.add_outline("DK", selective_hue=True)
         sr.save_png(os.path.join(sprites_dir, f"boy_saddle_{frame}.png"))
 
-    # 2. Kestrel (Silver-Slate Greyling) — Sculpted 3-Stage Growth Progression
-    #    - Year 1 wounded/hurt & Year 1 healed w/ cliffsage wrap (`48x40` -> `96x80`)
-    #    - Year 3 sleek adolescent courier w/ apprentice breast strap (`64x52` -> `128x104`)
-    #    - Year 5 full-grown Adult Silver Greyling w/ Brotherhood dispatch harness (`76x62` -> `152x124`)
+    # 2. Kestrel (Silver-Slate Greyling) — True 3/4 Elevated Perched 3-Stage Growth
     def _paint_greyling(stage: str, frame: int = 0, hurt: bool = False) -> PixelCanvas:
-        specs = {
-            "y1": {"w": 48, "h": 40, "sh_dx": 3, "sh_y": 20, "elbow": 6, "span": 18,
-                   "wr_y": (23, 22), "tip_y": (14, 11), "amp_y": (13, 12), "arch": 1.6,
-                   "torso_rx": 4.8, "torso_ry": 6.2, "torso_y": 19, "head_y": 29, "head_rx": 4.7, "head_ry": 4.1, "snout_y": 34},
-            "y3": {"w": 64, "h": 52, "sh_dx": 4, "sh_y": 27, "elbow": 8, "span": 24,
-                   "wr_y": (31, 29), "tip_y": (17, 13), "amp_y": (17, 15), "arch": 2.2,
-                   "torso_rx": 5.8, "torso_ry": 8.2, "torso_y": 26, "head_y": 39, "head_rx": 5.2, "head_ry": 4.7, "snout_y": 46},
-            "y5": {"w": 76, "h": 62, "sh_dx": 5, "sh_y": 32, "elbow": 10, "span": 29,
-                   "wr_y": (37, 35), "tip_y": (19, 14), "amp_y": (19, 17), "arch": 2.6,
-                   "torso_rx": 7.2, "torso_ry": 10.2, "torso_y": 30, "head_y": 46, "head_rx": 6.0, "head_ry": 5.4, "snout_y": 54},
-        }
-        sp = specs[stage]
-        w, h = sp["w"], sp["h"]
-        cx = w // 2
+        dims = {"y1": (48, 40), "y3": (64, 52), "y5": (76, 62)}
+        w, h = dims[stage]
+        sc = w / 76.0
+        cx = int(round(w * 0.50))
         dg = PixelCanvas(w, h)
-        dy = -1 if (frame == 1 and not hurt) else 0
-        lift = 1 if hurt else 0
+        flap = -int(round(3 * sc)) if (frame == 1 and not hurt) else 0
+        bob = -1 if (frame == 1 and not hurt) else 0
+        drop = 2 if hurt else 0
 
+        dg.ellipse(cx, h - 4, int(round(16 * sc)), max(2, int(round(3 * sc))), (14, 16, 22, 85))
+
+        w_cols = {
+            "hi": "SG2", "mid": "SG1", "rim": "SG0",
+            "pat": "SG3" if stage == "y1" else "W5", "pat_mod": 8 if stage == "y5" else 9,
+            "bone": "SG3", "outer_bone": "W5", "bone_shad": "SG0", "rib": "SG2", "claw": "C4",
+        }
+        sh_y = int(round(h * 0.50)) + bob + drop
         if hurt:
-            # Uneven slumped young courier wings on straw/cobble
-            for side, droop in ((-1, 2), (1, 0)):
-                for i in range(15):
-                    wx = cx + side * (4 + i)
-                    back_y = 18 + i // 4 + droop
-                    front_y = 26 - i // 5 + droop
-                    for wy in range(back_y, front_y + 1):
-                        col = "SG2" if wy >= front_y - 1 else ("SG0" if wy <= back_y + 1 else "SG1")
-                        dg.pset(wx, wy, col)
-                dg.line(cx + side * 4, 24 + droop, cx + side * 14, 23 + droop, "SG3")
-            # Raw left wing laceration fleck before Sister Maren's cliffsage salve
-            dg.pset(cx - 10, 22, "BLD")
-            dg.pset(cx - 9, 23, "BLD2")
-            dg.pset(cx - 11, 23, "BLD")
+            # Asymmetric drooping bruised wing on ground
+            for s_side, droop_dy in ((-1, 5), (1, 1)):
+                for i in range(int(round(13 * sc))):
+                    wx = cx + s_side * (int(round(4 * sc)) + i)
+                    ty0 = sh_y - int(round(2 * sc)) + i // 4 + droop_dy
+                    ty1 = sh_y + int(round(5 * sc)) - i // 5 + droop_dy
+                    for wy in range(max(1, ty0), min(h - 3, ty1 + 1)):
+                        dg.pset(wx, wy, "SG2" if wy == ty0 else "SG1")
+                dg.line(cx + s_side * 3, sh_y + droop_dy, cx + s_side * 12, sh_y + 2 + droop_dy, "SG3")
+            dg.pset(cx - 8, sh_y + 5, "BLD")
+            dg.pset(cx - 7, sh_y + 6, "BLD2")
         else:
-            wing_colors = {
-                "hi": "SG2", "mid": "SG1", "rim": "SG0",
-                "pat": "SG3" if stage == "y1" else "W5", "pat_mod": 8 if stage == "y5" else 9,
-                "bone": "SG3", "outer_bone": "W5", "bone_shad": "SG0", "rib": "SG2", "claw": "C4",
-            }
-            _draw_swept_wing(
-                dg, cx=cx, sh_dx=sp["sh_dx"], sh_y=sp["sh_y"] + dy,
-                armpit_y=sp["amp_y"][frame] + dy, elbow_i=sp["elbow"],
-                wr_y=sp["wr_y"][frame] + dy, span=sp["span"], tip_y=sp["tip_y"][frame] + dy,
-                colors=wing_colors, arch_depth=sp["arch"],
+            _draw_wing_quad(
+                dg,
+                sh=(cx - int(round(5 * sc)), sh_y),
+                elb=(cx - int(round(15 * sc)), int(round(h * 0.30)) + flap),
+                wri=(cx - int(round(20 * sc)), int(round(h * 0.16)) + flap),
+                tips=[
+                    (max(2, cx - int(round(34 * sc))), int(round(h * 0.30)) + flap),
+                    (max(3, cx - int(round(28 * sc))), int(round(h * 0.48)) + flap),
+                    (max(5, cx - int(round(18 * sc))), int(round(h * 0.56)) + bob),
+                ],
+                colors=w_cols, arch_depth=2.0,
+            )
+            _draw_wing_quad(
+                dg,
+                sh=(cx + int(round(5 * sc)), sh_y),
+                elb=(cx + int(round(15 * sc)), int(round(h * 0.28)) + flap),
+                wri=(cx + int(round(21 * sc)), int(round(h * 0.16)) + flap),
+                tips=[
+                    (min(w - 3, cx + int(round(34 * sc))), int(round(h * 0.28)) + flap),
+                    (min(w - 4, cx + int(round(28 * sc))), int(round(h * 0.47)) + flap),
+                    (min(w - 6, cx + int(round(18 * sc))), int(round(h * 0.56)) + bob),
+                ],
+                colors=w_cols, arch_depth=2.0,
             )
 
-        # Articulated serpentine tail with sleek diamond silver courier rudder fluke at top (-y)
-        tail_base_y = sp["torso_y"] - int(sp["torso_ry"]) + 2 + lift
-        tail_top_y = 5 if stage == "y1" else 6
-        wag = (-2.0 if frame == 0 else 2.0) if not hurt else -4.0
-        for ty in range(tail_top_y, tail_base_y + 1):
-            u = max(0.0, (tail_base_y - ty) / max(1.0, tail_base_y - tail_top_y))
-            bend = math.sin(u * math.pi * 1.15) * (2.6 if stage == "y1" else 3.8) + wag * (u ** 1.3)
-            tx = int(round(cx + bend))
-            rad = 1 if u > 0.65 else (2 if stage != "y5" or u > 0.3 else 3)
-            dg.rect(tx - rad, ty, rad * 2 + 1, 1, "SG1" if u > 0.5 else "SG0")
-            dg.pset(tx, ty, "W5" if (stage == "y5" and ty % 2 == 0) else "SG3")
-        tip_x = int(round(cx + wag))
-        fluke_r = 2 if stage == "y1" else 3
-        for dt in range(-fluke_r, fluke_r + 1):
-            fw = max(0, fluke_r - abs(dt))
-            dg.line(tip_x - fw, tail_top_y + dt, tip_x + fw, tail_top_y + dt, "SG2" if abs(dt) > 0 else "SG3")
-        dg.pset(tip_x, tail_top_y, "W5")
+        # Low S-curved silver courier tail with diamond rudder fluke behind left hip
+        wag = (-1.5 if frame == 0 else 1.5) if not hurt else -2.5
+        for ti in range(18):
+            u = ti / 17.0
+            tx = int(round(cx - 6 * sc - u * 21 * sc))
+            ty = int(round(h * 0.72 + math.sin(u * math.pi * 1.1) * (5 * sc) - u * 3 * sc + wag * u))
+            tr = max(1.0, 2.6 * sc * (1.0 - u * 0.55))
+            dg.ellipse(tx, ty + 1, tr, tr * 0.8, "SG0")
+            dg.ellipse(tx, ty, tr * 0.8, tr * 0.7, "SG1")
+        tip_x = max(3, int(round(cx - 27 * sc)))
+        tip_y = min(h - 4, int(round(h * 0.70 + wag)))
+        dg.ellipse(tip_x, tip_y, max(2.0, 3.0 * sc), max(1.4, 2.0 * sc), "SG3")
+        dg.pset(tip_x - 1, tip_y, "W5")
 
-        # Sleek muscular Greyling torso + dorsal spine ridge
-        ty_c = sp["torso_y"] + dy + lift
-        dg.ellipse(cx, ty_c, sp["torso_rx"], sp["torso_ry"], "SG0")
-        dg.ellipse(cx, ty_c, sp["torso_rx"] - 1.3, sp["torso_ry"] - 1.2, "SG1")
-        dg.ellipse(cx, ty_c - 0.5, sp["torso_rx"] - 2.6, sp["torso_ry"] - 2.6, "SG2")
-        spine_step = 2 if stage == "y1" else 3
-        for sy in range(ty_c - int(sp["torso_ry"]) + 2, ty_c + int(sp["torso_ry"]) - 1, spine_step):
-            dg.rect(cx - 1 if stage == "y5" else cx, sy, 2 if stage == "y5" else 1, 1, "W5" if stage == "y5" else "SG3")
+        # Grounded hind & fore talons at bottom (`y = h - 4`)
+        foot_y = h - 5
+        for lx in (cx - int(round(7 * sc)), cx - int(round(2 * sc)), cx + int(round(5 * sc))):
+            dg.rect(lx - 1, int(round(h * 0.68)) + bob + drop, max(2, int(round(2.5 * sc))), max(4, foot_y - int(round(h * 0.66))), "SG0")
+            dg.ellipse(lx, foot_y, max(2.0, 2.6 * sc), 1.4, "SG0")
+            dg.pset(lx - 1, foot_y + 1, "C4")
+            dg.pset(lx + 1, foot_y + 1, "C4")
 
-        # Timeline Gear / Treatment Markers across Growth
+        # Sleek silver chest & muscular torso
+        cy_t = int(round(h * 0.62)) + bob + drop
+        trx = max(4.8, 9.8 * sc)
+        try_v = max(4.2, 8.2 * sc)
+        dg.ellipse(cx, cy_t, trx, try_v, "SG0")
+        dg.ellipse(cx, cy_t - 1, trx - 1.2, try_v - 1.0, "SG1")
+        dg.ellipse(cx + int(round(2 * sc)), cy_t + 1, trx * 0.58, try_v * 0.62, "SG2")
+        if stage == "y5":
+            dg.ellipse(cx + 2, cy_t + 2, trx * 0.36, try_v * 0.42, "W5")
+
+        # Timeline Equipment (Year 1 bandage -> Year 3 scar & strap -> Year 5 courier X-harness + tubes)
         if stage == "y1" and not hurt:
-            # Maren's linen cliffsage bandage wrapped over left shoulder (matches Year 1 dialogue portrait)
-            dg.line(cx - 5, ty_c - 1, cx - 1, ty_c - 4, "L0")
-            dg.line(cx - 5, ty_c, cx - 1, ty_c - 3, "L1")
-            dg.pset(cx - 3, ty_c - 2, "E2")
-            dg.pset(cx - 4, ty_c - 1, "E3")
+            dg.line(cx - 4, cy_t - 2, cx, cy_t - 5, "L0")
+            dg.line(cx - 4, cy_t - 1, cx, cy_t - 4, "L1")
+            dg.pset(cx - 2, cy_t - 3, "E2")
         elif stage == "y3":
-            # Healed faint silver scar on left shoulder + Brotherhood leather chest strap & brass tag
-            dg.line(cx - 6, ty_c - 2, cx - 4, ty_c - 3, "W5")
-            dg.line(cx - 5, ty_c + 2, cx + 5, ty_c + 2, "T0")
-            dg.line(cx - 4, ty_c + 3, cx + 4, ty_c + 3, "T2")
-            dg.rect(cx - 1, ty_c + 2, 2, 2, "Y2")
+            dg.line(cx - 5, cy_t - 2, cx - 3, cy_t - 4, "W5")
+            dg.line(cx - 5, cy_t + 1, cx + 6, cy_t + 2, "T0")
+            dg.line(cx - 4, cy_t + 2, cx + 5, cy_t + 3, "T2")
+            dg.rect(cx + 1, cy_t + 1, 2, 2, "Y2")
         elif stage == "y5":
-            # Full Light Courier Rigging: fitted leather shoulder straps, brass chest clasp & tucked canvas pouches
-            dg.line(cx - 6, ty_c - 2, cx + 6, ty_c + 4, "T0")
-            dg.line(cx - 6, ty_c + 4, cx + 6, ty_c - 2, "T0")
-            dg.line(cx - 5, ty_c - 1, cx + 5, ty_c + 3, "T2")
-            dg.line(cx - 5, ty_c + 3, cx + 5, ty_c - 1, "T2")
-            dg.rect(cx - 1, ty_c, 3, 3, "Y1")
-            dg.pset(cx, ty_c + 1, "Y3")
-            # Compact bevel-tucked hemp courier dispatch tubes behind shoulders
-            dg.rect(cx - 8, ty_c - 1, 3, 4, "H0")
-            dg.rect(cx - 7, ty_c, 2, 2, "H2")
-            dg.rect(cx + 6, ty_c - 1, 3, 4, "H0")
-            dg.rect(cx + 6, ty_c, 2, 2, "H2")
+            dg.line(cx - 6, cy_t - 3, cx + 7, cy_t + 4, "T0")
+            dg.line(cx - 6, cy_t + 4, cx + 7, cy_t - 3, "T0")
+            dg.line(cx - 5, cy_t - 2, cx + 6, cy_t + 3, "T2")
+            dg.rect(cx + 1, cy_t - 1, 3, 3, "Y1")
+            dg.pset(cx + 2, cy_t, "Y3")
+            dg.rect(cx - 9, cy_t - 4, 3, 5, "H0")
+            dg.rect(cx - 8, cy_t - 3, 2, 3, "H2")
+            dg.rect(cx + 6, cy_t - 4, 3, 5, "H0")
+            dg.rect(cx + 6, cy_t - 3, 2, 3, "H2")
 
-        # Slender agile neck + tapering falcon-courier cranium & swept silver ear-crest plumes
-        neck_y = (ty_c + sp["head_y"] + lift) // 2
-        neck_w = 2.6 if stage == "y1" else (3.2 if stage == "y3" else 3.8)
-        dg.ellipse(cx, neck_y, neck_w, 3.8 if stage == "y1" else 4.8, "SG1")
-        dg.ellipse(cx, neck_y, max(1.4, neck_w - 1.2), 2.8 if stage == "y1" else 3.6, "SG2")
+        # Slender arched neck & falcon head
+        neck_top_y = int(round(h * 0.36)) + bob + drop
+        for ni in range(7):
+            u = ni / 6.0
+            nx = int(round(cx + 2 * sc + u * 3 * sc))
+            ny = int(round(cy_t - 4 * sc - u * (cy_t - 4 * sc - neck_top_y)))
+            nr = max(1.8, 3.2 * sc * (1.0 - u * 0.25))
+            dg.ellipse(nx, ny, nr, nr * 0.9, "SG1")
+            dg.ellipse(nx + 1, ny, nr * 0.55, nr * 0.55, "SG2")
 
-        hy = sp["head_y"] + dy + lift
-        sny = sp["snout_y"] + dy + lift
-        dg.ellipse(cx, hy, sp["head_rx"], sp["head_ry"], "SG0")
-        dg.ellipse(cx, hy, sp["head_rx"] - 1.1, sp["head_ry"] - 1.0, "SG1")
-        dg.ellipse(cx, hy - 0.5, sp["head_rx"] - 2.2, sp["head_ry"] - 2.0, "SG2")
-        # Sleek tapering courier snout reaching +y
-        for sy_off in range(max(1, sny - hy)):
-            t_s = sy_off / max(1, sny - hy)
-            sw = max(1, int(round((2.6 if stage == "y1" else 3.2) * (1.0 - t_s * 0.55))))
-            dg.rect(cx - sw, hy + sy_off, sw * 2 + 1, 1, "SG2" if t_s < 0.6 else "SG3")
-            dg.pset(cx, hy + sy_off, "W5")
-        dg.pset(cx - 1, sny - 1, "SG0")
-        dg.pset(cx + 1, sny - 1, "SG0")
-
-        # Swept Greyling ear-crest plumes (growing distinctly longer & double-plumed by Year 5!)
-        plume_dx = 5 if stage == "y1" else (7 if stage == "y3" else 9)
-        plume_dy = -4 if stage == "y1" else (-6 if stage == "y3" else -8)
-        if hurt:
-            plume_dy = -1
-        for side in (-1, 1):
-            dg.line(cx + side * 3, hy - 2, cx + side * plume_dx, hy + plume_dy, "SG3")
-            dg.line(cx + side * 3, hy - 1, cx + side * (plume_dx - 1), hy + plume_dy + 1, "SG2")
-            if stage in ("y3", "y5"):
-                dg.pset(cx + side * plume_dx, hy + plume_dy, "W5")
-            if stage == "y5":
-                dg.line(cx + side * 4, hy, cx + side * (plume_dx + 1), hy - 4, "SG3")
-                dg.pset(cx + side * (plume_dx + 1), hy - 4, "W5")
-
-        # Expressive keen golden-amber eyes
-        eye_dx = 2 if stage == "y1" else 3
-        dg.pset(cx - eye_dx, hy + 1, "Y2")
-        dg.pset(cx + eye_dx, hy + 1, "Y2")
-        dg.pset(cx - eye_dx, hy, "Y3")
-        dg.pset(cx + eye_dx, hy, "Y3")
+        hx = cx + int(round(5 * sc))
+        hy = int(round(h * 0.32)) + bob + drop
+        _paint_34_dragon_head(
+            dg, hx, hy,
+            col_hi="SG2", col_mid="SG1", col_rim="SG0", col_horn="SG3", col_eye="Y2",
+            scale=max(0.58, sc * 0.82), open_mouth=False, facing_dir=1,
+        )
+        # Double swept silver ear-crest plumes characteristic of Silver-Slate Greylings
+        p_dx = max(4, int(round(9 * sc)))
+        p_dy = max(3, int(round(7 * sc)))
+        dg.line(hx - 2, hy - 2, hx - p_dx, hy - p_dy, "SG3")
+        dg.line(hx - 2, hy - 1, hx - p_dx + 1, hy - p_dy + 1, "W5")
         if stage in ("y3", "y5"):
-            dg.pset(cx - eye_dx + 1, hy + 1, "K")
-            dg.pset(cx + eye_dx - 1, hy + 1, "K")
+            dg.line(hx - 3, hy, hx - p_dx - 2, hy - p_dy + 3, "SG3")
+            dg.pset(hx - p_dx - 2, hy - p_dy + 3, "W5")
 
         dg.add_outline("DN", selective_hue=True)
         return dg
@@ -572,56 +646,92 @@ def make_dragons(sprites_dir: str):
         if frame == 0:
             db.save_png(os.path.join(sprites_dir, "dragon_black_dying.png"))
 
-    # 4. Wild Yellow Reaper Middleweight (80x64, 2 swept wing-beat frames)
-    for frame in (0, 1):
-        dr = PixelCanvas(80, 64)
-        _draw_swept_wing(
-            dr, cx=40, sh_dx=6, sh_y=36, armpit_y=23 if frame == 0 else 21,
-            elbow_i=11, wr_y=40 if frame == 0 else 37, span=30, tip_y=25 if frame == 0 else 19,
-            colors={"hi": "BL2", "mid": "Y1", "rim": "BL1", "pat": "Y0", "pat_mod": 8, "bone": "Y2", "bone_shad": "BL1", "rib": "BL2", "claw": "C4"},
+    # Helper for 3/4 Elevated Aerial Flight Dragons (Reaper, Longwing, Black Fly)
+    def _paint_34_flying_dragon(w: int, h: int, frame: int, colors: dict, outline: str, wounded: bool = False) -> PixelCanvas:
+        df = PixelCanvas(w, h)
+        cx, cy = int(round(w * 0.48)), int(round(h * 0.56))
+        sc = w / 88.0
+        upstroke = frame == 0
+        # Sweeping wing beat: high V arch on frame 0, powerful downstroke sweep on frame 1
+        l_elb = (cx - int(round(12 * sc)), cy - int(round((14 if upstroke else 2) * sc)))
+        l_wri = (cx - int(round(20 * sc)), cy - int(round((24 if upstroke else 4) * sc)))
+        l_tips = [
+            (max(2, cx - int(round(39 * sc))), cy - int(round((14 if upstroke else -12) * sc))),
+            (max(4, cx - int(round(32 * sc))), cy + int(round((2 if upstroke else 16) * sc))),
+            (max(6, cx - int(round(21 * sc))), cy + int(round((6 if upstroke else 14) * sc))),
+        ]
+        r_elb = (cx + int(round(10 * sc)), cy - int(round((16 if upstroke else 4) * sc)))
+        r_wri = (cx + int(round(17 * sc)), cy - int(round((26 if upstroke else 6) * sc)))
+        r_tips = [
+            (min(w - 3, cx + int(round(37 * sc))), cy - int(round((16 if upstroke else -10) * sc))),
+            (min(w - 5, cx + int(round(30 * sc))), cy + int(round((0 if upstroke else 14) * sc))),
+            (min(w - 7, cx + int(round(19 * sc))), cy + int(round((4 if upstroke else 12) * sc))),
+        ]
+        _draw_wing_quad(df, (cx - int(round(4 * sc)), cy - int(round(3 * sc))), l_elb, l_wri, l_tips, colors, arch_depth=2.2)
+        _draw_wing_quad(df, (cx + int(round(5 * sc)), cy - int(round(3 * sc))), r_elb, r_wri, r_tips, colors, arch_depth=2.2)
+
+        # Whipping sinuous aerial tail trailing back-left
+        wag = -2.0 if frame == 0 else 2.0
+        for ti in range(20):
+            u = ti / 19.0
+            tx = int(round(cx - 8 * sc - u * 23 * sc))
+            ty = int(round(cy + 2 * sc + math.sin(u * math.pi * 1.3) * 4 * sc - u * 11 * sc + wag * u))
+            tr = max(1.1, 3.0 * sc * (1.0 - u * 0.6))
+            df.ellipse(tx, ty + 1, tr, tr * 0.8, colors["rim"])
+            df.ellipse(tx, ty, tr * 0.85, tr * 0.72, colors["mid"])
+        df.ellipse(max(3, int(round(cx - 31 * sc))), max(4, int(round(cy - 8 * sc + wag))), 3.0 * sc, 1.8 * sc, colors["hi"])
+
+        # Tucked clawed hind legs in flight
+        for lx_off in (-5, 4):
+            lx = cx + int(round(lx_off * sc))
+            ly = cy + int(round(9 * sc))
+            df.line(lx, ly - 3, lx - 3, ly + 4, colors["mid"])
+            df.pset(lx - 4, ly + 5, colors["claw"])
+            df.pset(lx - 2, ly + 5, colors["claw"])
+
+        # Aerodynamic pitched 3/4 chest & scaled back
+        df.ellipse(cx, cy, 11.5 * sc, 7.6 * sc, colors["rim"])
+        df.ellipse(cx, cy - 1, 10.0 * sc, 6.4 * sc, colors["mid"])
+        df.ellipse(cx + 1, cy - 2, 6.6 * sc, 4.0 * sc, colors["hi"])
+
+        # Forward-thrust arched neck & horned head facing 3/4 down-right
+        hx = cx + int(round(13 * sc))
+        hy = cy - int(round(7 * sc))
+        for ni in range(7):
+            u = ni / 6.0
+            nx = int(round(cx + 5 * sc + u * (hx - cx - 5 * sc)))
+            ny = int(round(cy - 2 * sc + u * (hy - cy + 2 * sc)))
+            nr = max(2.2, 4.0 * sc * (1.0 - u * 0.25))
+            df.ellipse(nx, ny, nr, nr * 0.9, colors["mid"])
+            df.ellipse(nx, ny - 1, nr * 0.6, nr * 0.55, colors["hi"])
+        _paint_34_dragon_head(
+            df, hx, hy,
+            col_hi=colors["hi"], col_mid=colors["mid"], col_rim=colors["rim"],
+            col_horn=colors["horn"], col_eye=colors["eye"],
+            scale=sc * 0.95, open_mouth=False, facing_dir=1,
         )
-        for ty in range(6, 22):
-            tx = 40 + int(math.sin(ty * 0.4) * 3)
-            dr.rect(tx - 2, ty, 4, 1, "BL1")
-            dr.pset(tx, ty, "Y2")
-        dr.ellipse(40, 29, 8.5, 11.5, "BL0")
-        dr.ellipse(40, 29, 7.0, 9.8, "BL1")
-        dr.ellipse(40, 28, 4.5, 7.5, "BL2")
-        dr.ellipse(40, 44, 4.5, 4.5, "BL1")
-        dr.ellipse(40, 51, 6.2, 5.5, "BL0")
-        dr.ellipse(40, 51, 5.0, 4.2, "BL2")
-        dr.line(36, 47, 32, 42, "C3")
-        dr.line(44, 47, 48, 42, "C3")
-        dr.rect(36, 52, 2, 2, "I1")
-        dr.rect(42, 52, 2, 2, "I1")
-        dr.add_outline("DK", selective_hue=True)
+
+        if wounded:
+            wx, wy = cx - int(round(3 * sc)), cy - int(round(2 * sc))
+            df.ellipse(wx, wy, 3.0, 2.0, "BLD")
+            df.line(wx, wy - 1, wx - 8, wy - 10, "T2")
+            df.rect(wx - 10, wy - 13, 4, 4, "I1")
+
+        df.add_outline(outline, selective_hue=True)
+        return df
+
+    # 4. Wild Yellow Reaper Middleweight (80x64, 3/4 aerial flight)
+    reaper_cols = {"hi": "BL2", "mid": "Y1", "rim": "BL1", "pat": "Y0", "pat_mod": 8, "bone": "Y2", "bone_shad": "BL1", "rib": "BL2", "claw": "C4", "horn": "C3", "eye": "I1"}
+    for frame in (0, 1):
+        dr = _paint_34_flying_dragon(80, 64, frame, reaper_cols, "DK", wounded=False)
         dr.save_png(os.path.join(sprites_dir, f"dragon_reaper_{frame}.png"))
         if frame == 0:
             dr.save_png(os.path.join(sprites_dir, "dragon_reaper.png"))
 
-    # 5. Wild Longwing Acid-Breather (84x68, 2 swept wing-beat frames: rose-crimson & amber plumage)
+    # 5. Wild Longwing Acid-Breather (84x68, 3/4 aerial flight)
+    longwing_cols = {"hi": "R4", "mid": "R3", "rim": "D1", "pat": "D1", "pat_mod": 9, "bone": "R4", "outer_bone": "Y2", "bone_shad": "D0", "rib": "Y2", "claw": "C4", "horn": "Y2", "eye": "E2"}
     for frame in (0, 1):
-        dl = PixelCanvas(84, 68)
-        _draw_swept_wing(
-            dl, cx=42, sh_dx=6, sh_y=38, armpit_y=24 if frame == 0 else 22,
-            elbow_i=12, wr_y=42 if frame == 0 else 39, span=32, tip_y=25 if frame == 0 else 19,
-            colors={"hi": "R4", "mid": "R3", "rim": "D1", "pat": "D1", "pat_mod": 9, "bone": "R4", "outer_bone": "Y2", "bone_shad": "D0", "rib": "Y2", "claw": "C4"},
-        )
-        for ty in range(6, 23):
-            tx = 42 + int(math.sin(ty * 0.38) * 3)
-            dl.rect(tx - 2, ty, 4, 1, "D1")
-            dl.pset(tx, ty, "Y2")
-        dl.ellipse(42, 31, 8.5, 11.8, "D0")
-        dl.ellipse(42, 31, 7.0, 10.0, "D1")
-        dl.ellipse(42, 30, 4.8, 7.8, "R3")
-        dl.ellipse(42, 46, 4.5, 4.6, "D1")
-        dl.ellipse(42, 53, 6.2, 5.8, "D0")
-        dl.ellipse(42, 53, 5.0, 4.5, "R3")
-        dl.line(37, 48, 32, 43, "Y2")
-        dl.line(47, 48, 52, 43, "Y2")
-        dl.rect(38, 54, 2, 2, "E2")
-        dl.rect(44, 54, 2, 2, "E2")
-        dl.add_outline("DR", selective_hue=True)
+        dl = _paint_34_flying_dragon(84, 68, frame, longwing_cols, "DR", wounded=False)
         dl.save_png(os.path.join(sprites_dir, f"dragon_longwing_{frame}.png"))
         if frame == 0:
             dl.save_png(os.path.join(sprites_dir, "dragon_longwing.png"))
@@ -634,35 +744,10 @@ def make_dragons(sprites_dir: str):
         dbr = _build_fallen_black_dragon("breath", breath=frame)
         dbr.save_png(os.path.join(sprites_dir, f"dragon_black_breath_{frame}.png"))
 
-    # 8. Flying Wild Black-Scaled Dragon for Sky Attack Cutscene (96x72, 2 swept wing frames)
+    # 8. Flying Wild Black-Scaled Dragon for Sky Attack Cutscene (96x72, 3/4 aerial flight)
+    blk_cols = {"hi": "O2", "mid": "O1", "rim": "O0", "pat": "CS2", "pat_mod": 9, "bone": "O3", "bone_shad": "O0", "rib": "O2", "claw": "C4", "horn": "C3", "eye": "Y2"}
     for frame in (0, 1):
-        dbf = PixelCanvas(96, 72)
-        _draw_swept_wing(
-            dbf, cx=48, sh_dx=7, sh_y=40, armpit_y=25 if frame == 0 else 22,
-            elbow_i=14, wr_y=45 if frame == 0 else 41, span=38, tip_y=27 if frame == 0 else 20,
-            colors={"hi": "O2", "mid": "O1", "rim": "O0", "pat": "CS2", "pat_mod": 9, "bone": "O3", "bone_shad": "O0", "rib": "O2", "claw": "C4"},
-        )
-        # Whipping armored tail
-        for ty in range(6, 26):
-            tx = 48 + int(math.sin(ty * 0.35 + frame) * 4)
-            dbf.rect(tx - 2, ty, 4, 1, "O1")
-            dbf.pset(tx, ty, "O3")
-        # Heavy obsidian fuselage & dipping horned head
-        dbf.ellipse(48, 33, 9.5, 13.0, "O0")
-        dbf.ellipse(48, 33, 7.8, 11.2, "O1")
-        dbf.ellipse(48, 31, 5.2, 8.5, "O2")
-        dbf.ellipse(48, 49, 5.0, 5.0, "O1")
-        dbf.ellipse(48, 56, 7.0, 6.2, "O0")
-        dbf.ellipse(48, 56, 5.5, 4.8, "O2")
-        dbf.line(43, 51, 38, 46, "C3")
-        dbf.line(53, 51, 58, 46, "C3")
-        dbf.rect(44, 57, 2, 2, "Y2")
-        dbf.rect(50, 57, 2, 2, "Y2")
-        # Wounded quarrel sticking from left flank (from earlier Hunter ambush)
-        dbf.ellipse(40, 32, 3, 2, "BLD")
-        dbf.line(39, 31, 31, 20, "T2")
-        dbf.rect(29, 17, 4, 4, "I1")
-        dbf.add_outline("DO", selective_hue=True)
+        dbf = _paint_34_flying_dragon(96, 72, frame, blk_cols, "DO", wounded=True)
         dbf.save_png(os.path.join(sprites_dir, f"dragon_black_fly_{frame}.png"))
 
     # 9. Coal-Black Obsidian Hatchling (32x32, 2 wing-flutter frames)

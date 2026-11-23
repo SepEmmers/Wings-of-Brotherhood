@@ -703,18 +703,13 @@ func _step_priest_tail(delta: float) -> void:
 				priest_state = "walk"
 				priest_state_timer = 3.8
 
-func _fail_priest_tail(reason: String) -> void:
-	BrugesCityBoatsScript.reset_player_boat_state(self)
-	priest_tail_active = false
+func _fail_priest_tail(_reason: String) -> void:
 	SoundManager.play_alert_horn()
 	director.trigger_camera_shake(5.5, 0.25)
-	player.trigger_hurt_flash()
-	ui.refresh_hud()
-	ui.show_mission_failed_screen(reason, func():
-		GameState.boy_hp = GameState.boy_max_hp
-		ui.refresh_hud()
-		_begin_priest_tail()
-	)
+	if enemies.size() < 2:
+		enemies.append(_make_enemy("shield", priest_pos + Vector2(-36, 18), (player.position - priest_pos).normalized(), 0.5))
+	priest_state = "walk"
+	priest_state_timer = 3.2
 
 func _trigger_bounty_eavesdrop() -> void:
 	priest_tail_active = false

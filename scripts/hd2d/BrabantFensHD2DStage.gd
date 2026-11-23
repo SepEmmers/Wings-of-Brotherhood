@@ -6,12 +6,8 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 
 const DioramaBuilder := preload("res://scripts/hd2d/BrabantFensHD2DBuilder.gd")
 
-var _hatchling_spr: Sprite3D
 var _vent_hatchling_spr: Sprite3D
 var _kestrel_spr: Sprite3D
-var _eat_morsel_spr: Sprite3D
-var _gold_sense_bulb: MeshInstance3D
-var _ember_orbs: Array[MeshInstance3D] = []
 
 
 func _on_build_diorama() -> Dictionary:
@@ -34,10 +30,6 @@ func _should_hide_stage() -> bool:
 
 
 func _on_create_dynamic_actors() -> void:
-	_hatchling_spr = HD2DLib.make_sprite3d(assets.get_tex("dragon_gold_s1_down_0.png"), "dragon_gold_s1_down_0.png", 0.050, true, 0.0, true, true, 0.30, 0.20)
-	_hatchling_spr.visible = false
-	world_3d.add_child(_hatchling_spr)
-
 	_vent_hatchling_spr = HD2DLib.make_sprite3d(assets.get_tex("dragon_gold_s1_side_0.png"), "dragon_gold_s1_side_0.png", 0.050)
 	_vent_hatchling_spr.visible = false
 	world_3d.add_child(_vent_hatchling_spr)
@@ -46,26 +38,10 @@ func _on_create_dynamic_actors() -> void:
 	_kestrel_spr.visible = false
 	world_3d.add_child(_kestrel_spr)
 
-	_eat_morsel_spr = HD2DLib.make_sprite3d(assets.get_tex("prop_meat_cut.png"), "prop_meat_cut.png", 0.044, false)
-	_eat_morsel_spr.visible = false
-	world_3d.add_child(_eat_morsel_spr)
-
-	_gold_sense_bulb = HD2DLib.make_glow_bulb(Vector3.ZERO, 0.08, Color(0.98, 0.84, 0.34), 1.4)
-	_gold_sense_bulb.visible = false
-	world_3d.add_child(_gold_sense_bulb)
-
-	_ember_orbs.clear()
-	for _i in range(12):
-		var orb := HD2DLib.make_glow_bulb(Vector3.ZERO, 0.11, Color(1.0, 0.68, 0.24), 2.8)
-		orb.visible = false
-		world_3d.add_child(orb)
-		_ember_orbs.append(orb)
-
 
 func _on_sync_stage(delta: float, t_now: float) -> void:
 	_sync_lighting_mood(t_now)
 	_sync_world_handles(delta, t_now)
-	_sync_companion(t_now)
 	_sync_vent_crawl(t_now)
 	_sync_kestrel(t_now)
 
@@ -156,88 +132,6 @@ func _sync_world_handles(delta: float, t_now: float) -> void:
 		bn["embers"].emitting = lit
 
 
-func _sync_companion(t_now: float) -> void:
-	var comp = region.director.companion if (region.director != null) else null
-	if comp == null or not comp.is_companion_enabled():
-		_hatchling_spr.visible = false
-		_eat_morsel_spr.visible = false
-		_gold_sense_bulb.visible = false
-		for orb: MeshInstance3D in _ember_orbs:
-			orb.visible = false
-		return
-
-	var show_dragon: bool = GameState.companion_posture != "sling" and float(region.vent_crawl_t) <= 0.0
-	_hatchling_spr.visible = show_dragon
-	if show_dragon:
-		var step_idx := int(comp.walk_phase) % 2 if comp.is_moving else (1 if fmod(comp._idle_t * 0.48, 1.0) > 0.68 else 0)
-		var bob := (-2.2 * absf(sin(comp.walk_phase * 0.6))) if comp.is_moving else (-1.2 + sin(comp._idle_t * 1.45) * 1.9)
-		var view_face: Vector2 = comp.facing.rotated(_cam_yaw_cur)
-		var view_aim: Vector2 = comp._cmd_aim.rotated(_cam_yaw_cur)
-		var dir_key := "down"
-		var flip_x := false
-		if absf(view_face.x) > 0.30 and absf(view_face.y) > 0.30:
-			dir_key = "diag_down" if view_face.y >= 0.0 else "diag_up"
-			flip_x = view_face.x < 0.0
-		elif absf(view_face.x) > absf(view_face.y) * 1.05:
-			dir_key = "side"
-			flip_x = view_face.x < 0.0
-		elif view_face.y < 0.0:
-			dir_key = "up"
-		var tex_key := "dragon_gold_s1_%s_%d.png" % [dir_key, step_idx]
-		var lunge := Vector2.ZERO
-		if comp._eat_active and comp._eat_t >= 0.32:
-			flip_x = view_face.x < 0.0
-			var is_open: bool = (comp._eat_t < 1.38) and (fmod(comp._eat_t - 0.32, 0.36) < 0.17)
-			tex_key = "dragon_gold_s1_eat_%d.png" % (0 if is_open else 1)
-			if is_open:
-				lunge = comp.facing * 3.0
-		elif comp._cmd_phase == "spew" and (absf(view_aim.x) >= 0.25 or view_aim.y >= 0.0):
-			flip_x = view_aim.x < 0.0
-			tex_key = "dragon_gold_s1_eat_0.png"
-			lunge = comp._cmd_aim * 4.0
-
-		var cpos2d: Vector2 = comp.global_position + lunge
-		var cgy := DioramaBuilder.ground_y_at(cpos2d)
-		_hatchling_spr.position = DioramaBuilder.to_3d(cpos2d, cgy + maxf(0.0, -bob * 0.045))
-		_hatchling_spr.flip_h = flip_x
-		_hatchling_spr.pixel_size = 0.050 + float(GameState.active_companion_stage - 1) * 0.008
-		HD2DLib.apply_sprite3d_frame(_hatchling_spr, assets.get_tex(tex_key), tex_key)
-
-	if comp._gold_sense_glow > 0.0:
-		_gold_sense_bulb.visible = true
-		var anchor := _hatchling_spr.position if show_dragon else (_boy_spr.position + Vector3(0, 0.65, 0))
-		_gold_sense_bulb.position = anchor + Vector3(0.0, 1.15, 0.0)
-		var sc := 0.85 + 0.30 * sin(t_now * 6.5)
-		_gold_sense_bulb.scale = Vector3(sc, sc, sc)
-	else:
-		_gold_sense_bulb.visible = false
-
-	if comp._eat_active and comp._eat_t < 1.24:
-		_eat_morsel_spr.visible = true
-		var mp: Vector2 = comp._eat_morsel_pos
-		var arc_h := 0.0
-		if comp._eat_t < 0.34:
-			var pu := clampf(comp._eat_t / 0.34, 0.0, 1.0)
-			mp = comp._eat_morsel_start.lerp(comp._eat_morsel_pos, pu)
-			arc_h = sin(pu * PI) * 0.65
-		_eat_morsel_spr.position = DioramaBuilder.to_3d(mp, DioramaBuilder.ground_y_at(mp) + arc_h)
-	else:
-		_eat_morsel_spr.visible = false
-
-	var motes: Array = comp._ember_motes
-	for oi in range(_ember_orbs.size()):
-		if oi < motes.size():
-			var m: Dictionary = motes[oi]
-			var w2: Vector2 = comp.global_position + Vector2(m["pos"])
-			var orb := _ember_orbs[oi]
-			orb.visible = true
-			orb.position = DioramaBuilder.to_3d(w2, DioramaBuilder.ground_y_at(w2) + 0.45)
-			var os := clampf(float(m["life"]) / maxf(0.01, float(m["max_life"])), 0.25, 1.0)
-			orb.scale = Vector3(os, os, os)
-		else:
-			_ember_orbs[oi].visible = false
-
-
 func _sync_vent_crawl(t_now: float) -> void:
 	var vt := float(region.vent_crawl_t)
 	if vt <= 0.0:
@@ -297,33 +191,14 @@ func _sync_kestrel(t_now: float) -> void:
 
 func _compute_camera_focus() -> Dictionary:
 	var ppos: Vector2 = region.player.position
-	var focus2: Vector2 = ppos
-	var focus_y := DioramaBuilder.ground_y_at(ppos) + 0.85
-	var dist_mult := 1.0
-	var is_dlg: bool = region.ui != null and region.ui.dialogue_active and not region.ui.cutscene_active
-	var comp = region.director.companion if (region.director != null) else null
-
 	if region.intro_active and region.kestrel_visible:
-		focus2 = Vector2(region.kestrel_pos).lerp(ppos, 0.5)
-		focus_y += float(region.kestrel_alt) * 0.25 / DioramaBuilder.PX_PER_M
-	elif float(region.vent_crawl_t) > 0.0:
-		focus2 = ppos.lerp(region.GATE_RECT.get_center(), 0.45)
-	elif not is_dlg and comp != null and comp.is_companion_enabled():
-		if comp._cmd_phase != "":
-			var cpos: Vector2 = comp.global_position
-			var c_tgt: Vector2 = comp._cmd_target_pos
-			var cmd_mid: Vector2 = cpos.lerp(c_tgt, 0.55)
-			focus2 = ppos.lerp(cmd_mid, 0.44)
-			dist_mult = 0.94
-		elif comp._eat_active:
-			var epos: Vector2 = comp.global_position
-			focus2 = ppos.lerp(epos, 0.40)
-			dist_mult = 0.88
-	elif is_dlg:
-		var ipos: Vector2 = region.last_interacted_pos
-		if ipos.is_finite() and ipos.distance_to(ppos) <= 190.0:
-			focus2 = ppos.lerp(ipos, 0.45)
-	return {"pos2": focus2, "focus_y": focus_y, "is_dlg": is_dlg, "dist_mult": dist_mult}
+		var focus2: Vector2 = Vector2(region.kestrel_pos).lerp(ppos, 0.5)
+		var focus_y := DioramaBuilder.ground_y_at(ppos) + 0.85 + float(region.kestrel_alt) * 0.25 / DioramaBuilder.PX_PER_M
+		return {"pos2": focus2, "focus_y": focus_y, "is_dlg": false, "dist_mult": 1.0}
+	if float(region.vent_crawl_t) > 0.0:
+		var focus2: Vector2 = ppos.lerp(region.GATE_RECT.get_center(), 0.45)
+		return {"pos2": focus2, "focus_y": DioramaBuilder.ground_y_at(ppos) + 0.85, "is_dlg": false, "dist_mult": 1.0}
+	return super._compute_camera_focus()
 
 
 func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:

@@ -103,17 +103,11 @@ static func _build_ground_and_water(root: Node3D, _handles: Dictionary) -> void:
 	_add_ground_slab(root, Rect2(1068, 535, 360, 88), 0.008, 0.02, TEX_DIRT, 0.58)
 	_add_ground_slab(root, Rect2(1262, 836, 98, 130), 0.008, 0.02, TEX_DIRT, 0.58)
 
-	# Distant skyline silhouettes pushed far beyond Bruges ramparts & estuary
-	for seg in [-24.0, -8.0, 8.0, 24.0, 36.0]:
-		var card := Sprite3D.new()
-		card.texture = HD2DLib.load_png(TEX_HORIZON)
-		card.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		card.pixel_size = 0.12
-		card.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-		card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		card.modulate = Color(0.74, 0.80, 0.88, 0.80)
-		card.position = Vector3(seg, 3.1, -36.0)
-		root.add_child(card)
+	# 3D treeline perimeter ridges + coastal sea spray along the Zwin quay (no 2D horizon sprite cards)
+	HD2DLib.build_horizon_treeline_3d(root, 42.0, 36.0, Color(0.12, 0.18, 0.22))
+	var spray := HD2DLib.make_sea_spray_particles(Vector3(1.2, 0.6, 12.0), 22)
+	spray.position = to_3d(Vector2(215.0, 480.0), WATER_Y + 0.45)
+	root.add_child(spray)
 
 
 static func _build_stepped_gable_building(

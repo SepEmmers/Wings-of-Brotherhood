@@ -1,5 +1,7 @@
 extends "res://scripts/regions/RegionBase.gd"
 
+const WatchtowerHearthHD2DStageScript := preload("res://scripts/hd2d/WatchtowerHearthHD2DStage.gd")
+
 ## Watchtower Hearth Interior — Nearest Brotherhood Outpost in the Frontier Borderlands.
 ## Plays a multi-beat sequence warming the intact black-and-gold egg by the stove until
 ## Captain Anna & Virelai arrive at the watchtower to take the boy back to the Bruges Sanctuary.
@@ -12,6 +14,7 @@ const HEARTH_POS := Vector2(628, 250)
 
 var hearth_light: PointLight2D
 var egg_glow_light: PointLight2D
+var hd2d_stage = null
 
 var cutscene_active: bool = false
 var cutscene_stage: int = 0
@@ -47,6 +50,9 @@ func _ready() -> void:
 		{"id": "hearth_hatchling", "name": "Inspect Obsidian-Gold Egg", "pos": EGG_NEST_POS, "radius": 66.0, "callback": _on_inspect_hatchling},
 	]
 	register_walk_portal("hearth_door", Rect2(610, 470, 60, 38), Vector2.DOWN, _on_exit_to_wilds, "v Whispering Pines", "WHISPERING PINES", "Watchtower Trail")
+	hd2d_stage = WatchtowerHearthHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func enter_region(opts: Dictionary = {}) -> void:
@@ -81,9 +87,13 @@ func enter_region(opts: Dictionary = {}) -> void:
 		ui.set_cinematic_mode(false)
 	else:
 		_start_hatching_cutscene()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 
 
 func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 	player.set_cutscene_pose("")
 	ui.set_cinematic_mode(false)
 
@@ -136,6 +146,8 @@ func update_region_lights(time_val: float) -> void:
 
 
 func step_region(delta: float) -> void:
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 	flash_ring_t = maxf(0.0, flash_ring_t - delta)
 	egg_wobble = maxf(0.0, egg_wobble - delta * 1.4)
 
@@ -243,6 +255,12 @@ func _transition_to_bruges_sanctuary() -> void:
 	GameState.act4_egg_debate_done = false
 	SoundManager.play_wing_beat()
 	director.load_region("sanctuary", {"preserve_step": true, "act4_debate_intro": true, "spawn": Vector2(342, 504)})
+
+
+func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
+	return false
 
 
 func get_interactable_pos(item: Dictionary) -> Vector2:

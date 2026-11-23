@@ -2,6 +2,7 @@ extends "res://scripts/regions/RegionBase.gd"
 
 const FrontierWildsMapDataScript := preload("res://scripts/regions/FrontierWildsMapData.gd")
 const FrontierWildsDrawScript := preload("res://scripts/regions/FrontierWildsDraw.gd")
+const FrontierWildsHD2DStageScript := preload("res://scripts/hd2d/FrontierWildsHD2DStage.gd")
 
 ## Organic Frontier Woodland, Dragon Tracking, Clickable Gorge/Creek Winch Crossings,
 ## Map-Guided Whispering Pines Maze, Atmospheric Canopy Layer, and Egg Warmth Survival (Book I — Ch. 3).
@@ -58,6 +59,7 @@ var fireflies: Array[Dictionary] = []
 var mist_ribbons: Array[Dictionary] = []
 
 var fg_canopy_node: ForestForegroundLayer
+var hd2d_stage = null
 var hovered_winch_pos: Vector2 = Vector2(-9999, -9999)
 
 var dragon_cutscene_active: bool = false
@@ -103,6 +105,9 @@ func _ready() -> void:
 	fg_canopy_node.z_index = 22
 	add_child(fg_canopy_node)
 	_register_interactables()
+	hd2d_stage = FrontierWildsHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func _register_interactables() -> void:
@@ -172,8 +177,12 @@ func enter_region(opts: Dictionary = {}) -> void:
 		GameState.record_landmark("cairn1", "Roman Cairn I")
 		ui.refresh_hud()
 		SoundManager.play_chime()
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(opts)
 
 func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 	dragon_cutscene_active = false
 	breath_cutscene_active = false
 	dragon_wait_dlg = false
@@ -207,6 +216,8 @@ func _is_in_cold_zone(pos: Vector2) -> bool:
 	return false
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not player.winch_dash_active:
@@ -260,6 +271,8 @@ func _cross_winch(crossing_id: String) -> void:
 
 
 func step_region(delta: float) -> void:
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 	_step_nest_sparks(delta)
 	_step_breath_fx(delta)
 	_step_wilds_fx(delta)

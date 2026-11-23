@@ -90,6 +90,7 @@ func _ready() -> void:
 	companion = HatchlingCompanionScript.new()
 	companion.setup(assets, player, ui, null)
 	companion.visible = false
+	companion.command_triggered.connect(_on_companion_command_triggered)
 	world_root.add_child(companion)
 
 	load_region("bruges", {"title_bg": true})
@@ -165,6 +166,7 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 	current_region_id = region_id
 	active_region.portal_cooldown = 0.85
 	active_region.enter_region(opts)
+	active_region.init_sandbox_systems(region_id)
 	if companion != null:
 		companion.region = active_region
 		companion.clear_hint_context()
@@ -210,6 +212,7 @@ func _process(delta: float) -> void:
 	if active_region != null:
 		active_region.step_region(delta)
 		if active_region.uses_standard_player_movement():
+			active_region.step_sandbox_systems(delta)
 			active_region.sync_npc_colliders()
 			SoundManager.current_surface = active_region.get_surface_at(player.position)
 			active_region.update_nearest_interactable(player.position)
@@ -432,11 +435,20 @@ func _sync_ambience_and_lighting(immediate: bool, delta: float = 0.016) -> void:
 func _on_player_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
 	if active_region != null:
 		active_region.on_rope_cast_hit(target_pos, knot_id)
+		if player != null and not player.winch_dash_active and not player.pulled_crate_active:
+			active_region.sandbox_physics.on_rope_cast_hit(active_region, target_pos, knot_id)
 
 
 func _on_player_knife_slash(tip_pos: Vector2, dir: Vector2) -> void:
 	if active_region != null:
 		active_region.on_knife_slash(tip_pos, dir)
+		active_region.sandbox_physics.on_knife_slash(active_region, tip_pos, dir)
+		active_region.organic_crime.on_knife_slash(active_region, tip_pos, dir)
+
+
+func _on_companion_command_triggered(action_kind: String, origin: Vector2, target_pos: Vector2, stage: int) -> void:
+	if active_region != null:
+		active_region.sandbox_physics.on_dragon_command(active_region, action_kind, origin, target_pos, stage)
 
 
 func _on_lighting_mode_changed(_mode: String) -> void:

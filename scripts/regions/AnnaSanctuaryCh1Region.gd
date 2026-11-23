@@ -5,6 +5,8 @@ extends "res://scripts/regions/RegionBase.gd"
 ## Inspect Kestrel's leg-band dispatch, misdirect Hendrick toward coastal Ostend/Ghent traps,
 ## pack Hesbaye rations on Kestrel, and mount Virelai for the Twilight River Blood-Barge Raid.
 
+const AnnaSanctuaryCh1HD2DStageScript := preload("res://scripts/hd2d/AnnaSanctuaryCh1HD2DStage.gd")
+
 const HALL_BOUNDS := Rect2(200, 140, 880, 520)
 const KESTREL_POS := Vector2(360, 270)
 const HENDRICK_POS := Vector2(610, 268)
@@ -12,6 +14,7 @@ const MATTHIJS_POS := Vector2(780, 310)
 const VIRELAI_POS := Vector2(948, 390)
 
 var static_colliders: Array[Rect2] = []
+var hd2d_stage = null
 var anna_pos: Vector2 = Vector2(460, 460)
 var anna_facing: Vector2 = Vector2.UP
 var satchel_packed: bool = false
@@ -46,6 +49,9 @@ func _ready() -> void:
 	)
 	ensure_foreground_layer(func(fg: Node2D): _draw_foreground(fg), 18)
 	_build_interactables()
+	hd2d_stage = AnnaSanctuaryCh1HD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.setup(self, assets)
 
 
 func uses_standard_player_movement() -> bool:
@@ -97,13 +103,19 @@ func enter_region(_opts: Dictionary = {}) -> void:
 		{"speaker": "Virelai", "portrait": "portrait_virelai.png", "text": "Captain—Kestrel dropped in from Old Heverlee half-frozen with brass blood-scrolls strapped to her ankle."},
 		{"speaker": "Captain Anna", "portrait": "portrait_anna.png", "text": "Read it twice and keep your voice low before Hendrick catches wind. We'll point the Council toward the sea and clear the river convoy ourselves."}
 	])
+	if hd2d_stage != null:
+		hd2d_stage.on_region_enter(_opts)
 
 
 func exit_region() -> void:
+	if hd2d_stage != null:
+		hd2d_stage.on_region_exit()
 	_close_choice_panel()
 
 
 func handle_region_input(event: InputEvent) -> bool:
+	if hd2d_stage != null and hd2d_stage.handle_input(event):
+		return true
 	if _choice_panel != null and is_instance_valid(_choice_panel):
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_close_choice_panel()
@@ -125,9 +137,13 @@ func _hits_anna_blocker(pos: Vector2) -> bool:
 
 
 func step_region(delta: float) -> void:
+	if player != null:
+		player.position = anna_pos
 	if (ui != null and ui.is_blocking_gameplay()) or (_choice_panel != null and is_instance_valid(_choice_panel)):
 		queue_redraw()
 		queue_foreground_redraw()
+		if hd2d_stage != null:
+			hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 		return
 	var mv := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if mv.length() > 0.1:
@@ -146,6 +162,8 @@ func step_region(delta: float) -> void:
 	update_nearest_interactable(anna_pos)
 	queue_redraw()
 	queue_foreground_redraw()
+	if hd2d_stage != null:
+		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 
 func _focus_anna_on(target_pos: Vector2) -> void:
