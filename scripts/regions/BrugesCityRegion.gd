@@ -261,10 +261,11 @@ func step_region(delta: float) -> void:
 	if _has_living_enemies() and not ui.is_blocking_gameplay():
 		_step_enemies(delta)
 
-	queue_redraw()
-	queue_foreground_redraw()
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
+	if not is_hd2d_stage_visible():
+		queue_redraw()
+		queue_foreground_redraw()
 
 
 func _has_living_enemies() -> bool:
@@ -829,4 +830,7 @@ func get_active_npc_colliders() -> Array:
 		if int(e["hp"]) > 0: list.append(Vector2(e["pos"]))
 	return list
 
-func _draw() -> void: BrugesCityDrawScript.draw_city(self)
+func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
+	BrugesCityDrawScript.draw_city(self)

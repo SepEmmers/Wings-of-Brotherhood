@@ -16,16 +16,12 @@ void fragment() {
 	vec4 center = texture(TEXTURE, uv);
 	vec4 col = center;
 	if (blur > 0.01) {
-		vec4 accum = center * 0.24;
-		accum += texture(TEXTURE, clamp(uv + vec2(px.x * blur, 0.0), vec2(0.0), vec2(1.0))) * 0.11;
-		accum += texture(TEXTURE, clamp(uv + vec2(-px.x * blur, 0.0), vec2(0.0), vec2(1.0))) * 0.11;
-		accum += texture(TEXTURE, clamp(uv + vec2(0.0, px.y * blur), vec2(0.0), vec2(1.0))) * 0.11;
-		accum += texture(TEXTURE, clamp(uv + vec2(0.0, -px.y * blur), vec2(0.0), vec2(1.0))) * 0.11;
-		float d_off = blur * 0.85;
-		accum += texture(TEXTURE, clamp(uv + vec2(px.x * d_off, px.y * d_off), vec2(0.0), vec2(1.0))) * 0.08;
-		accum += texture(TEXTURE, clamp(uv + vec2(-px.x * d_off, px.y * d_off), vec2(0.0), vec2(1.0))) * 0.08;
-		accum += texture(TEXTURE, clamp(uv + vec2(px.x * d_off, -px.y * d_off), vec2(0.0), vec2(1.0))) * 0.08;
-		accum += texture(TEXTURE, clamp(uv + vec2(-px.x * d_off, -px.y * d_off), vec2(0.0), vec2(1.0))) * 0.08;
+		float d_off = blur * 0.90;
+		vec4 accum = center * 0.36;
+		accum += texture(TEXTURE, clamp(uv + vec2(px.x * d_off, px.y * d_off), vec2(0.0), vec2(1.0))) * 0.16;
+		accum += texture(TEXTURE, clamp(uv + vec2(-px.x * d_off, px.y * d_off), vec2(0.0), vec2(1.0))) * 0.16;
+		accum += texture(TEXTURE, clamp(uv + vec2(px.x * d_off, -px.y * d_off), vec2(0.0), vec2(1.0))) * 0.16;
+		accum += texture(TEXTURE, clamp(uv + vec2(-px.x * d_off, -px.y * d_off), vec2(0.0), vec2(1.0))) * 0.16;
 		col = accum;
 	}
 

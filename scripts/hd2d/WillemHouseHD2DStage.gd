@@ -87,23 +87,24 @@ func _sync_interior_mood(is_dawn: bool, is_sleep_dim: bool, dim_mul: float) -> v
 	var sun: DirectionalLight3D = env_pack.get("sun")
 	var env: Environment = env_pack.get("env")
 	if sun != null:
-		if is_sleep_dim:
-			sun.light_energy = 0.16
-			sun.light_color = Color(0.45, 0.52, 0.78)
-		elif is_dawn:
-			sun.light_energy = 0.52
-			sun.light_color = Color(0.68, 0.80, 1.0)
-		else:
-			sun.light_energy = 0.42
-			sun.light_color = Color(0.88, 0.84, 0.92)
+		var want_e := 0.16 if is_sleep_dim else (0.52 if is_dawn else 0.42)
+		var want_c := Color(0.45, 0.52, 0.78) if is_sleep_dim else (Color(0.68, 0.80, 1.0) if is_dawn else Color(0.88, 0.84, 0.92))
+		if not is_equal_approx(sun.light_energy, want_e):
+			sun.light_energy = want_e
+		if not sun.light_color.is_equal_approx(want_c):
+			sun.light_color = want_c
 	if env != null:
-		env.ambient_light_energy = 0.22 if is_sleep_dim else (0.50 if is_dawn else 0.42)
+		var want_amb := 0.22 if is_sleep_dim else (0.50 if is_dawn else 0.42)
+		if not is_equal_approx(env.ambient_light_energy, want_amb):
+			env.ambient_light_energy = want_amb
 
 	var win_mats: Array = _handles.get("north_window_mats", [])
+	var want_win_e := (1.9 if is_dawn else 1.1) * maxf(0.45, dim_mul)
 	for wm in win_mats:
 		if wm is StandardMaterial3D:
 			var smat := wm as StandardMaterial3D
-			smat.emission_energy_multiplier = (1.9 if is_dawn else 1.1) * maxf(0.45, dim_mul)
+			if not is_equal_approx(smat.emission_energy_multiplier, want_win_e):
+				smat.emission_energy_multiplier = want_win_e
 
 
 func _sync_furniture_handles(is_dawn: bool, dim_mul: float) -> void:

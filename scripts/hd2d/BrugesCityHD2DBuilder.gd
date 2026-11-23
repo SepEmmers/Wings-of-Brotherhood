@@ -7,6 +7,7 @@ extends RefCounted
 ## De Burg Keep, Beguinage, Grote Markt fountain & bread oven, and 6 praam barges.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const BrugesCityMapDataScript := preload("res://scripts/regions/BrugesCityMapData.gd")
 
 const PX_PER_M := 36.0
@@ -66,9 +67,7 @@ static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 static func _add_slab(parent: Node3D, rect: Rect2, y_top: float, thickness: float, tex_path: String, uv_dens: float = 0.55, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var w: float = maxf(0.05, rect.size.x / PX_PER_M)
 	var d: float = maxf(0.05, rect.size.y / PX_PER_M)
-	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90)
-	if tint != Color.WHITE and m.material_override is StandardMaterial3D:
-		(m.material_override as StandardMaterial3D).albedo_color = tint
+	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90, tint)
 	m.position = to_3d(rect.get_center(), y_top - thickness * 0.5)
 	parent.add_child(m)
 	return m
@@ -91,7 +90,15 @@ static func _build_ground_and_canals(root: Node3D) -> void:
 	for quad: Rect2 in [west_quad, ne_quad, se_quad]:
 		_add_slab(root, quad, 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56)
 
-	# Stone quay embankment rims lining the canals
+	var canal_rects := BrugesCityMapDataScript.get_canal_rects()
+	var bridge_rects: Array = []
+	for br: Dictionary in BrugesCityMapDataScript.get_bridge_placements():
+		bridge_rects.append(br["rect"])
+	var canal_and_bridge_rects: Array = []
+	canal_and_bridge_rects.append_array(canal_rects)
+	canal_and_bridge_rects.append_array(bridge_rects)
+
+	# Stone quay embankment rims lining the canals (disjoint at corners & bridge crossings)
 	var quay_rims: Array[Rect2] = [
 		Rect2(912, 72, 8, 1976),
 		Rect2(1016, 72, 8, 748),
@@ -99,11 +106,12 @@ static func _build_ground_and_canals(root: Node3D) -> void:
 		Rect2(1016, 812, 1792, 8),
 		Rect2(1016, 916, 1792, 8),
 	]
-	for qr: Rect2 in quay_rims:
-		_add_slab(root, qr, 0.012, 1.70, TEX_STONE, 0.65, Color(0.88, 0.88, 0.92))
+	var clean_rims := MeshBatcher.make_disjoint_rects(quay_rims, canal_and_bridge_rects)
+	for qr: Rect2 in clean_rims:
+		_add_slab(root, qr, 0.025, 1.70, TEX_STONE, 0.65, Color(0.88, 0.88, 0.92))
 
 	# Animated shader water planes for outer moat & inner Reien canals
-	for c: Rect2 in BrugesCityMapDataScript.get_canal_rects():
+	for c: Rect2 in canal_rects:
 		var water := HD2DLib.make_water_plane(
 			Vector2(c.size.x / PX_PER_M, c.size.y / PX_PER_M),
 			Color(0.04, 0.13, 0.20),
@@ -113,27 +121,45 @@ static func _build_ground_and_canals(root: Node3D) -> void:
 		water.position = to_3d(c.get_center(), WATER_Y)
 		root.add_child(water)
 
-	# Flush ground overlays (below y_lift = 0.022 contact shadows)
-	for lawn: Rect2 in BrugesCityMapDataScript.get_garden_lawns():
-		_add_slab(root, lawn, 0.012, 0.03, TEX_MOSS, 0.52, Color(0.92, 0.98, 0.86))
+	# Disjoint flush ground overlays at y_top = 0.018 (below y_lift = 0.034 contact shadows)
+	var overlay_blockers: Array = []
+	overlay_blockers.append_array(canal_and_bridge_rects)
+	overlay_blockers.append_array(clean_rims)
 
-	for rd: Rect2 in BrugesCityMapDataScript.get_road_network():
-		_add_slab(root, rd, 0.008, 0.02, TEX_HARBOR_COBBLE, 0.60, Color(0.95, 0.94, 0.92))
+	var apron_rects: Array = []
+	for pl: Dictionary in BrugesCityMapDataScript.get_plaza_placements():
+		if String(pl.get("style", "")) == "quay":
+			var pr: Rect2 = pl["rect"]
+			apron_rects.append(Rect2(pr.end.x - 42.0, pr.position.y, 42.0, pr.size.y))
+	var clean_aprons := MeshBatcher.make_disjoint_rects(apron_rects, overlay_blockers)
+	for ar: Rect2 in clean_aprons:
+		_add_slab(root, ar, 0.018, 0.036, TEX_OAK, 0.68)
+	overlay_blockers.append_array(clean_aprons)
+
+	var clean_lawns := MeshBatcher.make_disjoint_rects(BrugesCityMapDataScript.get_garden_lawns(), overlay_blockers)
+	for lawn: Rect2 in clean_lawns:
+		_add_slab(root, lawn, 0.018, 0.036, TEX_MOSS, 0.52, Color(0.92, 0.98, 0.86))
+	overlay_blockers.append_array(clean_lawns)
 
 	for pl: Dictionary in BrugesCityMapDataScript.get_plaza_placements():
 		var pr: Rect2 = pl["rect"]
 		var style: String = String(pl.get("style", "cobble"))
-		if style == "flagstone":
-			_add_slab(root, pr, 0.012, 0.03, TEX_STONE, 0.54, Color(0.90, 0.90, 0.94))
-		elif style == "quay":
-			_add_slab(root, pr, 0.012, 0.03, TEX_FLEMISH_COBBLE, 0.58)
-			var apron := Rect2(pr.end.x - 42.0, pr.position.y, 42.0, pr.size.y)
-			_add_slab(root, apron, 0.016, 0.04, TEX_OAK, 0.68)
-		else:
-			_add_slab(root, pr, 0.012, 0.03, TEX_FLEMISH_COBBLE, 0.60, Color(1.06, 1.02, 0.96))
+		var clean_pl := MeshBatcher.make_disjoint_rects([pr], overlay_blockers)
+		for seg: Rect2 in clean_pl:
+			if style == "flagstone":
+				_add_slab(root, seg, 0.018, 0.036, TEX_STONE, 0.54, Color(0.90, 0.90, 0.94))
+			elif style == "quay":
+				_add_slab(root, seg, 0.018, 0.036, TEX_FLEMISH_COBBLE, 0.58)
+			else:
+				_add_slab(root, seg, 0.018, 0.036, TEX_FLEMISH_COBBLE, 0.60, Color(1.06, 1.02, 0.96))
+		overlay_blockers.append_array(clean_pl)
+
+	var clean_roads := MeshBatcher.make_disjoint_rects(BrugesCityMapDataScript.get_road_network(), overlay_blockers)
+	for rd: Rect2 in clean_roads:
+		_add_slab(root, rd, 0.018, 0.036, TEX_HARBOR_COBBLE, 0.60, Color(0.95, 0.94, 0.92))
 
 	# Distant treeline horizon silhouettes ringing North, South, West & East plains
-	var hor_tex := HD2DLib.load_png(TEX_HORIZON)
+	var hor_tex := HD2DLib.load_png(TEX_HORIZON, false)
 	for seg_x: float in [-42.0, -14.0, 14.0, 42.0]:
 		for z_edge: float in [-58.0, 58.0]:
 			var card := Sprite3D.new()
@@ -142,7 +168,7 @@ static func _build_ground_and_canals(root: Node3D) -> void:
 			card.pixel_size = 0.14
 			card.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 			card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			card.modulate = Color(0.72, 0.78, 0.86, 0.78)
+			card.modulate = Color(0.72, 0.78, 0.86, 1.0)
 			card.position = Vector3(seg_x, 3.6, z_edge)
 			if z_edge > 0.0:
 				card.rotation_degrees.y = 180.0
@@ -155,7 +181,7 @@ static func _build_ground_and_canals(root: Node3D) -> void:
 			scard.pixel_size = 0.14
 			scard.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 			scard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			scard.modulate = Color(0.72, 0.78, 0.86, 0.78)
+			scard.modulate = Color(0.72, 0.78, 0.86, 1.0)
 			scard.position = Vector3(x_edge, 3.6, seg_z)
 			scard.rotation_degrees.y = 90.0 if x_edge < 0.0 else -90.0
 			root.add_child(scard)
@@ -184,43 +210,72 @@ static func _build_bridges_and_winches(root: Node3D, assets_ref) -> void:
 
 
 static func _build_fortifications(root: Node3D) -> void:
+	var non_wall_rects: Array = []
+	var wall_rects_std: Array = []
+	var wall_rects_beg: Array = []
+
 	for w: Dictionary in BrugesCityMapDataScript.get_castle_walls():
 		var kind: String = String(w["kind"])
 		var r: Rect2 = w["rect"]
 		var is_beguinage: bool = r.position.x >= 2040.0 and r.position.y >= 1070.0
 		var wall_tex: String = TEX_BRICK if is_beguinage else TEX_STONE
-		var wall_h: float = 1.85 if is_beguinage else 2.45
 
 		match kind:
 			"wall":
-				var wm := HD2DLib.make_textured_box(Vector3(r.size.x / PX_PER_M, wall_h, r.size.y / PX_PER_M), wall_tex, 0.65, 0.88)
-				wm.position = to_3d(r.get_center(), wall_h * 0.5)
-				root.add_child(wm)
-				var coping := HD2DLib.make_textured_box(Vector3(r.size.x / PX_PER_M + 0.08, 0.18, r.size.y / PX_PER_M + 0.08), TEX_STONE, 0.78, 0.90)
-				coping.position = to_3d(r.get_center(), wall_h + 0.09)
-				root.add_child(coping)
+				if is_beguinage:
+					wall_rects_beg.append(r)
+				else:
+					wall_rects_std.append(r)
 
 			"tower_round":
+				non_wall_rects.append(r)
 				var rad: float = maxf(r.size.x, r.size.y) / (PX_PER_M * 2.0)
 				var cyl := HD2DLib.make_textured_cylinder(rad, rad * 1.06, 3.6, TEX_STONE, 0.68, 0.88)
 				cyl.position = to_3d(r.get_center(), 1.8)
 				root.add_child(cyl)
 				var roof := HD2DLib.make_textured_cylinder(0.12, rad * 1.15, 1.35, TEX_SLATE_ROOF, 0.72, 0.84)
-				roof.position = to_3d(r.get_center(), 4.25)
+				roof.position = to_3d(r.get_center(), 4.275)
 				root.add_child(roof)
 
 			"tower_square":
+				non_wall_rects.append(r)
 				var tw: float = r.size.x / PX_PER_M
 				var td: float = r.size.y / PX_PER_M
 				var sq := HD2DLib.make_textured_box(Vector3(tw, 3.5, td), TEX_STONE, 0.68, 0.88)
 				sq.position = to_3d(r.get_center(), 1.75)
 				root.add_child(sq)
 				var cap := HD2DLib.make_textured_box(Vector3(tw + 0.16, 0.65, td + 0.16), TEX_SLATE_ROOF, 0.72, 0.84)
-				cap.position = to_3d(r.get_center(), 3.82)
+				cap.position = to_3d(r.get_center(), 3.825)
 				root.add_child(cap)
 
 			"gatehouse", "watergate":
+				non_wall_rects.append(r)
 				_build_3d_arch_gate(root, r, kind, wall_tex)
+
+	var clean_std := MeshBatcher.make_disjoint_rects(wall_rects_std, non_wall_rects)
+	for wr: Rect2 in clean_std:
+		var ww: float = wr.size.x / PX_PER_M
+		var wd: float = wr.size.y / PX_PER_M
+		var wm := HD2DLib.make_textured_box(Vector3(ww, 2.45, wd), TEX_STONE, 0.65, 0.88)
+		wm.position = to_3d(wr.get_center(), 1.225)
+		root.add_child(wm)
+		var coping := HD2DLib.make_textured_box(Vector3(ww, 0.18, wd), TEX_STONE, 0.78, 0.90)
+		coping.position = to_3d(wr.get_center(), 2.54)
+		root.add_child(coping)
+
+	var beg_blockers: Array = []
+	beg_blockers.append_array(non_wall_rects)
+	beg_blockers.append_array(clean_std)
+	var clean_beg := MeshBatcher.make_disjoint_rects(wall_rects_beg, beg_blockers)
+	for wr: Rect2 in clean_beg:
+		var ww: float = wr.size.x / PX_PER_M
+		var wd: float = wr.size.y / PX_PER_M
+		var wm := HD2DLib.make_textured_box(Vector3(ww, 1.85, wd), TEX_BRICK, 0.65, 0.88)
+		wm.position = to_3d(wr.get_center(), 0.925)
+		root.add_child(wm)
+		var coping := HD2DLib.make_textured_box(Vector3(ww, 0.18, wd), TEX_STONE, 0.78, 0.90)
+		coping.position = to_3d(wr.get_center(), 1.94)
+		root.add_child(coping)
 
 
 static func _build_3d_arch_gate(root: Node3D, r: Rect2, kind: String, wall_tex: String) -> void:
@@ -281,20 +336,20 @@ static func _build_3d_arch_gate(root: Node3D, r: Rect2, kind: String, wall_tex: 
 
 
 static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color, energy: float = 1.85) -> void:
-	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.12, win_sz.y + 0.12, 0.05), Color(0.18, 0.12, 0.08), 0.86)
-	frame.position = wall_pos + Vector3(0.0, 0.0, 0.025)
+	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.12, win_sz.y + 0.12, 0.04), Color(0.18, 0.12, 0.08), 0.86)
+	frame.position = wall_pos + Vector3(0.0, 0.0, 0.020)
 	parent.add_child(frame)
 
-	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.04), emit_col.darkened(0.22), 0.28, emit_col, energy, 0.05)
+	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.028), emit_col.darkened(0.22), 0.28, emit_col, energy, 0.05)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	glass.position = wall_pos + Vector3(0.0, 0.0, 0.065)
+	glass.position = wall_pos + Vector3(0.0, 0.0, 0.056)
 	parent.add_child(glass)
 
-	var v_bar := HD2DLib.make_color_box(Vector3(0.045, win_sz.y + 0.03, 0.04), Color(0.16, 0.10, 0.07), 0.86)
-	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.095)
+	var v_bar := HD2DLib.make_color_box(Vector3(0.045, win_sz.y + 0.03, 0.022), Color(0.16, 0.10, 0.07), 0.86)
+	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.082)
 	parent.add_child(v_bar)
-	var h_bar := HD2DLib.make_color_box(Vector3(win_sz.x + 0.03, 0.045, 0.04), Color(0.16, 0.10, 0.07), 0.86)
-	h_bar.position = wall_pos + Vector3(0.0, 0.0, 0.095)
+	var h_bar := HD2DLib.make_color_box(Vector3(win_sz.x + 0.03, 0.045, 0.022), Color(0.16, 0.10, 0.07), 0.86)
+	h_bar.position = wall_pos + Vector3(0.0, 0.0, 0.106)
 	parent.add_child(h_bar)
 
 
@@ -322,43 +377,45 @@ static func _build_stepped_gable(
 	var w: float = foot.size.x / PX_PER_M
 	var d: float = foot.size.y / PX_PER_M
 
+	var plinth_h := 0.28
+	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.08, plinth_h, d + 0.08), TEX_STONE, 0.75, 0.92)
+	plinth.position = Vector3(0.0, plinth_h * 0.5, 0.0)
+	b.add_child(plinth)
+
+	var body_h := maxf(0.4, wall_h - plinth_h)
 	if half_timber_upper and wall_h >= 2.1:
-		var low_h := wall_h * 0.52
-		var up_h := wall_h * 0.48
+		var low_h := body_h * 0.52
+		var up_h := body_h * 0.48
 		var lower := HD2DLib.make_textured_box(Vector3(w, low_h, d), TEX_BRICK, 0.65, 0.88)
-		lower.position = Vector3(0.0, low_h * 0.5, 0.0)
+		lower.position = Vector3(0.0, plinth_h + low_h * 0.5, 0.0)
 		b.add_child(lower)
 		var upper := HD2DLib.make_textured_box(Vector3(w + 0.08, up_h, d + 0.08), TEX_PLASTER, 0.62, 0.85)
-		upper.position = Vector3(0.0, low_h + up_h * 0.5, 0.0)
+		upper.position = Vector3(0.0, plinth_h + low_h + up_h * 0.5, 0.0)
 		b.add_child(upper)
 	else:
-		var walls := HD2DLib.make_textured_box(Vector3(w, wall_h, d), wall_tex, 0.62, 0.88)
-		walls.position = Vector3(0.0, wall_h * 0.5, 0.0)
+		var walls := HD2DLib.make_textured_box(Vector3(w, body_h, d), wall_tex, 0.62, 0.88)
+		walls.position = Vector3(0.0, plinth_h + body_h * 0.5, 0.0)
 		b.add_child(walls)
-
-	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.08, 0.28, d + 0.08), TEX_STONE, 0.75, 0.92)
-	plinth.position = Vector3(0.0, 0.14, 0.0)
-	b.add_child(plinth)
 
 	var tiers := 5
 	var tier_h := roof_h / float(tiers)
 	for ti in range(tiers):
 		var frac := float(ti) / float(tiers)
 		var span_z := (d + 0.18) * (1.0 - frac * 0.84)
-		var slab := HD2DLib.make_textured_box(Vector3(w + 0.14, tier_h + 0.03, maxf(0.28, span_z)), roof_tex, 0.68, 0.84)
+		var slab := HD2DLib.make_textured_box(Vector3(maxf(0.4, w - 0.06), tier_h, maxf(0.28, span_z)), roof_tex, 0.68, 0.84)
 		slab.position = Vector3(0.0, wall_h + (float(ti) + 0.5) * tier_h, 0.0)
 		b.add_child(slab)
 
-	for gx: float in [-w * 0.5 - 0.04, w * 0.5 + 0.04]:
+	var step_h := roof_h / 4.0
+	for gx: float in [-w * 0.5 - 0.01, w * 0.5 + 0.01]:
 		for si in range(4):
-			var sw := d * (0.82 - float(si) * 0.19)
-			var sh := roof_h * 0.27
-			var step_m := HD2DLib.make_textured_box(Vector3(0.18, sh, maxf(0.28, sw)), TEX_BRICK, 0.75, 0.88)
-			step_m.position = Vector3(gx, wall_h + (float(si) + 0.45) * sh * 0.92, 0.0)
+			var sw := d * (0.86 - float(si) * 0.20)
+			var step_m := HD2DLib.make_textured_box(Vector3(0.18, step_h, maxf(0.28, sw)), TEX_BRICK, 0.75, 0.88)
+			step_m.position = Vector3(gx, wall_h + (float(si) + 0.5) * step_h, 0.0)
 			b.add_child(step_m)
 
-	var door_f := HD2DLib.make_textured_box(Vector3(0.84, 1.50, 0.10), TEX_TIMBER, 0.85, 0.86)
-	door_f.position = Vector3(0.0, 0.75, d * 0.5 + 0.02)
+	var door_f := HD2DLib.make_textured_box(Vector3(0.84, 1.50, 0.08), TEX_TIMBER, 0.85, 0.86)
+	door_f.position = Vector3(0.0, 0.75, d * 0.5 + 0.045)
 	b.add_child(door_f)
 
 	var win_count := clampi(int(round(w / 1.85)), 2, 5)
@@ -366,7 +423,7 @@ static func _build_stepped_gable(
 		var wx := -w * 0.36 + (w * 0.72) * (float(wi) / maxf(1.0, float(win_count - 1)))
 		if absf(wx) < 0.72 and win_count > 2:
 			continue
-		_add_glowing_window(b, Vector3(wx, wall_h * 0.58, d * 0.5), Vector2(0.50, 0.68), window_emissive)
+		_add_glowing_window(b, Vector3(wx, wall_h * 0.58, d * 0.5 + 0.042), Vector2(0.50, 0.68), window_emissive)
 
 	return b
 

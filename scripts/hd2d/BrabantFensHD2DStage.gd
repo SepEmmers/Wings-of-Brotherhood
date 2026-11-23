@@ -72,10 +72,7 @@ func _on_sync_stage(delta: float, t_now: float) -> void:
 
 func _sync_lighting_mood(t_now: float) -> void:
 	var env_pack: Dictionary = _handles.get("env_pack", {})
-	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
-	var sun: DirectionalLight3D = env_pack.get("sun")
-	var env: Environment = env_pack.get("env")
-	if sky_mat != null and sun != null and env != null:
+	if not env_pack.is_empty():
 		var mode: String = str(region.ui.lighting_mode) if region.ui != null else "auto"
 		var is_dawn := GameState.brabant_hatched and mode == "auto"
 		if mode == "dawn":
@@ -84,16 +81,23 @@ func _sync_lighting_mood(t_now: float) -> void:
 			is_dawn = false
 		var top_col := Color(0.08, 0.13, 0.26) if is_dawn else (Color(0.14, 0.12, 0.24) if mode == "dusk" else Color(0.04, 0.07, 0.16))
 		var hor_col := Color(0.24, 0.31, 0.45) if is_dawn else (Color(0.32, 0.24, 0.34) if mode == "dusk" else Color(0.14, 0.19, 0.32))
-		sky_mat.sky_top_color = top_col
-		sky_mat.sky_horizon_color = hor_col
-		env.fog_light_color = hor_col.darkened(0.22)
-		sun.light_energy = 0.78 if is_dawn else (0.72 if mode == "dusk" else 0.56)
-		sun.light_color = Color(0.82, 0.86, 1.0) if is_dawn else (Color(0.95, 0.78, 0.66) if mode == "dusk" else Color(0.66, 0.78, 1.0))
+		var sun_e := 0.78 if is_dawn else (0.72 if mode == "dusk" else 0.56)
+		var sun_col := Color(0.82, 0.86, 1.0) if is_dawn else (Color(0.95, 0.78, 0.66) if mode == "dusk" else Color(0.66, 0.78, 1.0))
+		HD2DLib.apply_environment_mood(env_pack, top_col, hor_col, hor_col.darkened(0.22), sun_e, sun_col)
 
 	var flicks: Array = _handles.get("flicker_lights", [])
+	var max_l_sq: float = 32.0 * 32.0
 	for fd: Dictionary in flicks:
 		var lgt: OmniLight3D = fd.get("light")
-		if lgt == null or not lgt.visible:
+		if lgt == null:
+			continue
+		var bi: int = int(fd.get("brazier_idx", -1))
+		if bi >= 0 and bi < region.brazier_states.size() and not bool(region.brazier_states[bi].get("lit", false)):
+			lgt.visible = false
+			continue
+		var near_cam: bool = lgt.global_position.distance_squared_to(_cam_focus) <= max_l_sq
+		lgt.visible = near_cam
+		if not near_cam:
 			continue
 		var ph := float(fd.get("phase", 0.0))
 		var base := float(fd.get("base", 2.2))
@@ -152,7 +156,6 @@ func _sync_world_handles(delta: float, t_now: float) -> void:
 		var lit := bool(region.brazier_states[bi].get("lit", false))
 		var bn: Dictionary = bnodes[bi]
 		bn["bulb"].visible = lit
-		bn["light"].visible = lit
 		bn["embers"].emitting = lit
 
 

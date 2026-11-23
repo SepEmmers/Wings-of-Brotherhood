@@ -6,6 +6,7 @@ extends RefCounted
 ## groves into an Octopath-style HD-2D twilight stealth diorama.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 
 const PX_PER_M := 48.0
 const ORIGIN_2D := Vector2(1200.0, 570.0)
@@ -70,9 +71,7 @@ static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 static func _add_ground_slab(parent: Node3D, rect: Rect2, y_top: float, thickness: float, tex_path: String, uv_dens: float = 0.55, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var w: float = rect.size.x / PX_PER_M
 	var d: float = rect.size.y / PX_PER_M
-	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90)
-	if tint != Color.WHITE and m.material_override is StandardMaterial3D:
-		(m.material_override as StandardMaterial3D).albedo_color = tint
+	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90, tint)
 	m.position = to_3d(rect.get_center(), y_top - thickness * 0.5)
 	parent.add_child(m)
 	return m
@@ -100,31 +99,44 @@ static func _build_terrain_and_canal(root: Node3D) -> void:
 		_add_ground_slab(root, Rect2(curb_x, 592, 14, 1708), 0.016, 1.70, TEX_STONE, 0.72, Color(0.82, 0.84, 0.88))
 
 	# Distant northern treeline horizon silhouette cards
+	var hor_tex := HD2DLib.load_png(TEX_HORIZON, false)
 	for seg: float in [-28.0, -14.0, 0.0, 14.0, 28.0]:
 		var card := Sprite3D.new()
-		card.texture = HD2DLib.load_png(TEX_HORIZON)
+		card.texture = hor_tex
 		card.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		card.pixel_size = 0.12
 		card.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 		card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		card.modulate = Color(0.58, 0.64, 0.76, 0.82)
+		card.modulate = Color(0.58, 0.64, 0.76, 1.0)
 		card.position = Vector3(seg, 3.0, -34.0)
 		root.add_child(card)
 
 
 static func _build_bridge_and_roads(root: Node3D) -> void:
-	# Flush dirt causeway road network (below y_lift = 0.022 contact shadows)
-	for rd: Rect2 in ROAD_RECTS:
-		_add_ground_slab(root, rd, 0.008, 0.02, TEX_DIRT, 0.58)
+	# Disjoint ground overlays at y_top = 0.018 (below y_lift = 0.034 contact shadows)
+	var overlay_blockers: Array = [BRIDGE_RECT, CANAL_RECT]
 
-	# Paved Flemish cobble western approach, tollhouse forecourt, & bridge aprons
-	_add_ground_slab(root, Rect2(0, 504, 380, 112), 0.012, 0.03, TEX_FLEMISH_COBBLE, 0.62)
-	_add_ground_slab(root, Rect2(TOLLHOUSE_RECT.position.x - 16.0, TOLLHOUSE_RECT.end.y - 4.0, TOLLHOUSE_RECT.size.x + 32.0, 46.0), 0.012, 0.03, TEX_FLEMISH_COBBLE, 0.64)
-	_add_ground_slab(root, Rect2(1072, 496, 80, 96), 0.012, 0.03, TEX_FLEMISH_COBBLE, 0.64)
-	_add_ground_slab(root, Rect2(1248, 496, 80, 96), 0.012, 0.03, TEX_FLEMISH_COBBLE, 0.64)
+	var cobble_rects: Array = [
+		Rect2(0, 504, 380, 112),
+		Rect2(TOLLHOUSE_RECT.position.x - 16.0, TOLLHOUSE_RECT.end.y - 4.0, TOLLHOUSE_RECT.size.x + 32.0, 46.0),
+		Rect2(1072, 496, 80, 96),
+		Rect2(1248, 496, 80, 96),
+	]
+	var clean_cobbles := MeshBatcher.make_disjoint_rects(cobble_rects, overlay_blockers)
+	for cr: Rect2 in clean_cobbles:
+		_add_ground_slab(root, cr, 0.018, 0.036, TEX_FLEMISH_COBBLE, 0.63)
+	overlay_blockers.append_array(clean_cobbles)
 
 	# Stone clearing around Wayside Cairn shrine
-	_add_ground_slab(root, SHRINE_RECT.grow(18.0), 0.012, 0.03, TEX_STONE, 0.68, Color(0.84, 0.86, 0.88))
+	var clean_shrine := MeshBatcher.make_disjoint_rects([SHRINE_RECT.grow(18.0)], overlay_blockers)
+	for sr: Rect2 in clean_shrine:
+		_add_ground_slab(root, sr, 0.018, 0.036, TEX_STONE, 0.68, Color(0.84, 0.86, 0.88))
+	overlay_blockers.append_array(clean_shrine)
+
+	# Flush dirt causeway road network (clipped against cobbles, canal & bridge)
+	var clean_roads := MeshBatcher.make_disjoint_rects(ROAD_RECTS, overlay_blockers)
+	for rd: Rect2 in clean_roads:
+		_add_ground_slab(root, rd, 0.018, 0.036, TEX_DIRT, 0.58)
 
 	# 3D stone arched causeway bridge across Zwin feeder canal (deck at y = 0.08)
 	_add_ground_slab(root, BRIDGE_RECT, 0.08, 0.24, TEX_HARBOR_COBBLE, 0.68, Color(0.94, 0.94, 0.96))
@@ -141,21 +153,21 @@ static func _build_bridge_and_roads(root: Node3D) -> void:
 
 
 static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color) -> void:
-	# Dark timber frame -> Glowing glass pane (+0.04m proud of frame) -> Cross mullions (+0.07m proud)
-	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.14, win_sz.y + 0.14, 0.05), Color(0.18, 0.12, 0.08), 0.86)
-	frame.position = wall_pos + Vector3(0.0, 0.0, 0.025)
+	# Dark timber frame -> Glowing glass pane -> Non-overlapping cross mullions
+	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.14, win_sz.y + 0.14, 0.04), Color(0.18, 0.12, 0.08), 0.86)
+	frame.position = wall_pos + Vector3(0.0, 0.0, 0.020)
 	parent.add_child(frame)
 
-	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.04), emit_col.darkened(0.25), 0.28, emit_col, 1.9, 0.05)
+	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.028), emit_col.darkened(0.25), 0.28, emit_col, 1.9, 0.05)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	glass.position = wall_pos + Vector3(0.0, 0.0, 0.065)
+	glass.position = wall_pos + Vector3(0.0, 0.0, 0.056)
 	parent.add_child(glass)
 
-	var v_bar := HD2DLib.make_color_box(Vector3(0.05, win_sz.y + 0.04, 0.04), Color(0.16, 0.10, 0.07), 0.86)
-	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.095)
+	var v_bar := HD2DLib.make_color_box(Vector3(0.05, win_sz.y + 0.04, 0.022), Color(0.16, 0.10, 0.07), 0.86)
+	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.082)
 	parent.add_child(v_bar)
-	var h_bar := HD2DLib.make_color_box(Vector3(win_sz.x + 0.04, 0.05, 0.04), Color(0.16, 0.10, 0.07), 0.86)
-	h_bar.position = wall_pos + Vector3(0.0, 0.0, 0.095)
+	var h_bar := HD2DLib.make_color_box(Vector3(win_sz.x + 0.04, 0.05, 0.022), Color(0.16, 0.10, 0.07), 0.86)
+	h_bar.position = wall_pos + Vector3(0.0, 0.0, 0.106)
 	parent.add_child(h_bar)
 
 
@@ -171,45 +183,47 @@ static func _build_tollhouse_and_shrine(root: Node3D, assets_ref, handles: Dicti
 	var d: float = th_rect.size.y / PX_PER_M
 	var wall_h := 2.15
 	var roof_h := 1.30
+	var plinth_h := 0.28
+	var body_h := wall_h - plinth_h
 
-	var lower := HD2DLib.make_textured_box(Vector3(w, wall_h * 0.52, d), TEX_BRICK, 0.65, 0.88)
-	lower.position = Vector3(0.0, wall_h * 0.26, 0.0)
-	b.add_child(lower)
-
-	var upper := HD2DLib.make_textured_box(Vector3(w + 0.08, wall_h * 0.48, d + 0.08), TEX_PLASTER, 0.62, 0.85)
-	upper.position = Vector3(0.0, wall_h * 0.76, 0.0)
-	b.add_child(upper)
-
-	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.10, 0.28, d + 0.10), TEX_STONE, 0.75, 0.92)
-	plinth.position = Vector3(0.0, 0.14, 0.0)
+	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.10, plinth_h, d + 0.10), TEX_STONE, 0.75, 0.92)
+	plinth.position = Vector3(0.0, plinth_h * 0.5, 0.0)
 	b.add_child(plinth)
 
-	# Multi-tier pitched clay tile roof with tight overhang
+	var lower := HD2DLib.make_textured_box(Vector3(w, body_h * 0.52, d), TEX_BRICK, 0.65, 0.88)
+	lower.position = Vector3(0.0, plinth_h + body_h * 0.26, 0.0)
+	b.add_child(lower)
+
+	var upper := HD2DLib.make_textured_box(Vector3(w + 0.08, body_h * 0.48, d + 0.08), TEX_PLASTER, 0.62, 0.85)
+	upper.position = Vector3(0.0, plinth_h + body_h * 0.76, 0.0)
+	b.add_child(upper)
+
+	# Multi-tier pitched clay tile roof with tidy overhang
 	var tiers := 6
 	var tier_h := roof_h / float(tiers)
 	for ti in range(tiers):
 		var frac := float(ti) / float(tiers)
 		var span_z := (d + 0.20) * (1.0 - frac * 0.84)
-		var slab := HD2DLib.make_textured_box(Vector3(w + 0.16, tier_h + 0.03, maxf(0.28, span_z)), TEX_CLAY_ROOF, 0.68, 0.84)
+		var slab := HD2DLib.make_textured_box(Vector3(maxf(0.4, w - 0.06), tier_h, maxf(0.28, span_z)), TEX_CLAY_ROOF, 0.68, 0.84)
 		slab.position = Vector3(0.0, wall_h + (float(ti) + 0.5) * tier_h, 0.0)
 		b.add_child(slab)
 
 	# Crow-stepped brick gables at West & East ends
-	for gx: float in [-w * 0.5 - 0.05, w * 0.5 + 0.05]:
+	var step_h := roof_h / 4.0
+	for gx: float in [-w * 0.5 - 0.01, w * 0.5 + 0.01]:
 		for si in range(4):
-			var sw := d * (0.82 - float(si) * 0.19)
-			var sh := roof_h * 0.27
-			var step_m := HD2DLib.make_textured_box(Vector3(0.20, sh, maxf(0.30, sw)), TEX_BRICK, 0.75, 0.88)
-			step_m.position = Vector3(gx, wall_h + (float(si) + 0.45) * sh * 0.92, 0.0)
+			var sw := d * (0.86 - float(si) * 0.20)
+			var step_m := HD2DLib.make_textured_box(Vector3(0.20, step_h, maxf(0.30, sw)), TEX_BRICK, 0.75, 0.88)
+			step_m.position = Vector3(gx, wall_h + (float(si) + 0.5) * step_h, 0.0)
 			b.add_child(step_m)
 
-	# Oak doorway & warm glowing windows (+0.04m proud of frame)
-	var door_f := HD2DLib.make_textured_box(Vector3(0.88, 1.55, 0.10), TEX_TIMBER, 0.85, 0.86)
-	door_f.position = Vector3(0.0, 0.775, d * 0.5 + 0.02)
+	# Oak doorway & warm glowing windows
+	var door_f := HD2DLib.make_textured_box(Vector3(0.88, 1.55, 0.08), TEX_TIMBER, 0.85, 0.86)
+	door_f.position = Vector3(0.0, 0.775, d * 0.5 + 0.045)
 	b.add_child(door_f)
 
 	for wx: float in [-w * 0.30, w * 0.30]:
-		_add_glowing_window(b, Vector3(wx, wall_h * 0.54, d * 0.5), Vector2(0.52, 0.68), Color(1.0, 0.74, 0.32))
+		_add_glowing_window(b, Vector3(wx, wall_h * 0.54, d * 0.5 + 0.042), Vector2(0.52, 0.68), Color(1.0, 0.74, 0.32))
 
 	var chim := HD2DLib.make_textured_box(Vector3(0.48, roof_h * 0.85, 0.48), TEX_BRICK, 0.80, 0.90)
 	chim.position = Vector3(-w * 0.28, wall_h + roof_h * 0.62, -d * 0.16)

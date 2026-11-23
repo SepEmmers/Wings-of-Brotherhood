@@ -263,6 +263,8 @@ func update_region_lights(time_val: float) -> void:
 
 
 func _redraw_world() -> void:
+	if is_hd2d_stage_visible():
+		return
 	step_water_layer()
 	queue_redraw()
 
@@ -783,4 +785,6 @@ func get_active_npc_colliders() -> Array:
 
 
 func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
 	PortOfBrugesDrawScript.draw_world(self)

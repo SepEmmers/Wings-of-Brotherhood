@@ -19,6 +19,7 @@ var _enemy_sprs: Array[Sprite3D] = []
 var _bolt_meshes: Array[MeshInstance3D] = []
 var _spark_meshes: Array[MeshInstance3D] = []
 var _bell_ring_meshes: Array[MeshInstance3D] = []
+var _anselm_cone_cache: Dictionary = {"pos": Vector2.INF, "dir": Vector2.ZERO, "state": ""}
 
 
 func _on_build_diorama() -> Dictionary:
@@ -175,33 +176,33 @@ func _sync_lighting_and_sky(t_now: float) -> void:
 	var env: Environment = env_pack.get("env")
 
 	var lantern_gain := 0.55
-	if sky_mat != null and sun != null and env != null:
+	if not env_pack.is_empty():
+		var sky_top := Color(0.20, 0.34, 0.56)
+		var sky_hor := Color(0.56, 0.62, 0.70)
+		var sun_e := 1.05
+		var sun_col := Color(1.0, 0.94, 0.84)
 		match mood:
 			"night":
-				sky_mat.sky_top_color = Color(0.04, 0.07, 0.16)
-				sky_mat.sky_horizon_color = Color(0.14, 0.19, 0.30)
-				sun.light_energy = 0.50
-				sun.light_color = Color(0.68, 0.80, 1.0)
+				sky_top = Color(0.04, 0.07, 0.16)
+				sky_hor = Color(0.14, 0.19, 0.30)
+				sun_e = 0.50
+				sun_col = Color(0.68, 0.80, 1.0)
 				lantern_gain = 1.25
 			"dawn":
-				sky_mat.sky_top_color = Color(0.08, 0.13, 0.24)
-				sky_mat.sky_horizon_color = Color(0.32, 0.36, 0.46)
-				sun.light_energy = 0.72
-				sun.light_color = Color(0.88, 0.86, 0.90)
+				sky_top = Color(0.08, 0.13, 0.24)
+				sky_hor = Color(0.32, 0.36, 0.46)
+				sun_e = 0.72
+				sun_col = Color(0.88, 0.86, 0.90)
 				lantern_gain = 1.10
 			"dusk":
-				sky_mat.sky_top_color = Color(0.12, 0.13, 0.26)
-				sky_mat.sky_horizon_color = Color(0.46, 0.29, 0.26)
-				sun.light_energy = 0.74
-				sun.light_color = Color(1.0, 0.76, 0.54)
+				sky_top = Color(0.12, 0.13, 0.26)
+				sky_hor = Color(0.46, 0.29, 0.26)
+				sun_e = 0.74
+				sun_col = Color(1.0, 0.76, 0.54)
 				lantern_gain = 1.15
 			_:
-				sky_mat.sky_top_color = Color(0.20, 0.34, 0.56)
-				sky_mat.sky_horizon_color = Color(0.56, 0.62, 0.70)
-				sun.light_energy = 1.05
-				sun.light_color = Color(1.0, 0.94, 0.84)
 				lantern_gain = 0.45
-		env.fog_light_color = sky_mat.sky_horizon_color.darkened(0.18)
+		HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.18), sun_e, sun_col)
 
 	var candidates: Array = []
 	var lspecs: Array = _handles.get("lantern_specs", [])
@@ -261,6 +262,8 @@ func _sync_boats(t_now: float) -> void:
 
 func _sync_townsfolk(t_now: float) -> void:
 	var states: Array = region.townsfolk_states
+	var max_d: float = 56.0 if wide_vista else 34.0
+	var max_d_sq: float = max_d * max_d
 	for i in range(_townsfolk_sprs.size()):
 		var spr: Sprite3D = _townsfolk_sprs[i]
 		if i >= states.size():
@@ -268,6 +271,10 @@ func _sync_townsfolk(t_now: float) -> void:
 			continue
 		var tf: Dictionary = states[i]
 		var tpos: Vector2 = region.get_npc_yield_pos(String(tf["id"]), Vector2(tf["pos"]), 34.0, 13.0)
+		var p3: Vector3 = _to_3d(tpos, DioramaBuilder.ground_y_at(tpos))
+		if p3.distance_squared_to(_cam_focus) > max_d_sq:
+			spr.visible = false
+			continue
 		var moving: bool = bool(tf.get("moving", false))
 		var phase: float = float(tf.get("phase", 0.0))
 		var anim_f: int = (int(t_now * 6.5) % 2) if moving else (int(t_now * 2.1 + phase) % 2)
@@ -276,28 +283,34 @@ func _sync_townsfolk(t_now: float) -> void:
 		var tname := "%s_%d.png" % [String(tf["tex"]), anim_f]
 		spr.visible = true
 		spr.flip_h = view_face.x < -0.1
-		spr.position = _to_3d(tpos, DioramaBuilder.ground_y_at(tpos))
+		spr.position = p3
 		HD2DLib.apply_sprite3d_frame(spr, assets.get_tex(tname, "%s_0.png" % String(tf["tex"])), tname)
 
 
 func _sync_quest_actors(t_now: float) -> void:
 	var f2: int = int(t_now * 2.4) % 2
+	var max_d: float = 56.0 if wide_vista else 34.0
+	var max_d_sq: float = max_d * max_d
 
 	var jpos: Vector2 = region.get_npc_yield_pos("city_joris", region.NPC_JORIS_POS, 34.0, 12.0)
 	var jspr: Sprite3D = _quest_sprs.get("joris")
 	if jspr != null:
-		jspr.visible = true
-		jspr.position = _to_3d(jpos, DioramaBuilder.ground_y_at(jpos))
-		var jtex := "npc_city_burgher_%d.png" % f2
-		HD2DLib.apply_sprite3d_frame(jspr, assets.get_tex(jtex), jtex)
+		var j3: Vector3 = _to_3d(jpos, DioramaBuilder.ground_y_at(jpos))
+		jspr.visible = j3.distance_squared_to(_cam_focus) <= max_d_sq
+		if jspr.visible:
+			jspr.position = j3
+			var jtex := "npc_city_burgher_%d.png" % f2
+			HD2DLib.apply_sprite3d_frame(jspr, assets.get_tex(jtex), jtex)
 
 	var bpos: Vector2 = region.get_npc_yield_pos("city_beatrijs", region.NPC_BEATRIJS_POS, 34.0, 12.0)
 	var bspr: Sprite3D = _quest_sprs.get("beatrijs")
 	if bspr != null:
-		bspr.visible = true
-		bspr.position = _to_3d(bpos, DioramaBuilder.ground_y_at(bpos))
-		var btex := "npc_city_apothecary_%d.png" % f2
-		HD2DLib.apply_sprite3d_frame(bspr, assets.get_tex(btex), btex)
+		var b3: Vector3 = _to_3d(bpos, DioramaBuilder.ground_y_at(bpos))
+		bspr.visible = b3.distance_squared_to(_cam_focus) <= max_d_sq
+		if bspr.visible:
+			bspr.position = b3
+			var btex := "npc_city_apothecary_%d.png" % f2
+			HD2DLib.apply_sprite3d_frame(bspr, assets.get_tex(btex), btex)
 
 	if _dropped_note_spr != null:
 		var show_note: bool = GameState.city_watergate_skirmish_won and not GameState.city_clue_counting_house
@@ -307,10 +320,11 @@ func _sync_quest_actors(t_now: float) -> void:
 
 	var ispr: Sprite3D = _quest_sprs.get("inquisitor")
 	if ispr != null:
-		var show_inq: bool = bool(region.priest_tail_active) or GameState.city_bounty_overheard
+		var inq3: Vector3 = _to_3d(region.INQUISITOR_POS, DioramaBuilder.ground_y_at(region.INQUISITOR_POS))
+		var show_inq: bool = (bool(region.priest_tail_active) or GameState.city_bounty_overheard) and inq3.distance_squared_to(_cam_focus) <= max_d_sq
 		ispr.visible = show_inq
 		if show_inq:
-			ispr.position = _to_3d(region.INQUISITOR_POS, DioramaBuilder.ground_y_at(region.INQUISITOR_POS))
+			ispr.position = inq3
 
 	var aspr: Sprite3D = _quest_sprs.get("anselm")
 	var priest_vis: bool = bool(region.priest_tail_active)
@@ -334,15 +348,22 @@ func _sync_quest_actors(t_now: float) -> void:
 				_anselm_stole_root.position = p3
 				_anselm_stole_root.rotation.y = _cam_yaw_cur
 
-			if _anselm_cone_mi != null and _anselm_cone_mesh != null:
-				var eye_o := ppos + Vector2(0.0, -8.0)
-				var half_fov := deg_to_rad(46.0)
-				if st == "warn":
-					_anselm_cone_mi.visible = true
-					build_vision_cone_mesh(_anselm_cone_mesh, eye_o, Vector2(region.priest_base_look_dir).normalized(), 270.0, half_fov, region.sight_blockers, Color(0.98, 0.80, 0.24, 0.45), 0.10, 22)
-				elif st == "glance":
-					_anselm_cone_mi.visible = true
-					build_vision_cone_mesh(_anselm_cone_mesh, eye_o, Vector2(region.priest_look_dir).normalized(), 270.0, half_fov, region.sight_blockers, Color(0.98, 0.24, 0.20, 0.58), 0.10, 22)
+			if _anselm_cone_mi != null and _anselm_cone_mesh != null and (st == "warn" or st == "glance"):
+				_anselm_cone_mi.visible = true
+				var look_dir: Vector2 = Vector2(region.priest_base_look_dir if st == "warn" else region.priest_look_dir).normalized()
+				var need_rebuild: bool = (
+					String(_anselm_cone_cache["state"]) != st
+					or Vector2(_anselm_cone_cache["pos"]).distance_squared_to(ppos) > 0.25
+					or Vector2(_anselm_cone_cache["dir"]).distance_squared_to(look_dir) > 0.0004
+				)
+				if need_rebuild:
+					_anselm_cone_cache["state"] = st
+					_anselm_cone_cache["pos"] = ppos
+					_anselm_cone_cache["dir"] = look_dir
+					var eye_o := ppos + Vector2(0.0, -8.0)
+					var half_fov := deg_to_rad(46.0)
+					var cone_col := Color(0.98, 0.80, 0.24, 0.45) if st == "warn" else Color(0.98, 0.24, 0.20, 0.58)
+					build_vision_cone_mesh(_anselm_cone_mesh, eye_o, look_dir, 270.0, half_fov, region.sight_blockers, cone_col, 0.10, 14)
 
 
 func _sync_enemies_and_fx(t_now: float) -> void:

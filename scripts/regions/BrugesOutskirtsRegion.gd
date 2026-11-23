@@ -296,10 +296,11 @@ func step_region(delta: float) -> void:
 	var hostile_patrol := _is_hostile_patrol()
 	if not ui.is_blocking_gameplay() and not fail_triggered:
 		_step_wardens(delta, hostile_patrol)
-	queue_redraw()
-	queue_foreground_redraw()
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
+	if not is_hd2d_stage_visible():
+		queue_redraw()
+		queue_foreground_redraw()
 
 
 func handle_region_input(event: InputEvent) -> bool:
@@ -384,6 +385,8 @@ func _draw_static_ground(canvas: Node2D) -> void:
 
 
 func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
 	var font := ThemeDB.fallback_font
 	var cam := get_camera_rect(140.0)
 	var bridge_tex: Texture2D = assets.get_tex("prop_stone_bridge_h.png")

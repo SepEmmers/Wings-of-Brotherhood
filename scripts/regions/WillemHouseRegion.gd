@@ -135,6 +135,10 @@ func get_surface_at(_pos: Vector2) -> String:
 
 func update_region_lights(time_val: float) -> void:
 	if hearth_light != null:
+		if is_hd2d_stage_visible():
+			hearth_light.visible = false
+			return
+		hearth_light.visible = true
 		var base_energy := 0.24 if (sleep_cutscene_active and sleep_stage in [1, 2]) else 1.0
 		hearth_light.energy = base_energy + sin(time_val * 8.5) * 0.10
 
@@ -168,9 +172,10 @@ func step_region(delta: float) -> void:
 			draft_wisps.remove_at(i)
 	if sleep_cutscene_active:
 		_process_sleep_cutscene(delta)
-	queue_redraw()
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
+	if not is_hd2d_stage_visible():
+		queue_redraw()
 
 
 func handle_region_input(event: InputEvent) -> bool:
@@ -376,6 +381,8 @@ func get_active_npc_colliders() -> Array:
 
 
 func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
 	var font := ThemeDB.fallback_font
 	var is_dawn := GameState.current_step >= GameState.QuestStep.DAWN_MISSING_CLARA
 	var t_now: float = assets.time_elapsed

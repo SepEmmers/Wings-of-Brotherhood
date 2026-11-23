@@ -5,6 +5,7 @@ extends RefCounted
 ## separation, Flemish stepped-gable watermill, animated portcullis, culvert & dynamic lights.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const BrabantFensDrawScript := preload("res://scripts/regions/BrabantFensDraw.gd")
 
 const PX_PER_M := 32.0
@@ -86,18 +87,23 @@ static func _build_terrain_and_water(root: Node3D) -> void:
 	_place_rect_box(root, Rect2(132, 250, 1608, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94)
 	_place_rect_box(root, Rect2(1868, 250, 780, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94)
 
-	# Layer 3 (y_top = 0.035): Dirt dike trails from BrabantFensDraw
-	for seg: Rect2 in BrabantFensDrawScript.get_road_segments():
+	# Layer 3 (y_top = 0.035): Disjoint dirt dike trails from BrabantFensDraw
+	var apron := Rect2(760, 430, 598, 430)
+	var clean_roads := MeshBatcher.make_disjoint_rects(
+		BrabantFensDrawScript.get_road_segments(),
+		[apron, Rect2(140, 646, 172, 128), Rect2(1732, 656, 144, 114)]
+	)
+	for seg: Rect2 in clean_roads:
 		_place_rect_box(root, seg, 0.035, 0.07, "tex_fen_dirt.png", 0.52, 0.92)
 
 	# Layer 4 (y_top = 0.065): Mill cobblestone courtyard + low stone curb borders
-	var apron := Rect2(760, 430, 598, 430)
 	_place_rect_box(root, apron, 0.065, 0.07, "tex_flemish_cobble.png", 0.58, 0.88)
-	for curb: Rect2 in [
+	var clean_curbs := MeshBatcher.make_disjoint_rects([
 		Rect2(756, 426, 606, 10),
 		Rect2(756, 854, 606, 10),
 		Rect2(756, 436, 10, 418),
-	]:
+	])
+	for curb: Rect2 in clean_curbs:
 		_place_rect_box(root, curb, 0.11, 0.12, "tex_weir_stone.png", 0.70, 0.90)
 
 
@@ -146,17 +152,18 @@ static func _build_watermill_cottage(root: Node3D, region, flicker_lights: Array
 	mill.add_child(door)
 
 	for wx in [-1.25, 1.25]:
-		var frame := HD2DLib.make_textured_box(Vector3(0.92, 0.88, 0.16), TEX_DIR + "tex_dark_timber.png", 0.8, 0.86)
-		frame.position = Vector3(wx, 1.50, 1.75)
+		var frame := HD2DLib.make_textured_box(Vector3(0.92, 0.88, 0.06), TEX_DIR + "tex_dark_timber.png", 0.8, 0.86)
+		frame.position = Vector3(wx, 1.50, 1.755)
 		mill.add_child(frame)
-		var pane := HD2DLib.make_color_box(Vector3(0.72, 0.68, 0.14), Color(0.96, 0.72, 0.30), 0.30, Color(1.0, 0.72, 0.28), 1.05)
-		pane.position = Vector3(wx, 1.50, 1.80)
+		var pane := HD2DLib.make_color_box(Vector3(0.72, 0.68, 0.03), Color(0.96, 0.72, 0.30), 0.30, Color(1.0, 0.72, 0.28), 1.05)
+		pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pane.position = Vector3(wx, 1.50, 1.805)
 		mill.add_child(pane)
-		var mull_v := HD2DLib.make_textured_box(Vector3(0.09, 0.72, 0.08), TEX_DIR + "tex_dark_timber.png", 0.8)
-		mull_v.position = Vector3(wx, 1.50, 1.85)
+		var mull_v := HD2DLib.make_textured_box(Vector3(0.09, 0.72, 0.025), TEX_DIR + "tex_dark_timber.png", 0.8)
+		mull_v.position = Vector3(wx, 1.50, 1.838)
 		mill.add_child(mull_v)
-		var mull_h := HD2DLib.make_textured_box(Vector3(0.76, 0.09, 0.08), TEX_DIR + "tex_dark_timber.png", 0.8)
-		mull_h.position = Vector3(wx, 1.50, 1.85)
+		var mull_h := HD2DLib.make_textured_box(Vector3(0.76, 0.09, 0.025), TEX_DIR + "tex_dark_timber.png", 0.8)
+		mull_h.position = Vector3(wx, 1.50, 1.868)
 		mill.add_child(mull_h)
 
 	# Porch warm OmniLight3D (#2 of 7)
@@ -184,7 +191,7 @@ static func _build_watermill_cottage(root: Node3D, region, flicker_lights: Array
 	axle.rotation_degrees.z = 90.0
 	wheel.add_child(axle)
 	for si in range(4):
-		var spoke := HD2DLib.make_textured_box(Vector3(0.32, 2.15, 0.16), TEX_DIR + "tex_dark_timber.png", 0.75)
+		var spoke := HD2DLib.make_textured_box(Vector3(0.32 - float(si) * 0.012, 2.15, 0.16), TEX_DIR + "tex_dark_timber.png", 0.75)
 		spoke.rotation_degrees.x = float(si) * 45.0
 		wheel.add_child(spoke)
 	for ri in range(8):
@@ -499,7 +506,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 
 
 static func _build_horizon_and_weather(root: Node3D, _assets) -> void:
-	var hor_tex := HD2DLib.load_png(TEX_DIR + "tex_horizon_treeline.png")
+	var hor_tex := HD2DLib.load_png(TEX_DIR + "tex_horizon_treeline.png", false)
 	if hor_tex != null:
 		for hx in [12.0, 30.0, 48.0, 66.0]:
 			var card := HD2DLib.make_sprite3d(hor_tex, "tex_horizon_treeline", 0.11, false, 0.0, false)
