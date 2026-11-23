@@ -54,11 +54,7 @@ static func _add_box_at_rect(
 ) -> MeshInstance3D:
 	var w: float = rect.size.x / PX_PER_M
 	var d: float = rect.size.y / PX_PER_M
-	var m := HD2DLib.make_textured_box(Vector3(w, height, d), tex_path, uv_dens, 0.88)
-	if tint != Color.WHITE:
-		var mat := (m.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-		mat.albedo_color = tint
-		m.material_override = mat
+	var m := HD2DLib.make_textured_box(Vector3(w, height, d), tex_path, uv_dens, 0.88, tint)
 	m.position = to_3d(rect.get_center(), y_bot + height * 0.5)
 	parent.add_child(m)
 	return m
@@ -94,21 +90,21 @@ static func _build_plinth_and_floor(root: Node3D, handles: Dictionary) -> void:
 	for dr: Vector2 in [Vector2(444, 332), Vector2(640, 332), Vector2(838, 332)]:
 		_add_box_at_rect(root, Rect2(dr - Vector2(22, 5), Vector2(44, 10)), 0.0, 0.015, TEX_TIMBER, 0.85, Color(0.88, 0.80, 0.68))
 
-	# Ultra-flush colored cloth bedroom rugs & main supper rug + runners (below y_lift = 0.022)
-	_add_color_rect(root, Rect2(394, 240, 92, 52), 0.0, 0.008, Color(0.24, 0.32, 0.36), 0.92)
-	_add_color_rect(root, Rect2(588, 240, 96, 52), 0.0, 0.008, Color(0.36, 0.28, 0.40), 0.92)
-	_add_color_rect(root, Rect2(786, 240, 100, 52), 0.0, 0.008, Color(0.26, 0.36, 0.28), 0.92)
+	# Ultra-flush colored cloth bedroom rugs & main supper rug + runners (below y_lift = 0.034)
+	_add_color_rect(root, Rect2(394, 240, 92, 52), 0.002, 0.012, Color(0.24, 0.32, 0.36), 0.92)
+	_add_color_rect(root, Rect2(588, 240, 96, 52), 0.002, 0.012, Color(0.36, 0.28, 0.40), 0.92)
+	_add_color_rect(root, Rect2(786, 240, 100, 52), 0.002, 0.012, Color(0.26, 0.36, 0.28), 0.92)
 
-	# Main supper rug with woven gold border
-	_add_color_rect(root, Rect2(552, 412, 176, 98), 0.0, 0.008, Color(0.42, 0.18, 0.18), 0.92)
-	_add_color_rect(root, Rect2(556, 416, 168, 4), 0.006, 0.006, Color(0.76, 0.60, 0.34), 0.84)
-	_add_color_rect(root, Rect2(556, 502, 168, 4), 0.006, 0.006, Color(0.76, 0.60, 0.34), 0.84)
-	_add_color_rect(root, Rect2(556, 420, 4, 82), 0.006, 0.006, Color(0.76, 0.60, 0.34), 0.84)
-	_add_color_rect(root, Rect2(720, 420, 4, 82), 0.006, 0.006, Color(0.76, 0.60, 0.34), 0.84)
+	# Main supper rug with woven gold border (non-overlapping border strips above rug)
+	_add_color_rect(root, Rect2(552, 412, 176, 98), 0.002, 0.012, Color(0.42, 0.18, 0.18), 0.92)
+	_add_color_rect(root, Rect2(556, 416, 168, 4), 0.014, 0.006, Color(0.76, 0.60, 0.34), 0.84)
+	_add_color_rect(root, Rect2(556, 502, 168, 4), 0.014, 0.006, Color(0.76, 0.60, 0.34), 0.84)
+	_add_color_rect(root, Rect2(556, 420, 4, 82), 0.014, 0.006, Color(0.76, 0.60, 0.34), 0.84)
+	_add_color_rect(root, Rect2(720, 420, 4, 82), 0.014, 0.006, Color(0.76, 0.60, 0.34), 0.84)
 
 	# Runner strips
-	_add_color_rect(root, Rect2(616, 336, 48, 76), 0.0, 0.008, Color(0.42, 0.18, 0.18), 0.92)
-	_add_color_rect(root, Rect2(616, 510, 48, 30), 0.0, 0.008, Color(0.42, 0.18, 0.18), 0.92)
+	_add_color_rect(root, Rect2(616, 336, 48, 76), 0.002, 0.012, Color(0.42, 0.18, 0.18), 0.92)
+	_add_color_rect(root, Rect2(616, 510, 48, 30), 0.002, 0.012, Color(0.42, 0.18, 0.18), 0.92)
 
 	# Carved oak front threshold sill (x=616..664, y=540..554)
 	_add_box_at_rect(root, Rect2(616, 540, 48, 14), 0.0, 0.06, TEX_TIMBER, 0.85, Color(0.95, 0.82, 0.62))
@@ -133,8 +129,7 @@ static func _build_plinth_and_floor(root: Node3D, handles: Dictionary) -> void:
 
 static func _build_wall_with_cap(parent: Node3D, rect: Rect2, height: float, cap_h: float = 0.09, cutaway_dir: Vector2 = Vector2.ZERO) -> void:
 	var wm := _add_box_at_rect(parent, rect, 0.0, height, TEX_PLASTER, 0.65)
-	var cap_rect := Rect2(rect.position - Vector2(2, 2), rect.size + Vector2(4, 4))
-	var cap := _add_box_at_rect(parent, cap_rect, height, cap_h, TEX_TIMBER, 0.78, Color(0.76, 0.68, 0.58))
+	var cap := _add_box_at_rect(parent, rect, height, cap_h, TEX_TIMBER, 0.78, Color(0.76, 0.68, 0.58))
 	if cutaway_dir.length_squared() > 0.01:
 		HD2DLib.tag_cutaway_wall(wm, cutaway_dir)
 		HD2DLib.tag_cutaway_wall(cap, cutaway_dir)
@@ -142,11 +137,11 @@ static func _build_wall_with_cap(parent: Node3D, rect: Rect2, height: float, cap
 
 static func _add_north_moonlight_window(parent: Node3D, x2d: float, y_wall_inner: float, win_sz: Vector2, handles_list: Array) -> void:
 	var wall_pos := to_3d(Vector2(x2d, y_wall_inner), 1.48)
-	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.16, win_sz.y + 0.16, 0.05), Color(0.18, 0.12, 0.08), 0.86)
-	frame.position = wall_pos + Vector3(0.0, 0.0, 0.025)
+	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.16, win_sz.y + 0.16, 0.04), Color(0.18, 0.12, 0.08), 0.86)
+	frame.position = wall_pos + Vector3(0.0, 0.0, 0.020)
 	parent.add_child(frame)
 
-	# Pane sits +0.04m proud of frame so mullions never clip into glass
+	# Pane sits proud of frame; vertical & horizontal mullions occupy distinct Z depths
 	var glass_mat := StandardMaterial3D.new()
 	glass_mat.albedo_color = Color(0.28, 0.42, 0.66)
 	glass_mat.roughness = 0.25
@@ -157,27 +152,27 @@ static func _add_north_moonlight_window(parent: Node3D, x2d: float, y_wall_inner
 
 	var glass := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(win_sz.x, win_sz.y, 0.04)
+	bm.size = Vector3(win_sz.x, win_sz.y, 0.028)
 	glass.mesh = bm
 	glass.material_override = glass_mat
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	glass.position = wall_pos + Vector3(0.0, 0.0, 0.065)
+	glass.position = wall_pos + Vector3(0.0, 0.0, 0.056)
 	parent.add_child(glass)
 	handles_list.append(glass_mat)
 
-	var v_bar := HD2DLib.make_color_box(Vector3(0.05, win_sz.y + 0.04, 0.04), Color(0.16, 0.10, 0.07), 0.86)
-	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.095)
+	var v_bar := HD2DLib.make_color_box(Vector3(0.05, win_sz.y + 0.04, 0.022), Color(0.16, 0.10, 0.07), 0.86)
+	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.082)
 	parent.add_child(v_bar)
-	var h_bar := HD2DLib.make_color_box(Vector3(win_sz.x + 0.04, 0.05, 0.04), Color(0.16, 0.10, 0.07), 0.86)
-	h_bar.position = wall_pos + Vector3(0.0, 0.0, 0.095)
+	var h_bar := HD2DLib.make_color_box(Vector3(win_sz.x + 0.04, 0.05, 0.022), Color(0.16, 0.10, 0.07), 0.86)
+	h_bar.position = wall_pos + Vector3(0.0, 0.0, 0.106)
 	parent.add_child(h_bar)
 
 
 static func _build_cutaway_walls(root: Node3D, handles: Dictionary) -> void:
-	# Full-height (2.6m) North, West, East outer plaster-and-timber walls (tagged for 360 orbit lowering)
-	_build_wall_with_cap(root, Rect2(328, 120, 624, 34), 2.6, 0.12, Vector2(0, -1))
-	_build_wall_with_cap(root, Rect2(314, 140, 34, 420), 2.6, 0.12, Vector2(-1, 0))
-	_build_wall_with_cap(root, Rect2(932, 140, 34, 420), 2.6, 0.12, Vector2(1, 0))
+	# Full-height (2.6m) North, West, East outer plaster-and-timber walls (non-overlapping corners + 360 orbit lowering)
+	_build_wall_with_cap(root, Rect2(314, 120, 652, 34), 2.6, 0.12, Vector2(0, -1))
+	_build_wall_with_cap(root, Rect2(314, 154, 34, 400), 2.6, 0.12, Vector2(-1, 0))
+	_build_wall_with_cap(root, Rect2(932, 154, 34, 400), 2.6, 0.12, Vector2(1, 0))
 
 	# Two glowing moonlight leaded windows in the north wall + cool moonlight shafts
 	var win_mats: Array = []
@@ -188,31 +183,31 @@ static func _build_cutaway_walls(root: Node3D, handles: Dictionary) -> void:
 	handles["north_window_mats"] = win_mats
 
 	# Low cutaway (0.42m tall) South front wall leaving doorway (x=616..664) open
-	_build_wall_with_cap(root, Rect2(328, 554, 288, 34), 0.42, 0.07)
-	_build_wall_with_cap(root, Rect2(664, 554, 288, 34), 0.42, 0.07)
+	_build_wall_with_cap(root, Rect2(314, 554, 302, 34), 0.42, 0.07)
+	_build_wall_with_cap(root, Rect2(664, 554, 302, 34), 0.42, 0.07)
 
-	# Mid-height (1.45m tall) interior partition dividers
+	# Mid-height (1.45m tall) interior partition dividers (disjoint at T-junctions)
 	var partitions: Array[Rect2] = [
-		Rect2(344, 322, 74, 22),
+		Rect2(348, 322, 70, 22),
 		Rect2(470, 322, 142, 22),
 		Rect2(668, 322, 142, 22),
-		Rect2(866, 322, 70, 22),
-		Rect2(524, 148, 18, 178),
-		Rect2(728, 148, 18, 178),
+		Rect2(866, 322, 66, 22),
+		Rect2(524, 154, 18, 168),
+		Rect2(728, 154, 18, 168),
 	]
 	for pw: Rect2 in partitions:
 		_build_wall_with_cap(root, pw, 1.45, 0.08)
 
 
 static func _build_hearth_and_furniture(root: Node3D, handles: Dictionary) -> void:
-	# West stone/brick hearth (352, 376, 64, 96) with 3.2m chimney shaft
+	# West stone/brick hearth (352, 376, 64, 96) with 3.2m chimney shaft (disjoint back & cheeks)
 	var hearth_rect := Rect2(352, 376, 64, 96)
 	_add_box_at_rect(root, hearth_rect, 0.0, 0.22, TEX_STONE, 0.80, Color(0.84, 0.82, 0.86))
-	_add_box_at_rect(root, Rect2(352, 376, 36, 96), 0.22, 1.35, TEX_STONE, 0.78)
-	_add_box_at_rect(root, Rect2(352, 376, 60, 20), 0.22, 1.35, TEX_BRICK, 0.75)
-	_add_box_at_rect(root, Rect2(352, 452, 60, 20), 0.22, 1.35, TEX_BRICK, 0.75)
+	_add_box_at_rect(root, Rect2(352, 396, 36, 56), 0.22, 1.30, TEX_STONE, 0.78)
+	_add_box_at_rect(root, Rect2(352, 376, 60, 20), 0.22, 1.30, TEX_BRICK, 0.75)
+	_add_box_at_rect(root, Rect2(352, 452, 60, 20), 0.22, 1.30, TEX_BRICK, 0.75)
 	# Chimney hood & shaft rising to 3.2m
-	_add_box_at_rect(root, Rect2(352, 384, 54, 80), 1.57, 0.45, TEX_BRICK, 0.75)
+	_add_box_at_rect(root, Rect2(352, 384, 54, 80), 1.62, 0.40, TEX_BRICK, 0.75)
 	_add_box_at_rect(root, Rect2(354, 396, 38, 56), 2.02, 1.18, TEX_BRICK, 0.75)
 	# Dark timber mantel shelf
 	_add_box_at_rect(root, Rect2(350, 372, 68, 104), 1.52, 0.10, TEX_TIMBER, 0.85)

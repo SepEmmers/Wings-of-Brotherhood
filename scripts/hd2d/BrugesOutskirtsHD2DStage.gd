@@ -48,7 +48,14 @@ func _on_create_dynamic_actors() -> void:
 		world_3d.add_child(wspr)
 
 		var cone_slot := make_vision_cone_instance()
-		_warden_slots.append({"spr": wspr, "cone": cone_slot["mi"], "mesh": cone_slot["mesh"]})
+		_warden_slots.append({
+			"spr": wspr,
+			"cone": cone_slot["mi"],
+			"mesh": cone_slot["mesh"],
+			"last_pos": Vector2.INF,
+			"last_dir": Vector2.ZERO,
+			"last_col": Color.TRANSPARENT,
+		})
 
 
 func _on_sync_stage(_delta: float, t_now: float) -> void:
@@ -60,22 +67,12 @@ func _on_sync_stage(_delta: float, t_now: float) -> void:
 func _sync_lighting_and_sky(t_now: float) -> void:
 	var hostile: bool = region != null and bool(region._is_hostile_patrol())
 	var env_pack: Dictionary = _handles.get("env_pack", {})
-	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
-	var sun: DirectionalLight3D = env_pack.get("sun")
-	var env: Environment = env_pack.get("env")
-
-	if sky_mat != null and sun != null and env != null:
-		if hostile:
-			sky_mat.sky_top_color = Color(0.05, 0.08, 0.18)
-			sky_mat.sky_horizon_color = Color(0.20, 0.24, 0.36)
-			sun.light_energy = 0.62
-			sun.light_color = Color(0.76, 0.84, 1.0)
-		else:
-			sky_mat.sky_top_color = Color(0.08, 0.13, 0.25)
-			sky_mat.sky_horizon_color = Color(0.32, 0.34, 0.44)
-			sun.light_energy = 0.76
-			sun.light_color = Color(0.88, 0.88, 0.96)
-		env.fog_light_color = sky_mat.sky_horizon_color.darkened(0.20)
+	if not env_pack.is_empty():
+		var sky_top := Color(0.05, 0.08, 0.18) if hostile else Color(0.08, 0.13, 0.25)
+		var sky_hor := Color(0.20, 0.24, 0.36) if hostile else Color(0.32, 0.34, 0.44)
+		var sun_e := 0.62 if hostile else 0.76
+		var sun_col := Color(0.76, 0.84, 1.0) if hostile else Color(0.88, 0.88, 0.96)
+		HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.20), sun_e, sun_col)
 
 	var candidates: Array = []
 	var lspecs: Array = _handles.get("lantern_specs", [])
@@ -122,6 +119,8 @@ func _sync_wardens(t_now: float) -> void:
 		return
 	var patrols: Array = region.wardens
 	var hostile: bool = bool(region._is_hostile_patrol())
+	var max_d: float = 52.0 if wide_vista else 32.0
+	var max_d_sq: float = max_d * max_d
 	for si in range(_warden_slots.size()):
 		var slot: Dictionary = _warden_slots[si]
 		var spr: Sprite3D = slot["spr"]
@@ -133,6 +132,12 @@ func _sync_wardens(t_now: float) -> void:
 
 		var wp: Dictionary = patrols[si]
 		var wpos := Vector2(wp.get("pos", Vector2.ZERO))
+		var p3: Vector3 = _to_3d(wpos)
+		if p3.distance_squared_to(_cam_focus) > max_d_sq:
+			spr.visible = false
+			cone_mi.visible = false
+			continue
+
 		var facing := Vector2(wp.get("dir", Vector2.DOWN)).normalized()
 		if facing.length_squared() < 0.01:
 			facing = Vector2.DOWN
@@ -153,7 +158,7 @@ func _sync_wardens(t_now: float) -> void:
 		var tname := "npc_watchman_%s_%d.png" % [dkey, step_i]
 		spr.visible = true
 		spr.flip_h = flip_x
-		spr.position = _to_3d(wpos)
+		spr.position = p3
 		HD2DLib.apply_sprite3d_frame(spr, assets.get_tex(tname, "npc_watchman_down_0.png"), tname)
 
 		var cone_mesh: ArrayMesh = slot["mesh"]
@@ -161,7 +166,16 @@ func _sync_wardens(t_now: float) -> void:
 		var alrt: float = float(wp.get("alert", 0.0))
 		var is_alert := hostile or alrt > 0.05
 		var col := Color(0.95, 0.24, 0.16, 0.56) if is_alert else Color(0.96, 0.78, 0.28, 0.36)
-		build_vision_cone_mesh(cone_mesh, wpos + Vector2(0.0, -8.0), facing, 215.0, 0.56, region.sight_blockers, col, 0.085, 20)
+		var need_rebuild: bool = (
+			Vector2(slot["last_pos"]).distance_squared_to(wpos) > 0.25
+			or Vector2(slot["last_dir"]).distance_squared_to(facing) > 0.0004
+			or not Color(slot["last_col"]).is_equal_approx(col)
+		)
+		if need_rebuild:
+			slot["last_pos"] = wpos
+			slot["last_dir"] = facing
+			slot["last_col"] = col
+			build_vision_cone_mesh(cone_mesh, wpos + Vector2(0.0, -8.0), facing, 215.0, 0.56, region.sight_blockers, col, 0.085, 14)
 
 
 func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:

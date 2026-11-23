@@ -46,8 +46,6 @@ void fragment() {
 	vec3 albedo = mix(base, foam_color, foam_mask * 0.38);
 
 	ALBEDO = albedo;
-	ROUGHNESS = mix(0.18, 0.48, foam_mask);
-	METALLIC = 0.14;
 	ROUGHNESS = mix(0.56, 0.78, foam_mask);
 	METALLIC = 0.06;
 }

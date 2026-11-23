@@ -67,6 +67,14 @@ func rebuild_occluders(world_root: Node3D) -> void:
 	_collect_occluders_recursive(world_root, Transform3D.IDENTITY)
 
 
+func mark_queued_free_as_static_baked() -> void:
+	for occ: Dictionary in _occluders:
+		var node_ref: MeshInstance3D = occ.get("node")
+		if node_ref != null and (not is_instance_valid(node_ref) or node_ref.is_queued_for_deletion()):
+			occ["baked_static"] = true
+			occ["node"] = null
+
+
 func _collect_occluders_recursive(node: Node, parent_xform: Transform3D) -> void:
 	var cur_xform := parent_xform
 	if node is Node3D:
@@ -288,9 +296,10 @@ func _sweep_spring_arm(pivot: Vector3, dir_unit: Vector3, max_dist: float) -> fl
 	var ray_vec := dir_unit * max_dist
 
 	for occ: Dictionary in _occluders:
-		var node_ref: MeshInstance3D = occ["node"]
-		if node_ref == null or not is_instance_valid(node_ref) or not node_ref.visible:
-			continue
+		if not bool(occ.get("baked_static", false)):
+			var node_ref: MeshInstance3D = occ.get("node")
+			if node_ref == null or not is_instance_valid(node_ref) or not node_ref.visible:
+				continue
 
 		var wmin: Vector3 = occ["world_min"]
 		var wmax: Vector3 = occ["world_max"]

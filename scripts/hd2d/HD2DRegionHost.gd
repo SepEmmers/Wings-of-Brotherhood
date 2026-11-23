@@ -9,6 +9,7 @@ extends Node
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const MAX_POOLED_LIGHTS := 6
 
 var region = null
@@ -68,6 +69,8 @@ var _drag_button: int = 0
 var _drag_total_px: float = 0.0
 var _saved_arrow_events: Dictionary = {}
 var _arrows_captured: bool = false
+var _last_blur_strength: float = -1.0
+var _last_focus_band: float = -1.0
 
 
 class _PromptOverlay extends Node2D:
@@ -109,8 +112,8 @@ func setup(region_ref, assets_ref) -> void:
 	subviewport = SubViewport.new()
 	subviewport.own_world_3d = true
 	subviewport.size = Vector2i(1280, 720)
-	subviewport.msaa_3d = Viewport.MSAA_2X
-	subviewport.positional_shadow_atlas_size = 2048
+	subviewport.msaa_3d = Viewport.MSAA_DISABLED
+	subviewport.positional_shadow_atlas_size = 0
 	subviewport.handle_input_locally = false
 	subviewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	viewport_container.add_child(subviewport)
@@ -121,14 +124,16 @@ func setup(region_ref, assets_ref) -> void:
 
 	cam_3d = Camera3D.new()
 	cam_3d.fov = default_fov_deg
-	cam_3d.near = 0.12
-	cam_3d.far = 280.0
+	cam_3d.near = 0.45
+	cam_3d.far = 160.0
 	cam_3d.current = true
 	world_3d.add_child(cam_3d)
 
 	_handles = _on_build_diorama()
 	_cam_rig.rebuild_occluders(world_3d)
 	_cam_rig.reset_state(default_dist)
+	MeshBatcher.bake_static_diorama_meshes(world_3d, _handles, 24.0)
+	_cam_rig.mark_queued_free_as_static_baked()
 	_init_light_pool()
 	_create_boy_3d_actors()
 	_on_create_dynamic_actors()
@@ -417,6 +422,8 @@ func _sync_visibility() -> void:
 		canvas_layer.visible = vis
 	if subviewport != null:
 		subviewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if vis else SubViewport.UPDATE_DISABLED
+	if region != null and region.has_method("sync_2d_canvas_for_hd2d"):
+		region.sync_2d_canvas_for_hd2d(vis)
 	_set_arrow_keys_captured(vis)
 	if not vis and region != null and region.player != null:
 		if region.player.has_method("set_camera_yaw"):
@@ -808,10 +815,15 @@ func _update_camera(delta: float) -> void:
 		region.player.set("camera_yaw_rad", _cam_yaw_cur)
 
 	if tilt_mat != null:
-		var base_blur := 0.90 if wide_vista else (1.75 if is_dlg else 1.25)
-		var eff_blur := base_blur * lerpf(0.60, 1.0, collision_ratio)
-		tilt_mat.set_shader_parameter("blur_strength", eff_blur)
-		tilt_mat.set_shader_parameter("focus_band", 0.30 if wide_vista else (0.24 if is_dlg else 0.27))
+		var base_blur: float = 0.90 if wide_vista else (1.75 if is_dlg else 1.25)
+		var want_blur: float = base_blur * lerpf(0.60, 1.0, collision_ratio)
+		var want_band: float = 0.30 if wide_vista else (0.24 if is_dlg else 0.27)
+		if not is_equal_approx(_last_blur_strength, want_blur):
+			_last_blur_strength = want_blur
+			tilt_mat.set_shader_parameter("blur_strength", want_blur)
+		if not is_equal_approx(_last_focus_band, want_band):
+			_last_focus_band = want_band
+			tilt_mat.set_shader_parameter("focus_band", want_band)
 
 	_update_cutaway_walls(delta)
 

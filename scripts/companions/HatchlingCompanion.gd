@@ -573,6 +573,8 @@ func _step_automatic_hint(delta: float) -> void:
 func _draw() -> void:
 	if not is_companion_enabled() or _vent_crawl_t > 0.0:
 		return
+	if region != null and region.has_method("is_hd2d_stage_visible") and bool(region.is_hd2d_stage_visible()):
+		return
 
 	if GameState.companion_posture == "sling":
 		# Worn sling visual is rendered natively on PlayerBoy.sling_sprite; only render Gold-Sense pulse rings here.

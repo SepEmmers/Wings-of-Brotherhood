@@ -5,10 +5,18 @@ extends RefCounted
 ## triplanar PBR world geometry, shader water planes, and atmospheric GPU particles.
 
 const PropFactory := preload("res://scripts/hd2d/HD2DPropFactory.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 
 static var _tex_cache: Dictionary = {}
 static var _sprite_mat_cache: Dictionary = {}
 static var _surface_mat_cache: Dictionary = {}
+static var _color_mat_cache: Dictionary = {}
+static var _plain_box_cache: Dictionary = {}
+static var _contact_mesh_cache: Dictionary = {}
+static var _contact_mat_cache: Dictionary = {}
+static var _halo_mesh_cache: Dictionary = {}
+static var _halo_mat_cache: Dictionary = {}
+static var _water_shader: Shader = null
 static var _assets_rev_cache: Dictionary = {}
 static var _soft_radial_tex: Texture2D = null
 static var _god_ray_tex: Texture2D = null
@@ -105,17 +113,20 @@ static func sync_light_pool(
 			lgt.visible = false
 
 
-static func load_png(res_path: String) -> Texture2D:
-	if _tex_cache.has(res_path):
-		return _tex_cache[res_path]
+static func load_png(res_path: String, gen_mipmaps: bool = true) -> Texture2D:
+	var cache_key := "%s|%d" % [res_path, 1 if gen_mipmaps else 0]
+	if _tex_cache.has(cache_key):
+		return _tex_cache[cache_key]
 	var abs_path: String = ProjectSettings.globalize_path(res_path)
 	if not FileAccess.file_exists(abs_path):
 		return null
 	var img := Image.load_from_file(abs_path)
 	if img == null or img.is_empty():
 		return null
+	if gen_mipmaps:
+		img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	_tex_cache[res_path] = tex
+	_tex_cache[cache_key] = tex
 	return tex
 
 
@@ -156,11 +167,11 @@ static func make_sprite_material(tex: Texture2D, tex_name: String, emissive_boos
 
 	if not tex_name.is_empty():
 		var norm_path := "res://assets/hd2d/normals/%s_n.png" % tex_name.get_basename()
-		var norm_tex := load_png(norm_path)
+		var norm_tex := load_png(norm_path, false)
 		if norm_tex != null:
 			mat.normal_enabled = true
 			mat.normal_texture = norm_tex
-			mat.normal_scale = 1.15
+			mat.normal_scale = 0.52
 
 	if emissive_boost > 0.0:
 		mat.emission_enabled = true
@@ -213,18 +224,27 @@ static func _get_contact_shadow_tex() -> Texture2D:
 	return _contact_shadow_tex
 
 
-static func make_contact_shadow(radius_x: float = 0.34, radius_z: float = 0.22, opacity: float = 0.52, y_lift: float = 0.022) -> MeshInstance3D:
+static func make_contact_shadow(radius_x: float = 0.34, radius_z: float = 0.22, opacity: float = 0.52, y_lift: float = 0.034) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(radius_x * 2.0, radius_z * 2.0)
+	var mkey := "%.3f|%.3f" % [radius_x, radius_z]
+	var pm: PlaneMesh = _contact_mesh_cache.get(mkey)
+	if pm == null:
+		pm = PlaneMesh.new()
+		pm.size = Vector2(radius_x * 2.0, radius_z * 2.0)
+		_contact_mesh_cache[mkey] = pm
 	mi.mesh = pm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_texture = _get_contact_shadow_tex()
-	mat.albedo_color = Color(1.0, 1.0, 1.0, opacity)
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	mat.render_priority = 2
+
+	var mat_key := "%.2f" % opacity
+	var mat: StandardMaterial3D = _contact_mat_cache.get(mat_key)
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_texture = _get_contact_shadow_tex()
+		mat.albedo_color = Color(1.0, 1.0, 1.0, opacity)
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		mat.render_priority = 2
+		_contact_mat_cache[mat_key] = mat
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(0.0, y_lift, 0.0)
@@ -288,24 +308,23 @@ static func make_sprite3d(
 	return spr
 
 
-static func make_surface_material(tex_path: String, uv_density: float = 0.55, rough: float = 0.88) -> StandardMaterial3D:
-	var cache_key := "%s|%.3f|%.2f" % [tex_path, uv_density, rough]
+static func make_surface_material(tex_path: String, _uv_density: float = 0.55, rough: float = 0.88, tint: Color = Color.WHITE) -> StandardMaterial3D:
+	var cache_key := "%s|%.2f|%s" % [tex_path, rough, tint.to_html()]
 	if _surface_mat_cache.has(cache_key):
 		return _surface_mat_cache[cache_key]
 
 	var mat := StandardMaterial3D.new()
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	mat.albedo_texture = load_png(tex_path)
-	mat.uv1_triplanar = true
-	mat.uv1_world_triplanar = false
-	mat.uv1_scale = Vector3(uv_density, uv_density, uv_density)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC
+	mat.albedo_texture = load_png(tex_path, true)
+	mat.albedo_color = tint
+	mat.uv1_triplanar = false
 
 	var norm_path := tex_path.get_basename() + "_n.png"
-	var norm_tex := load_png(norm_path)
+	var norm_tex := load_png(norm_path, true)
 	if norm_tex != null:
 		mat.normal_enabled = true
 		mat.normal_texture = norm_tex
-		mat.normal_scale = 1.12
+		mat.normal_scale = 0.42
 
 	mat.roughness = rough
 	mat.metallic = 0.04
@@ -351,52 +370,79 @@ static func setup_diorama_environment(
 	sun.light_color = sun_color
 	sun.light_energy = sun_energy
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 58.0
-	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 0.50
-	sun.shadow_blur = 1.4
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_blend_splits = false
+	sun.directional_shadow_max_distance = 52.0
+	sun.shadow_bias = 0.05
+	sun.shadow_normal_bias = 1.15
+	sun.shadow_blur = 1.1
 	sun.rotation_degrees = Vector3(-44.0, -32.0, 0.0)
 	parent.add_child(sun)
 
 	return {"env_node": env_node, "env": env, "sky_mat": sky_mat, "sun": sun}
 
 
-static func make_textured_box(size_vec: Vector3, tex_path: String, uv_density: float = 0.55, rough: float = 0.88) -> MeshInstance3D:
+static func apply_environment_mood(
+	env_pack: Dictionary,
+	sky_top: Color,
+	sky_horizon: Color,
+	fog_col: Color,
+	sun_energy: float,
+	sun_col: Color
+) -> void:
+	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
+	var sun: DirectionalLight3D = env_pack.get("sun")
+	var env: Environment = env_pack.get("env")
+	if sky_mat != null:
+		if not sky_mat.sky_top_color.is_equal_approx(sky_top):
+			sky_mat.sky_top_color = sky_top
+		if not sky_mat.sky_horizon_color.is_equal_approx(sky_horizon):
+			sky_mat.sky_horizon_color = sky_horizon
+	if env != null and not env.fog_light_color.is_equal_approx(fog_col):
+		env.fog_light_color = fog_col
+	if sun != null:
+		if not is_equal_approx(sun.light_energy, sun_energy):
+			sun.light_energy = sun_energy
+		if not sun.light_color.is_equal_approx(sun_col):
+			sun.light_color = sun_col
+
+
+static func make_textured_box(size_vec: Vector3, tex_path: String, uv_density: float = 0.55, rough: float = 0.88, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size_vec
-	mi.mesh = bm
-	mi.material_override = make_surface_material(tex_path, uv_density, rough)
+	mi.mesh = MeshBatcher.make_uv_box_mesh(size_vec, uv_density)
+	mi.material_override = make_surface_material(tex_path, uv_density, rough, tint)
 	return mi
 
 
-static func make_textured_cylinder(radius_top: float, radius_bot: float, height: float, tex_path: String, uv_density: float = 0.60, rough: float = 0.88) -> MeshInstance3D:
+static func make_textured_cylinder(radius_top: float, radius_bot: float, height: float, tex_path: String, uv_density: float = 0.60, rough: float = 0.88, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = radius_top
-	cm.bottom_radius = radius_bot
-	cm.height = height
-	cm.radial_segments = 16
-	mi.mesh = cm
-	mi.material_override = make_surface_material(tex_path, uv_density, rough)
+	mi.mesh = MeshBatcher.make_uv_cylinder_mesh(radius_top, radius_bot, height, uv_density, 12)
+	mi.material_override = make_surface_material(tex_path, uv_density, rough, tint)
 	return mi
 
 
 static func make_color_box(size_vec: Vector3, albedo: Color, rough: float = 0.78, emissive: Color = Color.BLACK, emit_energy: float = 0.0, metallic: float = 0.08) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size_vec
+	var bkey := "%.3f|%.3f|%.3f" % [size_vec.x, size_vec.y, size_vec.z]
+	var bm: BoxMesh = _plain_box_cache.get(bkey)
+	if bm == null:
+		bm = BoxMesh.new()
+		bm.size = size_vec
+		_plain_box_cache[bkey] = bm
 	mi.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = albedo
-	mat.roughness = rough
-	mat.metallic = metallic
-	if emit_energy > 0.0:
-		mat.emission_enabled = true
-		mat.emission = emissive
-		mat.emission_energy_multiplier = emit_energy
+
+	var mkey := "%s|%.2f|%s|%.2f|%.2f" % [albedo.to_html(), rough, emissive.to_html(), emit_energy, metallic]
+	var mat: StandardMaterial3D = _color_mat_cache.get(mkey)
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = albedo
+		mat.roughness = rough
+		mat.metallic = metallic
+		if emit_energy > 0.0:
+			mat.emission_enabled = true
+			mat.emission = emissive
+			mat.emission_energy_multiplier = emit_energy
+		_color_mat_cache[mkey] = mat
 	mi.material_override = mat
 	return mi
 
@@ -405,11 +451,14 @@ static func make_water_plane(size_vec: Vector2, deep: Color, crest: Color, foam:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = size_vec
-	pm.subdivide_width = 48
-	pm.subdivide_depth = 48
+	pm.subdivide_width = 16
+	pm.subdivide_depth = 16
 	mi.mesh = pm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _water_shader == null:
+		_water_shader = load("res://assets/shaders/hd2d_fen_water.gdshader")
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://assets/shaders/hd2d_fen_water.gdshader")
+	mat.shader = _water_shader
 	mat.set_shader_parameter("deep_color", deep)
 	mat.set_shader_parameter("crest_color", crest)
 	mat.set_shader_parameter("foam_color", foam)
@@ -436,17 +485,26 @@ static func make_glow_bulb(pos: Vector3, radius: float = 0.14, col: Color = Colo
 
 static func make_soft_glow_halo(pos: Vector3, size: float = 0.44, col: Color = Color(1.0, 0.76, 0.32), alpha: float = 0.26) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(size, size)
+	var qkey := "%.3f" % size
+	var qm: QuadMesh = _halo_mesh_cache.get(qkey)
+	if qm == null:
+		qm = QuadMesh.new()
+		qm.size = Vector2(size, size)
+		_halo_mesh_cache[qkey] = qm
 	mi.mesh = qm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.albedo_texture = _get_soft_radial_tex()
-	mat.albedo_color = Color(col.r, col.g, col.b, alpha)
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+
+	var mkey := "%s|%.3f" % [col.to_html(), alpha]
+	var mat: StandardMaterial3D = _halo_mat_cache.get(mkey)
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.albedo_texture = _get_soft_radial_tex()
+		mat.albedo_color = Color(col.r, col.g, col.b, alpha)
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		_halo_mat_cache[mkey] = mat
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos

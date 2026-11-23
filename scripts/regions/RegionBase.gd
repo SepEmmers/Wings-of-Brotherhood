@@ -33,11 +33,46 @@ var roadblock_speaker_pos: Vector2 = Vector2.INF
 var _roadblock_badge_pos: Vector2 = Vector2.INF
 var _roadblock_badge_timer: float = 0.0
 var _wayboard_style: StyleBox = null
+var _hd2d_was_hiding_2d: bool = false
 
 var _nav := RegionNavHelperScript.new()
 var sandbox_physics = SandboxPhysicsHelperScript.new()
 var organic_crime = OrganicCrimeHelperScript.new()
 var _sandbox_layer: RegionForegroundLayer = null
+
+
+func is_hd2d_stage_visible() -> bool:
+	var st = get("hd2d_stage")
+	return st != null and st.has_method("is_stage_visible") and bool(st.is_stage_visible())
+
+
+func sync_2d_canvas_for_hd2d(hd2d_vis: bool) -> void:
+	var chunks := get_node_or_null("StaticGroundChunks") as Node2D
+	if chunks != null:
+		chunks.visible = not hd2d_vis
+	var water := get_node_or_null("EnvWaterLayer") as Node2D
+	if water != null:
+		water.visible = not hd2d_vis
+	if _fg_layer != null and is_instance_valid(_fg_layer):
+		_fg_layer.visible = not hd2d_vis
+	if _portal_hint_layer != null and is_instance_valid(_portal_hint_layer):
+		_portal_hint_layer.visible = not hd2d_vis
+
+	if _hd2d_was_hiding_2d and not hd2d_vis:
+		_hd2d_was_hiding_2d = false
+		step_water_layer()
+		queue_redraw()
+		queue_foreground_redraw()
+		update_region_lights(assets.time_elapsed if assets != null else 0.0)
+		if _portal_hint_layer != null and is_instance_valid(_portal_hint_layer):
+			_portal_hint_layer.queue_redraw()
+	else:
+		_hd2d_was_hiding_2d = hd2d_vis
+		if hd2d_vis:
+			update_region_lights(0.0)
+			queue_redraw()
+			if _fg_layer != null and is_instance_valid(_fg_layer):
+				_fg_layer.queue_redraw()
 
 
 class RegionForegroundLayer extends Node2D:
@@ -267,6 +302,9 @@ func ensure_foreground_layer(draw_cb: Callable, z_ord: int = 18) -> RegionForegr
 
 func queue_foreground_redraw() -> void:
 	if _fg_layer != null and is_instance_valid(_fg_layer):
+		if is_hd2d_stage_visible():
+			_fg_layer.visible = false
+			return
 		_fg_layer.queue_redraw()
 
 
@@ -452,6 +490,8 @@ func _clean_wayboard_label(raw_lbl: String) -> String:
 
 
 func _draw_portal_hints(canvas: Node2D) -> void:
+	if is_hd2d_stage_visible():
+		return
 	if _portal_hint_layer != null and is_instance_valid(_portal_hint_layer) and canvas != _portal_hint_layer:
 		return
 	var font: Font = assets.get_ui_font() if assets != null else ThemeDB.fallback_font
@@ -687,6 +727,9 @@ func step_water_layer(node_name: String = "EnvWaterLayer", pad: float = 120.0) -
 	var wl := get_node_or_null(node_name) as WaterBackdropLayer
 	if wl == null:
 		return
+	if is_hd2d_stage_visible():
+		wl.visible = false
+		return
 	var cam := get_camera_rect(pad)
 	wl.cam_rect = cam
 	var any_vis := false
@@ -701,7 +744,7 @@ func step_water_layer(node_name: String = "EnvWaterLayer", pad: float = 120.0) -
 
 ## Culls off-screen or disabled PointLight2Ds using each light's actual radius (texture_scale * 64px).
 func sync_light_frustum(light_list: Array[PointLight2D], enabled: bool = true, extra_pad: float = 24.0) -> void:
-	if not enabled:
+	if not enabled or is_hd2d_stage_visible():
 		for pl: PointLight2D in light_list:
 			pl.visible = false
 		return

@@ -348,8 +348,9 @@ func step_region(delta: float) -> void:
 			ui.update_world_map_state("brabant_fens", player.position)
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
-	queue_redraw()
-	queue_foreground_redraw()
+	if not is_hd2d_stage_visible():
+		queue_redraw()
+		queue_foreground_redraw()
 
 
 func handle_region_input(event: InputEvent) -> bool:
@@ -825,4 +826,6 @@ func update_region_lights(_time_val: float) -> void:
 
 
 func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
 	BrabantFensDrawScript.draw_region_entities(self, Time.get_ticks_msec() * 0.001)

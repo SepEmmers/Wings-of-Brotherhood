@@ -90,7 +90,14 @@ func _on_create_dynamic_actors() -> void:
 		world_3d.add_child(wspr)
 
 		var cone_slot := make_vision_cone_instance()
-		_watchman_slots.append({"spr": wspr, "cone": cone_slot["mi"], "mesh": cone_slot["mesh"]})
+		_watchman_slots.append({
+			"spr": wspr,
+			"cone": cone_slot["mi"],
+			"mesh": cone_slot["mesh"],
+			"last_pos": Vector2.INF,
+			"last_dir": Vector2.ZERO,
+			"last_col": Color.TRANSPARENT,
+		})
 
 
 func _on_sync_stage(_delta: float, t_now: float) -> void:
@@ -120,33 +127,33 @@ func _sync_lighting_and_sky(t_now: float) -> void:
 	var env: Environment = env_pack.get("env")
 
 	var lantern_gain := 1.0
-	if sky_mat != null and sun != null and env != null:
+	if not env_pack.is_empty():
+		var sky_top := Color(0.20, 0.34, 0.56)
+		var sky_hor := Color(0.56, 0.62, 0.70)
+		var sun_e := 1.05
+		var sun_col := Color(1.0, 0.94, 0.84)
 		match mood:
 			"night":
-				sky_mat.sky_top_color = Color(0.04, 0.07, 0.16)
-				sky_mat.sky_horizon_color = Color(0.14, 0.19, 0.30)
-				sun.light_energy = 0.52
-				sun.light_color = Color(0.68, 0.80, 1.0)
+				sky_top = Color(0.04, 0.07, 0.16)
+				sky_hor = Color(0.14, 0.19, 0.30)
+				sun_e = 0.52
+				sun_col = Color(0.68, 0.80, 1.0)
 				lantern_gain = 1.25
 			"dawn":
-				sky_mat.sky_top_color = Color(0.08, 0.13, 0.24)
-				sky_mat.sky_horizon_color = Color(0.30, 0.34, 0.44)
-				sun.light_energy = 0.68
-				sun.light_color = Color(0.86, 0.84, 0.88)
+				sky_top = Color(0.08, 0.13, 0.24)
+				sky_hor = Color(0.30, 0.34, 0.44)
+				sun_e = 0.68
+				sun_col = Color(0.86, 0.84, 0.88)
 				lantern_gain = 1.20
 			"dusk":
-				sky_mat.sky_top_color = Color(0.13, 0.14, 0.28)
-				sky_mat.sky_horizon_color = Color(0.48, 0.30, 0.26)
-				sun.light_energy = 0.78
-				sun.light_color = Color(1.0, 0.78, 0.56)
+				sky_top = Color(0.13, 0.14, 0.28)
+				sky_hor = Color(0.48, 0.30, 0.26)
+				sun_e = 0.78
+				sun_col = Color(1.0, 0.78, 0.56)
 				lantern_gain = 1.10
 			_:
-				sky_mat.sky_top_color = Color(0.20, 0.34, 0.56)
-				sky_mat.sky_horizon_color = Color(0.56, 0.62, 0.70)
-				sun.light_energy = 1.05
-				sun.light_color = Color(1.0, 0.94, 0.84)
 				lantern_gain = 0.42
-		env.fog_light_color = sky_mat.sky_horizon_color.darkened(0.18)
+		HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.18), sun_e, sun_col)
 
 	var candidates: Array = []
 	var lspecs: Array = _handles.get("lantern_specs", [])
@@ -406,6 +413,8 @@ func _sync_ambush(t_now: float) -> void:
 
 func _sync_watchmen(t_now: float) -> void:
 	var patrols: Array = region.watchman_patrols if GameState.current_step == GameState.QuestStep.SNITCH_TO_CHURCH and not bool(region.ambush_cutscene_active) else []
+	var max_d: float = 52.0 if wide_vista else 32.0
+	var max_d_sq: float = max_d * max_d
 	for si in range(_watchman_slots.size()):
 		var slot: Dictionary = _watchman_slots[si]
 		var spr: Sprite3D = slot["spr"]
@@ -417,6 +426,12 @@ func _sync_watchmen(t_now: float) -> void:
 
 		var wp: Dictionary = patrols[si]
 		var wpos: Vector2 = Vector2(wp.get("pos", Vector2.ZERO))
+		var p3: Vector3 = _to_3d(wpos)
+		if p3.distance_squared_to(_cam_focus) > max_d_sq:
+			spr.visible = false
+			cone_mi.visible = false
+			continue
+
 		var facing: Vector2 = Vector2(wp.get("dir", wp.get("facing", Vector2.DOWN))).normalized()
 		if facing.length_squared() < 0.01:
 			facing = Vector2.DOWN
@@ -435,7 +450,7 @@ func _sync_watchmen(t_now: float) -> void:
 		var tname := "npc_watchman_%s_%d.png" % [dkey, step_i]
 		spr.visible = true
 		spr.flip_h = flip_x
-		spr.position = _to_3d(wpos)
+		spr.position = p3
 		HD2DLib.apply_sprite3d_frame(spr, assets.get_tex(tname, "npc_watchman_0.png"), tname)
 
 		# Raycasted 3D vision cone matching PortOfBrugesAmbush.gd (eye offset y-6)
@@ -445,7 +460,16 @@ func _sync_watchmen(t_now: float) -> void:
 		var alrt: float = float(wp.get("alert", 0.0))
 		var alert_mix: float = clampf(maxf(susp, 1.0 if alrt > 0.0 else 0.0), 0.0, 1.0)
 		var col := Color(1.0, 0.78, 0.24, 0.48).lerp(Color(1.0, 0.22, 0.14, 0.58), alert_mix)
-		build_vision_cone_mesh(cone_mesh, wpos + Vector2(0, -6), facing, 145.0, deg_to_rad(36.0), region.sight_blockers, col, 0.085, 18)
+		var need_rebuild: bool = (
+			Vector2(slot["last_pos"]).distance_squared_to(wpos) > 0.25
+			or Vector2(slot["last_dir"]).distance_squared_to(facing) > 0.0004
+			or not Color(slot["last_col"]).is_equal_approx(col)
+		)
+		if need_rebuild:
+			slot["last_pos"] = wpos
+			slot["last_dir"] = facing
+			slot["last_col"] = col
+			build_vision_cone_mesh(cone_mesh, wpos + Vector2(0, -6), facing, 145.0, deg_to_rad(36.0), region.sight_blockers, col, 0.085, 14)
 
 
 func _compute_camera_focus() -> Dictionary:
