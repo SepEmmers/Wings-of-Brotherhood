@@ -137,12 +137,17 @@ func get_surface_at(_pos: Vector2) -> String:
 
 
 func update_region_lights(time_val: float) -> void:
+	var vis := not is_hd2d_stage_visible()
 	if hearth_light != null:
-		hearth_light.energy = 1.28 + sin(time_val * 8.5) * 0.14
+		hearth_light.visible = vis
+		if vis:
+			hearth_light.energy = 1.28 + sin(time_val * 8.5) * 0.14
 	if egg_glow_light != null:
-		var base := 0.72 if egg_warmed_glow else 0.35
-		egg_glow_light.energy = base + sin(time_val * 6.0) * 0.12
-		egg_glow_light.position = EGG_NEST_POS
+		egg_glow_light.visible = vis
+		if vis:
+			var base := 0.72 if egg_warmed_glow else 0.35
+			egg_glow_light.energy = base + sin(time_val * 6.0) * 0.12
+			egg_glow_light.position = EGG_NEST_POS
 
 
 func step_region(delta: float) -> void:
@@ -165,7 +170,8 @@ func step_region(delta: float) -> void:
 	else:
 		director.camera.position = player.position.lerp(Vector2(640, 360), 0.35)
 
-	queue_redraw()
+	if not is_hd2d_stage_visible():
+		queue_redraw()
 
 
 func _spawn_ember_burst(origin: Vector2, count: int, warm_gold: bool = true) -> void:
@@ -306,6 +312,8 @@ func get_active_npc_colliders() -> Array:
 
 
 func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
 	var font := ThemeDB.fallback_font
 	var t_now: float = assets.time_elapsed
 

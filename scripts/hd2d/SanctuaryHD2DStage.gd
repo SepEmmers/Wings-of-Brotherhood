@@ -114,7 +114,9 @@ func _on_create_dynamic_actors() -> void:
 		gspr.visible = false
 		world_3d.add_child(gspr)
 		_guard_sprs.append(gspr)
-		_guard_cones.append(make_vision_cone_instance())
+		var c_pack := make_vision_cone_instance()
+		c_pack["cache"] = {"pos": Vector2.INF, "dir": Vector2.ZERO, "warn": false}
+		_guard_cones.append(c_pack)
 
 	_tripwire_meshes.clear()
 	for _ti in range(2):
@@ -146,38 +148,32 @@ func _resolve_mood() -> String:
 func _sync_lighting_and_sky(t_now: float) -> void:
 	var mood := _resolve_mood()
 	var env_pack: Dictionary = _handles.get("env_pack", {})
-	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
-	var sun: DirectionalLight3D = env_pack.get("sun")
-	var env: Environment = env_pack.get("env")
 
-	var lantern_gain := 0.55
-	if sky_mat != null and sun != null and env != null:
-		match mood:
-			"night":
-				sky_mat.sky_top_color = Color(0.04, 0.07, 0.16)
-				sky_mat.sky_horizon_color = Color(0.14, 0.19, 0.30)
-				sun.light_energy = 0.46
-				sun.light_color = Color(0.68, 0.80, 1.0)
-				lantern_gain = 1.25
-			"dawn":
-				sky_mat.sky_top_color = Color(0.12, 0.18, 0.30)
-				sky_mat.sky_horizon_color = Color(0.40, 0.46, 0.54)
-				sun.light_energy = 0.78
-				sun.light_color = Color(0.86, 0.90, 0.96)
-				lantern_gain = 1.05
-			"dusk":
-				sky_mat.sky_top_color = Color(0.14, 0.15, 0.28)
-				sky_mat.sky_horizon_color = Color(0.52, 0.36, 0.28)
-				sun.light_energy = 0.78
-				sun.light_color = Color(1.0, 0.78, 0.54)
-				lantern_gain = 1.15
-			_:
-				sky_mat.sky_top_color = Color(0.24, 0.38, 0.58)
-				sky_mat.sky_horizon_color = Color(0.60, 0.68, 0.74)
-				sun.light_energy = 1.06
-				sun.light_color = Color(1.0, 0.94, 0.84)
-				lantern_gain = 0.50
-		env.fog_light_color = sky_mat.sky_horizon_color.darkened(0.18)
+	var sky_top := Color(0.24, 0.38, 0.58)
+	var sky_hor := Color(0.60, 0.68, 0.74)
+	var sun_e := 1.06
+	var sun_c := Color(1.0, 0.94, 0.84)
+	var lantern_gain := 0.50
+	match mood:
+		"night":
+			sky_top = Color(0.04, 0.07, 0.16)
+			sky_hor = Color(0.14, 0.19, 0.30)
+			sun_e = 0.46
+			sun_c = Color(0.68, 0.80, 1.0)
+			lantern_gain = 1.25
+		"dawn":
+			sky_top = Color(0.12, 0.18, 0.30)
+			sky_hor = Color(0.40, 0.46, 0.54)
+			sun_e = 0.78
+			sun_c = Color(0.86, 0.90, 0.96)
+			lantern_gain = 1.05
+		"dusk":
+			sky_top = Color(0.14, 0.15, 0.28)
+			sky_hor = Color(0.52, 0.36, 0.28)
+			sun_e = 0.78
+			sun_c = Color(1.0, 0.78, 0.54)
+			lantern_gain = 1.15
+	HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.18), sun_e, sun_c)
 
 	var candidates: Array = []
 	for ld: Dictionary in _handles.get("lantern_specs", []):
@@ -440,10 +436,19 @@ func _sync_act4_stealth(t_now: float) -> void:
 		HD2DLib.apply_sprite3d_frame(gspr, assets.get_tex(gtex), gtex)
 
 		if stun_t <= 0.0:
-			var susp: float = float(g.get("suspicion", 0.0))
-			var cone_col := Color(0.98, 0.30, 0.24, 0.42) if susp > 0.35 else Color(0.98, 0.84, 0.44, 0.28)
+			var warn_s: bool = float(g.get("suspicion", 0.0)) > 0.35
 			cone_mi.visible = true
-			build_vision_cone_mesh(cone_mesh, gp + Vector2(0, -6), gdir, 166.0, deg_to_rad(35.0), region.sight_blockers, cone_col, 0.09, 18)
+			var cc: Dictionary = _guard_cones[i]["cache"]
+			if (
+				bool(cc["warn"]) != warn_s
+				or Vector2(cc["pos"]).distance_squared_to(gp) > 0.25
+				or Vector2(cc["dir"]).distance_squared_to(gdir) > 0.0004
+			):
+				cc["warn"] = warn_s
+				cc["pos"] = gp
+				cc["dir"] = gdir
+				var cone_col := Color(0.98, 0.30, 0.24, 0.42) if warn_s else Color(0.98, 0.84, 0.44, 0.28)
+				build_vision_cone_mesh(cone_mesh, gp + Vector2(0, -6), gdir, 166.0, deg_to_rad(35.0), region.sight_blockers, cone_col, 0.09, 18)
 		else:
 			cone_mi.visible = false
 

@@ -220,8 +220,9 @@ func step_region(delta: float) -> void:
 		update_nearest_interactable(player.position)
 		if ui != null:
 			ui.update_world_map_state("louvain", player.position)
-	queue_redraw()
-	queue_foreground_redraw()
+	if not is_hd2d_stage_visible():
+		queue_redraw()
+		queue_foreground_redraw()
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
@@ -724,4 +725,6 @@ func update_region_lights(_time_val: float) -> void:
 
 
 func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
 	DrawHelper.draw_region_entities(self, Time.get_ticks_msec() * 0.001)

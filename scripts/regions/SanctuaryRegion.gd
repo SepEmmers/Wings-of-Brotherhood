@@ -339,17 +339,20 @@ func step_region(delta: float) -> void:
 	if act4_intro_active:
 		SanctuaryAct4Script.process_phase4_intro(self, delta)
 		_update_spatial_audio()
-		queue_redraw()
+		if not is_hd2d_stage_visible():
+			queue_redraw()
 		return
 	if montage_active:
 		SanctuaryMontageCutsceneScript.process_montage(self, delta)
 		_update_spatial_audio()
-		queue_redraw()
+		if not is_hd2d_stage_visible():
+			queue_redraw()
 		return
 	if arrival_active:
 		SanctuaryArrivalCutsceneScript.process_arrival(self, delta)
 		_update_spatial_audio()
-		queue_redraw()
+		if not is_hd2d_stage_visible():
+			queue_redraw()
 		return
 	if virelai_bow_timer > 0.0:
 		virelai_bow_timer = maxf(0.0, virelai_bow_timer - delta)
@@ -811,4 +814,7 @@ func get_active_npc_colliders() -> Array:
 		list.append({"pos": Vector2(ani["pos"]), "offset": Vector2.ZERO, "radius": 14.0})
 	return list
 
-func _draw() -> void: SanctuaryDrawScript.draw_sanctuary(self)
+func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
+	SanctuaryDrawScript.draw_sanctuary(self)

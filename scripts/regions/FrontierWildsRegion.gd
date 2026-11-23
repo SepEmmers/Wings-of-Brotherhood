@@ -372,6 +372,8 @@ func step_region(delta: float) -> void:
 
 
 func _redraw_world() -> void:
+	if is_hd2d_stage_visible():
+		return
 	FrontierWildsDrawScript.step_layers(self)
 	queue_redraw()
 	if fg_canopy_node != null:
@@ -770,9 +772,13 @@ func _step_wilds_fx(delta: float) -> void:
 		fp["pos"] = Vector2(fp["pos"]) + v * delta
 		if float(fp["t"]) <= 0.0: wilds_fx_particles.remove_at(i)
 
-func _draw() -> void: FrontierWildsDrawScript.draw_world(self)
+func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
+	FrontierWildsDrawScript.draw_world(self)
 
 class ForestForegroundLayer extends Node2D:
 	var region
 	func _draw() -> void:
-		if region != null: FrontierWildsDrawScript.draw_foreground(self, region)
+		if region != null and not region.is_hd2d_stage_visible():
+			FrontierWildsDrawScript.draw_foreground(self, region)

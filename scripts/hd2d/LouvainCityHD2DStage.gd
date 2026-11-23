@@ -81,7 +81,9 @@ func _on_create_dynamic_actors() -> void:
 		pspr.visible = false
 		world_3d.add_child(pspr)
 		_patrol_sprs.append(pspr)
-		_patrol_cones.append(make_vision_cone_instance())
+		var c_pack := make_vision_cone_instance()
+		c_pack["cache"] = {"pos": Vector2.INF, "dir": Vector2.ZERO, "lure": false}
+		_patrol_cones.append(c_pack)
 
 	_enemy_sprs.clear()
 	for _ei in range(8):
@@ -175,38 +177,32 @@ func _resolve_mood() -> String:
 func _sync_lighting_and_sky(t_now: float) -> void:
 	var mood := _resolve_mood()
 	var env_pack: Dictionary = _handles.get("env_pack", {})
-	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
-	var sun: DirectionalLight3D = env_pack.get("sun")
-	var env: Environment = env_pack.get("env")
 
-	var lantern_gain := 0.50
-	if sky_mat != null and sun != null and env != null:
-		match mood:
-			"night":
-				sky_mat.sky_top_color = Color(0.04, 0.07, 0.16)
-				sky_mat.sky_horizon_color = Color(0.14, 0.19, 0.30)
-				sun.light_energy = 0.50
-				sun.light_color = Color(0.68, 0.80, 1.0)
-				lantern_gain = 1.25
-			"dawn":
-				sky_mat.sky_top_color = Color(0.08, 0.13, 0.24)
-				sky_mat.sky_horizon_color = Color(0.32, 0.36, 0.46)
-				sun.light_energy = 0.74
-				sun.light_color = Color(0.88, 0.86, 0.90)
-				lantern_gain = 1.10
-			"dusk":
-				sky_mat.sky_top_color = Color(0.12, 0.13, 0.26)
-				sky_mat.sky_horizon_color = Color(0.46, 0.29, 0.26)
-				sun.light_energy = 0.76
-				sun.light_color = Color(1.0, 0.76, 0.54)
-				lantern_gain = 1.15
-			_:
-				sky_mat.sky_top_color = Color(0.22, 0.36, 0.58)
-				sky_mat.sky_horizon_color = Color(0.58, 0.62, 0.70)
-				sun.light_energy = 1.06
-				sun.light_color = Color(1.0, 0.93, 0.82)
-				lantern_gain = 0.48
-		env.fog_light_color = sky_mat.sky_horizon_color.darkened(0.18)
+	var sky_top := Color(0.22, 0.36, 0.58)
+	var sky_hor := Color(0.58, 0.62, 0.70)
+	var sun_e := 1.06
+	var sun_c := Color(1.0, 0.93, 0.82)
+	var lantern_gain := 0.48
+	match mood:
+		"night":
+			sky_top = Color(0.04, 0.07, 0.16)
+			sky_hor = Color(0.14, 0.19, 0.30)
+			sun_e = 0.50
+			sun_c = Color(0.68, 0.80, 1.0)
+			lantern_gain = 1.25
+		"dawn":
+			sky_top = Color(0.08, 0.13, 0.24)
+			sky_hor = Color(0.32, 0.36, 0.46)
+			sun_e = 0.74
+			sun_c = Color(0.88, 0.86, 0.90)
+			lantern_gain = 1.10
+		"dusk":
+			sky_top = Color(0.12, 0.13, 0.26)
+			sky_hor = Color(0.46, 0.29, 0.26)
+			sun_e = 0.76
+			sun_c = Color(1.0, 0.76, 0.54)
+			lantern_gain = 1.15
+	HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.18), sun_e, sun_c)
 
 	var candidates: Array = []
 	for ld: Dictionary in _handles.get("lantern_specs", []):
@@ -400,8 +396,18 @@ func _sync_patrols_and_combat(t_now: float) -> void:
 			c_mi.visible = false
 		else:
 			c_mi.visible = true
-			var alert_col := Color(0.95, 0.36, 0.24, 0.34) if float(pat.get("lure_timer", 0.0)) <= 0.0 else Color(0.96, 0.80, 0.32, 0.32)
-			build_vision_cone_mesh(c_mesh, gp, gdir, 185.0, 0.48, region.sight_blockers, alert_col, 0.095, 18)
+			var lured: bool = float(pat.get("lure_timer", 0.0)) > 0.0
+			var cc: Dictionary = c_pack["cache"]
+			if (
+				bool(cc["lure"]) != lured
+				or Vector2(cc["pos"]).distance_squared_to(gp) > 0.25
+				or Vector2(cc["dir"]).distance_squared_to(gdir) > 0.0004
+			):
+				cc["lure"] = lured
+				cc["pos"] = gp
+				cc["dir"] = gdir
+				var alert_col := Color(0.96, 0.80, 0.32, 0.32) if lured else Color(0.95, 0.36, 0.24, 0.34)
+				build_vision_cone_mesh(c_mesh, gp, gdir, 185.0, 0.48, region.sight_blockers, alert_col, 0.095, 18)
 
 	var enemies: Array = region.breakout_enemies
 	var ei := 0

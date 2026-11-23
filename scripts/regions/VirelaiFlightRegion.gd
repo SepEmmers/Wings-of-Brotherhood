@@ -490,7 +490,8 @@ func step_region(delta: float) -> void:
 
 func _redraw_world(delta: float = 0.0) -> void:
 	step_water_layer()
-	queue_redraw()
+	if not is_hd2d_stage_visible():
+		queue_redraw()
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
@@ -594,4 +595,6 @@ func _check_sortie_completion() -> void:
 
 
 func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
 	VirelaiFlightDrawScript.draw_sky(self)

@@ -55,6 +55,8 @@ func sync_2d_canvas_for_hd2d(hd2d_vis: bool) -> void:
 		water.visible = not hd2d_vis
 	if _fg_layer != null and is_instance_valid(_fg_layer):
 		_fg_layer.visible = not hd2d_vis
+	if _sandbox_layer != null and is_instance_valid(_sandbox_layer):
+		_sandbox_layer.visible = not hd2d_vis
 	if _portal_hint_layer != null and is_instance_valid(_portal_hint_layer):
 		_portal_hint_layer.visible = not hd2d_vis
 
@@ -63,6 +65,8 @@ func sync_2d_canvas_for_hd2d(hd2d_vis: bool) -> void:
 		step_water_layer()
 		queue_redraw()
 		queue_foreground_redraw()
+		if _sandbox_layer != null and is_instance_valid(_sandbox_layer):
+			_sandbox_layer.queue_redraw()
 		update_region_lights(assets.time_elapsed if assets != null else 0.0)
 		if _portal_hint_layer != null and is_instance_valid(_portal_hint_layer):
 			_portal_hint_layer.queue_redraw()
@@ -407,7 +411,7 @@ func init_sandbox_systems(region_id: String) -> void:
 func step_sandbox_systems(delta: float) -> void:
 	sandbox_physics.step(delta, self)
 	organic_crime.step(delta, self)
-	if _sandbox_layer != null and is_instance_valid(_sandbox_layer):
+	if not is_hd2d_stage_visible() and _sandbox_layer != null and is_instance_valid(_sandbox_layer):
 		_sandbox_layer.queue_redraw()
 
 

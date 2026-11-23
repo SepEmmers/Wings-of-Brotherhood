@@ -86,7 +86,7 @@ func _on_create_dynamic_actors() -> void:
 		hspr.visible = false
 		world_3d.add_child(hspr)
 		var cone := make_vision_cone_instance()
-		_hunter_slots.append({"spr": hspr, "cone": cone["mi"], "mesh": cone["mesh"]})
+		_hunter_slots.append({"spr": hspr, "cone": cone["mi"], "mesh": cone["mesh"], "cache": {"pos": Vector2.INF, "dir": Vector2.ZERO, "tier": -1}})
 
 
 func _on_sync_stage(_delta: float, t_now: float) -> void:
@@ -196,8 +196,18 @@ func _sync_hunters(t_now: float) -> void:
 		cone_mi.visible = true
 		var is_al := float(hp.get("alert", 0.0)) > 0.0
 		var susp := float(hp.get("suspicion", 0.0))
-		var col := Color(0.98, 0.28, 0.20, 0.56) if is_al else (Color(0.98, 0.58, 0.24, 0.44) if susp > 0.05 else Color(0.98, 0.80, 0.34, 0.34))
-		build_vision_cone_mesh(cone_mesh, hpos + Vector2(0.0, -6.0), hdir, 136.0, deg_to_rad(32.0), region.sight_blockers, col, 0.085, 18)
+		var tier := 2 if is_al else (1 if susp > 0.05 else 0)
+		var cc: Dictionary = slot["cache"]
+		if (
+			int(cc["tier"]) != tier
+			or Vector2(cc["pos"]).distance_squared_to(hpos) > 0.25
+			or Vector2(cc["dir"]).distance_squared_to(hdir) > 0.0004
+		):
+			cc["tier"] = tier
+			cc["pos"] = hpos
+			cc["dir"] = hdir
+			var col := Color(0.98, 0.28, 0.20, 0.56) if tier == 2 else (Color(0.98, 0.58, 0.24, 0.44) if tier == 1 else Color(0.98, 0.80, 0.34, 0.34))
+			build_vision_cone_mesh(cone_mesh, hpos + Vector2(0.0, -6.0), hdir, 136.0, deg_to_rad(32.0), region.sight_blockers, col, 0.085, 18)
 
 
 func _sync_wilds_lights(t_now: float) -> void:

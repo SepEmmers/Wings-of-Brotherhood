@@ -231,27 +231,18 @@ func _on_sync_stage(_delta: float, t_now: float) -> void:
 
 func _sync_sky_and_lighting(t_now: float) -> void:
 	var env_pack: Dictionary = _handles.get("env_pack", {})
-	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
-	var sun: DirectionalLight3D = env_pack.get("sun")
 	var env: Environment = env_pack.get("env")
 	var flash: float = clampf(float(region.storm_flash), 0.0, 1.0)
 
-	if sky_mat != null and sun != null and env != null:
-		if int(region.sortie_id) == 2:
-			var top_storm := Color(0.08, 0.11, 0.20).lerp(Color(0.68, 0.78, 0.96), flash * 0.75)
-			var hor_storm := Color(0.24, 0.28, 0.38).lerp(Color(0.86, 0.92, 1.0), flash * 0.85)
-			sky_mat.sky_top_color = top_storm
-			sky_mat.sky_horizon_color = hor_storm
-			sun.light_energy = 0.58 + flash * 1.45
-			sun.light_color = Color(0.68, 0.76, 0.94).lerp(Color(0.95, 0.98, 1.0), flash)
-			env.fog_light_color = hor_storm.darkened(0.15)
+	if int(region.sortie_id) == 2:
+		var top_storm := Color(0.08, 0.11, 0.20).lerp(Color(0.68, 0.78, 0.96), flash * 0.75)
+		var hor_storm := Color(0.24, 0.28, 0.38).lerp(Color(0.86, 0.92, 1.0), flash * 0.85)
+		HD2DLib.apply_environment_mood(env_pack, top_storm, hor_storm, hor_storm.darkened(0.15), 0.58 + flash * 1.45, Color(0.68, 0.76, 0.94).lerp(Color(0.95, 0.98, 1.0), flash))
+		if env != null and not is_equal_approx(env.fog_density, 0.0028):
 			env.fog_density = 0.0028
-		else:
-			sky_mat.sky_top_color = Color(0.18, 0.36, 0.62)
-			sky_mat.sky_horizon_color = Color(0.58, 0.70, 0.84)
-			sun.light_energy = 1.15
-			sun.light_color = Color(1.0, 0.94, 0.82)
-			env.fog_light_color = Color(0.52, 0.62, 0.74)
+	else:
+		HD2DLib.apply_environment_mood(env_pack, Color(0.18, 0.36, 0.62), Color(0.58, 0.70, 0.84), Color(0.52, 0.62, 0.74), 1.15, Color(1.0, 0.94, 0.82))
+		if env != null and not is_equal_approx(env.fog_density, 0.0018):
 			env.fog_density = 0.0018
 
 	var candidates: Array = []

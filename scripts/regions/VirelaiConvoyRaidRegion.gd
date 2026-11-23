@@ -166,7 +166,8 @@ func step_region(delta: float) -> void:
 
 	if director != null and director.camera != null:
 		director.camera.position = dragon_pos
-	queue_redraw()
+	if not is_hd2d_stage_visible():
+		queue_redraw()
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
@@ -299,4 +300,6 @@ func get_lighting_tint() -> Color:
 
 
 func _draw() -> void:
+	if is_hd2d_stage_visible():
+		return
 	DrawHelper.draw_raid(self)

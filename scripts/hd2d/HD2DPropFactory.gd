@@ -6,6 +6,8 @@ extends RefCounted
 ## wells, lanterns, campfires, braziers, banners, stalls, crates, furniture,
 ## boulders, eggs, stairs, floor mechanisms, wagons, and reliquaries.
 
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
+
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
 const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
@@ -43,6 +45,8 @@ static func _load_tex(res_path: String) -> Texture2D:
 	var img := Image.load_from_file(abs_p)
 	if img == null or img.is_empty():
 		return null
+	if img.get_width() >= 16 and img.get_height() >= 16:
+		img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_tex_cache[res_path] = tex
 	return tex
@@ -53,17 +57,15 @@ static func _surf_mat(tex_path: String, tint: Color = Color.WHITE, uv_dens: floa
 	if _surf_mat_cache.has(key):
 		return _surf_mat_cache[key]
 	var mat := StandardMaterial3D.new()
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC
 	mat.albedo_texture = _load_tex(tex_path)
 	mat.albedo_color = tint
-	mat.uv1_triplanar = true
-	mat.uv1_world_triplanar = false
-	mat.uv1_scale = Vector3(uv_dens, uv_dens, uv_dens)
+	mat.uv1_triplanar = false
 	var ntex := _load_tex(tex_path.get_basename() + "_n.png")
 	if ntex != null:
 		mat.normal_enabled = true
 		mat.normal_texture = ntex
-		mat.normal_scale = 1.05
+		mat.normal_scale = 0.42
 	mat.roughness = rough
 	_surf_mat_cache[key] = mat
 	return mat
@@ -87,9 +89,7 @@ static func _col_mat(albedo: Color, rough: float = 0.84, emissive: Color = Color
 
 static func _add_box(p: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, shadow: bool = true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
+	mi.mesh = MeshBatcher.make_uv_box_mesh(sz, 0.85)
 	mi.material_override = mat
 	mi.position = pos
 	if rot_deg != Vector3.ZERO:
@@ -101,12 +101,7 @@ static func _add_box(p: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_de
 
 static func _add_cyl(p: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3, mat: Material, segs: int = 10, rot_deg: Vector3 = Vector3.ZERO, shadow: bool = true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = r_top
-	cm.bottom_radius = r_bot
-	cm.height = h
-	cm.radial_segments = segs
-	mi.mesh = cm
+	mi.mesh = MeshBatcher.make_uv_cylinder_mesh(r_top, r_bot, h, 0.85, segs)
 	mi.material_override = mat
 	mi.position = pos
 	if rot_deg != Vector3.ZERO:
