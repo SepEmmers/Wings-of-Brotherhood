@@ -9,11 +9,17 @@ extends RefCounted
 
 const FarmLivestockHoardHelperScript := preload("res://scripts/systems/FarmLivestockHoardHelper.gd")
 const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
+const TERRAIN_HEIGHT_PATH := "res://scripts/world/WorldTerrainHeight.gd"
 
 const ALTITUDE_LEVELS: Array[float] = [0.0, 62.0, 108.0]
 const MAX_ALTITUDE_STAGE3: float = 96.0
 const MAX_ALTITUDE_STAGE4: float = 152.0
 const CLIMB_RATE_PX: float = 132.0
+
+var _terrain_height_script = null
+var _terrain_height_checked: bool = false
+var terrain_elevation_m: float = 0.0
+var _prev_terrain_elevation_m: float = 0.0
 
 var mounted: bool = false
 var altitude_px: float = 0.0
@@ -321,16 +327,41 @@ func force_clear_mount(comp) -> void:
 			comp.player.set("dragon_mount_lift_px", 0.0)
 
 
+func sample_terrain_elevation_m(reg, global_p2d: Vector2) -> float:
+	if reg == null or reg.get("open_world_mounted") != true:
+		return 0.0
+	if not _terrain_height_checked:
+		_terrain_height_checked = true
+		if ResourceLoader.exists(TERRAIN_HEIGHT_PATH):
+			_terrain_height_script = load(TERRAIN_HEIGHT_PATH)
+	if _terrain_height_script != null and _terrain_height_script.has_method("sample_height"):
+		var h: float = float(_terrain_height_script.call("sample_height", global_p2d))
+		if is_finite(h):
+			return h
+	return 0.0
+
+
+func get_world_altitude_m() -> float:
+	return terrain_elevation_m + (altitude_px / WorldAtlasDataScript.CANONICAL_PX_PER_M)
+
+
 func apply_climb_input(comp, climb_in: float, delta: float) -> void:
 	if not mounted or comp == null or comp.region == null or absf(climb_in) <= 0.001:
 		return
 	var reg = comp.region
 	var max_alt := MAX_ALTITUDE_STAGE4 if GameState.active_companion_stage >= 4 else MAX_ALTITUDE_STAGE3
 	var min_alt := 0.0
+	var is_ow: bool = bool(reg.get("open_world_mounted"))
 	if climb_in < 0.0 and reg.has_method("point_hits_colliders"):
 		var cols := _get_typed_colliders(reg)
-		if not cols.is_empty() and reg.point_hits_colliders(comp.global_position, cols, 12.0):
+		var loc_p: Vector2 = reg.to_local_2d(comp.global_position) if is_ow else comp.global_position
+		if not cols.is_empty() and reg.point_hits_colliders(loc_p, cols, 12.0):
 			min_alt = 22.0
+	if climb_in < 0.0 and is_ow:
+		var cur_h: float = sample_terrain_elevation_m(reg, comp.global_position)
+		var ahead_h: float = sample_terrain_elevation_m(reg, comp.global_position + Vector2.from_angle(heading) * 36.0)
+		if ahead_h - cur_h > 0.45:
+			min_alt = maxf(min_alt, clampf((ahead_h - cur_h) * WorldAtlasDataScript.CANONICAL_PX_PER_M + 18.0, 22.0, max_alt))
 	target_altitude_px = clampf(target_altitude_px + climb_in * CLIMB_RATE_PX * delta, min_alt, max_alt)
 	altitude_tier = 0 if target_altitude_px < 20.0 else (1 if target_altitude_px < 85.0 else 2)
 
@@ -651,6 +682,24 @@ func step_mounted(comp, delta: float) -> void:
 	comp.walk_phase += delta * 10.0
 	comp.global_position = next_pos
 	comp.facing = Vector2.from_angle(heading)
+	if is_ow:
+		var next_elev_m: float = sample_terrain_elevation_m(reg, next_pos)
+		var ahead_pos: Vector2 = next_pos + flight_vel * 0.25
+		var ahead_elev_m: float = sample_terrain_elevation_m(reg, ahead_pos)
+		terrain_elevation_m = next_elev_m
+		if airborne:
+			var max_alt_px: float = MAX_ALTITUDE_STAGE4 if stage >= 4 else MAX_ALTITUDE_STAGE3
+			var rise_m: float = maxf(ahead_elev_m - next_elev_m, next_elev_m - _prev_terrain_elevation_m)
+			if rise_m > 0.12:
+				var min_clearance_px: float = clampf(rise_m * WorldAtlasDataScript.CANONICAL_PX_PER_M + 26.0, 26.0, max_alt_px)
+				if target_altitude_px < min_clearance_px:
+					target_altitude_px = lerpf(target_altitude_px, min_clearance_px, clampf(delta * 6.0, 0.0, 1.0))
+				if altitude_px < min_clearance_px:
+					altitude_px = lerpf(altitude_px, min_clearance_px, clampf(delta * 8.0, 0.0, 1.0))
+		_prev_terrain_elevation_m = next_elev_m
+	else:
+		terrain_elevation_m = 0.0
+		_prev_terrain_elevation_m = 0.0
 	p.position = next_pos
 	p.facing = comp.facing
 	p.velocity = flight_vel
@@ -749,6 +798,14 @@ func _find_safe_landing_pos(reg, around: Vector2) -> Vector2:
 				continue
 			if sb != null and sb.is_point_in_water(reg, loc_cand):
 				continue
+			if is_ow and rad < 90.0:
+				var h_c: float = sample_terrain_elevation_m(reg, cand)
+				var max_step: float = maxf(
+					maxf(absf(sample_terrain_elevation_m(reg, cand + Vector2(24.0, 0.0)) - h_c), absf(sample_terrain_elevation_m(reg, cand + Vector2(-24.0, 0.0)) - h_c)),
+					maxf(absf(sample_terrain_elevation_m(reg, cand + Vector2(0.0, 24.0)) - h_c), absf(sample_terrain_elevation_m(reg, cand + Vector2(0.0, -24.0)) - h_c))
+				)
+				if max_step > 1.25:
+					continue
 			return cand
 	if is_ow:
 		return Vector2(clampf(around.x, fb.position.x + 48.0, fb.end.x - 48.0), clampf(around.y, fb.position.y + 48.0, fb.end.y - 48.0))

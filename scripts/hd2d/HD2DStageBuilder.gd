@@ -29,6 +29,11 @@ static var _god_ray_tex: Texture2D = null
 static var _tex_bot_pad_cache: Dictionary = {}
 static var _contact_shadow_tex: Texture2D = null
 static var _empty_1x1_tex: Texture2D = null
+static var _tiered_pine_canopy_mesh: ArrayMesh = null
+static var _tiered_pine_trunk_mesh: ArrayMesh = null
+static var _tiered_oak_canopy_mesh: ArrayMesh = null
+static var _tiered_oak_trunk_mesh: ArrayMesh = null
+static var _cliff_boulder_mesh: ArrayMesh = null
 
 const LIGHT_POOL_SLOTS := 6
 const MAX_CACHE_ENTRIES := 512
@@ -828,6 +833,206 @@ static func add_landmark_turrets_and_buttresses(
 		parent.add_child(fleche)
 
 
+static func _append_tapered_frustum(
+	st: SurfaceTool,
+	y_bot: float,
+	y_top: float,
+	r_bot: float,
+	r_top: float,
+	segs: int,
+	uv_u_scale: float,
+	uv_v_scale: float,
+	wobble_seed: float = 0.0,
+	wobble_amp: float = 0.0,
+	center_off: Vector3 = Vector3.ZERO,
+	close_bottom: bool = false
+) -> void:
+	var h: float = maxf(0.05, y_top - y_bot)
+	var slope_y: float = (r_bot - r_top) / maxf(0.1, h)
+	var bot_pts: Array[Vector3] = []
+	var top_pts: Array[Vector3] = []
+	var norms: Array[Vector3] = []
+	for i in range(segs + 1):
+		var frac: float = float(i) / float(segs)
+		var ang: float = frac * TAU
+		var ca: float = cos(ang)
+		var sa: float = sin(ang)
+		var wob: float = 1.0 + wobble_amp * sin(ang * 3.0 + wobble_seed) * cos(ang * 2.0 - wobble_seed * 0.7)
+		var rb: float = r_bot * wob
+		var rt: float = r_top * (1.0 + wobble_amp * 0.45 * cos(ang * 3.0 - wobble_seed))
+		bot_pts.append(center_off + Vector3(ca * rb, y_bot, sa * rb))
+		top_pts.append(center_off + Vector3(ca * rt, y_top, sa * rt))
+		norms.append(Vector3(ca, slope_y, sa).normalized())
+
+	for i in range(segs):
+		var u0: float = (float(i) / float(segs)) * uv_u_scale
+		var u1: float = (float(i + 1) / float(segs)) * uv_u_scale
+		var v_bot: float = h * uv_v_scale
+		var v_top: float = 0.0
+		var b0: Vector3 = bot_pts[i]
+		var b1: Vector3 = bot_pts[i + 1]
+		var t0: Vector3 = top_pts[i]
+		var t1: Vector3 = top_pts[i + 1]
+		var n0: Vector3 = norms[i]
+		var n1: Vector3 = norms[i + 1]
+
+		# Triangle 1 (Godot CW front-face winding facing outward)
+		st.set_normal(n0)
+		st.set_uv(Vector2(u0, v_bot))
+		st.add_vertex(b0)
+		st.set_normal(n1)
+		st.set_uv(Vector2(u1, v_bot))
+		st.add_vertex(b1)
+		st.set_normal(n0)
+		st.set_uv(Vector2(u0, v_top))
+		st.add_vertex(t0)
+
+		# Triangle 2
+		st.set_normal(n1)
+		st.set_uv(Vector2(u1, v_bot))
+		st.add_vertex(b1)
+		st.set_normal(n1)
+		st.set_uv(Vector2(u1, v_top))
+		st.add_vertex(t1)
+		st.set_normal(n0)
+		st.set_uv(Vector2(u0, v_top))
+		st.add_vertex(t0)
+
+	if close_bottom and r_bot > 0.05:
+		var ctr := center_off + Vector3(0.0, y_bot, 0.0)
+		var dn := Vector3(0.0, -1.0, 0.0)
+		for i in range(segs):
+			st.set_normal(dn)
+			st.set_uv(Vector2(0.5, 0.5))
+			st.add_vertex(ctr)
+			st.set_normal(dn)
+			st.set_uv(Vector2(1.0, 0.0))
+			st.add_vertex(bot_pts[i + 1])
+			st.set_normal(dn)
+			st.set_uv(Vector2(0.0, 0.0))
+			st.add_vertex(bot_pts[i])
+
+
+static func make_tiered_pine_canopy_mesh() -> ArrayMesh:
+	if _tiered_pine_canopy_mesh != null:
+		return _tiered_pine_canopy_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 3 overlapping flared bough tiers with organic branch silhouette
+	_append_tapered_frustum(st, 1.15, 2.75, 1.65, 0.58, 8, 3.2, 0.65, 0.4, 0.14, Vector3.ZERO, true)
+	_append_tapered_frustum(st, 2.20, 3.80, 1.30, 0.38, 8, 2.8, 0.65, 1.9, 0.13, Vector3(0.04, 0.0, -0.03), true)
+	_append_tapered_frustum(st, 3.25, 4.95, 0.88, 0.05, 7, 2.2, 0.65, 3.5, 0.11, Vector3(-0.02, 0.0, 0.02), true)
+	st.index()
+	_tiered_pine_canopy_mesh = st.commit()
+	return _tiered_pine_canopy_mesh
+
+
+static func make_tiered_pine_trunk_mesh() -> ArrayMesh:
+	if _tiered_pine_trunk_mesh != null:
+		return _tiered_pine_trunk_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Extends -0.45m below origin so hillside placement never floats
+	_append_tapered_frustum(st, -0.45, 2.10, 0.30, 0.14, 7, 1.4, 0.75, 0.7, 0.08, Vector3.ZERO, false)
+	st.index()
+	_tiered_pine_trunk_mesh = st.commit()
+	return _tiered_pine_trunk_mesh
+
+
+static func _append_faceted_crown_lobe(st: SurfaceTool, center: Vector3, rx: float, ry: float, rz: float, seed_v: float) -> void:
+	# 3-ring organic faceted leaf dome (low-poly painterly pixel-art silhouette)
+	var segs: int = 8
+	var rings: Array[Dictionary] = [
+		{"y": -ry * 0.55, "r": 0.62},
+		{"y": -ry * 0.05, "r": 1.00},
+		{"y": ry * 0.52, "r": 0.76},
+		{"y": ry * 0.96, "r": 0.12},
+	]
+	for ri in range(rings.size() - 1):
+		var y0: float = center.y + float(rings[ri]["y"])
+		var y1: float = center.y + float(rings[ri + 1]["y"])
+		var r0: float = float(rings[ri]["r"])
+		var r1: float = float(rings[ri + 1]["r"])
+		for i in range(segs):
+			var a0: float = (float(i) / float(segs)) * TAU
+			var a1: float = (float(i + 1) / float(segs)) * TAU
+			var w0: float = 1.0 + 0.10 * sin(a0 * 3.0 + seed_v + float(ri))
+			var w1: float = 1.0 + 0.10 * sin(a1 * 3.0 + seed_v + float(ri))
+			var p00 := Vector3(center.x + cos(a0) * rx * r0 * w0, y0, center.z + sin(a0) * rz * r0 * w0)
+			var p10 := Vector3(center.x + cos(a1) * rx * r0 * w1, y0, center.z + sin(a1) * rz * r0 * w1)
+			var p01 := Vector3(center.x + cos(a0) * rx * r1 * w0, y1, center.z + sin(a0) * rz * r1 * w0)
+			var p11 := Vector3(center.x + cos(a1) * rx * r1 * w1, y1, center.z + sin(a1) * rz * r1 * w1)
+			var n00: Vector3 = (p00 - center).normalized()
+			var n10: Vector3 = (p10 - center).normalized()
+			var n01: Vector3 = (p01 - center).normalized()
+			var n11: Vector3 = (p11 - center).normalized()
+			var u0: float = (float(i) / float(segs)) * 2.4
+			var u1: float = (float(i + 1) / float(segs)) * 2.4
+			var v0: float = float(ri) * 0.55
+			var v1: float = float(ri + 1) * 0.55
+
+			# Godot CW front-face winding facing outward
+			st.set_normal(n00)
+			st.set_uv(Vector2(u0, v0))
+			st.add_vertex(p00)
+			st.set_normal(n10)
+			st.set_uv(Vector2(u1, v0))
+			st.add_vertex(p10)
+			st.set_normal(n01)
+			st.set_uv(Vector2(u0, v1))
+			st.add_vertex(p01)
+
+			st.set_normal(n10)
+			st.set_uv(Vector2(u1, v0))
+			st.add_vertex(p10)
+			st.set_normal(n11)
+			st.set_uv(Vector2(u1, v1))
+			st.add_vertex(p11)
+			st.set_normal(n01)
+			st.set_uv(Vector2(u0, v1))
+			st.add_vertex(p01)
+
+
+static func make_tiered_oak_canopy_mesh() -> ArrayMesh:
+	if _tiered_oak_canopy_mesh != null:
+		return _tiered_oak_canopy_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Layered medieval oak crown: main upper dome + 3 offset side bough clusters
+	_append_faceted_crown_lobe(st, Vector3(0.0, 3.65, 0.0), 1.55, 1.35, 1.50, 0.5)
+	_append_faceted_crown_lobe(st, Vector3(-1.05, 2.95, 0.45), 1.15, 0.95, 1.10, 1.7)
+	_append_faceted_crown_lobe(st, Vector3(1.02, 3.05, 0.35), 1.18, 0.98, 1.08, 3.1)
+	_append_faceted_crown_lobe(st, Vector3(0.10, 2.90, -0.95), 1.12, 0.92, 1.05, 4.4)
+	st.index()
+	_tiered_oak_canopy_mesh = st.commit()
+	return _tiered_oak_canopy_mesh
+
+
+static func make_tiered_oak_trunk_mesh() -> ArrayMesh:
+	if _tiered_oak_trunk_mesh != null:
+		return _tiered_oak_trunk_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Sturdy flared oak trunk embedded -0.45m for slope anchoring
+	_append_tapered_frustum(st, -0.45, 0.45, 0.48, 0.32, 7, 1.6, 0.70, 0.3, 0.12, Vector3.ZERO, false)
+	_append_tapered_frustum(st, 0.40, 2.55, 0.32, 0.21, 7, 1.5, 0.75, 1.1, 0.08, Vector3.ZERO, false)
+	st.index()
+	_tiered_oak_trunk_mesh = st.commit()
+	return _tiered_oak_trunk_mesh
+
+
+static func make_cliff_boulder_mesh() -> ArrayMesh:
+	if _cliff_boulder_mesh != null:
+		return _cliff_boulder_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_faceted_crown_lobe(st, Vector3(0.0, 0.35, 0.0), 1.25, 0.85, 1.05, 2.3)
+	_append_faceted_crown_lobe(st, Vector3(0.65, 0.18, 0.42), 0.78, 0.56, 0.72, 5.1)
+	st.index()
+	_cliff_boulder_mesh = st.commit()
+	return _cliff_boulder_mesh
+
+
 static func build_horizon_treeline_3d(root: Node3D, rx: float, rz: float, col: Color = Color(0.11, 0.17, 0.16)) -> void:
 	if root == null:
 		return
@@ -843,12 +1048,14 @@ static func build_horizon_treeline_3d(root: Node3D, rx: float, rz: float, col: C
 		bough_mat = bough_mat.duplicate() as StandardMaterial3D
 		bough_mat.vertex_color_use_as_albedo = true
 		bough_mat.vertex_color_is_srgb = true
+	var bark_mat := make_surface_material("res://assets/hd2d/textures/tex_tree_bark.png", 0.55, 0.92, Color(0.86, 0.82, 0.76), false)
 
 	var mound_m := MeshBatcher.make_uv_cylinder_mesh(1.15, 3.6, 2.8, 0.32, 8)
-	var pine_m := MeshBatcher.make_uv_cylinder_mesh(0.04, 2.1, 4.8, 0.42, 7)
+	var pine_canopy_m := make_tiered_pine_canopy_mesh()
+	var pine_trunk_m := make_tiered_pine_trunk_mesh()
 
-	var front_col: Color = col.lightened(0.32)
-	var back_col: Color = col.lightened(0.14)
+	var front_col: Color = col.lightened(0.42)
+	var back_col: Color = col.lightened(0.24)
 	var mound_xforms: Array[Transform3D] = []
 	var pine_xforms: Array[Transform3D] = []
 	var pine_colors: Array[Color] = []
@@ -858,19 +1065,20 @@ static func build_horizon_treeline_3d(root: Node3D, rx: float, rz: float, col: C
 		var m_pos := p_vec + dir_out * 2.1 + Vector3(0.0, 1.25 * m_sc, 0.0)
 		mound_xforms.append(Transform3D(Basis.from_scale(Vector3(1.28, m_sc, 1.28)), m_pos))
 
-		var h_sc := 0.82 + 0.52 * absf(sin(seed_v * 0.37))
-		var w_sc := 0.92 + 0.28 * absf(cos(seed_v * 0.61))
+		var h_sc := 0.85 + 0.45 * absf(sin(seed_v * 0.37))
+		var w_sc := 0.90 + 0.25 * absf(cos(seed_v * 0.61))
+		var rot_y := fmod(absf(seed_v) * 1.73, TAU)
 		var jitter := sin(seed_v * 1.13) * 0.85
-		var t_pos := p_vec + dir_out * (0.4 + absf(jitter) * 0.6) + Vector3(0.0, 2.15 * h_sc, 0.0)
-		pine_xforms.append(Transform3D(Basis.from_scale(Vector3(w_sc, h_sc, w_sc)), t_pos))
+		var t_pos := p_vec + dir_out * (0.4 + absf(jitter) * 0.6)
+		pine_xforms.append(Transform3D(Basis(Vector3.UP, rot_y).scaled(Vector3(w_sc, h_sc, w_sc)), t_pos))
 		pine_colors.append(front_col)
 
-		var b_sc := 0.95 + 0.48 * absf(cos(seed_v * 0.43))
-		var b_pos := p_vec + dir_out * 2.5 + Vector3(jitter * 0.9, 2.15 * b_sc, jitter * 0.9)
-		pine_xforms.append(Transform3D(Basis.from_scale(Vector3(w_sc * 1.12, b_sc, w_sc * 1.12)), b_pos))
+		var b_sc := 0.95 + 0.42 * absf(cos(seed_v * 0.43))
+		var b_pos := p_vec + dir_out * 2.5 + Vector3(jitter * 0.9, 0.0, jitter * 0.9)
+		pine_xforms.append(Transform3D(Basis(Vector3.UP, rot_y + 1.1).scaled(Vector3(w_sc * 1.10, b_sc, w_sc * 1.10)), b_pos))
 		pine_colors.append(back_col)
 
-	var step := 4.2
+	var step := 4.4
 	var x := -rx
 	while x <= rx:
 		_place_perimeter.call(Vector3(x, 0.0, -rz), x, Vector3(0.0, 0.0, -1.0))
@@ -897,10 +1105,23 @@ static func build_horizon_treeline_3d(root: Node3D, rx: float, rz: float, col: C
 		root.add_child(mmi_mound)
 
 	if not pine_xforms.is_empty():
+		var mm_trunk := MultiMesh.new()
+		mm_trunk.transform_format = MultiMesh.TRANSFORM_3D
+		mm_trunk.mesh = pine_trunk_m
+		mm_trunk.instance_count = pine_xforms.size()
+		for i in range(pine_xforms.size()):
+			mm_trunk.set_instance_transform(i, pine_xforms[i])
+		var mmi_trunk := MultiMeshInstance3D.new()
+		mmi_trunk.name = "HorizonPineTrunksMM"
+		mmi_trunk.multimesh = mm_trunk
+		mmi_trunk.material_override = bark_mat
+		mmi_trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mmi_trunk)
+
 		var mm_pine := MultiMesh.new()
 		mm_pine.transform_format = MultiMesh.TRANSFORM_3D
 		mm_pine.use_colors = true
-		mm_pine.mesh = pine_m
+		mm_pine.mesh = pine_canopy_m
 		mm_pine.instance_count = pine_xforms.size()
 		for i in range(pine_xforms.size()):
 			mm_pine.set_instance_transform(i, pine_xforms[i])

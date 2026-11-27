@@ -346,6 +346,7 @@ static func create_material(
 		px_per_m / maxf(1.0, world_rect.size.y)
 	)
 	mat.set_shader_parameter("world_bounds", bounds)
+	mat.set_shader_parameter("chunk_xform", Vector4(0.0, 0.0, 0.0, 1.0))
 
 	var p_base: String = str(cfg.get("tex_base", "res://assets/hd2d/textures/tex_fen_moss.png"))
 	var p_r: String = str(cfg.get("tex_r", p_base))
@@ -428,3 +429,39 @@ static func make_feathered_patch_mesh(
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = center_3d
 	return mi
+
+
+static func apply_chunk_transform(root: Node, chunk_pos: Vector3, chunk_scale: float = 1.0) -> void:
+	if root == null:
+		return
+	var splat_sh := _get_splat_shader()
+	if splat_sh == null:
+		return
+	var inv_scale: float = 1.0 / maxf(0.0001, chunk_scale)
+	var xform_v := Vector4(chunk_pos.x, chunk_pos.y, chunk_pos.z, inv_scale)
+	var visited_mats: Dictionary = {}
+	var queue: Array[Node] = [root]
+	while not queue.is_empty():
+		var n: Node = queue.pop_back()
+		if n == null or n.is_queued_for_deletion():
+			continue
+		for ch in n.get_children():
+			queue.append(ch)
+		if not (n is MeshInstance3D):
+			continue
+		var mi := n as MeshInstance3D
+		if mi.material_override is ShaderMaterial:
+			var sm := mi.material_override as ShaderMaterial
+			if sm.shader == splat_sh and not visited_mats.has(sm.get_instance_id()):
+				sm.set_shader_parameter("chunk_xform", xform_v)
+				visited_mats[sm.get_instance_id()] = true
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_surface_override_material(s)
+				if mat == null:
+					mat = mi.mesh.surface_get_material(s)
+				if mat is ShaderMaterial:
+					var sm2 := mat as ShaderMaterial
+					if sm2.shader == splat_sh and not visited_mats.has(sm2.get_instance_id()):
+						sm2.set_shader_parameter("chunk_xform", xform_v)
+						visited_mats[sm2.get_instance_id()] = true

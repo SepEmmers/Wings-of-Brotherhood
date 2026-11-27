@@ -170,8 +170,26 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 	# --- TIER 1 OVERWORLD STREAMED ROUTER ---
 	if target_is_overworld and world_stream_manager != null:
 		var local_spawn: Vector2 = opts.get("spawn", Vector2.INF)
+		if local_spawn == Vector2.INF and region_id == "bruges":
+			var bmode: String = str(opts.get("mode", "free"))
+			if bool(opts.get("title_bg", false)):
+				local_spawn = Vector2(500.0, 210.0)
+			elif bmode == "sailing":
+				local_spawn = Vector2(150.0, 86.0)
+			elif bmode == "docked":
+				local_spawn = Vector2(150.0, 486.0)
 		active_region = world_stream_manager.teleport_to_region(region_id, local_spawn, opts)
 		current_region_id = region_id
+		# Guard against double-offset when a region's enter_region() used set_player_local_pos() with local_spawn == Vector2.INF
+		if local_spawn == Vector2.INF and player != null:
+			var r_rect: Rect2 = WorldAtlasDataScript.get_region_rect(region_id)
+			var w_off: Vector2 = r_rect.position
+			if w_off != Vector2.ZERO and not r_rect.grow(320.0).has_point(player.position) and r_rect.grow(320.0).has_point(player.position - w_off):
+				player.position -= w_off
+				if camera != null:
+					camera.position = player.position
+				if hd2d_world_host != null:
+					hd2d_world_host.snap_camera()
 		if companion != null:
 			companion.region = active_region
 			companion.clear_hint_context()
@@ -453,7 +471,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if ui.cutscene_active and not ui.playtest_panel.visible:
-		if event.is_action_pressed("interact") and ui.trigger_cutscene_skip():
+		var skip_key: bool = event.is_action_pressed("interact") or (event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode in [KEY_SPACE, KEY_ENTER])
+		if skip_key and ui.trigger_cutscene_skip():
 			get_viewport().set_input_as_handled()
 		return
 

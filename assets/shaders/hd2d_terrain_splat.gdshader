@@ -6,6 +6,7 @@ render_mode specular_schlick_ggx, cull_back;
 
 uniform sampler2D splat_map : filter_linear, repeat_disable;
 uniform vec4 world_bounds = vec4(-40.0, -30.0, 0.0125, 0.0167); // (min_x, min_z, inv_span_x, inv_span_z)
+uniform vec4 chunk_xform = vec4(0.0, 0.0, 0.0, 1.0); // (chunk_offset_x, chunk_offset_y, chunk_offset_z, inv_chunk_scale)
 
 uniform sampler2D tex_base : source_color, filter_nearest, repeat_enable;
 uniform sampler2D tex_r : source_color, filter_nearest, repeat_enable;
@@ -85,10 +86,11 @@ void vertex() {
 
 void fragment() {
 	vec3 wn = normalize(v_world_nrm);
+	vec3 local_pos = (v_world_pos - chunk_xform.xyz) * chunk_xform.w;
 
 	// Steep vertical slab walls (canal/island rims): project side texture without top-down stretching
 	if (wn.y <= 0.45) {
-		vec2 wall_uv = vec2(v_world_pos.x + v_world_pos.z, -v_world_pos.y) * 0.52;
+		vec2 wall_uv = vec2(local_pos.x + local_pos.z, -local_pos.y) * 0.52;
 		vec3 s_alb;
 		vec3 s_nrm;
 		if (side_layer == 0) {
@@ -107,7 +109,7 @@ void fragment() {
 			s_alb = texture(tex_b, wall_uv).rgb * tint_b.rgb;
 			s_nrm = texture(norm_b, wall_uv).xyz * 2.0 - 1.0;
 		}
-		float depth_shade = clamp(0.76 + (v_world_pos.y + 1.0) * 0.18, 0.58, 1.0);
+		float depth_shade = clamp(0.76 + (local_pos.y + 1.0) * 0.18, 0.58, 1.0);
 		ALBEDO = s_alb * depth_shade;
 		ROUGHNESS = base_roughness;
 		METALLIC = 0.04;
@@ -117,7 +119,7 @@ void fragment() {
 		vec3 w_norm_s = normalize(wt_s * nts_s.x + wb_s * nts_s.y + wn * nts_s.z);
 		NORMAL = normalize((VIEW_MATRIX * vec4(w_norm_s, 0.0)).xyz);
 	} else {
-		vec2 wp = v_world_pos.xz;
+		vec2 wp = local_pos.xz;
 
 		// 3-octave remapped [-1..+1] domain warp so trails, clearings & pads bend & fuse organically
 		vec2 warp_macro = vec2(

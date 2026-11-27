@@ -13,6 +13,7 @@ const CombatRopeFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
 const RageHD2DRenderer := preload("res://scripts/hd2d/RageHD2DRenderer.gd")
 const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
 const SettingsConfigScript := preload("res://scripts/data/SettingsConfig.gd")
 const CEL_SURFACE_SHADER := preload("res://assets/shaders/hd2d_cel_surface.gdshader")
 const MAX_POOLED_LIGHTS := 6
@@ -35,6 +36,7 @@ var chunk_px_per_m: float = 36.0
 var chunk_origin_2d: Vector2 = Vector2.ZERO
 var _chunk_pos_3d: Vector3 = Vector3.ZERO
 var _chunk_scale: float = 1.0
+var _last_splat_chunk_pos: Vector3 = Vector3.INF
 
 var default_yaw_deg: float = 0.0
 var default_pitch_deg: float = 34.5
@@ -152,6 +154,8 @@ func setup(region_ref, assets_ref) -> void:
 				(sun_n as Node).queue_free()
 			_handles.erase("env_pack")
 		MeshBatcher.bake_static_diorama_meshes(chunk_root_3d, _handles, 28.0)
+		TerrainSplat.apply_chunk_transform(chunk_root_3d, chunk_root_3d.position, _chunk_scale)
+		_last_splat_chunk_pos = chunk_root_3d.position
 		_on_create_dynamic_actors()
 		var cel_idx := _cel_mode_index(GameState.hd2d_cel_mode)
 		if cel_idx > 0:
@@ -220,6 +224,14 @@ func teardown() -> void:
 
 func get_chunk_ground_y(local_p2d: Vector2) -> float:
 	return _ground_y_at(local_p2d) * _chunk_scale
+
+
+func get_cutscene_camera_override() -> Dictionary:
+	return {"active": false}
+
+
+func is_player_hidden_for_cutscene() -> bool:
+	return region != null and region.player != null and bool(region.player.get("cutscene_hidden"))
 
 
 func get_chunk_lantern_specs_global() -> Array:
@@ -844,6 +856,9 @@ func step(delta: float, t_now: float) -> void:
 	if is_world_chunk:
 		if chunk_root_3d == null or not is_instance_valid(chunk_root_3d) or not chunk_root_3d.visible:
 			return
+		if not _last_splat_chunk_pos.is_equal_approx(chunk_root_3d.position):
+			TerrainSplat.apply_chunk_transform(chunk_root_3d, chunk_root_3d.position, _chunk_scale)
+			_last_splat_chunk_pos = chunk_root_3d.position
 		if world_host != null:
 			var wf: Vector3 = world_host.get("_cam_focus")
 			_cam_focus = chunk_root_3d.to_local(wf) if chunk_root_3d.is_inside_tree() else (wf - chunk_root_3d.position)

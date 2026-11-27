@@ -1,64 +1,107 @@
 extends RefCounted
 
 ## Helper for HD-2D Seamless Open-World visual audit screenshots in VisualAuditRunner.gd.
-## Captures 4 landmark seam & vista shots into tools/audit_shots/:
-##   - ow_bruges_outskirts_seam.png
-##   - ow_ghent_brabant_causeway.png
-##   - ow_dragon_flight_vista.png
-##   - ow_louvain_heverlee_road.png
+## Captures 6 targeted HD-2D verification shots into tools/audit_shots/:
+##   1. ow_01_port_opening_ship         — Fresh Ch. 1 Port of Bruges 'De Zwaan' arrival cutscene
+##   2. ow_02_bruges_cobble_square      — Bruges City Grote Markt cobblestones & brick plazas
+##   3. ow_03_ghent_cobble_no_hlod      — Flying over Ghent City (cobbles + zero HLOD monoliths)
+##   4. ow_04_terrain_relief_hills      — Outskirts (0.4m) -> Sanctuary (3.0m) cliffside & coastal hills
+##   5. ow_05_ghent_brabant_seam        — Ghent (0.8m) -> C6 graded causeway -> Brabant Fens (0.2m)
+##   6. ow_06_louvain_heverlee_elevation — Louvain (1.6m) -> C8 oak ridge -> Old Heverlee (2.6m)
 
 
 static func get_shot_defs(runner) -> Array[Dictionary]:
 	return [
-		{"id": "ow_bruges_outskirts_seam", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("bruges_outskirts_seam")},
-		{"id": "ow_ghent_brabant_causeway", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("ghent_brabant_causeway")},
-		{"id": "ow_dragon_flight_vista", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("dragon_flight_vista")},
-		{"id": "ow_louvain_heverlee_road", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("louvain_heverlee_road")},
+		{"id": "ow_01_port_opening_ship", "preset": "boat_sailing", "setup": Callable(runner, "_setup_open_world_shot").bind("port_opening_ship")},
+		{"id": "ow_02_bruges_cobble_square", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("bruges_cobble_square")},
+		{"id": "ow_03_ghent_cobble_no_hlod", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("ghent_cobble_no_hlod")},
+		{"id": "ow_04_terrain_relief_hills", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("terrain_relief_hills")},
+		{"id": "ow_05_ghent_brabant_seam", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("ghent_brabant_seam")},
+		{"id": "ow_06_louvain_heverlee_elevation", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("louvain_heverlee_elevation")},
 	]
 
 
 static func setup_shot(main, mode: String) -> void:
-	main.ui.hide_all_overlays()
 	GameState.hd2d_mode_enabled = true
+
+	if mode == "port_opening_ship":
+		# Fresh Ch. 1 Port of Bruges 'De Zwaan' ship arrival cutscene (preserve cutscene camera & ship!)
+		GameState.current_step = 0
+		GameState.book2_started = false
+		main.load_region("bruges", {"mode": "sailing"})
+		if main.ui != null and main.ui.has_method("hide_title"):
+			main.ui.hide_title()
+		var wsm = main.get("world_stream_manager")
+		var wh = main.get("hd2d_world_host")
+		for _i in range(6):
+			if wsm != null and wsm.has_method("step"):
+				wsm.step(0.05)
+			if main.active_region != null and is_instance_valid(main.active_region):
+				main.active_region.step_region(0.05)
+			if wh != null and wh.has_method("step"):
+				var mounted: Dictionary = wsm.mounted_regions if wsm != null else {}
+				wh.step(0.05, main.active_region, mounted)
+		if wh != null and wh.has_method("snap_camera"):
+			wh.snap_camera()
+		return
+
+	main.ui.hide_all_overlays()
+	main.ui.set_cinematic_mode(false)
 	if GameState.get("world_clock") != null:
 		GameState.world_clock.reset(11.5, 0, true)
 
 	match mode:
-		"bruges_outskirts_seam":
-			# Standing directly on the flush Bruges City East <-> Outskirts West seam
-			_move_and_stream(main, Vector2(2880.0, 1304.0), Vector2.RIGHT, false)
-			_configure_world_camera(main, -14.0, 31.0, 26.0, false)
-		"ghent_brabant_causeway":
-			# Ghent Brabantpoort <-> C6 Scheldt-Dijle Marsh Causeway <-> Brabant Fens
-			_move_and_stream(main, Vector2(11120.0, 4460.0), Vector2.RIGHT, false)
-			_configure_world_camera(main, -12.0, 32.0, 30.0, false)
-		"dragon_flight_vista":
-			# High-altitude Stage 3 Dragon flight overlooking Ghent + C6 + Brabant + Horizon HLODs
+		"bruges_cobble_square":
+			# Bruges City Grote Markt open cobbled plaza just south of the Belfry (1440, 1360)
+			_move_and_stream(main, Vector2(1440.0, 1360.0), Vector2.UP, false, 0.0)
+			_configure_world_camera(main, -12.0, 32.0, 25.0, false)
+		"ghent_cobble_no_hlod":
+			# Flying over Ghent City Three Towers & Korenlei — cobblestones + ZERO HLOD monoliths
 			GameState.max_companion_stage = maxi(GameState.max_companion_stage, 3)
 			GameState.active_companion_stage = 3
-			_move_and_stream(main, Vector2(10960.0, 4420.0), Vector2.RIGHT, true)
-			_configure_world_camera(main, -18.0, 28.0, 38.0, true)
-		"louvain_heverlee_road":
-			# Louvain Naamsepoort <-> C8 Oak Trailhead <-> Old Heverlee Woods
-			_move_and_stream(main, Vector2(15450.0, 5680.0), Vector2.DOWN, false)
-			_configure_world_camera(main, 12.0, 31.0, 28.0, false)
+			_move_and_stream(main, Vector2(7960.0, 5120.0), Vector2.RIGHT, true, 84.0)
+			_configure_world_camera(main, -16.0, 32.0, 38.0, true)
+		"terrain_relief_hills":
+			# Flying over Outskirts (0.4m) -> Sanctuary (3.0m) cliffside & rolling coastal hills
+			GameState.max_companion_stage = maxi(GameState.max_companion_stage, 3)
+			GameState.active_companion_stage = 3
+			_move_and_stream(main, Vector2(5220.0, 1300.0), Vector2.RIGHT, true, 82.0)
+			_configure_world_camera(main, -22.0, 27.0, 38.0, true)
+		"ghent_brabant_seam":
+			# Ghent (0.8m) -> C6 graded causeway -> Brabant Fens (0.2m) seamless elevation ramp
+			_move_and_stream(main, Vector2(11120.0, 4460.0), Vector2.RIGHT, false, 0.0)
+			_configure_world_camera(main, -14.0, 31.0, 30.0, false)
+		"louvain_heverlee_elevation":
+			# Louvain (1.6m) -> C8 oak ridge -> Old Heverlee (2.6m) rolling hills & forested relief
+			_move_and_stream(main, Vector2(15450.0, 5680.0), Vector2.DOWN, false, 0.0)
+			_configure_world_camera(main, 14.0, 30.0, 30.0, false)
+
+	# Clear any border banner or stray dialogue triggered while streaming into shot position
+	main.ui.hide_all_overlays()
+	main.ui.set_cinematic_mode(false)
 
 
-static func _move_and_stream(main, global_pos: Vector2, facing: Vector2, flying: bool) -> void:
+static func _move_and_stream(main, global_pos: Vector2, facing: Vector2, flying: bool, alt_px: float = 78.0) -> void:
+	var wsm = main.get("world_stream_manager")
+	var wh = main.get("hd2d_world_host")
+	if wsm != null and wsm.has_method("teleport_to_region"):
+		var target_rid: String = WorldAtlasData.get_nearest_overworld_region(global_pos)
+		var loc_pos: Vector2 = WorldAtlasData.global_to_local(target_rid, global_pos)
+		wsm.teleport_to_region(target_rid, loc_pos, {"skip_intro": true, "hatched_state": GameState.brabant_hatched})
 	main.player.position = global_pos
 	main.player.facing = facing
 	main.player.is_moving = false
+	main.player.cutscene_hidden = false
+	main.player.visible = true
 	if main.companion != null:
 		main.companion.global_position = global_pos - facing * 34.0 + Vector2(-18.0, 10.0)
 		main.companion.facing = facing
 		var fh = main.companion.get("flight_helper")
 		if fh != null:
 			fh.mounted = flying
-			fh.altitude_px = 78.0 if flying else 0.0
-			fh.target_altitude_px = 78.0 if flying else 0.0
-	var wsm = main.get("world_stream_manager")
-	var wh = main.get("hd2d_world_host")
-	for _i in range(6):
+			fh.altitude_px = alt_px if flying else 0.0
+			fh.target_altitude_px = alt_px if flying else 0.0
+	for _i in range(4):
 		if wsm != null and wsm.has_method("step"):
 			wsm.step(0.05)
 		elif wsm != null and wsm.has_method("step_streaming"):
@@ -70,17 +113,25 @@ static func _move_and_stream(main, global_pos: Vector2, facing: Vector2, flying:
 			wh.step(0.05, main.active_region, mounted)
 
 
-static func _configure_world_camera(main, yaw: float, pitch: float, dist: float, wide_vista: bool) -> void:
+static func _configure_world_camera(main, yaw_deg: float, pitch_deg: float, dist: float, wide_vista: bool) -> void:
 	var wh = main.get("hd2d_world_host")
 	if wh == null:
 		return
 	var rig = wh.get("camera_rig")
-	if rig != null:
-		rig.set_orbit(yaw, pitch, dist)
+	if rig != null and rig.has_method("set_orbit"):
+		rig.set_orbit(yaw_deg, pitch_deg, dist)
 		if wide_vista and rig.has_method("set_wide_vista"):
 			rig.set_wide_vista(true)
 	elif wh.has_method("set_orbit"):
-		wh.call("set_orbit", yaw, pitch, dist)
+		wh.call("set_orbit", yaw_deg, pitch_deg, dist)
+	else:
+		wh.set("wide_vista", wide_vista)
+		wh.set("_cam_yaw", deg_to_rad(yaw_deg))
+		wh.set("_cam_yaw_cur", deg_to_rad(yaw_deg))
+		wh.set("_cam_pitch", deg_to_rad(pitch_deg))
+		wh.set("_cam_pitch_cur", deg_to_rad(pitch_deg))
+		wh.set("_cam_dist", dist)
+		wh.set("_cam_dist_cur", dist)
 	var wsm = main.get("world_stream_manager")
 	var mounted: Dictionary = wsm.mounted_regions if wsm != null else {}
 	if wh.has_method("step"):

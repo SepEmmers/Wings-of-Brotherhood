@@ -12,14 +12,120 @@ extends RefCounted
 
 const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
 const RageBridgeScript := preload("res://scripts/systems/RageRuntimeBridge.gd")
+const TERRAIN_HEIGHT_PATH := "res://scripts/world/WorldTerrainHeight.gd"
 
 
 static func verify(main, fail_cb: Callable) -> bool:
 	if not _verify_atlas_invariants(fail_cb):
 		return false
+	if not _verify_terrain_height_relief(fail_cb):
+		return false
 	if not _verify_rage_multichunk_api(fail_cb):
 		return false
+	if not _verify_port_opening_cutscene(main, fail_cb):
+		return false
 	if not _verify_open_world_streaming(main, fail_cb):
+		return false
+	return true
+
+
+static func _verify_terrain_height_relief(fail_cb: Callable) -> bool:
+	if not ResourceLoader.exists(TERRAIN_HEIGHT_PATH):
+		fail_cb.call("SmokeOpenWorldChecks missing WorldTerrainHeight script at %s." % TERRAIN_HEIGHT_PATH)
+		return false
+	var th = load(TERRAIN_HEIGHT_PATH)
+	if th == null or not th.has_method("get_region_base_elevation") or not th.has_method("sample_height"):
+		fail_cb.call("SmokeOpenWorldChecks WorldTerrainHeight missing get_region_base_elevation / sample_height.")
+		return false
+
+	var e_bruges: float = float(th.call("get_region_base_elevation", "bruges"))
+	var e_sanctuary: float = float(th.call("get_region_base_elevation", "sanctuary"))
+	if not (e_bruges < e_sanctuary):
+		fail_cb.call("SmokeOpenWorldChecks expected bruges elevation (%.2f) < sanctuary elevation (%.2f)." % [e_bruges, e_sanctuary])
+		return false
+
+	var e_ghent: float = float(th.call("get_region_base_elevation", "ghent_city"))
+	var e_meuse: float = float(th.call("get_region_base_elevation", "meuse_crossroads"))
+	if not (e_ghent < e_meuse):
+		fail_cb.call("SmokeOpenWorldChecks expected ghent_city elevation (%.2f) < meuse_crossroads elevation (%.2f)." % [e_ghent, e_meuse])
+		return false
+
+	# Verify continuous, finite height sampling along every connector road in C1..C9
+	for conn: Dictionary in WorldAtlasDataScript.BORDERLAND_CONNECTORS:
+		var cid: String = str(conn.get("id", "?"))
+		var roads: Array = conn.get("roads", [])
+		var sample_rects: Array = roads if not roads.is_empty() else [conn["rect"]]
+		for rv in sample_rects:
+			var r: Rect2 = Rect2(rv)
+			var horiz: bool = r.size.x >= r.size.y
+			var prev_h: float = NAN
+			for si in range(9):
+				var t: float = float(si) / 8.0
+				var pt: Vector2 = Vector2(lerpf(r.position.x, r.end.x, t), r.get_center().y) if horiz else Vector2(r.get_center().x, lerpf(r.position.y, r.end.y, t))
+				var h: float = float(th.call("sample_height", pt))
+				if is_nan(h) or is_inf(h):
+					fail_cb.call("SmokeOpenWorldChecks non-finite terrain height on connector %s at %s." % [cid, str(pt)])
+					return false
+				if not is_nan(prev_h) and absf(h - prev_h) > 2.0:
+					fail_cb.call("SmokeOpenWorldChecks terrain height discontinuity on connector %s road (delta=%.2fm at %s)." % [cid, absf(h - prev_h), str(pt)])
+					return false
+				prev_h = h
+	return true
+
+
+static func _verify_port_opening_cutscene(main, fail_cb: Callable) -> bool:
+	GameState.hd2d_mode_enabled = true
+	GameState.current_step = 0
+	GameState.book2_started = false
+	main.load_region("bruges", {"mode": "sailing"})
+	if main.current_region_id != "bruges" or main.active_region == null:
+		fail_cb.call("SmokeOpenWorldChecks fresh Ch. 1 load_region('bruges', mode='sailing') failed.")
+		return false
+
+	var reg = main.active_region
+	var intro_on: bool = reg.get("ship_intro_active") == true or reg.get("intro_active") == true
+	if not intro_on:
+		fail_cb.call("SmokeOpenWorldChecks fresh Ch. 1 bruges did not enter ship intro cutscene.")
+		return false
+
+	var st = reg.get("hd2d_stage")
+	if st == null or not st.has_method("get_cutscene_camera_override"):
+		fail_cb.call("SmokeOpenWorldChecks PortOfBrugesHD2DStage missing get_cutscene_camera_override().")
+		return false
+	var cam_ovr: Dictionary = st.call("get_cutscene_camera_override")
+	if cam_ovr.get("active", false) != true:
+		fail_cb.call("SmokeOpenWorldChecks PortOfBrugesHD2DStage get_cutscene_camera_override().active was false during Ch. 1 ship arrival.")
+		return false
+
+	if main.player.get("on_ship") != true and main.player.get("cutscene_hidden") != true:
+		fail_cb.call("SmokeOpenWorldChecks expected player on_ship or cutscene_hidden during Ch. 1 De Zwaan arrival.")
+		return false
+	if main.player.can_move:
+		fail_cb.call("SmokeOpenWorldChecks expected player.can_move == false during Ch. 1 De Zwaan arrival cutscene.")
+		return false
+	var bruges_rect: Rect2 = WorldAtlasDataScript.get_region_rect("bruges").grow(120.0)
+	if not bruges_rect.has_point(main.player.position):
+		fail_cb.call("SmokeOpenWorldChecks player spawned outside Port of Bruges bounds during Ch. 1 De Zwaan arrival: %s." % str(main.player.position))
+		return false
+
+	# Step & skip the ship arrival cutscene cleanly
+	if reg.has_method("_skip_ship_intro"):
+		reg.call("_skip_ship_intro")
+	else:
+		for _i in range(60):
+			reg.step_region(0.1)
+	main.ui.hide_all_overlays()
+	if main.has_method("_sync_player_can_move"):
+		main.call("_sync_player_can_move")
+
+	if reg.get("ship_intro_active") == true or main.player.get("cutscene_hidden") == true:
+		fail_cb.call("SmokeOpenWorldChecks Ch. 1 ship arrival did not finish cleanly after skip.")
+		return false
+	if not main.player.can_move:
+		fail_cb.call("SmokeOpenWorldChecks player.can_move was false after Ch. 1 ship arrival completed.")
+		return false
+	if not bruges_rect.has_point(main.player.position):
+		fail_cb.call("SmokeOpenWorldChecks player landed outside Port of Bruges bounds after ship arrival: %s." % str(main.player.position))
 		return false
 	return true
 
@@ -143,11 +249,23 @@ static func _verify_open_world_streaming(main, fail_cb: Callable) -> bool:
 		fail_cb.call("SmokeOpenWorldChecks active_region is not open_world_mounted on open_world_free_roam preset.")
 		return false
 
-	# P0 Lazy 2D SubViewport Baking check while HD-2D is active in ghent_city
+	# P0 Lazy 2D SubViewport Baking & HLOD Exclusivity check while HD-2D is active in ghent_city
 	_step_open_world_to(main, WorldAtlasDataScript.local_to_global("ghent_city", Vector2(2860.0, 1568.0)), 4)
 	if main.current_region_id != "ghent_city":
 		fail_cb.call("SmokeOpenWorldChecks expected active region ghent_city (got %s)." % str(main.current_region_id))
 		return false
+	var cl = wsm.get("connector_layer")
+	if cl != null and cl.has_method("get_hlod_node"):
+		var ghent_n = cl.call("get_hlod_node", "ghent_city")
+		if ghent_n is Node3D and (ghent_n as Node3D).visible:
+			fail_cb.call("SmokeOpenWorldChecks HLOD exclusivity violated: ghent_city HLOD remained visible while ghent_city is mounted.")
+			return false
+	var hlod_root = wh.get("hlod_root")
+	if hlod_root is Node3D:
+		var ghent_hlod := (hlod_root as Node3D).get_node_or_null("HLOD_GhentThreeTowers") as Node3D
+		if ghent_hlod != null and ghent_hlod.visible:
+			fail_cb.call("SmokeOpenWorldChecks HLOD_GhentThreeTowers Node3D remained visible while ghent_city is mounted.")
+			return false
 	var ghent_reg = main.active_region
 	var layers_before = ghent_reg.get("_static_ground_layers")
 	if layers_before is Dictionary and not (layers_before as Dictionary).is_empty():
@@ -216,7 +334,13 @@ static func _verify_open_world_streaming(main, fail_cb: Callable) -> bool:
 				fail_cb.call("SmokeOpenWorldChecks Stage 3 Dragon flight dismounted unexpectedly during border crossing at x=%.0f." % fx)
 				return false
 		if main.current_region_id != "louvain":
-			fail_cb.call("SmokeOpenWorldChecks Stage 3 Dragon flight across borders did not arrive in louvain (got %s)." % str(main.current_region_id))
+			fail_cb.call("SmokeOpenWorldChecks Stage 3 Dragon flight across borders did not arrive in louvain (got %s, ppos=%s, mounted=%s, cut_hid=%s, ui_cut=%s)." % [
+				str(main.current_region_id),
+				str(main.player.position),
+				str(wsm.mounted_regions.keys()),
+				str(main.player.get("cutscene_hidden")),
+				str(main.ui.get("cutscene_active"))
+			])
 			return false
 		fh.mounted = false
 		fh.altitude_px = 0.0

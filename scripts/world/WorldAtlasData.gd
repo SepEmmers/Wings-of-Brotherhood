@@ -36,6 +36,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(2880.0, 2160.0),
 		"origin": Vector2(0.0, 0.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 0.4,
 		"local_origin_2d": Vector2(1440.0, 1080.0),
 		"default_local_spawn": Vector2(1440.0, 1960.0),
 		"banner_sub": "Grote Markt & Reien Canals",
@@ -48,6 +49,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(1600.0, 1040.0),
 		"origin": Vector2(720.0, 2520.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 0.0,
 		"local_origin_2d": Vector2(800.0, 520.0),
 		"default_local_spawn": Vector2(720.0, 120.0),
 		"banner_sub": "Zwin Quays & Ropewalk Guild",
@@ -60,6 +62,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(2400.0, 1140.0),
 		"origin": Vector2(2880.0, 744.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 0.4,
 		"local_origin_2d": Vector2(1200.0, 570.0),
 		"default_local_spawn": Vector2(108.0, 560.0),
 		"banner_sub": "Zwin Causeway & Tollhouse",
@@ -72,6 +75,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(1800.0, 1140.0),
 		"origin": Vector2(5280.0, 744.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 3.0,
 		"local_origin_2d": Vector2(900.0, 570.0),
 		"default_local_spawn": Vector2(235.0, 515.0),
 		"banner_sub": "Limestone Cliff Aviary",
@@ -84,6 +88,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(2880.0, 2160.0),
 		"origin": Vector2(7920.0, 0.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 4.2,
 		"local_origin_2d": Vector2(1440.0, 1080.0),
 		"default_local_spawn": Vector2(270.0, 1890.0),
 		"banner_sub": "Frost Gorge & Obsidian Hollow",
@@ -96,6 +101,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(5760.0, 4320.0),
 		"origin": Vector2(5040.0, 2880.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 0.8,
 		"local_origin_2d": Vector2(2880.0, 2160.0),
 		"default_local_spawn": Vector2(2860.0, 1568.0),
 		"banner_sub": "Korenlei, Three Towers & Gravensteen",
@@ -108,6 +114,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(2160.0, 1440.0),
 		"origin": Vector2(11520.0, 3750.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 0.2,
 		"local_origin_2d": Vector2.ZERO,
 		"default_local_spawn": Vector2(924.0, 706.0),
 		"banner_sub": "Water-Mill Farmstead & Dijle Dikes",
@@ -120,6 +127,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(2100.0, 2100.0),
 		"origin": Vector2(14400.0, 3420.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 1.6,
 		"local_origin_2d": Vector2(1050.0, 1050.0),
 		"default_local_spawn": Vector2(226.0, 1040.0),
 		"banner_sub": "Dijle Cloth-Quarter & Grote Markt",
@@ -132,6 +140,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(2200.0, 1500.0),
 		"origin": Vector2(14350.0, 5880.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 2.6,
 		"local_origin_2d": Vector2(1100.0, 750.0),
 		"default_local_spawn": Vector2(1100.0, 128.0),
 		"banner_sub": "Zoet Water Creek & Hunters' Hollow",
@@ -144,6 +153,7 @@ const OVERWORLD_REGIONS: Dictionary = {
 		"size": Vector2(2400.0, 1600.0),
 		"origin": Vector2(17270.0, 6212.0),
 		"px_per_m": 36.0,
+		"base_elevation_m": 4.2,
 		"local_origin_2d": Vector2(1200.0, 800.0),
 		"default_local_spawn": Vector2(470.0, 740.0),
 		"banner_sub": "Gilded Boar Inn & Stone Toll-Bridge",
@@ -481,7 +491,8 @@ static func get_chunk_root_3d_pos(rid: String) -> Vector3:
 		return Vector3.ZERO
 	var meta: Dictionary = OVERWORLD_REGIONS[rid]
 	var anchor_2d: Vector2 = Vector2(meta["origin"]) + Vector2(meta["local_origin_2d"])
-	return global_2d_to_3d(anchor_2d, 0.0)
+	var elev_y: float = float(meta.get("base_elevation_m", 0.0))
+	return global_2d_to_3d(anchor_2d, elev_y)
 
 
 static func get_chunk_scale_factor(rid: String) -> float:

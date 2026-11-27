@@ -308,7 +308,8 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 			is_backdrop = true
 			ckey = "backdrop_%d" % sh
 		else:
-			is_micro = waabb.size.length() < 1.8
+			# Keep building trims (> 0.8m) in Macro chunks so architectural details never pop out.
+			is_micro = waabb.size.length() < 0.8
 			var ctr := waabb.get_center()
 			var cx: int = int(floor(ctr.x / chunk_size_m))
 			var cz: int = int(floor(ctr.z / chunk_size_m))
@@ -380,11 +381,11 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 			chunk_mi.mesh = chunk_mesh
 			chunk_mi.cast_shadow = int(cdata["shadow"])
 			if bool(cdata.get("is_micro", false)):
-				chunk_mi.visibility_range_end = 52.0
-				chunk_mi.visibility_range_end_margin = 6.0
-			elif not bool(cdata.get("is_backdrop", false)):
-				chunk_mi.visibility_range_end = 190.0
-				chunk_mi.visibility_range_end_margin = 12.0
+				chunk_mi.visibility_range_end = 140.0
+				chunk_mi.visibility_range_end_margin = 18.0
+			else:
+				# Macro & backdrop chunks stay visible (0.0 = unlimited) while region is mounted.
+				chunk_mi.visibility_range_end = 0.0
 			batch_root.add_child(chunk_mi)
 
 	# Remove static Sprite3D 1x1 wrappers whose PropMesh3D children were all baked

@@ -14,6 +14,7 @@ const RageHD2DRenderer := preload("res://scripts/hd2d/RageHD2DRenderer.gd")
 const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
 const SettingsConfigScript := preload("res://scripts/data/SettingsConfig.gd")
 const RegionHostScript := preload("res://scripts/hd2d/HD2DRegionHost.gd")
+const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
 
 const CANONICAL_PX_PER_M: float = 36.0
 const GLOBAL_3D_ORIGIN_2D: Vector2 = Vector2(9835.0, 3906.0)
@@ -56,6 +57,8 @@ var prompt_overlay: _WorldPromptOverlay
 var _env_pack: Dictionary = {}
 var _pooled_lights: Array[OmniLight3D] = []
 var _registered_chunks: Dictionary = {}  # region_id -> {"region": Node2D, "host": Node}
+var _terrain_height_script = null
+var _terrain_height_checked: bool = false
 
 var _boy_spr: Sprite3D
 var _boy_carry_spr: Sprite3D
@@ -315,14 +318,61 @@ func snap_camera() -> void:
 	_update_camera(1.0)
 
 
-func _ground_y_at(global_p2d: Vector2) -> float:
+func _get_active_chunk_host():
 	if not active_region_id.is_empty() and _registered_chunks.has(active_region_id):
 		var act_e: Dictionary = _registered_chunks[active_region_id]
-		var reg_n: Node2D = act_e.get("region")
-		var host_n = act_e.get("host")
-		if reg_n != null and is_instance_valid(reg_n) and host_n != null and host_n.has_method("get_chunk_ground_y"):
-			return float(host_n.get_chunk_ground_y(global_p2d - reg_n.world_offset))
+		var hc = act_e.get("host")
+		if hc != null and is_instance_valid(hc):
+			return hc
+	return null
+
+
+func _sample_chunk_ground_y(rid: String, global_p2d: Vector2) -> float:
+	if not _registered_chunks.has(rid):
+		return NAN
+	var entry: Dictionary = _registered_chunks[rid]
+	var reg_n: Node2D = entry.get("region")
+	var host_n = entry.get("host")
+	if reg_n == null or not is_instance_valid(reg_n) or host_n == null or not is_instance_valid(host_n):
+		return NAN
+	if not host_n.has_method("get_chunk_ground_y"):
+		return NAN
+	var r_rect: Rect2 = WorldAtlasDataScript.get_region_rect(rid)
+	var in_chunk: bool = r_rect.has_point(global_p2d)
+	if not in_chunk and rid == "bruges":
+		var loc_b: Vector2 = global_p2d - reg_n.world_offset
+		in_chunk = loc_b.x >= -60.0 and loc_b.x <= 1600.0 and loc_b.y >= -140.0 and loc_b.y <= 1040.0
+	if not in_chunk:
+		return NAN
+	var base_y: float = 0.0
+	var cr = host_n.get("chunk_root_3d")
+	if cr is Node3D and is_instance_valid(cr):
+		base_y = (cr as Node3D).position.y
+	return base_y + float(host_n.get_chunk_ground_y(global_p2d - reg_n.world_offset))
+
+
+func _sample_overworld_terrain_height(global_p2d: Vector2) -> float:
+	if not _terrain_height_checked:
+		_terrain_height_checked = true
+		if ResourceLoader.exists("res://scripts/world/WorldTerrainHeight.gd"):
+			_terrain_height_script = load("res://scripts/world/WorldTerrainHeight.gd")
+	if _terrain_height_script != null and _terrain_height_script.has_method("sample_height"):
+		return float(_terrain_height_script.call("sample_height", global_p2d))
 	return 0.0
+
+
+func _ground_y_at(global_p2d: Vector2) -> float:
+	if not active_region_id.is_empty():
+		var act_y: float = _sample_chunk_ground_y(active_region_id, global_p2d)
+		if not is_nan(act_y):
+			return act_y
+	for rid: String in _registered_chunks.keys():
+		if rid == active_region_id:
+			continue
+		var cy: float = _sample_chunk_ground_y(rid, global_p2d)
+		if not is_nan(cy):
+			return cy
+	return _sample_overworld_terrain_height(global_p2d)
 
 
 func _to_3d(global_p2d: Vector2, y_val: float = NAN) -> Vector3:
@@ -736,6 +786,29 @@ func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: D
 func _update_camera(delta: float) -> void:
 	if cam_3d == null or director == null or director.get("player") == null:
 		return
+	var act_hc = _get_active_chunk_host()
+	if act_hc != null and act_hc.has_method("get_cutscene_camera_override"):
+		var ovr: Dictionary = act_hc.get_cutscene_camera_override()
+		if bool(ovr.get("active", false)):
+			var cr: Node3D = act_hc.get("chunk_root_3d") as Node3D
+			var local_pos: Vector3 = Vector3(ovr.get("pos", Vector3(0.0, 12.0, 18.0)))
+			var local_look: Vector3 = Vector3(ovr.get("look_at", Vector3.ZERO))
+			var g_pos: Vector3 = local_pos
+			var g_look: Vector3 = local_look
+			if cr != null and is_instance_valid(cr):
+				g_pos = cr.to_global(local_pos) if cr.is_inside_tree() else (cr.transform * local_pos)
+				g_look = cr.to_global(local_look) if cr.is_inside_tree() else (cr.transform * local_look)
+			var ovr_fov: float = float(ovr.get("fov", default_fov_deg))
+			var ovr_snap: bool = (not _cam_snapped or delta >= 0.95)
+			var ovr_a: float = 1.0 if ovr_snap else clampf(delta * 7.5, 0.0, 1.0)
+			_cam_focus = g_look if ovr_a >= 0.99 else _cam_focus.lerp(g_look, ovr_a)
+			cam_3d.position = g_pos if ovr_a >= 0.99 else cam_3d.position.lerp(g_pos, ovr_a)
+			cam_3d.fov = ovr_fov if ovr_snap else lerpf(cam_3d.fov, ovr_fov, ovr_a)
+			if cam_3d.position.distance_squared_to(_cam_focus) > 0.001:
+				cam_3d.look_at(_cam_focus, Vector3.UP)
+			_cam_snapped = true
+			return
+
 	var p: CharacterBody2D = director.get("player")
 	var ui = director.get("ui")
 	var comp = director.get("companion")
@@ -805,7 +878,9 @@ func _sync_player_3d() -> void:
 	if director == null or director.get("player") == null or _boy_spr == null:
 		return
 	var p: CharacterBody2D = director.get("player")
-	var show_p: bool = p.visible and not bool(p.get("cutscene_hidden"))
+	var act_hc = _get_active_chunk_host()
+	var chunk_hides_p: bool = act_hc != null and act_hc.has_method("is_player_hidden_for_cutscene") and bool(act_hc.is_player_hidden_for_cutscene())
+	var show_p: bool = p.visible and not bool(p.get("cutscene_hidden")) and not chunk_hides_p
 	_boy_spr.visible = show_p
 	var gy: float = _ground_y_at(p.position)
 	_boy_spr.position = _to_3d(p.position, gy)

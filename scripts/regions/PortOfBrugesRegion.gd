@@ -4,6 +4,7 @@ const PortOfBrugesDrawScript := preload("res://scripts/regions/PortOfBrugesDraw.
 const PortOfBrugesAmbushScript := preload("res://scripts/regions/PortOfBrugesAmbush.gd")
 const PortOfBrugesHD2DStageScript := preload("res://scripts/hd2d/PortOfBrugesHD2DStage.gd")
 const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
+const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
 
 ## Port of Bruges & Merchant Cog 'De Zwaan' (Book I — Chapter 1).
 ## Features sailing arrival, Clove Hitch mooring, canal knot-grapple salvage,
@@ -77,7 +78,7 @@ func _ready() -> void:
 	add_child(hd2d_stage)
 	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
 		var wh = director.get("hd2d_world_host")
-		var chunk_pos3: Vector3 = Vector3((world_offset.x + 800.0 - 9835.0) / 36.0, 0.0, (world_offset.y + 520.0 - 3906.0) / 36.0)
+		var chunk_pos3: Vector3 = WorldAtlasDataScript.get_chunk_root_3d_pos("bruges")
 		hd2d_stage.configure_as_world_chunk(wh, "bruges", world_offset, 36.0, Vector2(800.0, 520.0), chunk_pos3, 1.0)
 	hd2d_stage.setup(self, assets)
 
@@ -161,7 +162,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 	var cam: Camera2D = director.camera
 
 	if title_bg_mode or mode == "sailing":
-		ship_pos = Vector2(150, -90)
+		ship_pos = Vector2(150, 60) if open_world_mounted else Vector2(150, -90)
 		GameState.ship_docked = false
 		GameState.ship_moored = false
 		gangplank_deployed = false
@@ -184,6 +185,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 		set_player_local_pos(ship_pos + Vector2(0, 26))
 		player.facing = Vector2.DOWN
 		player.visible = true
+		player.cutscene_hidden = false
 		player.can_move = false
 		player.on_ship = true
 		ship_intro_active = true
@@ -355,7 +357,7 @@ func step_region(delta: float) -> void:
 			PortOfBrugesAmbushScript.process_abduction(self, delta)
 		director.camera.position = to_world_2d(amb_anchor)
 		_redraw_world()
-		if hd2d_stage != null:
+		if hd2d_stage != null and not open_world_mounted:
 			hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 		return
 
@@ -383,7 +385,7 @@ func step_region(delta: float) -> void:
 		_trigger_brotherhood_ambush()
 
 	_redraw_world()
-	if hd2d_stage != null:
+	if hd2d_stage != null and not open_world_mounted:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 
 

@@ -21,10 +21,10 @@ const LouvainCityScript := preload("res://scripts/regions/LouvainCityRegion.gd")
 const OldHeverleeScript := preload("res://scripts/regions/OldHeverleeRegion.gd")
 const MeuseCrossroadsScript := preload("res://scripts/regions/MeuseCrossroadsRegion.gd")
 
-const R_ENTER_GROUND: float = 2200.0
-const R_EXIT_GROUND: float = 3000.0
-const R_ENTER_FLIGHT: float = 3400.0
-const R_EXIT_FLIGHT: float = 4400.0
+const R_ENTER_GROUND: float = 3600.0
+const R_EXIT_GROUND: float = 4800.0
+const R_ENTER_FLIGHT: float = 5400.0
+const R_EXIT_FLIGHT: float = 6800.0
 const RING0_RADIUS: float = 950.0
 const RING1_COLLIDER_RADIUS: float = 1500.0
 const MIN_DWELL_SEC: float = 3.0
@@ -62,6 +62,7 @@ func setup(director_ref: Node, assets_ref, world_host_ref: Node, world_root_2d: 
 	connector_layer.setup_2d()
 
 	_ensure_connectors_hd2d_built()
+	_sync_all_hlod_visibility()
 
 
 func _ensure_connectors_hd2d_built() -> void:
@@ -72,6 +73,39 @@ func _ensure_connectors_hd2d_built() -> void:
 	if c_root is Node3D and h_root is Node3D:
 		connector_layer.build_hd2d_connectors_and_skirts(c_root as Node3D, h_root as Node3D)
 		_connectors_hd2d_built = true
+		_sync_all_hlod_visibility()
+
+
+func _sync_hlod_visibility_for_region(rid: String, is_mounted: bool) -> void:
+	if connector_layer != null and connector_layer.has_method("set_hlod_region_visible"):
+		connector_layer.call("set_hlod_region_visible", rid, not is_mounted)
+
+
+func _sync_all_hlod_visibility() -> void:
+	if connector_layer == null or not connector_layer.has_method("set_hlod_region_visible"):
+		return
+	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
+		connector_layer.call("set_hlod_region_visible", rid, not mounted_regions.has(rid))
+
+
+func _is_region_in_cutscene(reg: Node2D) -> bool:
+	if director != null and director.player != null and director.player.get("cutscene_hidden") == true:
+		return true
+	if reg != null and is_instance_valid(reg):
+		for flag: String in ["intro_active", "ship_intro_active", "ambush_cutscene_active", "title_bg_mode", "act4_intro_active", "arrival_active", "montage_active", "act4_escape_active", "hatch_anim_active"]:
+			if reg.get(flag) == true:
+				return true
+	if director != null and director.ui != null and director.ui.get("cutscene_active") == true:
+		return true
+	return false
+
+
+func _cancel_region_cutscenes(reg: Node2D) -> void:
+	if reg == null or not is_instance_valid(reg):
+		return
+	for flag: String in ["intro_active", "ship_intro_active", "ambush_cutscene_active", "title_bg_mode", "act4_intro_active", "arrival_active", "montage_active", "act4_escape_active", "hatch_anim_active"]:
+		if reg.get(flag) == true:
+			reg.set(flag, false)
 
 
 func set_overworld_active(active: bool) -> void:
@@ -132,6 +166,7 @@ func mount_region(rid: String, opts: Dictionary = {}, is_primary: bool = false) 
 	if mounted_regions.has(rid):
 		var existing: Node2D = mounted_regions[rid]
 		if is_instance_valid(existing):
+			_sync_hlod_visibility_for_region(rid, true)
 			return existing
 		mounted_regions.erase(rid)
 
@@ -150,9 +185,10 @@ func mount_region(rid: String, opts: Dictionary = {}, is_primary: bool = false) 
 
 	_tag_overworld_walk_portals(reg)
 
-	# Register HD-2D stage in Chunk Mode under persistent HD2DWorldHost
+	# Register HD-2D stage in Chunk Mode under persistent HD2DWorldHost with real 3D elevation
 	var st = reg.get("hd2d_stage")
 	if st != null and world_host != null:
+		var c_pos3: Vector3 = Atlas.get_chunk_root_3d_pos(rid)
 		if not bool(st.get("is_world_chunk")):
 			if st.has_method("on_region_exit"):
 				st.on_region_exit()
@@ -168,28 +204,68 @@ func mount_region(rid: String, opts: Dictionary = {}, is_primary: bool = false) 
 			var meta: Dictionary = Atlas.get_region_meta(rid)
 			var b_px: float = float(meta.get("px_per_m", Atlas.CANONICAL_PX_PER_M))
 			var b_orig: Vector2 = Vector2(meta.get("local_origin_2d", Vector2.ZERO))
-			var c_pos3: Vector3 = Atlas.get_chunk_root_3d_pos(rid)
 			var c_scale: float = Atlas.get_chunk_scale_factor(rid)
 			st.configure_as_world_chunk(world_host, rid, w_off, b_px, b_orig, c_pos3, c_scale)
 			st.setup(reg, assets)
+		else:
+			st.set("chunk_pos_3d", c_pos3)
+			var cr = st.get("chunk_root_3d")
+			if cr is Node3D and is_instance_valid(cr):
+				(cr as Node3D).position = c_pos3
 		world_host.register_chunk(rid, reg, st)
 
+	_mount_rage_chunk(rid, reg, w_off)
+
 	if not is_primary:
-		# Initialize standby region's NPCs/boats/sandbox safely without teleporting player
-		var saved_ppos: Vector2 = director.player.position if director.player != null else Vector2.ZERO
-		var saved_pfacing: Vector2 = director.player.facing if director.player != null else Vector2.DOWN
-		reg.enter_region({"skip_intro": true, "hatched_state": GameState.brabant_hatched})
-		if director.player != null:
-			director.player.position = saved_ppos
-			director.player.facing = saved_pfacing
+		# Initialize standby region's NPCs/boats/sandbox safely without clobbering player/camera/cutscene/story state
+		var p = director.player
+		var saved_ppos: Vector2 = p.position if p != null else Vector2.ZERO
+		var saved_pfacing: Vector2 = p.facing if p != null else Vector2.DOWN
+		var saved_pvis: bool = p.visible if p != null else true
+		var saved_pcan_move: bool = p.can_move if p != null else true
+		var saved_pcut_hidden: bool = p != null and p.get("cutscene_hidden") == true
+		var saved_pon_ship: bool = p != null and p.get("on_ship") == true
+		var saved_cam_pos: Vector2 = director.camera.position if director.camera != null else Vector2.ZERO
+		var was_cutscene: bool = _is_region_in_cutscene(director.active_region)
+		var saved_ui_cutscene: bool = director.ui != null and director.ui.get("cutscene_active") == true
+		var saved_brabant_hatched: bool = GameState.brabant_hatched
+		var saved_post_leuven: bool = GameState.post_leuven_flipped
+		var saved_book2: bool = GameState.book2_started
+		var saved_step: int = GameState.current_step
+		reg.enter_region({"skip_intro": true, "hatched_state": GameState.brabant_hatched, "preserve_player_pos": true})
+		_cancel_region_cutscenes(reg)
+		GameState.brabant_hatched = saved_brabant_hatched
+		GameState.post_leuven_flipped = saved_post_leuven
+		GameState.book2_started = saved_book2
+		GameState.current_step = saved_step
+		if p != null:
+			p.position = saved_ppos
+			p.facing = saved_pfacing
+			p.visible = saved_pvis
+			p.can_move = saved_pcan_move
+			p.set("cutscene_hidden", saved_pcut_hidden)
+			p.set("on_ship", saved_pon_ship)
+		if director.camera != null and was_cutscene:
+			director.camera.position = saved_cam_pos
+		if director.ui != null:
+			if saved_ui_cutscene:
+				director.ui.set("cutscene_active", true)
+			elif director.ui.get("cutscene_active") == true:
+				if director.ui.has_method("set_cinematic_mode"):
+					director.ui.set_cinematic_mode(false)
+				else:
+					director.ui.set("cutscene_active", false)
 		_apply_overworld_camera_bounds()
-		reg.init_sandbox_systems(rid)
+		if reg.get("sandbox_physics") != null:
+			reg.sandbox_physics.setup_for_region(reg, rid)
+		if reg.get("organic_crime") != null:
+			reg.organic_crime.setup_for_region(reg, rid)
 		if reg.has_method("sync_2d_canvas_for_hd2d") and world_host != null:
 			reg.sync_2d_canvas_for_hd2d(world_host.is_stage_visible())
 
 	mounted_regions[rid] = reg
 	_dwell_times[rid] = 0.0
-	_mount_rage_chunk(rid, reg, w_off)
+	_sync_hlod_visibility_for_region(rid, true)
 	return reg
 
 
@@ -221,6 +297,7 @@ func unmount_region(rid: String) -> void:
 	var reg: Node2D = mounted_regions[rid]
 	mounted_regions.erase(rid)
 	_dwell_times.erase(rid)
+	_sync_hlod_visibility_for_region(rid, false)
 	if world_host != null and world_host.has_method("unregister_chunk"):
 		world_host.unregister_chunk(rid)
 	if reg != null and is_instance_valid(reg):
@@ -240,6 +317,17 @@ func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}
 	set_overworld_active(true)
 	_mount_queue.clear()
 
+	# Cancel any lingering cutscenes and unmount distant stale regions BEFORE entering the target region
+	var approx_ppos: Vector2 = Atlas.local_to_global(rid, local_spawn) if local_spawn != Vector2.INF else Atlas.get_region_center_global(rid)
+	var stale_rids: Array[String] = []
+	for prev_rid: String in mounted_regions.keys():
+		if prev_rid != rid:
+			_cancel_region_cutscenes(mounted_regions[prev_rid])
+			if _dist_to_region_rect(approx_ppos, Atlas.get_region_rect(prev_rid)) > R_EXIT_GROUND:
+				stale_rids.append(prev_rid)
+	for srid: String in stale_rids:
+		unmount_region(srid)
+
 	var reg := mount_region(rid, opts, true)
 	if reg == null:
 		return null
@@ -247,16 +335,20 @@ func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}
 	director.active_region = reg
 	director.current_region_id = rid
 	reg.portal_cooldown = 0.85
-	reg.enter_region(opts)
 
-	# Translate player position from local region coords written by enter_region() -> global 2D coords
-	var target_local: Vector2 = local_spawn
-	if target_local == Vector2.INF and director.player != null:
-		target_local = director.player.position
-	elif target_local == Vector2.INF:
-		target_local = Atlas.get_default_local_spawn(rid)
-	if director.player != null:
-		director.player.position = Atlas.local_to_global(rid, target_local)
+	var enter_opts: Dictionary = opts.duplicate()
+	if local_spawn != Vector2.INF and not enter_opts.has("spawn"):
+		enter_opts["spawn"] = local_spawn
+	reg.enter_region(enter_opts)
+
+	# Respect cutscene placement & hidden flags written by enter_region(opts)!
+	# All Tier-1 overworld regions call set_player_local_pos() (already global 2D coords),
+	# so never double-add world_offset or clobber cutscene_hidden / ship placement.
+	var in_cutscene: bool = _is_region_in_cutscene(reg)
+	var on_ship: bool = director.player != null and director.player.get("on_ship") == true
+	if director.player != null and not in_cutscene and not on_ship:
+		if local_spawn != Vector2.INF and not bool(enter_opts.get("preserve_player_pos", false)):
+			director.player.position = Atlas.local_to_global(rid, local_spawn)
 		if director.camera != null:
 			director.camera.position = director.player.position
 
@@ -281,6 +373,7 @@ func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}
 	for nrid: String in Atlas.get_regions_in_radius(ppos, R_ENTER_GROUND):
 		if nrid != rid and not mounted_regions.has(nrid):
 			mount_region(nrid, {}, false)
+	_sync_all_hlod_visibility()
 
 	return reg
 
@@ -319,22 +412,37 @@ func step(delta: float) -> void:
 	var r_enter: float = R_ENTER_FLIGHT if is_flying else R_ENTER_GROUND
 	var r_exit: float = R_EXIT_FLIGHT if is_flying else R_EXIT_GROUND
 
-	# 1. Queue newly entered regions (max 1 mounted per frame during live traversal)
+	# 1. Queue newly entered regions (max 1 mounted per frame during live traversal, closest-first)
 	for rid: String in Atlas.get_regions_in_radius(stream_focus, r_enter):
 		if not mounted_regions.has(rid) and not _mount_queue.has(rid):
 			_mount_queue.append(rid)
 
 	if not _mount_queue.is_empty():
-		var next_rid: String = _mount_queue.pop_front()
+		var best_idx: int = 0
+		var best_dist: float = INF
+		var direct_rid: String = Atlas.get_region_at_global_pos(ppos)
+		for qi in range(_mount_queue.size()):
+			var qrid: String = _mount_queue[qi]
+			if qrid == direct_rid:
+				best_idx = qi
+				break
+			var qd: float = _dist_to_region_rect(stream_focus, Atlas.get_region_rect(qrid))
+			if qd < best_dist:
+				best_dist = qd
+				best_idx = qi
+		var next_rid: String = _mount_queue[best_idx]
+		_mount_queue.remove_at(best_idx)
 		if not mounted_regions.has(next_rid):
 			var dist_n := _dist_to_region_rect(stream_focus, Atlas.get_region_rect(next_rid))
 			if dist_n <= r_exit:
 				mount_region(next_rid, {}, false)
 
 	# 2. Seamless active region crossing check (zero fade, zero reload, zero dismount!)
-	var containing_rid: String = Atlas.get_region_at_global_pos(ppos)
-	if not containing_rid.is_empty() and containing_rid != director.current_region_id and mounted_regions.has(containing_rid):
-		_on_seamless_region_crossed(containing_rid)
+	# Suppress automatic crossings/banners while active_region is running a cutscene.
+	if not _is_region_in_cutscene(director.active_region):
+		var containing_rid: String = Atlas.get_region_at_global_pos(ppos)
+		if not containing_rid.is_empty() and containing_rid != director.current_region_id and mounted_regions.has(containing_rid):
+			_on_seamless_region_crossed(containing_rid)
 
 	# 3. Ring 0 / Ring 1 / Ring 2 simulation & hysteresis unload
 	var to_unload: Array[String] = []
@@ -403,7 +511,7 @@ func _on_seamless_region_crossed(new_rid: String) -> void:
 	var title: String = str(meta.get("display_name", new_rid)).to_upper()
 	var sub: String = str(meta.get("banner_sub", ""))
 	if director.ui != null:
-		if director.ui.has_method("play_border_transition"):
+		if not _is_region_in_cutscene(new_reg) and director.ui.has_method("play_border_transition"):
 			director.ui.play_border_transition(title, sub)
 		if director.ui.map_panel != null and director.ui.map_panel.has_method("set_player_global_location"):
 			director.ui.map_panel.set_player_global_location(director.player.position, new_rid)

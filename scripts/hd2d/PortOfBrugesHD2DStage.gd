@@ -45,6 +45,42 @@ func _should_hide_stage() -> bool:
 	return region != null and bool(region.title_bg_mode)
 
 
+func is_player_hidden_for_cutscene() -> bool:
+	if region != null and bool(region.title_bg_mode):
+		return true
+	return super.is_player_hidden_for_cutscene()
+
+
+func get_cutscene_camera_override() -> Dictionary:
+	if region == null:
+		return {"active": false}
+	if bool(region.title_bg_mode):
+		var look_t := _to_3d(Vector2(500.0, 260.0), 1.1)
+		return {
+			"active": true,
+			"pos": look_t + Vector3(-2.0, 12.0, 19.5),
+			"look_at": look_t,
+			"fov": 38.0,
+		}
+	if bool(region.ship_intro_active):
+		var look_s := _to_3d(Vector2(region.ship_pos) + Vector2(56.0, 16.0), 1.05)
+		return {
+			"active": true,
+			"pos": look_s + Vector3(3.2, 11.2, 16.8),
+			"look_at": look_s,
+			"fov": 38.0,
+		}
+	if bool(region.ambush_cutscene_active):
+		var look_a := _to_3d(Vector2(region.AMBUSH_CENTER), 1.15)
+		return {
+			"active": true,
+			"pos": look_a + Vector3(0.0, 11.5, 17.5),
+			"look_at": look_a,
+			"fov": 37.0,
+		}
+	return {"active": false}
+
+
 func _get_boy_carry_fallback_tex() -> String:
 	return "prop_crate.png"
 
@@ -120,6 +156,8 @@ func _resolve_mood() -> String:
 
 
 func _sync_lighting_and_sky(t_now: float) -> void:
+	if is_world_chunk:
+		return
 	var mood := _resolve_mood()
 	var env_pack: Dictionary = _handles.get("env_pack", {})
 	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
