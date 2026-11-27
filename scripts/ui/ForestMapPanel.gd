@@ -130,7 +130,7 @@ func set_player_location(region_id: String, player_pos: Vector2) -> void:
 	if _last_region_mode_check != region_id:
 		_last_region_mode_check = region_id
 		if int(GameState.current_step) >= int(GameState.QuestStep.BOOK2_BRABANT_FENS) or region_id in [
-			"brabant_fens", "louvain", "louvain_catacombs", "old_heverlee", "old_heverlee_shrine", "meuse_crossroads", "anna_ch1_sanctuary", "anna_ch1_raid", "hesbaye_uplands", "namur_citadel", "ardennes_ridge", "blood_citadel"
+			"ghent_city", "ghent_interiors", "brabant_fens", "louvain", "louvain_catacombs", "old_heverlee", "old_heverlee_shrine", "meuse_crossroads", "anna_ch1_sanctuary", "anna_ch1_raid", "hesbaye_uplands", "namur_citadel", "ardennes_ridge", "blood_citadel"
 		]:
 			view_mode = 2
 		elif region_id in ["wilds", "hearth"] and GameState.has_forest_map:
@@ -178,6 +178,8 @@ func _region_display_name(rid: String) -> String:
 		"wilds": return "Whispering Pines — %s" % GameState.active_wilds_zone
 		"hearth": return "Frontier Watchtower Hearth"
 		"flight": return "Aerial Sortie over Flanders"
+		"ghent_city": return "Grand Metropolis of Ghent"
+		"ghent_interiors": return "Ghent — Notable Interior"
 		"brabant_fens": return "Brabant Mill Farmstead" if GameState.post_leuven_flipped else "Brabant Reed-Fens"
 		"louvain": return "Louvain — Dijle Cloth-Quarter"
 		"louvain_catacombs": return "Louvain — Cathedral & Catacombs"
@@ -253,6 +255,7 @@ func _region_id_for_realm_node(node_id: String) -> String:
 		"bruges_city": return "bruges_city"
 		"bruges_sanctuary": return "sanctuary"
 		"whispering_pines": return "wilds"
+		"ghent_city": return "ghent_city"
 		"brabant_fens": return "brabant_fens"
 		"louvain": return "louvain"
 		"old_heverlee": return "old_heverlee"
@@ -460,6 +463,10 @@ class ForestMapCanvas extends Control:
 				return Vector2(544, 72)
 			"anna_ch1_sanctuary":
 				return Vector2(532, 160)
+			"ghent_city":
+				return Vector2(616.0 + clampf(p.x / 5760.0, 0.0, 1.0) * 118.0, 246.0 + clampf(p.y / 4320.0, 0.0, 1.0) * 76.0)
+			"ghent_interiors":
+				return Vector2(675.0, 284.0)
 			"anna_ch1_raid", "brabant_fens", "louvain", "louvain_catacombs", "old_heverlee", "old_heverlee_shrine", "meuse_crossroads":
 				return Vector2(746, 212)
 			_:

@@ -28,6 +28,7 @@ from sprite_horses import generate_horses
 from sprite_farmstead import generate_farmstead_sprites
 from sprite_gold_dragon_stages import generate_gold_dragon_stages
 from sprite_old_heverlee_shrine import make_old_heverlee_assets
+from sprite_ghent_landmarks import make_ghent_landmarks
 from sprite_placeholders import generate_placeholder_sprites
 from kit_buildings import generate_modular_buildings
 from kit_interiors import generate_modular_interiors
@@ -71,6 +72,7 @@ def main():
     generate_hatching_cutscene_art(SPRITES_DIR)
     generate_heist_cutscene_art(SPRITES_DIR)
     make_old_heverlee_assets(SPRITES_DIR)
+    make_ghent_landmarks(SPRITES_DIR)
     n_placeholders = generate_placeholder_sprites(SPRITES_DIR)
     generate_all_audio(AUDIO_DIR)
 

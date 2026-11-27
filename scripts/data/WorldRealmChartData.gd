@@ -114,6 +114,18 @@ const REALM_NODES := [
 		"lore": "Pine ravines where the Shadow-Guardian perished shielding her black-and-gold egg from Church bolt-crews before dawn.",
 	},
 	{
+		"id": "ghent_city",
+		"name": "Grand Metropolis of Ghent",
+		"subtitle": "Scheldt & Leie Confluence • Three Towers",
+		"pos": Vector2(0.355, 0.365),
+		"region_ids": ["ghent_city", "ghent_interiors"],
+		"book": 2,
+		"unlock_step": 15,
+		"kind": "city",
+		"features": ["Korenlei & Graslei", "Three Towers", "Gravensteen", "Ghent Vault", "8 Interiors"],
+		"lore": "Flanders' mightiest guild metropolis at the confluence of the Leie and Scheldt, crowned by the Three Towers, Gravensteen fortress, Vrijdagmarkt bazaar, and the Inquisitor-seized Ghent Vault.",
+	},
+	{
 		"id": "brabant_fens",
 		"name": "Brabant Reed-Fens",
 		"subtitle": "Dikes, Toll Causeways & Fen Camps",
@@ -203,6 +215,8 @@ const REALM_ROUTES := [
 	# Solid overland roads
 	{"from": "bruges_port", "to": "bruges_city", "kind": "road"},
 	{"from": "bruges_city", "to": "bruges_sanctuary", "kind": "road"},
+	{"from": "bruges_city", "to": "ghent_city", "kind": "road"},
+	{"from": "ghent_city", "to": "brabant_fens", "kind": "road"},
 	{"from": "bruges_sanctuary", "to": "whispering_pines", "kind": "road"},
 	{"from": "whispering_pines", "to": "brabant_fens", "kind": "road"},
 	{"from": "brabant_fens", "to": "louvain", "kind": "road"},

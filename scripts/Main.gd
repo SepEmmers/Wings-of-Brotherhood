@@ -26,6 +26,8 @@ const VirelaiConvoyRaidScript := preload("res://scripts/regions/VirelaiConvoyRai
 const CustomDungeonScript := preload("res://scripts/regions/CustomDungeonRegion.gd")
 const RageProvingGroundsScript := preload("res://scripts/regions/RageProvingGroundsRegion.gd")
 const MeuseCrossroadsScript := preload("res://scripts/regions/MeuseCrossroadsRegion.gd")
+const GhentCityScript := preload("res://scripts/regions/GhentCityRegion.gd")
+const GhentInteriorsScript := preload("res://scripts/regions/GhentInteriorsRegion.gd")
 const SmokeRunnerScript := preload("res://scripts/tools/HeadlessSmokeRunner.gd")
 const VisualAuditRunnerScript := preload("res://scripts/tools/VisualAuditRunner.gd")
 const HatchlingCompanionScript := preload("res://scripts/companions/HatchlingCompanion.gd")
@@ -170,6 +172,10 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 			active_region = RageProvingGroundsScript.new()
 		"meuse_crossroads":
 			active_region = MeuseCrossroadsScript.new()
+		"ghent_city":
+			active_region = GhentCityScript.new()
+		"ghent_interiors":
+			active_region = GhentInteriorsScript.new()
 		_:
 			push_warning("Unknown region_id '%s', defaulting to Port of Bruges." % region_id)
 			active_region = PortOfBrugesScript.new()
@@ -569,6 +575,8 @@ func _on_fast_travel_requested(region_id: String) -> void:
 			load_region("old_heverlee", {"hatched_state": true, "spawn": Vector2(1100, 128), "facing": Vector2.DOWN})
 		"meuse_crossroads":
 			load_region("meuse_crossroads", {"hatched_state": true, "spawn": Vector2(128, 752), "facing": Vector2.RIGHT})
+		"ghent_city":
+			load_region("ghent_city", {"hatched_state": true, "spawn": Vector2(2860.0, 1568.0), "facing": Vector2.DOWN})
 		"bruges_city":
 			load_region("bruges_city", {"skip_intro": true, "hatched_state": true})
 		"bruges":
@@ -628,6 +636,10 @@ func _get_current_region_label() -> String:
 			return "RAGE Engine Proving Grounds"
 		"meuse_crossroads":
 			return "Meuse Toll-Bridge & Crossroads"
+		"ghent_city":
+			return "Grand Metropolis of Ghent"
+		"ghent_interiors":
+			return "Ghent — Notable Interior"
 	return "Flanders"
 
 

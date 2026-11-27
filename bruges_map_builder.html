@@ -533,6 +533,7 @@
         <option value="louvain_catacombs">Louvain Catacombs — Book II (2880×900)</option>
         <option value="old_heverlee">Old Heverlee Woods — Book II (2200×1500)</option>
         <option value="old_heverlee_shrine">Old Heverlee Golden Shrine (1600×960)</option>
+        <option value="ghent_city">Grand Metropolis of Ghent — Book II (5760×4320)</option>
       </select>
     </label>
     <div class="sep"></div>
@@ -685,6 +686,7 @@
     frontier_wilds:    { label: "Frontier Wilds & Outpost",   mapFile: "FrontierWildsLayout.gd",     regFile: "FrontierWildsRegion_markers.gd" },
     willem_house:      { label: "Uncle Willem's Cottage",     mapFile: "WillemHouseLayout.gd",       regFile: "WillemHouseRegion_markers.gd" },
     watchtower_hearth: { label: "Watchtower Hearth Interior", mapFile: "WatchtowerHearthLayout.gd",  regFile: "WatchtowerHearth_markers.gd" },
+    ghent_city:        { label: "Grand Metropolis of Ghent",  mapFile: "GhentCityMapData.gd",        regFile: "GhentCityRegion_markers.gd" },
     ...(window.STUDIO_BOOK2_REGIONS ? window.STUDIO_BOOK2_REGIONS.meta : {}),
   };
   let activeRegionId = "bruges_city";
@@ -1636,6 +1638,101 @@
     };
   }
 
+  function createDefaultGhentCityMap() {
+    return {
+      worldSize: { w: 5760, h: 4320 },
+      baseGround: "cobble",
+      fountain: { x: 2960, y: 2860 },
+      boats: [],
+      chimneys: [],
+      gardens: [
+        { x: 3960, y: 1800, w: 1540, h: 1100 },
+        { x: 5100, y: 400,  w: 420,  h: 500 },
+        { x: 3220, y: 3200, w: 400,  h: 280 },
+        { x: 2880, y: 620,  w: 200,  h: 160 },
+        { x: 240,  y: 3820, w: 480,  h: 260 },
+      ],
+      plazas: [
+        { x: 248,  y: 248,  w: 972,  h: 780, style: "cobble" },
+        { x: 3760, y: 350,  w: 1280, h: 680, style: "cobble" },
+        { x: 2860, y: 2440, w: 820,  h: 420, style: "cobble" },
+        { x: 600,  y: 2140, w: 520,  h: 280, style: "cobble" },
+        { x: 760,  y: 3380, w: 500,  h: 360, style: "dirt" },
+        { x: 4580, y: 3220, w: 760,  h: 520, style: "cobble" },
+        { x: 3940, y: 3760, w: 1520, h: 160, style: "wharf" },
+      ],
+      roads: [
+        { x: 40,   y: 1460, w: 2580, h: 128, style: "cobble" },
+        { x: 2760, y: 1508, w: 2960, h: 128, style: "cobble" },
+        { x: 2512, y: 1380, w: 108,  h: 1240, style: "cobble" },
+        { x: 2780, y: 1416, w: 108,  h: 1240, style: "cobble" },
+        { x: 2720, y: 2560, w: 128,  h: 1660, style: "cobble" },
+        { x: 520,  y: 2178, w: 2100, h: 108, style: "cobble" },
+        { x: 2800, y: 3760, w: 2440, h: 112, style: "cobble" },
+      ],
+      canals: [
+        { x: 2400, y: 0,    w: 160,  h: 1380 },
+        { x: 2400, y: 1240, w: 380,  h: 140 },
+        { x: 2620, y: 1240, w: 160,  h: 1520 },
+        { x: 2260, y: 2620, w: 520,  h: 140 },
+        { x: 2260, y: 2620, w: 160,  h: 1700 },
+        { x: 1300, y: 1280, w: 1100, h: 104 },
+        { x: 2780, y: 1320, w: 2860, h: 96 },
+        { x: 2420, y: 3920, w: 3220, h: 120 },
+        { x: 168,  y: 168,  w: 1132, h: 72 },
+        { x: 168,  y: 1040, w: 1132, h: 72 },
+        { x: 168,  y: 240,  w: 72,   h: 800 },
+        { x: 1228, y: 240,  w: 72,   h: 800 },
+      ],
+      bridges: [
+        { tex: "prop_stone_bridge_v.png", x: 680,  y: 1028, w: 112, h: 96,  label: "Gravensteen Drawbridge" },
+        { tex: "prop_stone_bridge_h.png", x: 2384, y: 660,  w: 192, h: 104, label: "Zuivelbrug" },
+        { tex: "prop_stone_bridge_h.png", x: 2604, y: 1510, w: 192, h: 116, label: "Sint-Michielsbrug" },
+        { tex: "prop_stone_bridge_h.png", x: 2604, y: 2180, w: 192, h: 104, label: "Grasbrug" },
+        { tex: "prop_stone_bridge_h.png", x: 2244, y: 3320, w: 192, h: 104, label: "Ketelbrug" },
+        { tex: "prop_stone_bridge_v.png", x: 1740, y: 1264, w: 112, h: 136, label: "Kraanlei West Bridge" },
+        { tex: "prop_stone_bridge_v.png", x: 4160, y: 1304, w: 112, h: 128, label: "Vrijdagmarkt Bridge" },
+        { tex: "prop_stone_bridge_v.png", x: 5020, y: 1304, w: 112, h: 128, label: "Beguinage East Bridge" },
+        { tex: "prop_stone_bridge_v.png", x: 2720, y: 3904, w: 128, h: 152, label: "Kortrijkpoort Bridge" },
+        { tex: "prop_stone_bridge_v.png", x: 4680, y: 3904, w: 112, h: 152, label: "Scheldt Dock Bridge" },
+      ],
+      winches: [],
+      walls: [
+        { kind: "wall",      x: 80,   y: 80,   w: 2300, h: 32 },
+        { kind: "wall",      x: 2580, y: 80,   w: 3100, h: 32 },
+        { kind: "wall",      x: 80,   y: 4208, w: 2160, h: 32 },
+        { kind: "gatehouse", x: 2660, y: 4188, w: 240,  h: 68,  label: "Kortrijkpoort" },
+        { kind: "wall",      x: 2900, y: 4208, w: 2780, h: 32 },
+        { kind: "gatehouse", x: 64,   y: 1400, w: 68,   h: 240, label: "Brugsepoort" },
+        { kind: "gatehouse", x: 5632, y: 1460, w: 68,   h: 240, label: "Brabantpoort" },
+      ],
+      cover: [],
+      buildings: [
+        { tex: "bldg_ghent_gravensteen.png",  x: 512,  y: 280,  w: 416, h: 304, sign: "Gravensteen Castle" },
+        { tex: "bldg_ghent_tavern.png",       x: 2840, y: 412,  w: 224, h: 194, sign: "The Crooked Loom" },
+        { tex: "bldg_ghent_guildhouse_a.png", x: 2320, y: 1660, w: 176, h: 216, sign: "Korenlei Guildhouse" },
+        { tex: "bldg_ghent_guildhouse_b.png", x: 2892, y: 1660, w: 176, h: 216, sign: "Graslei Tollhouse" },
+        { tex: "bldg_ghent_vleeshuis.png",    x: 3180, y: 1696, w: 288, h: 208, sign: "Groot Vleeshuis" },
+        { tex: "bldg_ghent_belfry.png",       x: 3220, y: 2060, w: 192, h: 352, sign: "Ghent Belfry" },
+        { tex: "bldg_ghent_st_bavo.png",      x: 3240, y: 2820, w: 320, h: 320, sign: "St. Bavo's Cathedral" },
+      ],
+      props: [],
+      lanterns: [
+        { x: 2860, y: 1568 }, { x: 3040, y: 2560 }, { x: 736, y: 980 },
+        { x: 4040, y: 620 }, { x: 1010, y: 3560 }, { x: 4960, y: 3440 },
+      ],
+      townsfolk: [],
+      markers: [
+        { key: "SPAWN_DEFAULT",      label: "Korenlei & Graslei Spawn", tex: "prop_milestone.png", x: 2860, y: 1568 },
+        { key: "SPAWN_THREE_TOWERS", label: "Three Towers Plaza",       tex: "prop_milestone.png", x: 3040, y: 2560 },
+        { key: "EAST_PORTAL_RECT",   label: "Brabantpoort -> Brabant",  tex: "prop_milestone.png", x: 5620, y: 1580 },
+        { key: "GHENT_VAULT_LEDGER", label: "The Ghent Vault",          tex: "prop_milestone.png", x: 4960, y: 3440 },
+      ],
+      route: [],
+      colliders: [],
+    };
+  }
+
   const REGION_BUILDERS = {
     bruges_city: createDefaultBrugesMap,
     port_of_bruges: createDefaultPortMap,
@@ -1644,6 +1741,7 @@
     frontier_wilds: createDefaultFrontierWildsMap,
     willem_house: createDefaultWillemHouseMap,
     watchtower_hearth: createDefaultWatchtowerHearthMap,
+    ghent_city: createDefaultGhentCityMap,
     ...(window.STUDIO_BOOK2_REGIONS ? window.STUDIO_BOOK2_REGIONS.builders : {}),
   };
 

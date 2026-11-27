@@ -48,17 +48,17 @@ All connected Flemish coast regions sit in strict compass alignment: walking out
 Charted in View Mode `2` (**Kingdom Charter**) of the `[M]` chart via `WorldRealmChartData.gd` + `WorldRealmChartDraw.gd`, connecting Book I Flanders seamlessly into Book II+ inland Belgium:
 
 ```text
-  [COUNTY OF FLANDERS]            [DUCHY OF BRABANT]               [HESBAYE & NAMUR]             [MEUSE BORDERLANDS]
-  Port & City of Bruges           Brabant Reed-Fens               Hesbaye Uplands               Ardennes Mist-Gorges
-    ↔ Bruges Outskirts      ──►     ("brabant_fens")       ──►      ("hesbaye_uplands")   ──►     ("ardennes_ridge")
-    ↔ Sanctuary Cliffs                │                               │                           │
-    ↔ Whispering Pines                ▼                               ▼                           ▼
-                                  Louvain (Dijle)                 Namur Cliff-Citadel           Meuse Blood-Citadel
-                                    ("louvain")                     ("namur_citadel")             ("blood_citadel")
-                                      │
-                                      ▼
-                                  Old Heverlee Woods & Shrine
-                                    ("old_heverlee")
+  [COUNTY OF FLANDERS]            [SCHELDT / LEIE]               [DUCHY OF BRABANT]               [HESBAYE & NAMUR]             [MEUSE BORDERLANDS]
+  Port & City of Bruges           Grand Metropolis of Ghent      Brabant Reed-Fens                Meuse Crossroads & Hesbaye    Ardennes Mist-Gorges
+    ↔ Bruges Outskirts      ──►     ("ghent_city", 5760×4320) ──►  ("brabant_fens")        ──►      ("meuse_crossroads")  ──►     ("ardennes_ridge")
+    ↔ Sanctuary Cliffs              ↔ 8 Cutaway Interiors            │                                │                           │
+    ↔ Whispering Pines                ("ghent_interiors")            ▼                                ▼                           ▼
+                                                                 Louvain (Dijle)                  Namur Cliff-Citadel           Meuse Blood-Citadel
+                                                                   ("louvain")                      ("namur_citadel")             ("blood_citadel")
+                                                                     │
+                                                                     ▼
+                                                                 Old Heverlee Woods & Shrine
+                                                                   ("old_heverlee")
 ```
 
 - **Overland & Aerial Links:** Solid ink roads follow Flanders coast -> Brabant Fens -> Louvain -> Old Heverlee -> Hesbaye -> Namur -> Ardennes -> Blood-Citadel; teal dashed corridors mark Virelai wing sorties; silver dotted curves track Kestrel courier dispatches between Captain Anna and the Boy.
@@ -114,7 +114,28 @@ Every seamless border walk-portal uses `RegionBase.register_walk_portal(id, rect
 | **Overlook Kestrel → Anna Ch. 1** | `old_heverlee` | *(dispatch handoff)* | Cliff Fire / Kestrel Rock | `—` | `anna_ch1_sanctuary` | `(460, 470)` | `Vector2.UP` | `—` | Transitions perspective to Captain Anna -> `anna_ch1_raid` (*Virelai* Blood-Barge Convoy Raid) -> Act I Finale |
 | **Old Heverlee East ↔ Meuse Crossroads** | `old_heverlee` | `hev_to_meuse` | `Rect2(2124, 1020, 76, 128)` | `Vector2.RIGHT` | `meuse_crossroads` | `(128, 752)` | `Vector2.RIGHT` | `meuse_to_heverlee` | Woodland border spur east of Overlook Campfire leading onto the King's Highroad toward The Gilded Boar Inn & Meuse Toll-Bridge |
 | **Meuse Crossroads ↔ Old Heverlee East** | `meuse_crossroads` | `meuse_to_heverlee` | `Rect2(0, 680, 74, 144)` | `Vector2.LEFT` | `old_heverlee` | `(2064, 1084)` | `Vector2.LEFT` | `hev_to_meuse` | West Highroad gate returning cleanly into Old Heverlee Woods east clearing |
+| **Brabant West ↔ Ghent East** | `brabant_fens` | `brabant_west_ghent` | `Rect2(132, 650, 56, 120)` | `Vector2.LEFT` | `ghent_city` | `(5520, 1580)` | `Vector2.LEFT` | `ghent_east_brabant` | West landing causeway leading onto the Brabantpoort East Gate of Ghent |
+| **Ghent East ↔ Brabant West** | `ghent_city` | `ghent_east_brabant` | `Rect2(5620, 1480, 100, 200)` | `Vector2.RIGHT` | `brabant_fens` | `(226, 708)` | `Vector2.RIGHT` | `brabant_west_ghent` | Brabantpoort East Gatehouse returning cleanly onto the Brabant Fens west pier |
 | **RAGE Proving Grounds → Bruges South** | `rage_proving_grounds` | `proving_to_bruges` | `Rect2(1832, 550, 88, 140)` | `Vector2.RIGHT` | `bruges_city` | `(1440, 1940)` | `Vector2.UP` | `—` | `[F1]` C++20 RAGE HD-2D showcase gate transferring driven carts & pursuing guards seamlessly into Walled Bruges |
+
+### 2.5 Grand Metropolis of Ghent (`ghent_city`, `5760 × 4320`, 10 Districts) ↔ 8 Cutaway Interiors (`ghent_interiors`, `3840 × 1440`)
+
+Ghent spans **10 districts**: (1) Gravensteen Fortress, (2) Patershol Quarter, (3) Vrijdagmarkt Bazaar, (4) Korenlei & Graslei, (5) The Three Towers, (6) Foundry & Powder Row, (7) St. Elisabeth Beguinage, (8) Guild-Pit Arena, (9) Scheldt Docks & Ghent Vault, and (10) City Gatehouses (`Brugsepoort`, `Brabantpoort`, `Kortrijkpoort`).
+
+| Interior Wing (`ghent_interiors`) | Entry Kind | Exterior Trigger `Rect2` (`ghent_city`) | Exterior Return Spawn | Return Facing | Interior Cell (`960 × 720`) | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **The Crooked Loom Tavern** (`tavern`) | `door` | `Rect2(2922, 594, 60, 26)` | `(2952, 662)` | `Vector2.DOWN` | Col 0, Row 0 | Patershol tavern, Fence Joris & backroom booth |
+| **Gravensteen Bailiff's Hall** (`gravensteen`) | `door` | `Rect2(686, 570, 68, 28)` | `(720, 642)` | `Vector2.DOWN` | Col 1, Row 0 | Count's Keep hall & Confiscated Evidence Chest |
+| **Gravensteen Bailiff's Hall** (`gravensteen`) | `culvert` | `Rect2(356, 604, 52, 44)` | `(452, 626)` | `Vector2.RIGHT` | Col 1, Row 0 | West moat drainage culvert bypass |
+| **Underground Ghent Vault** (`ghent_vault`) | `door` | `Rect2(4928, 3488, 68, 24)` | `(4880, 3556)` | `Vector2.DOWN` | Col 2, Row 0 | Main north strongroom door (guarded) |
+| **Underground Ghent Vault** (`ghent_vault`) | `culvert` | `Rect2(4934, 3740, 52, 40)` | `(4960, 3822)` | `Vector2.DOWN` | Col 2, Row 0 | South Hatchling vent-crawl underpass (auto-unbars gate) |
+| **Underground Ghent Vault** (`ghent_vault`) | `breach` | `Rect2(4572, 3440, 44, 80)` | `(4526, 3480)` | `Vector2.LEFT` | Col 2, Row 0 | West powder-keg breachable masonry wall |
+| **St. Bavo's Cathedral** (`st_bavo`) | `door` | `Rect2(3226, 2904, 28, 64)` | `(3176, 2936)` | `Vector2.LEFT` | Col 3, Row 0 | Gothic nave, god-rays, candelabras & confessional cipher |
+| **Ghent Belfry** (`belfry`) | `door` | `Rect2(3284, 2396, 64, 28)` | `(3316, 2468)` | `Vector2.DOWN` | Col 0, Row 1 | Clockwork bell-chamber, Great Bell Roland & Charter Strongbox |
+| **Groot Vleeshuis** (`vleeshuis`) | `door` | `Rect2(3290, 1892, 68, 26)` | `(3324, 1962)` | `Vector2.DOWN` | Col 1, Row 1 | Timber-truss meat hall & ButcherMinigamePanel carving block |
+| **Master Smith's Foundry** (`foundry`) | `door` | `Rect2(804, 2106, 64, 26)` | `(836, 2178)` | `Vector2.DOWN` | Col 2, Row 1 | Blast-furnace, anvil & stealable Copper Boilers |
+| **St. Elisabeth Beguinage** (`beguinage`) | `door` | `Rect2(4652, 2064, 68, 26)` | `(4686, 2136)` | `Vector2.DOWN` | Col 3, Row 1 | Infirmary chapel, apothecary & 4-hour Rest Cot |
+| **St. Elisabeth Beguinage** (`beguinage`) | `culvert` | `Rect2(4808, 2816, 52, 44)` | `(4904, 2838)` | `Vector2.RIGHT` | Col 3, Row 1 | Hidden cellar culvert beneath the apothecary |
 
 ---
 

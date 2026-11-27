@@ -133,6 +133,15 @@ func _ready() -> void:
 		"LOUVAIN — DIJLE CITY",
 		"Birthplace & Locked Archives"
 	)
+	register_walk_portal(
+		"brabant_west_ghent",
+		Rect2(132.0, 650.0, 56.0, 120.0),
+		Vector2.LEFT,
+		_on_enter_ghent,
+		"<- Ghent Metropolis",
+		"THE GRAND METROPOLIS OF GHENT",
+		"Brabantpoort East Gate"
+	)
 
 
 func _setup_collisions() -> void:
@@ -714,6 +723,11 @@ func _on_enter_louvain() -> void:
 			)
 		return
 	director.load_region("louvain", {"spawn": Vector2(226, 1040), "facing": Vector2.RIGHT})
+
+
+func _on_enter_ghent() -> void:
+	SoundManager.play_door()
+	director.load_region("ghent_city", {"spawn": Vector2(5520.0, 1580.0), "facing": Vector2.LEFT})
 
 
 func is_portal_unlocked(id: String) -> bool:

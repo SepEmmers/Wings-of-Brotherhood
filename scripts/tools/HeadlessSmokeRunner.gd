@@ -13,6 +13,7 @@ const CityHeatHelperScript := preload("res://scripts/systems/CityHeatHelper.gd")
 const SmokeRageChecksScript := preload("res://scripts/tools/SmokeRageChecks.gd")
 const SmokePhase3ChecksScript := preload("res://scripts/tools/SmokePhase3Checks.gd")
 const SmokePhase5ChecksScript := preload("res://scripts/tools/SmokePhase5Checks.gd")
+const SmokeGhentChecksScript := preload("res://scripts/tools/SmokeGhentChecks.gd")
 
 const EXPECTED_BOOK1_REGIONS := [
 	"bruges",
@@ -35,6 +36,8 @@ const EXPECTED_BOOK2_M2_REGIONS := [
 	"custom_dungeon",
 	"rage_proving_grounds",
 	"meuse_crossroads",
+	"ghent_city",
+	"ghent_interiors",
 ]
 
 var main = null
@@ -621,6 +624,8 @@ func _verify_book2_systems() -> bool:
 	if not SmokePhase3ChecksScript.verify(main, Callable(self, "_fail")):
 		return false
 	if not SmokePhase5ChecksScript.verify(main, Callable(self, "_fail")):
+		return false
+	if not SmokeGhentChecksScript.verify(main, Callable(self, "_fail")):
 		return false
 	return true
 

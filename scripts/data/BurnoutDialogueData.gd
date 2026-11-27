@@ -199,3 +199,61 @@ static func get_farm_travel_choices(director: Node) -> Array:
 			"reply": [],
 		},
 	]
+
+
+static func get_ghent_kestrel_dispatch_lines() -> Array:
+	return [
+		{
+			"speaker": "Captain Anna (Kestrel Dispatch)",
+			"portrait": "portrait_anna.png",
+			"text": "\"%s — stop haggling over fen scrap and listen. Church Inquisitors just seized the Ghent Vault—the exact strongroom the Brotherhood Council meant to lock that Black-and-Gold Egg inside.\"" % GameState.player_name,
+		},
+		{
+			"speaker": "Captain Anna (Kestrel Dispatch)",
+			"portrait": "portrait_anna.png",
+			"text": "\"Our scouts saw Inquisitor Vane's Blood-Ledger carried behind those iron doors. It tracks every prisoner requisitioned east toward Namur—including Clara. For once in your stubborn life, don't walk past it.\"",
+		},
+		{
+			"speaker": GameState.player_name,
+			"portrait": GameState.get_boy_portrait(true),
+			"text": "Unbelievable. I ride into Ghent for cheap copper boilers and honest Groschen, and the plot literally kicks the city gate open to stalk me.",
+		},
+		{
+			"speaker": GameState.gold_dragon_name,
+			"portrait": GameState.get_hatchling_portrait(),
+			"telepathic": true,
+			"text": "Wait—the same Brotherhood vault they wanted to stuff my egg into? Rude. Tell you what: we crack their vault, grab the ledger on Clara, and if anything shiny rolls out of the strongbox it's farmstead overhead.",
+		},
+		{
+			"speaker": GameState.player_name,
+			"portrait": GameState.get_boy_portrait(false),
+			"text": "Fine. One vault job, check the ledger for Clara, then right back to the mill before the hops spoil.",
+		},
+	]
+
+
+static func get_ghent_vault_discovery_lines() -> Array:
+	return [
+		{
+			"speaker": GameState.player_name,
+			"portrait": GameState.get_boy_portrait(false),
+			"text": "There it is—Inquisitor Vane's Ghent Blood-Ledger. And tucked inside the wax ribbon... Clara's stamped Bruges Ropewalk brass tag.",
+		},
+		{
+			"speaker": GameState.gold_dragon_name,
+			"portrait": GameState.get_hatchling_portrait(),
+			"telepathic": true,
+			"text": "Smells like tarred hemp, ink, and bad news. What does the butcher's bill say?",
+		},
+		{
+			"speaker": GameState.player_name,
+			"portrait": GameState.get_boy_portrait(true),
+			"text": "'Rig-master Clara — transferred under armed escort east along the Meuse to Namur's cliff-citadel.' They dragged her straight into their iron fortress.",
+		},
+		{
+			"speaker": GameState.gold_dragon_name,
+			"portrait": GameState.get_hatchling_portrait(),
+			"telepathic": true,
+			"text": "So much for a quiet turnip retirement. Pocket the ledger and the tag—when we're done upgrading the mill, Namur's cliff-citadel is going to regret ever touching your sister.",
+		},
+	]

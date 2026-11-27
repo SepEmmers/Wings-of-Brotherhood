@@ -260,4 +260,23 @@ Each protagonist tier spans **51 `24x28` sprites** (`18` walk/idle + `15` action
 - [x] `dragon_gold_s3_*.png` (`48x44` ground/eat, `56x48` fly, 14 sprites) — Stage 3 Obsidian-and-Gold Young Drake saddled ground & soaring flight sheets (`HatchlingCompanion.gd`, `HD2DRegionHost.gd`, `sprite_gold_dragon_stages.py`).
 - [x] `dragon_gold_s4_*.png` (`64x56` ground/eat, `72x60` fly, 14 sprites) — Stage 4 Awakened Obsidian-and-Gold Sovereign Wyrm saddled ground, roaring breath & claw-airlift soaring flight sheets (`HatchlingCompanion.gd`, `HD2DRegionHost.gd`, `sprite_gold_dragon_stages.py`).
 
+---
+
+## Queue 21 — Grand Metropolis of Ghent Landmarks & Craft Props — Completed (`sprite_ghent_landmarks.py`)
+
+- [x] `bldg_ghent_gravensteen.png` (`208x152`) — Moated dark-stone Gravensteen fortress castle with curtain walls, bartizans, portcullis gatehouse, and timber drawbridge (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `bldg_ghent_belfry.png` (`96x176`) — Soaring Ghent Belfry sandstone tower with clock face, louvred bell chamber, slate spire, and gilded dragon weathervane (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `bldg_ghent_st_bavo.png` (`160x160`) — Brabantine Gothic St. Bavo's Cathedral facade with flying buttresses, stained-glass rose window, and carved portal (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `bldg_ghent_vleeshuis.png` (`144x104`) — Groot Vleeshuis stepped-gable brick market hall with open oak butcher arcade and hanging smoked Ganda hams (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `bldg_ghent_guildhouse_a.png` (`88x108`) — Ornate Korenlei riverfront sandstone guildhouse with gilded scrolled gable and attic cargo hoist (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `bldg_ghent_guildhouse_b.png` (`88x108`) — Graslei stepped-gable red-brick and half-timbered riverfront merchant hall (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `bldg_ghent_tavern.png` (`104x92`) — The Crooked Loom half-timbered Patershol tavern (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `bldg_ghent_foundry.png` (`120x96`) — Stone and soot-brick Ghent blacksmith and alchemist foundry (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `prop_ghent_crane.png` (`56x64`) — Kraanlei wooden treadwheel harbour crane (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `prop_dye_vat.png` (`28x24`) — Wooden weaver's cloth dye vat brimming with indigo/crimson dye (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `prop_evidence_chest.png` (`28x24`) — Iron-banded Bailiff's evidence strongbox with wax seal (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `prop_anvil_forge.png` (`32x24`) — Blacksmith anvil on oak stump beside glowing coal brazier (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `prop_tavern_sign.png` (`24x28`) — Wrought-iron hanging signboard with crooked loom emblem (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+- [x] `prop_ferry_skiff.png` (`44x24`) — Clinker-oak Ghent canal water-taxi skiff with oars, emerald seat cushion, and brass bow lantern (`GhentCityDraw.gd`, `sprite_ghent_landmarks.py`).
+
 *(Crossed-off items move or flip `- [x]` here cleanly once polished pixel art is committed into `assets/sprites/`.)*

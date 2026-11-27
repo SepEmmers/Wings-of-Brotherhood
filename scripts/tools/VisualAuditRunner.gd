@@ -145,6 +145,7 @@ func start(main_node) -> void:
 		{"id": "hd2d_dragon_s4_flame", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_flame")},
 	]
 	defs.append_array(load("res://scripts/tools/VisualAuditRageShots.gd").get_shot_defs(self))
+	defs.append_array(load("res://scripts/tools/VisualAuditGhentShots.gd").get_shot_defs(self))
 	var flt := _get_filter()
 	_shots.clear()
 	for d in defs:
@@ -998,3 +999,7 @@ func _setup_hd2d_dragon_s4_flame() -> void:
 
 func _setup_rage_shot(mode: String) -> void:
 	load("res://scripts/tools/VisualAuditRageShots.gd").setup_shot(main, mode)
+
+
+func _setup_ghent_shot(mode: String) -> void:
+	load("res://scripts/tools/VisualAuditGhentShots.gd").setup_shot(main, mode)

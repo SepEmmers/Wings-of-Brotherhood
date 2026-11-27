@@ -231,6 +231,54 @@ const PRESETS: Array = [
 		"summary": "Playtest our C++20 GDExtension RAGE engine: 5-part Euphoria pixel active ragdolls, bridge parapet ledge-hangs, drifting horse-carts [E]/[C], canal barges, splintering stalls, powder keg blasts [R], rain/night bell, and cross-border pursuit into Bruges.",
 		"kit": "C++20 RAGE Core • Stage 2 Golden Dragon • All 4 Knots • 50 Groschen",
 	},
+	{
+		"id": "book2_ghent_sandbox",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "GHENT",
+		"title": "Ghent Metropolis — Korenlei & Grand City Sandbox (HD-2D)",
+		"label": "Ghent: Korenlei & Grand City Sandbox (HD-2D)",
+		"region": "ghent_city",
+		"location": "Korenlei & Graslei Quays — Grand Metropolis of Ghent (5760×4320)",
+		"summary": "Explore Flanders' 10-district metropolis in HD-2D: Korenlei & Graslei guildhouses, Three Towers, Gravensteen Fortress, Vrijdagmarkt bazaar, 48 scheduled citizens, RAGE horses & tax-wagon escort, Leie barges, water-taxi, ziplines, and 8 cutaway interiors.",
+		"kit": "Stage 1 Hatchling • Live Day/Night • 48 Routine NPCs • 60 Groschen",
+	},
+	{
+		"id": "book2_ghent_dragon_flight",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "GH-FLY",
+		"title": "Ghent Metropolis — Stage 3 Dragon Rooftop Flight (HD-2D)",
+		"label": "Ghent: Stage 3 Dragon Rooftop Flight (HD-2D)",
+		"region": "ghent_city",
+		"location": "Three Towers Civic Plaza — Ghent Belfry & St. Bavo's",
+		"summary": "Soar above Ghent's Three Towers skyline aboard a Stage 3 Obsidian-and-Gold Dragon [E]/[U], dive over the Leie canals, scatter watch patrols with Wing-Gust [K]/[V], and airlift carts & livestock [F].",
+		"kit": "Stage 3 Dragon Flight • Three Towers Skyline • [Z] Size-Shift",
+	},
+	{
+		"id": "book2_ghent_vault_heist",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "GH-VLT",
+		"title": "Ghent Metropolis — Ghent Vault & Scheldt Docks Heist (HD-2D)",
+		"label": "Ghent: Vault & Scheldt Docks Heist (HD-2D)",
+		"region": "ghent_city",
+		"location": "Scheldt Smuggler Docks & Ghent Vault Compound (SE)",
+		"summary": "Infiltrate the Inquisitor-seized Ghent Vault via 3 approaches: blast the cracked west masonry wall with a powder keg [R], crawl the south drainage culvert, or storm the north iron gatehouse to claim Vane's Blood-Ledger & Clara's tag.",
+		"kit": "Stage 1 Hatchling • 3-Path Vault Heist • Scheldt Cog",
+	},
+	{
+		"id": "book2_ghent_tavern_interior",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "GH-INT",
+		"title": "Ghent Interiors — The Crooked Loom & Notable Buildings (HD-2D)",
+		"label": "Ghent Interiors: The Crooked Loom & 8 Landmarks (HD-2D)",
+		"region": "ghent_interiors",
+		"location": "The Crooked Loom Tavern — Patershol Quarter (HD-2D Cutaway)",
+		"summary": "Step inside Ghent's 8 cutaway HD-2D landmark interiors starting at The Crooked Loom Tavern (Fence Joris, smugglers' booth, tavern brawl), with seamless doorways back to Ghent City.",
+		"kit": "Stage 1 Hatchling • 8 Cutaway Interiors • Fence Joris",
+	},
 ]
 
 
@@ -499,4 +547,45 @@ static func apply_preset(scene_id: String, unlock_post_sanctuary: Callable) -> D
 			GameState.player_coins = 50
 			GameState.hd2d_mode_enabled = true
 			return {"region": "rage_proving_grounds", "params": {"spawn": Vector2(520, 620), "facing": Vector2.RIGHT, "force_hd2d": true}}
+		"book2_ghent_sandbox":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.active_companion_stage = 1
+			GameState.player_coins = 60
+			GameState.hd2d_mode_enabled = true
+			GameState.world_clock.reset(10.5, 0, true)
+			return {"region": "ghent_city", "params": {"spawn": Vector2(2860.0, 1568.0), "facing": Vector2.DOWN, "hatched_state": true, "force_hd2d": true}}
+		"book2_ghent_dragon_flight":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.add_hoard_value(700, "Ghent Guild Bullion")
+			GameState.max_companion_stage = 3
+			GameState.active_companion_stage = 3
+			GameState.player_coins = 120
+			GameState.hd2d_mode_enabled = true
+			GameState.world_clock.reset(11.0, 0, true)
+			return {"region": "ghent_city", "params": {"spawn": Vector2(3040.0, 2560.0), "facing": Vector2.UP, "hatched_state": true, "force_hd2d": true}}
+		"book2_ghent_vault_heist":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.active_companion_stage = 1
+			GameState.player_coins = 60
+			GameState.hd2d_mode_enabled = true
+			GameState.world_clock.reset(16.5, 0, true)
+			return {"region": "ghent_city", "params": {"spawn": Vector2(4500.0, 3480.0), "facing": Vector2.RIGHT, "hatched_state": true, "force_hd2d": true}}
+		"book2_ghent_tavern_interior":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.active_companion_stage = 1
+			GameState.player_coins = 60
+			GameState.hd2d_mode_enabled = true
+			return {"region": "ghent_interiors", "params": {"wing_id": "tavern", "entry_kind": "door", "hatched_state": true, "force_hd2d": true}}
 	return {}
