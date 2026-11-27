@@ -6,6 +6,7 @@ extends RefCounted
 ## Dry Bramble Shrine entrance, and SE Overlook Campfire into an Octopath-style HD-2D diorama.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
 const MapData := preload("res://scripts/regions/OldHeverleeMapData.gd")
 
 const PX_PER_M := 36.0
@@ -55,14 +56,68 @@ static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
 static func _add_ground_slab(parent: Node3D, rect: Rect2, y_top: float, thickness: float, tex_path: String, uv_dens: float = 0.55, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var w: float = rect.size.x / PX_PER_M
 	var d: float = rect.size.y / PX_PER_M
-	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90)
-	if tint != Color.WHITE and m.material_override is StandardMaterial3D:
-		var mat := (m.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-		mat.albedo_color = tint
-		m.material_override = mat
+	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90, tint)
 	m.position = to_3d(rect.get_center(), y_top - thickness * 0.5)
 	parent.add_child(m)
 	return m
+
+
+static func _build_splat_material() -> ShaderMaterial:
+	var splat_rect := Rect2(-120.0, -120.0, 2440.0, 1740.0)
+	var sc := TerrainSplat.SplatCanvas.new(splat_rect, 256, 192)
+
+	# Ch 1 (G): Woodland moss mottling + fern pockets + lush creek verges
+	sc.paint_mottle(1, 0.68, 0.005, 0.46, 419)
+	for fp: Vector2 in MapData.get_cover_ferns():
+		sc.paint_circle(fp, 38.0, 1, 0.80, 48.0)
+	sc.paint_rect(Rect2(-120.0, 700.0, 2440.0, 56.0), 1, 0.82, 66.0, 14.0)
+	sc.paint_rect(Rect2(-120.0, 840.0, 2440.0, 56.0), 1, 0.82, 66.0, 14.0)
+
+	# Ch 0 (R): Organic dirt trails + Ambush Glade & Scout Cipher clearings + Shrine/Overlook dirt skirts
+	for tr: Rect2 in MapData.get_dirt_trails():
+		sc.paint_rect(tr, 0, 1.0, 68.0, 38.0)
+	sc.paint_circle(MapData.AMBUSH_STUMP_POS, 74.0, 0, 0.96, 76.0)
+	sc.paint_circle(MapData.CIPHER_TABLE_POS, 62.0, 0, 0.90, 68.0)
+	sc.paint_rect(Rect2(1078.0, 1020.0, 124.0, 96.0).grow(24.0), 0, 0.65, 56.0, 32.0)
+	sc.paint_rect(Rect2(1790.0, 1110.0, 150.0, 118.0).grow(24.0), 0, 0.65, 56.0, 32.0)
+	sc.erase_rect(CREEK_RECT, 0, 24.0, 8.0)
+
+	# Ch 2 (B): Muddy Zoet Water Creek banks + scorched earth around Ambush Stump
+	sc.paint_rect(Rect2(-120.0, 736.0, 2440.0, 28.0), 2, 0.95, 56.0, 10.0)
+	sc.paint_rect(Rect2(-120.0, 832.0, 2440.0, 28.0), 2, 0.95, 56.0, 10.0)
+	sc.erase_rect(Rect2(504.0, 736.0, 112.0, 124.0), 2, 28.0, 10.0)
+	sc.paint_circle(MapData.AMBUSH_STUMP_POS, 46.0, 2, 0.85, 64.0)
+
+	# Ch 3 (A): Sandstone ruins apron at Shrine doorway & SE Overlook
+	sc.paint_rect(Rect2(1078.0, 1020.0, 124.0, 96.0), 3, 0.96, 56.0, 32.0)
+	sc.paint_rect(Rect2(1790.0, 1110.0, 150.0, 118.0), 3, 0.92, 56.0, 32.0)
+
+	return TerrainSplat.create_material(sc.build_texture(true), splat_rect, ORIGIN_2D, PX_PER_M, {
+		"tex_base": TEX_PINE_NEEDLES,
+		"tex_r": TEX_DIRT,
+		"tex_g": TEX_MOSS,
+		"tex_b": TEX_PEAT,
+		"tex_a": TEX_STONE,
+		"tint_base": Color(0.92, 0.96, 0.88),
+		"tint_r": Color(0.94, 0.88, 0.80),
+		"tint_g": Color(0.84, 0.94, 0.80),
+		"tint_b": Color(0.55, 0.48, 0.40),
+		"tint_a": Color(0.84, 0.82, 0.76),
+		"uv_base": 0.46,
+		"uv_r": 0.56,
+		"uv_g": 0.48,
+		"uv_b": 0.58,
+		"uv_a": 0.66,
+		"side_layer": 3,
+		"wet_layer": 3,
+		"wobble_world_m": 1.50,
+		"edge_noise_amp": 0.40,
+		"blend_sharpness": 0.56,
+		"fusion_softness": 0.68,
+		"seam_tint_amp": 0.16,
+		"dist_anti_moire": 0.72,
+		"macro_var_amp": 0.16,
+	})
 
 
 static func _build_terrain_and_creek(root: Node3D) -> void:
@@ -77,31 +132,21 @@ static func _build_terrain_and_creek(root: Node3D) -> void:
 	water.position = to_3d(CREEK_RECT.get_center(), WATER_Y)
 	root.add_child(water)
 
-	# Expansive mossy forest terrain + ±1600px outer woodland surround
-	_add_ground_slab(root, Rect2(-1600.0, -1600.0, 5400.0, 2356.0), 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88))
-	_add_ground_slab(root, Rect2(-1600.0, 840.0, 5400.0, 2260.0), 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88))
-
-	# Muddy creek bank curbs (leaving West Stepping Ford x=504..616 clear)
-	for bank_y: float in [744.0, 838.0]:
-		_add_ground_slab(root, Rect2(-1600.0, bank_y, 2104.0, 14.0), 0.012, 1.70, TEX_PEAT, 0.65, Color(0.55, 0.48, 0.40))
-		_add_ground_slab(root, Rect2(616.0, bank_y, 3184.0, 14.0), 0.012, 1.70, TEX_PEAT, 0.65, Color(0.55, 0.48, 0.40))
+	# Expansive splat-blended woodland terrain + ±1600px outer woodland surround
+	var splat_mat := _build_splat_material()
+	_add_ground_slab(root, Rect2(-1600.0, -1600.0, 5400.0, 2356.0), 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
+	_add_ground_slab(root, Rect2(-1600.0, 840.0, 5400.0, 2260.0), 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
 
 	# 3D treeline perimeter ridges at ±55m (no 2D horizon sprite cards)
 	HD2DLib.build_horizon_treeline_3d(root, 55.0, 55.0, Color(0.09, 0.15, 0.14))
 
 
 static func _build_trails_and_ford(root: Node3D) -> void:
-	# Flush dirt trail network (at 0.008m, below 0.022m contact shadows)
-	for tr: Rect2 in MapData.get_dirt_trails():
-		_add_ground_slab(root, tr, 0.008, 0.02, TEX_DIRT, 0.56)
-
 	# 3 West stepping ford stone slabs spanning Zoet Water Creek
 	for fs: Rect2 in MapData.get_ford_stones():
 		_add_ground_slab(root, fs, 0.04, 0.90, TEX_STONE, 0.72, Color(0.88, 0.90, 0.92))
 
-	# Sandstone ruin apron around Shrine doorway & SE Overlook stone ledge
-	_add_ground_slab(root, Rect2(1078.0, 1020.0, 124.0, 96.0), 0.012, 0.03, TEX_STONE, 0.68, Color(0.86, 0.82, 0.72))
-	_add_ground_slab(root, Rect2(1790.0, 1110.0, 150.0, 118.0), 0.012, 0.04, TEX_STONE, 0.64, Color(0.76, 0.78, 0.80))
+	# Raised SE Overlook stone ledge
 	_add_ground_slab(root, Rect2(1856.0, 1106.0, 76.0, 48.0), 0.14, 0.18, TEX_STONE, 0.72, Color(0.82, 0.84, 0.86))
 
 
@@ -137,13 +182,9 @@ static func _build_landmarks_and_foliage(root: Node3D, assets_ref, handles: Dict
 		pspr.position = to_3d(rp, ground_y_at(rp))
 		root.add_child(pspr)
 
-	# Parents' Ambush Glade stump & shattered yew bow + subtle scorched earth disc
-	var scorch := HD2DLib.make_color_box(Vector3(2.2, 0.015, 1.8), Color(0.18, 0.14, 0.11), 0.96)
-	scorch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	scorch.position = to_3d(MapData.AMBUSH_STUMP_POS, 0.010)
-	root.add_child(scorch)
+	# Parents' Ambush Glade stump & shattered yew bow (scorched earth splatted onto floor)
 	var bow_spr := HD2DLib.make_sprite3d(assets_ref.get_tex("prop_parents_ambush_bow.png"), "prop_parents_ambush_bow.png", 0.054, true, 0.0, true, true, 0.42, 0.28)
-	bow_spr.position = to_3d(MapData.AMBUSH_STUMP_POS, 0.016)
+	bow_spr.position = to_3d(MapData.AMBUSH_STUMP_POS, 0.0)
 	root.add_child(bow_spr)
 	var ambush_halo := HD2DLib.make_soft_glow_halo(to_3d(MapData.AMBUSH_STUMP_POS, 0.52), 0.85, Color(0.96, 0.80, 0.30), 0.32)
 	root.add_child(ambush_halo)

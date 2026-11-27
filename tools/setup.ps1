@@ -419,6 +419,13 @@ try {
     Write-Log "[2/3] Ensuring Godot $GodotVersion (win64)..." -Color Cyan
     Install-GodotEngine
 
+    $rageDll = Join-Path $RepoRoot "bin\win64\libwotb_rage.windows.x86_64.dll"
+    $rageBuilder = Join-Path $PSScriptRoot "build_rage.ps1"
+    if ((Test-Path -LiteralPath $rageBuilder -PathType Leaf) -and ($Force -or -not (Test-Path -LiteralPath $rageDll -PathType Leaf))) {
+        Write-Log "[2b/3] Building C++ RAGE GDExtension..." -Color Cyan
+        & $rageBuilder
+    }
+
     Write-Log "[3/3] Running quick headless startup check..." -Color Cyan
     Invoke-StartupVerify
 

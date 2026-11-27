@@ -112,6 +112,9 @@ Every seamless border walk-portal uses `RegionBase.register_walk_portal(id, rect
 | **Golden Shrine ↔ Old Heverlee** | `old_heverlee_shrine` | `shrine_exit_south` | `Rect2(288, 768, 80, 44)` | `Vector2.DOWN` | `old_heverlee` | `(1140, 1166)` | `Vector2.DOWN` | `hev_to_shrine` | Returns south outside the Shrine archway |
 | **Golden Shrine Escape → Overlook** | `old_heverlee_shrine` | `shrine_escape_east` | `Rect2(1416, 444, 68, 72)` | `Vector2.RIGHT` | `old_heverlee` | `(1690, 1110)` | `Vector2.RIGHT` | `—` | Unlocks after claiming `Old Heverlee Shrine Key` (`boy_heverlee_relic_found`); emerges beside Kestrel cliffside roost |
 | **Overlook Kestrel → Anna Ch. 1** | `old_heverlee` | *(dispatch handoff)* | Cliff Fire / Kestrel Rock | `—` | `anna_ch1_sanctuary` | `(460, 470)` | `Vector2.UP` | `—` | Transitions perspective to Captain Anna -> `anna_ch1_raid` (*Virelai* Blood-Barge Convoy Raid) -> Act I Finale |
+| **Old Heverlee East ↔ Meuse Crossroads** | `old_heverlee` | `hev_to_meuse` | `Rect2(2124, 1020, 76, 128)` | `Vector2.RIGHT` | `meuse_crossroads` | `(128, 752)` | `Vector2.RIGHT` | `meuse_to_heverlee` | Woodland border spur east of Overlook Campfire leading onto the King's Highroad toward The Gilded Boar Inn & Meuse Toll-Bridge |
+| **Meuse Crossroads ↔ Old Heverlee East** | `meuse_crossroads` | `meuse_to_heverlee` | `Rect2(0, 680, 74, 144)` | `Vector2.LEFT` | `old_heverlee` | `(2064, 1084)` | `Vector2.LEFT` | `hev_to_meuse` | West Highroad gate returning cleanly into Old Heverlee Woods east clearing |
+| **RAGE Proving Grounds → Bruges South** | `rage_proving_grounds` | `proving_to_bruges` | `Rect2(1832, 550, 88, 140)` | `Vector2.RIGHT` | `bruges_city` | `(1440, 1940)` | `Vector2.UP` | `—` | `[F1]` C++20 RAGE HD-2D showcase gate transferring driven carts & pursuing guards seamlessly into Walled Bruges |
 
 ---
 

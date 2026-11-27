@@ -6,13 +6,16 @@ extends RefCounted
 
 var agents: Array[Dictionary] = []
 var _next_uid: int = 1
+var _cached_cols: Array[Rect2] = []
 
 
 func setup_for_region(region: Node2D, _region_id: String) -> void:
 	agents.clear()
 	_next_uid = 1
+	_cached_cols.clear()
 	if region == null:
 		return
+	_cached_cols = _read_cols(region)
 	_ingest_array(region.get("townsfolk_states"), "civilian", 0.32, 0.45)
 	_ingest_array(region.get("ambient_citizens"), "civilian", 0.35, 0.55)
 	_ingest_array(region.get("watchman_patrols"), "watch", 0.55, 0.20)
@@ -297,7 +300,8 @@ func force_move_agent(region: Node2D, agent_id: String, target_pos: Vector2) -> 
 func step(delta: float, region: Node2D) -> void:
 	if region == null:
 		return
-	var cols: Array[Rect2] = _get_cols(region)
+	var cols: Array[Rect2] = []
+	var cols_loaded := false
 	var ppos: Vector2 = region.get("player").position if region.get("player") != null else Vector2.ZERO
 	var rid := str(region.get("director").current_region_id) if region.get("director") != null else ""
 
@@ -319,6 +323,9 @@ func step(delta: float, region: Node2D) -> void:
 				ag["pos"] = Vector2(ag["ref_dict"]["pos"])
 				ag["dir"] = Vector2(ag["ref_dict"].get("dir", ag["dir"]))
 			continue
+		if not cols_loaded:
+			cols = _get_cols(region)
+			cols_loaded = true
 
 		match st:
 			"burning_panic":
@@ -484,6 +491,12 @@ func _nearest_water_point(region: Node2D, pos: Vector2) -> Vector2:
 
 
 func _get_cols(region: Node2D) -> Array[Rect2]:
+	if not _cached_cols.is_empty():
+		return _cached_cols
+	return _read_cols(region)
+
+
+func _read_cols(region: Node2D) -> Array[Rect2]:
 	var sc = region.get("static_colliders")
 	if sc is Array:
 		var out: Array[Rect2] = []

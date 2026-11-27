@@ -7,6 +7,8 @@ extends RefCounted
 ## De Burg Keep, Beguinage, Grote Markt fountain & bread oven, and 6 praam barges.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
+const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const BrugesCityMapDataScript := preload("res://scripts/regions/BrugesCityMapData.gd")
 
@@ -15,6 +17,7 @@ const ORIGIN_2D := Vector2(1440.0, 1080.0)
 const WATER_Y := -0.82
 
 const TEX_MOSS := "res://assets/hd2d/textures/tex_fen_moss.png"
+const TEX_PINE_NEEDLES := "res://assets/hd2d/textures/tex_pine_needles.png"
 const TEX_PEAT := "res://assets/hd2d/textures/tex_fen_peat.png"
 const TEX_DIRT := "res://assets/hd2d/textures/tex_fen_dirt.png"
 const TEX_FLEMISH_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
@@ -29,12 +32,20 @@ const TEX_BRICK := "res://assets/hd2d/textures/tex_flemish_brick.png"
 const TEX_TRACERY := "res://assets/hd2d/textures/tex_gothic_tracery.png"
 const TEX_HORIZON := "res://assets/hd2d/textures/tex_horizon_treeline.png"
 
+static var _cached_bridge_walks: Array[Rect2] = []
+static var _cached_canals: Array[Rect2] = []
+
 
 static func ground_y_at(p2d: Vector2) -> float:
-	for br: Dictionary in BrugesCityMapDataScript.get_bridge_placements():
-		if Rect2(br["walk"]).has_point(p2d):
+	if _cached_bridge_walks.is_empty():
+		for br: Dictionary in BrugesCityMapDataScript.get_bridge_placements():
+			_cached_bridge_walks.append(Rect2(br["walk"]))
+	if _cached_canals.is_empty():
+		_cached_canals.assign(BrugesCityMapDataScript.get_canal_rects())
+	for bw: Rect2 in _cached_bridge_walks:
+		if bw.has_point(p2d):
 			return 0.08
-	for c: Rect2 in BrugesCityMapDataScript.get_canal_rects():
+	for c: Rect2 in _cached_canals:
 		if c.has_point(p2d):
 			return WATER_Y
 	return 0.0
@@ -74,24 +85,92 @@ static func _add_slab(parent: Node3D, rect: Rect2, y_top: float, thickness: floa
 	return m
 
 
+static func _build_splat_material(canal_rects: Array) -> ShaderMaterial:
+	var splat_rect := Rect2(-240.0, -240.0, 3360.0, 2640.0)
+	var sc := TerrainSplat.SplatCanvas.new(splat_rect, 288, 224)
+
+	# Ch 1 (G): Organic Flanders countryside mottling outside the city walls
+	sc.paint_mottle(1, 0.64, 0.005, 0.48, 613)
+	sc.erase_rect(Rect2(72, 72, 2736, 1976), 1, 36.0, 14.0)
+
+	# Ch 2 (B): Paved Flemish cobblestone interior + cobble/quay plazas
+	var west_quad := Rect2(72, 72, 848, 1976)
+	var ne_quad := Rect2(1016, 72, 1792, 748)
+	var se_quad := Rect2(1016, 916, 1792, 1132)
+	for quad: Rect2 in [west_quad, ne_quad, se_quad]:
+		sc.paint_rect(quad, 2, 1.0, 18.0, 12.0)
+
+	# Ch 0 (R): Main avenues & promenades
+	for rd: Rect2 in BrugesCityMapDataScript.get_road_network():
+		sc.erase_rect(rd, 2, 20.0, 14.0)
+		sc.paint_rect(rd, 0, 1.0, 36.0, 22.0)
+
+	# Ch 3 (A): Flagstone bailey & plazas
+	for pl: Dictionary in BrugesCityMapDataScript.get_plaza_placements():
+		var pr: Rect2 = pl["rect"]
+		if String(pl.get("style", "cobble")) == "flagstone":
+			sc.erase_rect(pr, 2, 20.0, 14.0)
+			sc.erase_rect(pr, 0, 20.0, 14.0)
+			sc.paint_rect(pr, 3, 1.0, 26.0, 18.0)
+
+	# Garden lawns cleanly blend back to mossy grass (base) + soft tuft mottle
+	for lawn: Rect2 in BrugesCityMapDataScript.get_garden_lawns():
+		sc.erase_rect(lawn, 2, 36.0, 24.0)
+		sc.erase_rect(lawn, 0, 36.0, 24.0)
+		sc.erase_rect(lawn, 3, 36.0, 24.0)
+
+	for c: Rect2 in canal_rects:
+		sc.erase_rect(c, 2, 14.0, 6.0)
+		sc.erase_rect(c, 0, 14.0, 6.0)
+
+	return TerrainSplat.create_material(sc.build_texture(false), splat_rect, ORIGIN_2D, PX_PER_M, {
+		"tex_base": TEX_MOSS,
+		"tex_r": TEX_HARBOR_COBBLE,
+		"tex_g": TEX_PINE_NEEDLES,
+		"tex_b": TEX_FLEMISH_COBBLE,
+		"tex_a": TEX_STONE,
+		"tint_base": Color(0.88, 0.94, 0.82),
+		"tint_r": Color(0.95, 0.94, 0.92),
+		"tint_g": Color(0.84, 0.90, 0.78),
+		"tint_b": Color(1.02, 0.99, 0.95),
+		"tint_a": Color(0.90, 0.90, 0.94),
+		"uv_base": 0.48,
+		"uv_r": 0.60,
+		"uv_g": 0.44,
+		"uv_b": 0.56,
+		"uv_a": 0.54,
+		"side_layer": 3,
+		"wet_layer": 0,
+		"wobble_world_m": 0.30,
+		"edge_noise_amp": 0.30,
+		"blend_sharpness": 0.40,
+		"fusion_softness": 0.48,
+		"seam_tint_amp": 0.12,
+		"dist_anti_moire": 0.70,
+		"macro_var_amp": 0.11,
+	})
+
+
 static func _build_ground_and_canals(root: Node3D) -> void:
 	# Deep canal & moat peat seabed extending across surrounding countryside
 	_add_slab(root, Rect2(-1800, -1500, 6480, 5160), -1.65, 0.40, TEX_PEAT, 0.45, Color(0.34, 0.40, 0.44))
 
-	# Broad Flanders countryside meadows surrounding the outer moat (no dark box void edges)
-	_add_slab(root, Rect2(-1800, -1500, 6480, 1500), -0.02, 1.65, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78))
-	_add_slab(root, Rect2(-1800, 2160, 6480, 1500), -0.02, 1.65, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78))
-	_add_slab(root, Rect2(-1800, 0, 1800, 2160), -0.02, 1.65, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78))
-	_add_slab(root, Rect2(2880, 0, 1800, 2160), -0.02, 1.65, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78))
+	var canal_rects := BrugesCityMapDataScript.get_canal_rects()
+	var splat_mat := _build_splat_material(canal_rects)
+
+	# Broad Flanders countryside meadows surrounding the outer moat (flush at y_top = 0.0)
+	_add_slab(root, Rect2(-1800, -1500, 6480, 1500), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
+	_add_slab(root, Rect2(-1800, 2160, 6480, 1500), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
+	_add_slab(root, Rect2(-1800, 0, 1800, 2160), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
+	_add_slab(root, Rect2(2880, 0, 1800, 2160), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
 
 	# Paved Flemish cobblestone interior split cleanly around the inner Reien canals
 	var west_quad := Rect2(72, 72, 848, 1976)
 	var ne_quad := Rect2(1016, 72, 1792, 748)
 	var se_quad := Rect2(1016, 916, 1792, 1132)
 	for quad: Rect2 in [west_quad, ne_quad, se_quad]:
-		_add_slab(root, quad, 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56)
+		_add_slab(root, quad, 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56).material_override = splat_mat
 
-	var canal_rects := BrugesCityMapDataScript.get_canal_rects()
 	var bridge_rects: Array = []
 	for br: Dictionary in BrugesCityMapDataScript.get_bridge_placements():
 		bridge_rects.append(br["rect"])
@@ -122,11 +201,10 @@ static func _build_ground_and_canals(root: Node3D) -> void:
 		water.position = to_3d(c.get_center(), WATER_Y)
 		root.add_child(water)
 
-	# Disjoint flush ground overlays at y_top = 0.018 (below y_lift = 0.034 contact shadows)
+	# Oak wharf aprons along West Kraanrei Quay
 	var overlay_blockers: Array = []
 	overlay_blockers.append_array(canal_and_bridge_rects)
 	overlay_blockers.append_array(clean_rims)
-
 	var apron_rects: Array = []
 	for pl: Dictionary in BrugesCityMapDataScript.get_plaza_placements():
 		if String(pl.get("style", "")) == "quay":
@@ -135,29 +213,6 @@ static func _build_ground_and_canals(root: Node3D) -> void:
 	var clean_aprons := MeshBatcher.make_disjoint_rects(apron_rects, overlay_blockers)
 	for ar: Rect2 in clean_aprons:
 		_add_slab(root, ar, 0.018, 0.036, TEX_OAK, 0.68)
-	overlay_blockers.append_array(clean_aprons)
-
-	var clean_lawns := MeshBatcher.make_disjoint_rects(BrugesCityMapDataScript.get_garden_lawns(), overlay_blockers)
-	for lawn: Rect2 in clean_lawns:
-		_add_slab(root, lawn, 0.018, 0.036, TEX_MOSS, 0.52, Color(0.92, 0.98, 0.86))
-	overlay_blockers.append_array(clean_lawns)
-
-	for pl: Dictionary in BrugesCityMapDataScript.get_plaza_placements():
-		var pr: Rect2 = pl["rect"]
-		var style: String = String(pl.get("style", "cobble"))
-		var clean_pl := MeshBatcher.make_disjoint_rects([pr], overlay_blockers)
-		for seg: Rect2 in clean_pl:
-			if style == "flagstone":
-				_add_slab(root, seg, 0.018, 0.036, TEX_STONE, 0.54, Color(0.90, 0.90, 0.94))
-			elif style == "quay":
-				_add_slab(root, seg, 0.018, 0.036, TEX_FLEMISH_COBBLE, 0.58)
-			else:
-				_add_slab(root, seg, 0.018, 0.036, TEX_FLEMISH_COBBLE, 0.60, Color(1.06, 1.02, 0.96))
-		overlay_blockers.append_array(clean_pl)
-
-	var clean_roads := MeshBatcher.make_disjoint_rects(BrugesCityMapDataScript.get_road_network(), overlay_blockers)
-	for rd: Rect2 in clean_roads:
-		_add_slab(root, rd, 0.018, 0.036, TEX_HARBOR_COBBLE, 0.60, Color(0.95, 0.94, 0.92))
 
 	# 3D treeline horizon perimeter ridges (no 2D sprite cards)
 	HD2DLib.build_horizon_treeline_3d(root, 64.0, 58.0, Color(0.11, 0.16, 0.18))
@@ -311,12 +366,12 @@ static func _build_3d_arch_gate(root: Node3D, r: Rect2, kind: String, wall_tex: 
 			root.add_child(bar)
 
 
-static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color, energy: float = 1.85) -> void:
+static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color, energy: float = 0.78) -> void:
 	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.12, win_sz.y + 0.12, 0.04), Color(0.18, 0.12, 0.08), 0.86)
 	frame.position = wall_pos + Vector3(0.0, 0.0, 0.020)
 	parent.add_child(frame)
 
-	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.028), emit_col.darkened(0.22), 0.28, emit_col, energy, 0.05)
+	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.028), emit_col.darkened(0.22), 0.28, emit_col, minf(energy, 0.88), 0.05)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	glass.position = wall_pos + Vector3(0.0, 0.0, 0.056)
 	parent.add_child(glass)
@@ -337,7 +392,8 @@ static func _build_stepped_gable(
 	wall_tex: String,
 	roof_tex: String,
 	half_timber_upper: bool = false,
-	window_emissive: Color = Color(1.0, 0.74, 0.34)
+	window_emissive: Color = Color(0.96, 0.72, 0.34),
+	tex_name: String = ""
 ) -> Node3D:
 	# Align 3D mass to exact walkable collider footprint so streets stay wide & airy
 	var foot := Rect2(
@@ -346,62 +402,21 @@ static func _build_stepped_gable(
 		maxf(48.0, rect.size.x - 24.0),
 		maxf(44.0, rect.size.y * 0.62)
 	)
-	var b := Node3D.new()
-	b.position = to_3d(foot.get_center(), 0.0)
-	parent.add_child(b)
-
 	var w: float = foot.size.x / PX_PER_M
 	var d: float = foot.size.y / PX_PER_M
-
-	var plinth_h := 0.28
-	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.08, plinth_h, d + 0.08), TEX_STONE, 0.75, 0.92)
-	plinth.position = Vector3(0.0, plinth_h * 0.5, 0.0)
-	b.add_child(plinth)
-
-	var body_h := maxf(0.4, wall_h - plinth_h)
-	if half_timber_upper and wall_h >= 2.1:
-		var low_h := body_h * 0.52
-		var up_h := body_h * 0.48
-		var lower := HD2DLib.make_textured_box(Vector3(w, low_h, d), TEX_BRICK, 0.65, 0.88)
-		lower.position = Vector3(0.0, plinth_h + low_h * 0.5, 0.0)
-		b.add_child(lower)
-		var upper := HD2DLib.make_textured_box(Vector3(w + 0.08, up_h, d + 0.08), TEX_PLASTER, 0.62, 0.85)
-		upper.position = Vector3(0.0, plinth_h + low_h + up_h * 0.5, 0.0)
-		b.add_child(upper)
-	else:
-		var walls := HD2DLib.make_textured_box(Vector3(w, body_h, d), wall_tex, 0.62, 0.88)
-		walls.position = Vector3(0.0, plinth_h + body_h * 0.5, 0.0)
-		b.add_child(walls)
-
-	var tiers := 5
-	var tier_h := roof_h / float(tiers)
-	for ti in range(tiers):
-		var frac := float(ti) / float(tiers)
-		var span_z := (d + 0.18) * (1.0 - frac * 0.84)
-		var slab := HD2DLib.make_textured_box(Vector3(maxf(0.4, w - 0.06), tier_h, maxf(0.28, span_z)), roof_tex, 0.68, 0.84)
-		slab.position = Vector3(0.0, wall_h + (float(ti) + 0.5) * tier_h, 0.0)
-		b.add_child(slab)
-
-	var step_h := roof_h / 4.0
-	for gx: float in [-w * 0.5 - 0.01, w * 0.5 + 0.01]:
-		for si in range(4):
-			var sw := d * (0.86 - float(si) * 0.20)
-			var step_m := HD2DLib.make_textured_box(Vector3(0.18, step_h, maxf(0.28, sw)), TEX_BRICK, 0.75, 0.88)
-			step_m.position = Vector3(gx, wall_h + (float(si) + 0.5) * step_h, 0.0)
-			b.add_child(step_m)
-
-	var door_f := HD2DLib.make_textured_box(Vector3(0.84, 1.50, 0.08), TEX_TIMBER, 0.85, 0.86)
-	door_f.position = Vector3(0.0, 0.75, d * 0.5 + 0.045)
-	b.add_child(door_f)
-
-	var win_count := clampi(int(round(w / 1.85)), 2, 5)
-	for wi in range(win_count):
-		var wx := -w * 0.36 + (w * 0.72) * (float(wi) / maxf(1.0, float(win_count - 1)))
-		if absf(wx) < 0.72 and win_count > 2:
-			continue
-		_add_glowing_window(b, Vector3(wx, wall_h * 0.58, d * 0.5 + 0.042), Vector2(0.50, 0.68), window_emissive)
-
-	return b
+	return BuildingComposer.build(
+		parent,
+		to_3d(foot.get_center(), 0.0),
+		w,
+		wall_h,
+		roof_h,
+		d,
+		tex_name,
+		wall_tex,
+		roof_tex,
+		half_timber_upper,
+		window_emissive
+	)
 
 
 static func _build_city_buildings(root: Node3D) -> void:
@@ -410,7 +425,7 @@ static func _build_city_buildings(root: Node3D) -> void:
 		var r: Rect2 = b["rect"]
 		match tname:
 			"bldg_bruges_belfry.png":
-				var hall := _build_stepped_gable(root, r, 3.0, 1.4, TEX_BRICK, TEX_SLATE_ROOF, false, Color(1.0, 0.78, 0.38))
+				var hall := _build_stepped_gable(root, r, 3.0, 1.4, TEX_BRICK, TEX_SLATE_ROOF, false, Color(0.98, 0.76, 0.36), tname)
 				var bw: float = maxf(48.0, r.size.x - 24.0) / PX_PER_M
 				var bd: float = maxf(44.0, r.size.y * 0.62) / PX_PER_M
 				HD2DLib.add_landmark_turrets_and_buttresses(hall, Vector3(bw, 3.0, bd), TEX_TRACERY, TEX_SLATE_ROOF, 4, false)
@@ -423,10 +438,10 @@ static func _build_city_buildings(root: Node3D) -> void:
 				var crown := HD2DLib.make_textured_cylinder(0.18, 1.25, 1.55, TEX_SLATE_ROOF, 0.75, 0.84)
 				crown.position = Vector3(0.0, 10.45, -0.25)
 				hall.add_child(crown)
-				_add_glowing_window(hall, Vector3(0.0, 6.4, 1.04), Vector2(0.85, 0.85), Color(1.0, 0.84, 0.42), 2.2)
+				_add_glowing_window(hall, Vector3(0.0, 6.4, 1.04), Vector2(0.85, 0.85), Color(0.98, 0.78, 0.38), 0.85)
 
 			"bldg_bruges_cathedral.png":
-				var cath := _build_stepped_gable(root, r, 3.3, 1.85, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(1.0, 0.76, 0.38))
+				var cath := _build_stepped_gable(root, r, 3.3, 1.85, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(0.98, 0.74, 0.36), tname)
 				var cw: float = maxf(48.0, r.size.x - 24.0) / PX_PER_M
 				var cd: float = maxf(44.0, r.size.y * 0.62) / PX_PER_M
 				HD2DLib.add_landmark_turrets_and_buttresses(cath, Vector3(cw, 3.3, cd), TEX_TRACERY, TEX_SLATE_ROOF, 4, false)
@@ -436,16 +451,16 @@ static func _build_city_buildings(root: Node3D) -> void:
 				var spire := HD2DLib.make_textured_cylinder(0.10, 1.15, 3.2, TEX_SLATE_ROOF, 0.72, 0.84)
 				spire.position = Vector3(0.0, 8.8, -0.45)
 				cath.add_child(spire)
-				_add_glowing_window(cath, Vector3(0.0, 2.15, cd * 0.5), Vector2(1.25, 1.65), Color(0.98, 0.56, 0.28), 2.0)
+				_add_glowing_window(cath, Vector3(0.0, 2.15, cd * 0.5), Vector2(1.25, 1.65), Color(0.96, 0.54, 0.26), 0.85)
 
 			"bldg_bruges_keep.png":
-				var keep := _build_stepped_gable(root, r, 3.3, 1.45, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(1.0, 0.72, 0.32))
+				var keep := _build_stepped_gable(root, r, 3.3, 1.45, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(0.98, 0.70, 0.30), tname)
 				var kw: float = maxf(48.0, r.size.x - 24.0) / PX_PER_M
 				var kd: float = maxf(44.0, r.size.y * 0.62) / PX_PER_M
 				HD2DLib.add_landmark_turrets_and_buttresses(keep, Vector3(kw, 3.3, kd), TEX_STONE, TEX_SLATE_ROOF, 4, true)
 
 			"bldg_beguinage_court.png":
-				var beg := _build_stepped_gable(root, r, 2.55, 1.75, TEX_BRICK, TEX_SLATE_ROOF, true, Color(1.0, 0.78, 0.40))
+				var beg := _build_stepped_gable(root, r, 2.55, 1.75, TEX_BRICK, TEX_SLATE_ROOF, true, Color(0.98, 0.76, 0.38), tname)
 				var cote := HD2DLib.make_textured_box(Vector3(0.65, 1.15, 0.65), TEX_STONE, 0.75, 0.88)
 				cote.position = Vector3(0.0, 4.6, 0.0)
 				beg.add_child(cote)
@@ -457,7 +472,7 @@ static func _build_city_buildings(root: Node3D) -> void:
 				var roof_t: String = TEX_SLATE_ROOF if is_slate else TEX_CLAY_ROOF
 				var wh: float = 2.40 if tname in ["city_guild_7b.png", "city_manor_7a.png", "city_garrison_7c.png"] else 1.95
 				var rh: float = 1.28 if wh > 2.2 else 1.04
-				_build_stepped_gable(root, r, wh, rh, wall_t, roof_t, is_timber)
+				_build_stepped_gable(root, r, wh, rh, wall_t, roof_t, is_timber, Color(0.96, 0.72, 0.34), tname)
 
 
 static func _build_landmarks_and_props(root: Node3D, region_ref, assets_ref, handles: Dictionary) -> void:

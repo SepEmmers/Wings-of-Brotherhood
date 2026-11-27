@@ -10,6 +10,7 @@ signal replay_requested
 signal quit_requested
 signal modal_state_changed
 signal companion_eat_requested(fire_pos: Vector2, on_done: Callable)
+signal fast_travel_requested(region_id: String)
 
 const KnotMinigameScript := preload("res://scripts/KnotMinigame.gd")
 const ButcherMinigameScript := preload("res://scripts/ui/ButcherMinigamePanel.gd")
@@ -27,6 +28,7 @@ const SettingsPanelScript := preload("res://scripts/ui/SettingsPanel.gd")
 const PauseMenuPanelScript := preload("res://scripts/ui/PauseMenuPanel.gd")
 const HudOverlayScript := preload("res://scripts/ui/HudOverlay.gd")
 const DragonNamePanelScript := preload("res://scripts/ui/DragonNamePanel.gd")
+const FarmBuildPanelScript := preload("res://scripts/ui/FarmBuildPanel.gd")
 
 var assets
 var lighting_mode: String = "auto"
@@ -50,6 +52,7 @@ var playtest_panel: PanelContainer
 var failure_panel: Control
 var campfire_panel: PanelContainer
 var dragon_name_panel: PanelContainer
+var farm_panel: PanelContainer
 
 var checkpoint_panel: ColorRect
 var checkpoint_label: Label
@@ -95,7 +98,7 @@ func setup_ui(assets_ref) -> void:
 
 
 func is_blocking_gameplay() -> bool:
-	for p in [title_panel, settings_panel, pause_panel, journal_panel, map_panel, playtest_panel, knot_minigame, butcher_minigame, mason_minigame, campfire_panel, dragon_name_panel, parchment_note_panel, item_acquire_banner, checkpoint_panel, failure_panel]:
+	for p in [title_panel, settings_panel, pause_panel, journal_panel, map_panel, playtest_panel, knot_minigame, butcher_minigame, mason_minigame, campfire_panel, dragon_name_panel, farm_panel, parchment_note_panel, item_acquire_banner, checkpoint_panel, failure_panel]:
 		if p != null and p.visible:
 			return true
 	return dialogue_active or cutscene_active
@@ -212,7 +215,7 @@ func hide_all_overlays() -> void:
 		border_banner.hide_banner()
 	if settings_panel != null and settings_panel.has_method("close_settings"):
 		settings_panel.close_settings()
-	for node in [title_panel, settings_panel, pause_panel, journal_panel, map_panel, playtest_panel, knot_minigame, butcher_minigame, mason_minigame, campfire_panel, dragon_name_panel, parchment_note_panel, item_acquire_banner, checkpoint_panel, failure_panel, letterbox_top, letterbox_bot, fade_overlay, cutscene_skip_hint]:
+	for node in [title_panel, settings_panel, pause_panel, journal_panel, map_panel, playtest_panel, knot_minigame, butcher_minigame, mason_minigame, campfire_panel, dragon_name_panel, farm_panel, parchment_note_panel, item_acquire_banner, checkpoint_panel, failure_panel, letterbox_top, letterbox_bot, fade_overlay, cutscene_skip_hint]:
 		if node != null:
 			node.visible = false
 	pending_checkpoint_continue = Callable()
@@ -350,6 +353,14 @@ func advance_dialogue() -> void:
 		dialogue_panel.advance()
 
 
+func has_dialogue_choices() -> bool:
+	return dialogue_panel != null and dialogue_panel.has_active_choices()
+
+
+func select_dialogue_choice(idx: int) -> bool:
+	return dialogue_panel != null and dialogue_panel.select_choice(idx)
+
+
 func open_knot_minigame(knot_id: String, on_done: Callable = Callable(), on_fail: Callable = Callable()) -> void:
 	pending_knot_callback = on_done
 	pending_knot_fail_callback = on_fail
@@ -376,6 +387,11 @@ func open_mason_minigame(on_done: Callable = Callable(), on_cancel: Callable = C
 func open_campfire_roost(region_id: String, fire_pos: Vector2, site_title: String = "Wayside Campfire", kestrel_ready: bool = false, kestrel_label: String = "Meet Kestrel Courier") -> void:
 	if campfire_panel != null:
 		campfire_panel.open_roost(region_id, fire_pos, site_title, kestrel_ready, kestrel_label)
+
+
+func open_farm_ledger(tab_idx: int = 0) -> void:
+	if farm_panel != null:
+		farm_panel.open_ledger(tab_idx)
 
 
 func trigger_companion_eat(fire_pos: Vector2, on_done: Callable = Callable()) -> void:
@@ -484,6 +500,10 @@ func _build_ui() -> void:
 	campfire_panel.setup(assets, self)
 	add_child(campfire_panel)
 
+	farm_panel = FarmBuildPanelScript.new()
+	farm_panel.setup(assets, self)
+	add_child(farm_panel)
+
 	dragon_name_panel = DragonNamePanelScript.new()
 	dragon_name_panel.z_index = 68
 	dragon_name_panel.setup(assets)
@@ -493,6 +513,7 @@ func _build_ui() -> void:
 	map_panel = ForestMapPanelScript.new()
 	map_panel.setup(assets)
 	map_panel.close_requested.connect(toggle_map)
+	map_panel.travel_requested.connect(func(rid: String): emit_signal("fast_travel_requested", rid))
 	add_child(map_panel)
 
 	failure_panel = FailureScreenPanelScript.new()

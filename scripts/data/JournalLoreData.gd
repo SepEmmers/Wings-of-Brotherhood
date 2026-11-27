@@ -7,6 +7,8 @@ const KnotCatalogScript := preload("res://scripts/data/KnotCatalog.gd")
 
 
 static func get_chapter_subtitle() -> String:
+	if GameState.post_leuven_flipped:
+		return "Sandbox Era — Brabant Farmstead & Hustles (Age %d)" % GameState.boy_age
 	match GameState.current_step:
 		GameState.QuestStep.ON_THE_SHIP:
 			return "Ch. 1 — Aboard 'De Zwaan'"
@@ -55,6 +57,11 @@ static func get_chapter_subtitle() -> String:
 
 static func get_diary_summary() -> String:
 	var s := ""
+	if GameState.post_leuven_flipped:
+		s += "• [b]Retired From Destiny:[/b] Told the whole Golden Prophecy to shove it. Living rent-free at the [b]Brabant Water-Mill Farmstead[/b] with %s.\n" % GameState.gold_dragon_name
+		s += "• [color=#f2d17a]Groschen:[/color] %d   •   [color=#9fd4a3]Open-World Travel:[/color] Unlocked via [M] Charter or Mill Signpost\n" % GameState.player_coins
+		s += "• [color=#e07a6a]Anna's Angry Mail Read:[/color] %d dispatches on Kestrel's perch at the Mill." % GameState.anna_dispatches_read
+		return s
 	if GameState.current_step == GameState.QuestStep.ON_THE_SHIP:
 		s += "• Aboard [i]De Zwaan[/i], coming down the Zwin into the Port of Bruges.\n"
 		s += "• Moor the bow line once we touch the wharf, and haul the last herring crate ashore."

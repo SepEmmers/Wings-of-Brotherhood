@@ -35,6 +35,11 @@ var winch_dash_target: Vector2 = Vector2.ZERO
 var winch_dash_post: Vector2 = Vector2.ZERO
 var winch_dash_timer: float = 0.0
 var winch_dash_duration: float = 0.44
+var winch_dash_phase: String = ""
+var winch_dash_latch_timer: float = 0.0
+var winch_dash_latch_duration: float = 0.11
+var winch_dash_lift_px: float = 0.0
+var _winch_dash_on_arrive: Callable = Callable()
 
 # Dockworker's Knife Slash & Quick Dodge-Roll state
 var combat_helper = CombatHelperScript.new()
@@ -53,6 +58,8 @@ var dodge_cooldown: float = 0.0
 var dodge_dir: Vector2 = Vector2.DOWN
 
 var hurt_flash_timer: float = 0.0
+var mounted_on_dragon: bool = false
+var dragon_mount_lift_px: float = 0.0
 
 var cutscene_pose: String = ""
 var cutscene_walking: bool = false
@@ -180,7 +187,7 @@ func handle_tool_input(event: InputEvent) -> bool:
 		return true
 	var click_knife := (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (event as InputEventMouseButton).pressed)
 	if (event.is_action_pressed("knife_attack") or click_knife) and knife_timer <= 0.0 and knife_cooldown <= 0.0 and GameState.has_dock_knife and not GameState.carrying_crate:
-		if click_knife:
+		if click_knife and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			var to_mouse := get_global_mouse_position() - global_position
 			if to_mouse.length_squared() > 4.0:
 				facing = to_mouse.normalized()
@@ -227,12 +234,17 @@ func _trigger_rope_cast() -> void:
 	rope_max_dist = float(kdata.get("range", 175.0)) * (1.20 if GameState.clara_gift_received else 1.0)
 	SoundManager.play_rope()
 
-func start_winch_dash(target_pos: Vector2, anchor_post: Vector2 = Vector2.ZERO) -> void:
+func start_winch_dash(target_pos: Vector2, anchor_post: Vector2 = Vector2.ZERO, on_arrive: Callable = Callable()) -> void:
 	winch_dash_active = true
 	winch_dash_start = global_position
 	winch_dash_target = target_pos
 	winch_dash_post = anchor_post if anchor_post != Vector2.ZERO else target_pos
+	winch_dash_duration = clampf(global_position.distance_to(target_pos) / 330.0, 0.34, 0.66)
 	winch_dash_timer = winch_dash_duration
+	winch_dash_latch_timer = winch_dash_latch_duration
+	winch_dash_phase = "latch"
+	winch_dash_lift_px = 0.0
+	_winch_dash_on_arrive = on_arrive
 	var delta_v := target_pos - global_position
 	if delta_v.length_squared() > 4.0:
 		facing = delta_v.normalized()
@@ -240,7 +252,7 @@ func start_winch_dash(target_pos: Vector2, anchor_post: Vector2 = Vector2.ZERO) 
 	rope_hit_sent = true
 	collision_mask = 0
 	z_index = 20
-	SoundManager.play_rope_winch()
+	SoundManager.play_knot_cinch()
 
 func _physics_process(delta: float) -> void:
 	knife_cooldown = maxf(0.0, knife_cooldown - delta)
@@ -264,23 +276,45 @@ func _physics_process(delta: float) -> void:
 		return
 
 	if winch_dash_active:
+		if winch_dash_latch_timer > 0.0:
+			winch_dash_latch_timer = maxf(0.0, winch_dash_latch_timer - delta)
+			winch_dash_phase = "latch"
+			winch_dash_lift_px = 0.0
+			global_position = winch_dash_start
+			velocity = Vector2.ZERO
+			is_moving = false
+			_update_sprite()
+			if winch_dash_latch_timer <= 0.0:
+				winch_dash_phase = "fly"
+				SoundManager.play_rope_winch()
+			queue_redraw()
+			return
+		winch_dash_phase = "fly"
 		winch_dash_timer = maxf(0.0, winch_dash_timer - delta)
-		var dp := 1.0 - (winch_dash_timer / winch_dash_duration)
+		var dp := 1.0 - (winch_dash_timer / maxf(0.01, winch_dash_duration))
 		var eased := dp * dp * (3.0 - 2.0 * dp)
 		global_position = winch_dash_start.lerp(winch_dash_target, eased)
 		velocity = Vector2.ZERO
 		is_moving = false
+		var arc_h := clampf(winch_dash_start.distance_to(winch_dash_target) * 0.16, 22.0, 40.0)
+		winch_dash_lift_px = sin(dp * PI) * arc_h
 		_update_sprite()
 		if sprite != null:
-			sprite.position.y = _base_sprite_y() - sin(dp * PI) * 26.0
+			sprite.position.y = _base_sprite_y() - winch_dash_lift_px
 		if winch_dash_timer <= 0.0:
 			global_position = winch_dash_target
 			winch_dash_active = false
+			winch_dash_phase = ""
+			winch_dash_lift_px = 0.0
 			collision_mask = 1
 			z_index = 10
 			if sprite != null:
 				sprite.position.y = _base_sprite_y()
 			SoundManager.play_step(true)
+			var cb := _winch_dash_on_arrive
+			_winch_dash_on_arrive = Callable()
+			if cb.is_valid():
+				cb.call()
 		queue_redraw()
 		return
 
@@ -564,6 +598,17 @@ func _update_sprite() -> void:
 	elif view_facing.y < 0.0:
 		dir_key = "up"
 
+	if mounted_on_dragon:
+		_hide_carry_prop()
+		_hide_sling_prop()
+		var rkey := "boy_ride_%s.png" % dir_key
+		if not anim_textures.has(rkey):
+			rkey = "boy_ride_side.png"
+		sprite.flip_h = dir_flip
+		sprite.texture = _boy_tex(rkey)
+		sprite.position = Vector2(0, base_y - dragon_mount_lift_px)
+		return
+
 	var step_idx := (1 if int(walk_phase * 1.3) % 2 == 0 else 2) if is_moving else 0
 	var carry := _resolve_active_carry()
 	if not carry.is_empty():
@@ -587,12 +632,13 @@ func _update_sprite() -> void:
 func _draw() -> void:
 	if cutscene_hidden:
 		return
-	# Grounded sole-contact shadow (boots rest directly inside shadow oval so boy never floats)
-	draw_set_transform(Vector2(0, 9.0), 0.0, Vector2(1.05, 0.32))
-	draw_circle(Vector2.ZERO, 9.6, Color(0.05, 0.04, 0.07, 0.24))
-	draw_set_transform(Vector2(0, 8.6), 0.0, Vector2(1.0, 0.28))
-	draw_circle(Vector2.ZERO, 7.2, Color(0.04, 0.03, 0.06, 0.44))
-	draw_set_transform(Vector2.ZERO)
+	if not mounted_on_dragon:
+		# Grounded sole-contact shadow (boots rest directly inside shadow oval so boy never floats)
+		draw_set_transform(Vector2(0, 9.0), 0.0, Vector2(1.05, 0.32))
+		draw_circle(Vector2.ZERO, 9.6, Color(0.05, 0.04, 0.07, 0.24))
+		draw_set_transform(Vector2(0, 8.6), 0.0, Vector2(1.0, 0.28))
+		draw_circle(Vector2.ZERO, 7.2, Color(0.04, 0.03, 0.06, 0.44))
+		draw_set_transform(Vector2.ZERO)
 
 	if held_item_timer > 0.0 and held_item_tex != null:
 		var prog := 1.0 - (held_item_timer / maxf(0.1, held_item_dur))
@@ -640,8 +686,7 @@ func _draw() -> void:
 			draw_set_transform(Vector2.ZERO)
 
 	if winch_dash_active:
-		var dp := 1.0 - (winch_dash_timer / winch_dash_duration)
-		var lift_y := sin(dp * PI) * 26.0
+		var lift_y := winch_dash_lift_px
 		var hand_loc := Vector2(facing.x * 8.0, -12.0 - lift_y)
 		var post_loc := to_local(winch_dash_post + Vector2(0, -18))
 		draw_line(hand_loc, post_loc, Color(0.11, 0.09, 0.11), 5.0)

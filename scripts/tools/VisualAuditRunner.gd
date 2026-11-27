@@ -8,15 +8,33 @@ const SHOT_OUT_DIR := "tools/audit_shots"
 
 var main = null
 var active: bool = false
+var _perf_mode: bool = false
+var _perf_frames: int = 0
+var _perf_warmup: int = 0
+var _perf_accum_usec: int = 0
+var _perf_last_usec: int = 0
+var _perf_draws: int = 0
+var _perf_prims: int = 0
+var _perf_objs: int = 0
 var _shots: Array[Dictionary] = []
 var _shot_idx: int = -1
 var _wait_frames: int = 0
+var _invariant_failures: Array[String] = []
 
 
 static func should_run() -> bool:
 	var all_args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	for arg in all_args:
-		if str(arg) == "--visual-audit" or str(arg).begins_with("--audit-filter"):
+		var s := str(arg)
+		if s == "--visual-audit" or s == "--perf-bench" or s.begins_with("--audit-filter"):
+			return true
+	return false
+
+
+static func _is_perf_bench() -> bool:
+	var all_args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	for arg in all_args:
+		if str(arg) == "--perf-bench":
 			return true
 	return false
 
@@ -34,6 +52,21 @@ static func _get_filter() -> Array[String]:
 func start(main_node) -> void:
 	main = main_node
 	GameState.suppress_item_banner = true
+	_perf_mode = _is_perf_bench()
+	if _perf_mode:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		GameState.hd2d_mode_enabled = true
+		_shots = [
+			{"id": "bruges", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_bruges_bakery_square")},
+			{"id": "bruges_city", "preset": "act4_bruges_city", "setup": Callable(self, "_setup_polish_bruges_south_gate")},
+			{"id": "louvain", "preset": "book2_louvain_city", "setup": Callable(self, "_setup_hd2d_brabant_camp_close")},
+			{"id": "brabant_fens", "preset": "book2_brabant_hd2d", "setup": Callable(self, "_setup_hd2d_brabant_camp_close")},
+			{"id": "sanctuary", "preset": "act2_year5", "setup": Callable(self, "_setup_hd2d_sanctuary_courtyard")},
+		]
+		active = true
+		_shot_idx = -1
+		_advance_shot()
+		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://" + SHOT_OUT_DIR))
 	var defs: Array[Dictionary] = [
 		{"id": "heist_cliff_leap", "preset": "cutscene_kestrel_escape", "setup": Callable(self, "_setup_heist_cliff_leap")},
@@ -51,8 +84,18 @@ func start(main_node) -> void:
 		{"id": "hd2d_brabant_sluice_bridge", "preset": "book2_brabant_hd2d", "setup": Callable(self, "_setup_hd2d_brabant_sluice_bridge")},
 		{"id": "hd2d_brabant_dialogue", "preset": "book2_brabant_hd2d", "setup": Callable(self, "_setup_hd2d_brabant_dialogue")},
 		{"id": "hd2d_brabant_orbit_angle", "preset": "book2_brabant_hd2d", "setup": Callable(self, "_setup_hd2d_brabant_orbit_angle")},
+		{"id": "hd2d_brabant_farmstead_f1", "preset": "book2_brabant_farmstead", "setup": Callable(self, "_setup_hd2d_brabant_farmstead_f1")},
+		{"id": "hd2d_brabant_farmstead_crops", "preset": "book2_brabant_farmstead", "setup": Callable(self, "_setup_hd2d_brabant_farmstead_crops")},
+		{"id": "brabant_farmstead_f1_2d", "preset": "book2_brabant_farmstead", "setup": Callable(self, "_setup_brabant_farmstead_f1_2d")},
+		{"id": "hd2d_brabant_farm_f2_hoard", "preset": "book2_farm_f2_livestock_hoard", "setup": Callable(self, "_setup_hd2d_brabant_farm_f2_hoard")},
+		{"id": "hd2d_brabant_farm_f2_pens", "preset": "book2_farm_f2_livestock_hoard", "setup": Callable(self, "_setup_hd2d_brabant_farm_f2_pens")},
+		{"id": "hd2d_brabant_farm_ledger_crops", "preset": "book2_farm_f2_livestock_hoard", "setup": Callable(self, "_setup_hd2d_brabant_farm_ledger_crops")},
+		{"id": "hd2d_brabant_farm_ledger_livestock", "preset": "book2_farm_f2_livestock_hoard", "setup": Callable(self, "_setup_hd2d_brabant_farm_ledger_livestock")},
 		{"id": "hd2d_bruges_ship_quay", "preset": "ship_docked", "setup": Callable(self, "_setup_hd2d_bruges_ship_quay")},
+		{"id": "hd2d_bruges_ship_detail", "preset": "ship_docked", "setup": Callable(self, "_setup_hd2d_bruges_ship_detail")},
 		{"id": "hd2d_bruges_bakery_square", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_bruges_bakery_square")},
+		{"id": "hd2d_cel_storybook", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_cel_storybook")},
+		{"id": "hd2d_cel_woodcut", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_cel_woodcut")},
 		{"id": "hd2d_bruges_cottage_2d_compare", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_bruges_cottage_2d_compare")},
 		{"id": "hd2d_bruges_dawn_stealth", "preset": "ambush", "setup": Callable(self, "_setup_hd2d_bruges_dawn_stealth")},
 		{"id": "hd2d_settings_gameplay", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_settings_gameplay")},
@@ -88,9 +131,20 @@ func start(main_node) -> void:
 		{"id": "hd2d_sanctuary_courtyard", "preset": "act2_year5", "setup": Callable(self, "_setup_hd2d_sanctuary_courtyard")},
 		{"id": "hd2d_virelai_flight", "preset": "virelai_sortie1", "setup": Callable(self, "_setup_hd2d_virelai_flight")},
 		{"id": "hd2d_frontier_wilds_hollow", "preset": "act3_wilds", "setup": Callable(self, "_setup_hd2d_frontier_wilds_hollow")},
+		{"id": "hd2d_frontier_wilds_river", "preset": "act3_wilds", "setup": Callable(self, "_setup_hd2d_frontier_wilds_river")},
+		{"id": "hd2d_frontier_wilds_waterfall", "preset": "act3_wilds", "setup": Callable(self, "_setup_hd2d_frontier_wilds_waterfall")},
+		{"id": "hd2d_frontier_wilds_creek", "preset": "act3_wilds", "setup": Callable(self, "_setup_hd2d_frontier_wilds_creek")},
 		{"id": "hd2d_watchtower_hearth", "preset": "cutscene_hatching", "setup": Callable(self, "_setup_hd2d_watchtower_hearth")},
 		{"id": "hd2d_custom_dungeon", "preset": "book2_custom_dungeon", "setup": Callable(self, "_setup_hd2d_custom_dungeon")},
+		{"id": "hd2d_dragon_s3_saddled", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s3_saddled")},
+		{"id": "hd2d_dragon_s4_soaring", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_soaring")},
+		{"id": "hd2d_dragon_s4_fly_down", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_fly_down")},
+		{"id": "hd2d_dragon_s4_gust", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_gust")},
+		{"id": "hd2d_dragon_s4_grab", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_grab")},
+		{"id": "hd2d_dragon_s4_carry_crate", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_carry_crate")},
+		{"id": "hd2d_dragon_s4_flame", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_flame")},
 	]
+	defs.append_array(load("res://scripts/tools/VisualAuditRageShots.gd").get_shot_defs(self))
 	var flt := _get_filter()
 	_shots.clear()
 	for d in defs:
@@ -108,6 +162,32 @@ func start(main_node) -> void:
 func step(_delta: float) -> void:
 	if not active or main == null:
 		return
+	if _perf_mode:
+		if _perf_warmup > 0:
+			_perf_warmup -= 1
+			if _perf_warmup == 0:
+				_perf_last_usec = Time.get_ticks_usec()
+			return
+		var now_usec := Time.get_ticks_usec()
+		var dt_usec := now_usec - _perf_last_usec
+		_perf_last_usec = now_usec
+		_perf_accum_usec += dt_usec
+		_perf_frames += 1
+		_perf_draws += int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+		_perf_prims += int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+		_perf_objs += int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
+		if _perf_frames >= 45:
+			var spec: Dictionary = _shots[_shot_idx]
+			var avg_ms := (float(_perf_accum_usec) / float(_perf_frames)) / 1000.0
+			var avg_fps := 1000.0 / maxf(0.001, avg_ms)
+			var avg_draws := float(_perf_draws) / float(_perf_frames)
+			var avg_prims := float(_perf_prims) / float(_perf_frames)
+			var avg_objs := float(_perf_objs) / float(_perf_frames)
+			print("PERF_BENCH region=%s avg_fps=%.1f frame_ms=%.2f draw_calls=%.0f primitives=%.0f objects=%.0f" % [
+				str(spec["id"]), avg_fps, avg_ms, avg_draws, avg_prims, avg_objs
+			])
+			_advance_shot()
+		return
 	if _wait_frames > 0:
 		_wait_frames -= 1
 		if _wait_frames == 3 and _shot_idx >= 0 and _shot_idx < _shots.size() and str(_shots[_shot_idx]["id"]) == "hd2d_settings_gameplay":
@@ -117,6 +197,15 @@ func step(_delta: float) -> void:
 					if ch is ScrollContainer:
 						(ch as ScrollContainer).scroll_vertical = 600
 		if _wait_frames == 0:
+			if not _shots.is_empty() and _shot_idx >= 0 and _shot_idx < _shots.size():
+				var sid := str(_shots[_shot_idx]["id"])
+				if sid.begins_with("rage_") or sid == "hd2d_bruges_city_markt":
+					var inv_err: String = load("res://scripts/tools/VisualAuditRageShots.gd").verify_visual_invariants(main, sid)
+					if not inv_err.is_empty():
+						var msg := "VISUAL_AUDIT_FAIL [%s]: %s" % [sid, inv_err]
+						push_error(msg)
+						print(msg)
+						_invariant_failures.append(msg)
 			_capture_current()
 			_advance_shot()
 
@@ -125,14 +214,21 @@ func _advance_shot() -> void:
 	_shot_idx += 1
 	if _shot_idx >= _shots.size():
 		active = false
-		print("AUDIT_DONE count=%d" % _shots.size())
-		main.get_tree().quit(0)
+		if not _invariant_failures.is_empty():
+			print("AUDIT_INVARIANT_FAILS count=%d" % _invariant_failures.size())
+		print("PERF_DONE count=%d" % _shots.size() if _perf_mode else "AUDIT_DONE count=%d" % _shots.size())
+		main.get_tree().quit(1 if not _invariant_failures.is_empty() else 0)
 		return
 	var spec: Dictionary = _shots[_shot_idx]
+	GameState.hd2d_cel_mode = "off"
 	main._playtest_jump_to(str(spec["preset"]))
 	var cb: Callable = spec.get("setup", Callable())
 	if cb.is_valid():
-		cb.call()
+		if _perf_mode and str(spec["id"]) == "louvain":
+			main.ui.hide_all_overlays()
+			main.player.position = Vector2(1050, 960)
+		else:
+			cb.call()
 	if not (str(spec["id"]).begins_with("hatch_") or str(spec["id"]).begins_with("heist_") or str(spec["id"]) == "polish_title_screen") and main.camera != null:
 		main.camera.position = main.player.position
 		main.camera.reset_smoothing()
@@ -145,6 +241,12 @@ func _advance_shot() -> void:
 			main.active_region.hd2d_stage.step(0.016, Time.get_ticks_msec() * 0.001)
 			main.active_region.hd2d_stage.snap_camera()
 	_wait_frames = 5
+	_perf_warmup = 10
+	_perf_frames = 0
+	_perf_accum_usec = 0
+	_perf_draws = 0
+	_perf_prims = 0
+	_perf_objs = 0
 
 
 func _setup_hatch_climax() -> void:
@@ -346,6 +448,82 @@ func _setup_hd2d_brabant_orbit_angle() -> void:
 		main.active_region.hd2d_stage.set_orbit(42.0, 26.0, 14.0)
 
 
+func _setup_hd2d_brabant_farmstead_f1() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(780, 660)
+	main.player.facing = Vector2.RIGHT
+	main.player.is_moving = false
+	main.companion.global_position = Vector2(822, 672)
+	main.companion.facing = Vector2.LEFT
+	main.companion.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(0.0, 32.0, 20.0)
+
+
+func _setup_hd2d_brabant_farmstead_crops() -> void:
+	main.ui.hide_all_overlays()
+	if GameState.farm_plots.size() >= 2:
+		GameState.farm_plots[1]["charred"] = true
+	main.player.position = Vector2(460, 560)
+	main.player.facing = Vector2.UP
+	main.player.is_moving = false
+	main.companion.global_position = Vector2(496, 548)
+	main.companion.facing = Vector2.UP
+	main.companion.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(-12.0, 28.0, 13.5)
+
+
+func _setup_brabant_farmstead_f1_2d() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(760, 650)
+	main.player.facing = Vector2.RIGHT
+	main.player.is_moving = false
+	main.companion.global_position = Vector2(800, 664)
+	main.companion.facing = Vector2.LEFT
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_hd2d_enabled(false)
+
+
+func _setup_hd2d_brabant_farm_f2_hoard() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(1140, 560)
+	main.player.facing = Vector2.RIGHT
+	main.player.is_moving = false
+	main.companion.global_position = Vector2(1210, 540)
+	main.companion.facing = Vector2.LEFT
+	main.companion.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(-10.0, 30.0, 14.0)
+
+
+func _setup_hd2d_brabant_farm_f2_pens() -> void:
+	main.ui.hide_all_overlays()
+	main.player.position = Vector2(1432, 558)
+	main.player.facing = Vector2.RIGHT
+	main.player.is_moving = false
+	main.companion.global_position = Vector2(1402, 576)
+	main.companion.facing = Vector2.RIGHT
+	main.companion.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(10.0, 31.0, 15.5)
+
+
+func _setup_hd2d_brabant_farm_ledger_crops() -> void:
+	_setup_hd2d_brabant_farm_f2_hoard()
+	main.ui.open_farm_ledger(0)
+
+
+func _setup_hd2d_brabant_farm_ledger_livestock() -> void:
+	_setup_hd2d_brabant_farm_f2_hoard()
+	main.ui.open_farm_ledger(1)
+
+
 func _setup_hd2d_bruges_ship_quay() -> void:
 	main.ui.hide_all_overlays()
 	main.player.facing = Vector2.RIGHT
@@ -353,6 +531,25 @@ func _setup_hd2d_bruges_ship_quay() -> void:
 	main.active_region.update_nearest_interactable(main.player.position)
 	if main.active_region.get("hd2d_stage") != null:
 		main.active_region.hd2d_stage.set_orbit(-14.0, 30.5, 21.0)
+
+
+func _setup_hd2d_bruges_ship_detail() -> void:
+	main.ui.hide_all_overlays()
+	main.player.facing = Vector2.DOWN
+	main.player.is_moving = false
+	main.active_region.update_nearest_interactable(main.player.position)
+	if main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(34.0, 21.0, 14.5)
+
+
+func _setup_hd2d_cel_storybook() -> void:
+	_setup_hd2d_bruges_bakery_square()
+	GameState.hd2d_cel_mode = "storybook"
+
+
+func _setup_hd2d_cel_woodcut() -> void:
+	_setup_hd2d_bruges_bakery_square()
+	GameState.hd2d_cel_mode = "woodcut"
 
 
 func _setup_hd2d_bruges_bakery_square() -> void:
@@ -651,10 +848,23 @@ func _setup_hd2d_virelai_flight() -> void:
 
 
 func _setup_hd2d_frontier_wilds_hollow() -> void:
+	_setup_wilds_hd2d(Vector2(1080, 900), Vector2.DOWN, -16.0, 34.0, 24.0)
+
+func _setup_hd2d_frontier_wilds_river() -> void:
+	_setup_wilds_hd2d(Vector2(620, 1345), Vector2.LEFT, -12.0, 34.0, 22.0)
+
+func _setup_hd2d_frontier_wilds_waterfall() -> void:
+	_setup_wilds_hd2d(Vector2(494, 430), Vector2.DOWN, -14.0, 33.0, 24.0)
+
+func _setup_hd2d_frontier_wilds_creek() -> void:
+	_setup_wilds_hd2d(Vector2(2155, 625), Vector2.UP, -10.0, 34.0, 22.0)
+
+func _setup_wilds_hd2d(pos: Vector2, face: Vector2, yaw: float, pitch: float, dist: float) -> void:
 	main.ui.hide_all_overlays()
-	main.player.position = Vector2(1420, 920)
+	main.player.position = pos
+	main.player.facing = face
 	if main.active_region != null and main.active_region.get("hd2d_stage") != null:
-		main.active_region.hd2d_stage.set_orbit(-8.0, 35.0, 22.0)
+		main.active_region.hd2d_stage.set_orbit(yaw, pitch, dist)
 
 
 func _setup_hd2d_watchtower_hearth() -> void:
@@ -677,3 +887,114 @@ func _setup_hd2d_custom_dungeon() -> void:
 		main.companion.global_position = Vector2(288, 632)
 	if main.active_region != null and main.active_region.get("hd2d_stage") != null:
 		main.active_region.hd2d_stage.set_orbit(-8.0, 34.0, 20.0)
+
+
+func _setup_hd2d_dragon_s3_saddled() -> void:
+	main.ui.hide_all_overlays()
+	GameState.active_companion_stage = 3
+	GameState.max_companion_stage = 3
+	main.player.position = Vector2(960, 815)
+	main.player.facing = Vector2.RIGHT
+	if main.companion != null:
+		main.companion.global_position = Vector2(912, 822)
+		main.companion.facing = Vector2.RIGHT
+		main.companion.is_moving = false
+	if main.active_region != null and main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(-12.0, 29.0, 13.5)
+
+
+func _setup_hd2d_dragon_s4_soaring() -> void:
+	_setup_hd2d_dragon_action_base(0.0, 62.0, -10.0, 30.0, 17.5)
+
+
+func _setup_hd2d_dragon_action_base(hdg: float, alt_px: float, yaw: float, pitch: float, dist: float) -> void:
+	main.ui.hide_all_overlays()
+	GameState.active_companion_stage = 4
+	GameState.max_companion_stage = 4
+	var open_pos := Vector2(960, 860)
+	main.player.position = open_pos
+	main.player.facing = Vector2.from_angle(hdg)
+	if main.companion != null:
+		main.companion.global_position = open_pos
+		main.companion.facing = Vector2.from_angle(hdg)
+		var fh = main.companion.get("flight_helper")
+		if fh != null:
+			fh.toggle_mount(main.companion)
+			fh.mount_anim_t = 0.0
+			fh.airlift_kind = ""
+			fh.airlift_label = ""
+			fh.airlift_tex = ""
+			fh.gust_fx_t = 0.0
+			fh.grab_anim_t = 0.0
+			fh.drop_anim_t = 0.0
+			fh.flame_anim_t = 0.0
+			fh.altitude_tier = 1 if alt_px > 10.0 else 0
+			fh.altitude_px = alt_px
+			fh.target_altitude_px = alt_px
+			fh.heading = hdg
+			fh.wing_flap_phase = 1.2
+			fh.hover_grab_ready = true
+			if main.player.get("mounted_on_dragon") != null:
+				main.player.set("mounted_on_dragon", true)
+				main.player.set("dragon_mount_lift_px", alt_px + 28.0)
+			if main.player.has_method("_update_sprite"):
+				main.player.call("_update_sprite")
+	if main.active_region != null and main.active_region.get("hd2d_stage") != null:
+		main.active_region.hd2d_stage.set_orbit(yaw, pitch, dist)
+
+
+func _setup_hd2d_dragon_s4_fly_down() -> void:
+	_setup_hd2d_dragon_action_base(PI * 0.5, 62.0, -8.0, 32.0, 16.5)
+
+
+func _setup_hd2d_dragon_s4_gust() -> void:
+	_setup_hd2d_dragon_action_base(0.0, 36.0, -10.0, 29.0, 16.5)
+	if main.companion != null and main.companion.get("flight_helper") != null:
+		var fh = main.companion.flight_helper
+		fh.gust_fx_t = 0.42
+		fh.gust_fx_origin = Vector2(960, 860)
+		fh.gust_fx_dir = Vector2.RIGHT
+		fh.gust_fx_range = 210.0
+
+
+func _ensure_audit_crate(pos: Vector2) -> void:
+	var sb = main.active_region.get("sandbox_physics") if main.active_region != null else null
+	if sb != null and sb.find_prop("audit_crate").is_empty():
+		sb.props.append({"id": "audit_crate", "name": "Crate", "kind": "crate", "tex": "prop_crate.png", "pos": pos, "vel": Vector2.ZERO, "z_height": 0.0, "carried": true, "detonated": false})
+
+
+func _setup_hd2d_dragon_s4_grab() -> void:
+	_setup_hd2d_dragon_action_base(0.0, 72.0, -10.0, 28.0, 15.0)
+	_ensure_audit_crate(Vector2(960, 860))
+	if main.companion != null and main.companion.get("flight_helper") != null:
+		var fh = main.companion.flight_helper
+		fh.grab_anim_dur = 2.0
+		fh.grab_anim_t = 1.10
+		fh.grab_origin_pos = Vector2(960, 860)
+		fh.grab_target_pos = Vector2(960, 860)
+		fh.airlift_kind = "prop"
+		fh.airlift_id = "audit_crate"
+		fh.airlift_label = "Crate"
+		fh.airlift_tex = "prop_crate.png"
+
+
+func _setup_hd2d_dragon_s4_carry_crate() -> void:
+	_setup_hd2d_dragon_action_base(0.0, 66.0, -10.0, 24.0, 11.5)
+	_ensure_audit_crate(Vector2(960, 860))
+	if main.companion != null and main.companion.get("flight_helper") != null:
+		var fh = main.companion.flight_helper
+		fh.grab_anim_t = 0.0
+		fh.airlift_kind = "prop"
+		fh.airlift_id = "audit_crate"
+		fh.airlift_label = "Crate"
+		fh.airlift_tex = "prop_crate.png"
+
+
+func _setup_hd2d_dragon_s4_flame() -> void:
+	_setup_hd2d_dragon_action_base(0.0, 58.0, -10.0, 30.0, 17.5)
+	if main.companion != null and main.companion.get("flight_helper") != null:
+		main.companion.flight_helper.flame_anim_t = 1.1
+
+
+func _setup_rage_shot(mode: String) -> void:
+	load("res://scripts/tools/VisualAuditRageShots.gd").setup_shot(main, mode)

@@ -1,6 +1,6 @@
 # Feature Development Pipeline
 
-Follow this 4-stage pipeline for every new quest, scene, dragon, or visual upgrade:
+Follow this 5-stage pipeline for every new quest, scene, dragon, or visual upgrade:
 
 1. **Stage 1 — Story & Lore Alignment (`lore-research`):**
    - Confirm place names (`Port of Bruges`, `Louvain`, `Old Heverlee`), character voices, and timeline consistency against `docs/game story.txt` and `docs/LORE_COMPENDIUM.md`.
@@ -15,3 +15,8 @@ Follow this 4-stage pipeline for every new quest, scene, dragon, or visual upgra
    - For new or expanded regions, reuse `RegionBase` performance helpers from the start: bake static terrain/roads via `setup_static_ground_chunks`, batch repeating water via `setup_water_layer` + `step_water_layer`, cull entities/props via `get_camera_rect`, flip sprites via `PixelAssets.get_tex_flipped(...)` (avoiding per-sprite `draw_set_transform` and broken negative-width `Rect2`s), and cull off-screen `PointLight2D`s with `sync_light_frustum`.
 4. **Stage 4 — Headless & Visual Screenshot Verification (`game-verifier`):**
    - Run Godot 4.3 headless smoke check (`tools\smoke_test.ps1`), render real screenshots via `tools\capture_audit.ps1`, and inspect every PNG via `read_file` before reporting completion.
+5. **Stage 5 — Git Discipline & Atomic Commit:**
+   - Run `git status -s` and `git diff --stat` to confirm only intended feature files, assets, and doc updates are present (no temp files, logs, or half-merged edits).
+   - Stage only the files belonging to this feature (`git add <paths>`) — never blind `git add -A` when unrelated working-tree changes exist.
+   - Commit locally with a concise, descriptive imperative message (never `"commit"` / `"wip"`), strictly **after** Stage 4 passes.
+   - Do not `git push` or rewrite history (`--force`, `reset --hard`) unless explicitly asked by the user; report the commit hash in your final reply.

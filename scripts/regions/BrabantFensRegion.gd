@@ -8,6 +8,10 @@ extends "res://scripts/regions/RegionBase.gd"
 const BrabantFensDrawScript := preload("res://scripts/regions/BrabantFensDraw.gd")
 const BrabantHatchingCutsceneScript := preload("res://scripts/regions/BrabantHatchingCutscene.gd")
 const BrabantFensHD2DStageScript := preload("res://scripts/hd2d/BrabantFensHD2DStage.gd")
+const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
+const FarmCatalogScript := preload("res://scripts/data/FarmCatalog.gd")
+const FarmHomesteadManagerScript := preload("res://scripts/systems/FarmHomesteadManager.gd")
+const FarmLivestockHoardHelperScript := preload("res://scripts/systems/FarmLivestockHoardHelper.gd")
 
 const WORLD_SIZE := Vector2(2160, 1440)
 const KESTREL_LANDING_POS := Vector2(228, 708)
@@ -76,6 +80,8 @@ var _sling_gate_warned: bool = false
 var cairn_relic_claimed: bool = false
 var fx_particles: Array[Dictionary] = []
 var hd2d_stage = null
+var farm_mgr = FarmHomesteadManagerScript.new()
+var livestock_mgr = FarmLivestockHoardHelperScript.new()
 
 
 func _ready() -> void:
@@ -94,7 +100,29 @@ func _ready() -> void:
 		{"id": "bf_cache", "name": "Smuggler Fen Cache", "pos": CACHE_POS, "radius": 68.0, "callback": _on_interact_cache},
 		{"id": "bf_cairn", "name": "Gold-Sunken Boundary Cairn", "pos": GOLD_RELIC_POS, "radius": 70.0, "callback": _on_interact_cairn},
 		{"id": "bf_east_sign", "name": "Read Louvain Milepost & Decree", "pos": EAST_SIGN_POS, "radius": 74.0, "callback": _on_read_east_sign},
+		{"id": "bf_kestrel_mail", "name": "Read Kestrel's Angry Mail from Anna", "pos": FarmCatalogScript.MAIL_PERCH_POS, "radius": 68.0, "callback": _on_read_kestrel_mail},
+		{"id": "bf_farm_sign", "name": "Farmstead Travel Post (Roam Flanders)", "pos": FarmCatalogScript.TRAVEL_POST_POS, "radius": 68.0, "callback": _on_farm_travel_post},
+		{"id": "bf_seed_shed", "name": "Farmstead Seed & Harvest Ledger", "pos": FarmCatalogScript.SEED_SHED_POS, "radius": 74.0, "callback": _on_open_seed_ledger},
+		{"id": "bf_hoard_alcove", "name": "Dragon's Hoard Roost", "pos": FarmCatalogScript.HOARD_ALCOVE_POS, "radius": 72.0, "callback": _on_interact_hoard_alcove},
 	]
+	for pi in range(FarmCatalogScript.PLOT_POSITIONS.size()):
+		var plot_idx: int = pi
+		interactables.append({
+			"id": "farm_plot_%d" % plot_idx,
+			"name": "Till Fen Soil",
+			"pos": FarmCatalogScript.PLOT_POSITIONS[plot_idx],
+			"radius": 56.0,
+			"callback": func(): farm_mgr.interact_plot(self, plot_idx),
+		})
+	for pen_i in range(FarmCatalogScript.PEN_SPECS.size()):
+		var p_idx: int = pen_i
+		interactables.append({
+			"id": "farm_pen_%d" % p_idx,
+			"name": str(FarmCatalogScript.PEN_SPECS[p_idx]["name"]),
+			"pos": Vector2(FarmCatalogScript.PEN_SPECS[p_idx]["gate_pos"]),
+			"radius": 66.0,
+			"callback": func(): livestock_mgr.interact_pen(self, p_idx),
+		})
 	clear_walk_portals()
 	register_walk_portal(
 		"brabant_to_louvain",
@@ -204,6 +232,22 @@ func enter_region(opts: Dictionary = {}) -> void:
 	_frost_emit_t = 0.0
 	_sling_gate_warned = false
 
+	if GameState.post_leuven_flipped:
+		GameState.brabant_vent_unlocked = true
+		GameState.brabant_briar_burned = true
+		GameState.brabant_feed_intro_done = true
+		GameState.brabant_sling_practiced = true
+		GameState.hatchling_fed_count = maxi(GameState.hatchling_fed_count, 2)
+		set_body_collision_enabled(gate_body, false)
+		set_body_collision_enabled(briar_body, false)
+		gate_open_anim = 1.0
+		_vent_lever_tripped = true
+		for b: Dictionary in brazier_states:
+			b["lit"] = true
+		GameState.farm_rest_cooldown_t = 0.0
+		farm_mgr.sync_on_enter(self)
+		livestock_mgr.sync_on_enter(self)
+	_sync_campfire_label()
 	if bool(opts.get("cutscene_hatch", false)) and not GameState.brabant_hatched:
 		GameState.carrying_egg = true
 		GameState.egg_warmth = 42.0
@@ -214,6 +258,11 @@ func enter_region(opts: Dictionary = {}) -> void:
 		_start_kestrel_arrival()
 	else:
 		_sync_hint_context()
+		if bool(opts.get("farm_claimed_arrival", false)):
+			ui.show_dialogue([
+				{"speaker": GameState.player_name, "portrait": GameState.get_boy_portrait(false), "text": "Home sweet rent-free water-mill. Zero prophecies, zero stone cranes, just crops, moonshine, and dragon naps."},
+				{"speaker": GameState.gold_dragon_name, "telepathic": true, "text": "Look by the mill porch—Kestrel already dropped angry mail from Anna, and the Travel Post lets us roam anywhere in Flanders!"}
+			])
 
 	ui.set_hud_visible(not (intro_active or hatch_anim_active))
 	ui.set_flight_hud_mode(false)
@@ -256,6 +305,15 @@ func _connect_campfire_signals() -> void:
 
 func _on_camp_rested() -> void:
 	GameState.brabant_camp_rested = true
+	if GameState.post_leuven_flipped:
+		if GameState.farm_rest_cooldown_t <= 0.0:
+			farm_mgr.advance_growth_on_rest(self, 25.0)
+			livestock_mgr.advance_on_rest(25.0)
+			GameState.farm_rest_cooldown_t = 45.0
+			if ui != null and ui.campfire_panel != null and ui.campfire_panel.status_lbl != null:
+				ui.campfire_panel.status_lbl.text = "Hearth embers warmed the fields (+25s crop & pen growth). Wait or travel before resting again."
+		elif ui != null and ui.campfire_panel != null and ui.campfire_panel.status_lbl != null:
+			ui.campfire_panel.status_lbl.text = "Strength restored! Fields still settling (%ds cooldown, or travel abroad to reset)." % int(ceil(GameState.farm_rest_cooldown_t))
 	_spawn_fx(CAMPFIRE_POS, Color(1.0, 0.84, 0.42), 14)
 
 
@@ -303,7 +361,9 @@ func _on_camp_closed() -> void:
 
 func _sync_campfire_label() -> void:
 	var lbl := "Sheltered Mill Campfire — Warm Egg"
-	if GameState.brabant_hatched:
+	if GameState.post_leuven_flipped:
+		lbl = "Farmstead Mill Hearth"
+	elif GameState.brabant_hatched:
 		lbl = ("Feed %s at Fire" % GameState.gold_dragon_name) if GameState.hatchling_fed_count == 0 else "Old Mill Campfire"
 	for item: Dictionary in interactables:
 		if str(item.get("id", "")) == "bf_campfire":
@@ -314,6 +374,8 @@ func _sync_campfire_label() -> void:
 func step_region(delta: float) -> void:
 	step_water_layer()
 	_step_particles(delta)
+	farm_mgr.step(self, delta)
+	livestock_mgr.step(self, delta)
 	if vent_crawl_t > 0.0:
 		vent_crawl_t = maxf(0.0, vent_crawl_t - delta)
 		var vprog := 1.0 - (vent_crawl_t / VENT_CRAWL_DUR)
@@ -341,7 +403,7 @@ func step_region(delta: float) -> void:
 			if _frost_emit_t <= 0.0:
 				_frost_emit_t = 0.55
 				_spawn_fx(player.position + Vector2(0, -10), Color(0.66, 0.84, 0.98, 0.72), 3)
-		elif GameState.brabant_vent_unlocked and not GameState.brabant_sling_practiced and not _sling_gate_warned and player.position.x >= 1975.0 and not ui.is_blocking_gameplay():
+		elif GameState.brabant_vent_unlocked and not GameState.brabant_sling_practiced and not GameState.post_leuven_flipped and not _sling_gate_warned and player.position.x >= 1975.0 and not ui.is_blocking_gameplay():
 			_trigger_louvain_sling_threshold()
 		update_nearest_interactable(player.position)
 		if ui != null:
@@ -504,7 +566,8 @@ func _on_interact_campfire() -> void:
 	if not GameState.brabant_hatched:
 		_start_hatching_sequence()
 		return
-	ui.open_campfire_roost("brabant_fens", CAMPFIRE_POS, "Old Mill Campfire", false, "Kestrel Scouted North")
+	var fire_title := "Farmstead Mill Hearth" if GameState.post_leuven_flipped else "Old Mill Campfire"
+	ui.open_campfire_roost("brabant_fens", CAMPFIRE_POS, fire_title, false, "Kestrel Scouted North")
 
 
 func _start_hatching_sequence() -> void:
@@ -654,6 +717,8 @@ func _on_enter_louvain() -> void:
 
 
 func is_portal_unlocked(id: String) -> bool:
+	if GameState.free_travel_unlocked or GameState.post_leuven_flipped:
+		return true
 	if id == "brabant_to_louvain":
 		return GameState.brabant_vent_unlocked and (GameState.brabant_sling_practiced or GameState.companion_posture == "sling")
 	return true
@@ -664,7 +729,35 @@ func is_interactable_active(id: String) -> bool:
 		return GameState.brabant_briar_burned and not GameState.brabant_cache_looted
 	if id == "bf_cairn":
 		return not cairn_relic_claimed
+	if id in ["bf_kestrel_mail", "bf_farm_sign", "bf_seed_shed", "bf_hoard_alcove"] or id.begins_with("farm_plot_") or id.begins_with("farm_pen_"):
+		return GameState.post_leuven_flipped
 	return true
+
+
+func _on_read_kestrel_mail() -> void:
+	var note: Dictionary = BurnoutDialogueDataScript.get_anna_kestrel_dispatch(GameState.anna_dispatches_read)
+	GameState.anna_dispatches_read += 1
+	SoundManager.play_journal()
+	ui.show_parchment_note(str(note["title"]), str(note["body"]), str(note["seal"]))
+
+
+func _on_farm_travel_post() -> void:
+	ui.show_dialogue([
+		{"speaker": GameState.gold_dragon_name, "telepathic": true, "text": "Where are we raiding, stealing cows, or causing petty chaos today?", "choices": BurnoutDialogueDataScript.get_farm_travel_choices(director)}
+	])
+
+
+func _on_open_seed_ledger() -> void:
+	if ui != null and ui.has_method("open_farm_ledger"):
+		ui.open_farm_ledger()
+
+
+func _on_interact_hoard_alcove() -> void:
+	livestock_mgr.interact_hoard(self)
+
+
+func on_knife_slash(tip_pos: Vector2, _dir: Vector2) -> void:
+	farm_mgr.shoo_crows_near(self, tip_pos, 52.0)
 
 
 func get_gold_sense_targets() -> Array:
@@ -692,9 +785,13 @@ func get_vent_return_pos() -> Vector2:
 
 func find_dragon_command_target(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> Dictionary:
 	var ppos := player.position if player != null else origin
+	if GameState.post_leuven_flipped:
+		var farm_tgt := farm_mgr.find_dragon_farm_target(origin, target_pos, ppos)
+		if not farm_tgt.is_empty():
+			return farm_tgt
 	if not GameState.brabant_vent_unlocked and (origin.distance_to(VENT_POS) <= 92.0 or ppos.distance_to(VENT_POS) <= 92.0 or target_pos.distance_to(VENT_POS) <= 84.0):
 		return {"kind": "vent_crawl", "target_pos": VENT_POS, "stand_pos": VENT_POS + Vector2(0, 22)}
-	var k_kind := "dry_cough" if GameState.hatchling_fed_count <= 0 else "ember_puff"
+	var k_kind := "ember_puff" if (GameState.hatchling_fed_count > 0 or GameState.post_leuven_flipped) else "dry_cough"
 	if not GameState.brabant_briar_burned and (origin.distance_to(BRIAR_POS) <= 125.0 or ppos.distance_to(BRIAR_POS) <= 125.0 or target_pos.distance_to(BRIAR_POS) <= 110.0):
 		var dir_b := (ppos - BRIAR_POS).normalized() if ppos.distance_to(BRIAR_POS) > 1.0 else Vector2.UP
 		return {"kind": k_kind, "target_pos": BRIAR_POS, "stand_pos": BRIAR_POS + dir_b * 28.0}
@@ -713,6 +810,9 @@ func find_dragon_command_target(origin: Vector2, target_pos: Vector2, _aim: Vect
 
 func on_dragon_command(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> bool:
 	_last_command_kind = ""
+	if GameState.post_leuven_flipped and farm_mgr.apply_dragon_ember(self, origin, target_pos):
+		_last_command_kind = "ember_puff"
+		return true
 	if not GameState.brabant_vent_unlocked and (origin.distance_to(VENT_POS) <= 78.0 or target_pos.distance_to(VENT_POS) <= 64.0):
 		_last_command_kind = "vent_crawl"
 		GameState.brabant_vent_unlocked = true
@@ -726,7 +826,7 @@ func on_dragon_command(origin: Vector2, target_pos: Vector2, _aim: Vector2, _sta
 		_sync_hint_context()
 		ui.refresh_hud()
 		return true
-	if GameState.hatchling_fed_count <= 0:
+	if GameState.hatchling_fed_count <= 0 and not GameState.post_leuven_flipped:
 		if not find_dragon_command_target(origin, target_pos, Vector2.DOWN, 1).is_empty():
 			_last_command_kind = "dry_cough"
 			if not _unfed_briar_warned:
@@ -757,6 +857,9 @@ func on_dragon_command(origin: Vector2, target_pos: Vector2, _aim: Vector2, _sta
 
 func _sync_hint_context() -> void:
 	if director == null or director.companion == null:
+		return
+	if GameState.post_leuven_flipped:
+		director.companion.clear_hint_context()
 		return
 	if not GameState.brabant_hatched:
 		director.companion.clear_hint_context()
@@ -806,6 +909,8 @@ func get_ambience_track() -> String:
 
 
 func get_lighting_tint() -> Color:
+	if GameState.post_leuven_flipped:
+		return Color(0.92, 0.90, 0.84)
 	return Color(0.68, 0.76, 0.88) if GameState.brabant_hatched else Color(0.38, 0.45, 0.62)
 
 

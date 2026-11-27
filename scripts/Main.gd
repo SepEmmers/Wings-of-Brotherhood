@@ -24,6 +24,8 @@ const OldHeverleeShrineScript := preload("res://scripts/regions/OldHeverleeShrin
 const AnnaSanctuaryCh1Script := preload("res://scripts/regions/AnnaSanctuaryCh1Region.gd")
 const VirelaiConvoyRaidScript := preload("res://scripts/regions/VirelaiConvoyRaidRegion.gd")
 const CustomDungeonScript := preload("res://scripts/regions/CustomDungeonRegion.gd")
+const RageProvingGroundsScript := preload("res://scripts/regions/RageProvingGroundsRegion.gd")
+const MeuseCrossroadsScript := preload("res://scripts/regions/MeuseCrossroadsRegion.gd")
 const SmokeRunnerScript := preload("res://scripts/tools/HeadlessSmokeRunner.gd")
 const VisualAuditRunnerScript := preload("res://scripts/tools/VisualAuditRunner.gd")
 const HatchlingCompanionScript := preload("res://scripts/companions/HatchlingCompanion.gd")
@@ -86,6 +88,7 @@ func _ready() -> void:
 	ui.quit_requested.connect(_on_quit_requested)
 	ui.modal_state_changed.connect(_sync_player_can_move)
 	ui.companion_eat_requested.connect(_on_companion_eat_requested)
+	ui.fast_travel_requested.connect(_on_fast_travel_requested)
 
 	companion = HatchlingCompanionScript.new()
 	companion.setup(assets, player, ui, null)
@@ -107,6 +110,12 @@ func _ready() -> void:
 
 func load_region(region_id: String, opts: Dictionary = {}) -> void:
 	if active_region != null:
+		if companion != null and companion.is_mounted():
+			if GameState.post_leuven_flipped and current_region_id != "brabant_fens":
+				companion.flight_helper.harvest_airlift_on_region_exit(active_region)
+			companion.flight_helper.force_clear_mount(companion)
+		if GameState.post_leuven_flipped and current_region_id != "brabant_fens" and active_region.get("sandbox_physics") != null:
+			active_region.sandbox_physics.harvest_towed_loot_on_exit()
 		active_region.exit_region()
 		world_root.remove_child(active_region)
 		active_region.queue_free()
@@ -118,6 +127,7 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 		player.winch_dash_active = false
 		player.hurt_flash_timer = 0.0
 		player.dodge_timer = 0.0
+		player.collision_layer = 1
 		player.collision_mask = 1
 		player.z_index = 10
 	ui.set_cinematic_mode(false)
@@ -156,6 +166,10 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 			active_region = VirelaiConvoyRaidScript.new()
 		"custom_dungeon":
 			active_region = CustomDungeonScript.new()
+		"rage_proving_grounds":
+			active_region = RageProvingGroundsScript.new()
+		"meuse_crossroads":
+			active_region = MeuseCrossroadsScript.new()
 		_:
 			push_warning("Unknown region_id '%s', defaulting to Port of Bruges." % region_id)
 			active_region = PortOfBrugesScript.new()
@@ -188,6 +202,8 @@ func trigger_camera_shake(strength: float, duration: float = 0.25) -> void:
 func _process(delta: float) -> void:
 	assets.time_elapsed += delta
 	ui.process_ui(delta)
+	if DisplayServer.get_name() != "headless" and ui.is_blocking_gameplay() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_sync_player_can_move()
 
 	if _smoke_runner != null and _smoke_runner.active:
@@ -210,9 +226,12 @@ func _process(delta: float) -> void:
 			camera.offset = Vector2.ZERO
 
 	if active_region != null:
-		active_region.step_region(delta)
+		if not ui.is_blocking_gameplay() and GameState.world_clock != null:
+			GameState.world_clock.step(delta, active_region)
 		if active_region.uses_standard_player_movement():
 			active_region.step_sandbox_systems(delta)
+		active_region.step_region(delta)
+		if active_region.uses_standard_player_movement():
 			active_region.sync_npc_colliders()
 			SoundManager.current_surface = active_region.get_surface_at(player.position)
 			active_region.update_nearest_interactable(player.position)
@@ -222,7 +241,8 @@ func _process(delta: float) -> void:
 				companion.visible = false
 			else:
 				companion.step(delta)
-		ui.update_world_map_state(current_region_id, player.position)
+		if ui.map_panel != null and ui.map_panel.visible:
+			ui.update_world_map_state(current_region_id, player.position)
 		active_region.update_region_lights(assets.time_elapsed)
 		_sync_ambience_and_lighting(false, delta)
 
@@ -283,6 +303,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			ui.campfire_panel.close_panel()
 			get_viewport().set_input_as_handled()
 			return
+		if ui.farm_panel != null and ui.farm_panel.visible:
+			ui.farm_panel.close_panel()
+			get_viewport().set_input_as_handled()
+			return
 		if ui.is_parchment_open():
 			ui.dismiss_parchment_note()
 			get_viewport().set_input_as_handled()
@@ -334,6 +358,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	if ui.dialogue_active:
+		if event is InputEventKey and event.pressed and not event.echo and ui.has_dialogue_choices():
+			if event.keycode == KEY_1 and ui.select_dialogue_choice(0):
+				get_viewport().set_input_as_handled()
+				return
+			if event.keycode == KEY_2 and ui.select_dialogue_choice(1):
+				get_viewport().set_input_as_handled()
+				return
+			if event.keycode == KEY_3 and ui.select_dialogue_choice(2):
+				get_viewport().set_input_as_handled()
+				return
 		if event.is_action_pressed("interact"):
 			ui.advance_dialogue()
 			get_viewport().set_input_as_handled()
@@ -349,6 +383,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		or ui.knot_minigame.visible
 		or (ui.butcher_minigame != null and ui.butcher_minigame.visible)
 		or (ui.mason_minigame != null and ui.mason_minigame.visible)
+		or (ui.farm_panel != null and ui.farm_panel.visible)
 		or ui.playtest_panel.visible
 		or (ui.settings_panel != null and ui.settings_panel.visible)
 		or (ui.pause_panel != null and ui.pause_panel.visible)
@@ -373,6 +408,51 @@ func _unhandled_input(event: InputEvent) -> void:
 	if companion != null and companion.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
+
+	if active_region != null:
+		if event is InputEventKey and event.pressed and not event.echo:
+			var pkc_m: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+			if GameState.world_clock != null and bool(GameState.world_clock.enabled):
+				if pkc_m == KEY_N:
+					GameState.world_clock.advance_hours(3.0, active_region)
+					SoundManager.play_chime()
+					get_viewport().set_input_as_handled()
+					return
+				if pkc_m == KEY_B:
+					GameState.world_clock.cycle_weather(active_region)
+					SoundManager.play_blip(1.15)
+					get_viewport().set_input_as_handled()
+					return
+			if pkc_m == KEY_T:
+				var rb_w = active_region.get("rage_bridge")
+				if rb_w != null and rb_w.whistle_nearest_horse():
+					get_viewport().set_input_as_handled()
+					return
+		if event.is_action_pressed("rope_action") and active_region.has_method("is_rage_driving") and active_region.is_rage_driving():
+			var rb_r = active_region.get("rage_bridge")
+			if rb_r != null and rb_r.cast_mounted_rope():
+				get_viewport().set_input_as_handled()
+				return
+		var click_kick := (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (event as InputEventMouseButton).pressed)
+		if (event.is_action_pressed("knife_attack") or click_kick) and active_region.has_method("is_rage_driving") and active_region.is_rage_driving():
+			var rb_k = active_region.get("rage_bridge")
+			if rb_k != null:
+				var kick_aim := Vector2.ZERO
+				var yaw: float = float(player.camera_yaw_rad) if player != null else 0.0
+				if click_kick and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+					var st = active_region.get("hd2d_stage")
+					if st != null and st.get("cam_3d") != null and st.get("_boy_spr") != null:
+						var scr_p: Vector2 = (st.cam_3d as Camera3D).unproject_position((st._boy_spr as Sprite3D).global_position)
+						var scr_d: Vector2 = get_viewport().get_mouse_position() - scr_p
+						if scr_d.length_squared() > 16.0:
+							kick_aim = scr_d.rotated(-yaw).normalized()
+				if kick_aim.length_squared() <= 0.01:
+					var mv := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+					if mv.length_squared() > 0.01:
+						kick_aim = (mv.rotated(-yaw) if absf(yaw) > 0.001 else mv).normalized()
+				if rb_k.trigger_mounted_kick(kick_aim):
+					get_viewport().set_input_as_handled()
+					return
 
 	if active_region != null and active_region.handle_region_input(event):
 		get_viewport().set_input_as_handled()
@@ -402,8 +482,10 @@ func _sync_player_can_move() -> void:
 		return
 	var blocked: bool = ui.is_blocking_gameplay()
 	var uses_foot: bool = active_region != null and active_region.uses_standard_player_movement()
-	player.can_move = uses_foot and not blocked
-	player.allow_tools = uses_foot and not blocked and GameState.current_step > GameState.QuestStep.ON_THE_SHIP or (uses_foot and not blocked and GameState.ship_docked)
+	var driving: bool = active_region != null and active_region.has_method("is_rage_driving") and active_region.is_rage_driving()
+	var dragon_mounted: bool = companion != null and companion.is_mounted()
+	player.can_move = uses_foot and not blocked and not driving and not dragon_mounted
+	player.allow_tools = uses_foot and not blocked and not driving and not dragon_mounted and (GameState.current_step > GameState.QuestStep.ON_THE_SHIP or GameState.ship_docked)
 	if uses_foot and not blocked and not ui.cutscene_active and player.cutscene_pose == "boy_kneel.png":
 		player.set_cutscene_pose("")
 
@@ -418,6 +500,9 @@ func _sync_ambience_and_lighting(immediate: bool, delta: float = 0.016) -> void:
 		SoundManager.set_ambience(want_amb, 0.38 if combat_swap else 1.4)
 
 	var target_tint: Color = active_region.get_lighting_tint()
+	if ui.lighting_mode == "auto" and GameState.world_clock != null and bool(GameState.world_clock.enabled) and current_region_id in ["meuse_crossroads", "louvain", "bruges_city", "bruges", "outskirts", "sanctuary", "old_heverlee", "wilds"]:
+		var wc_prof: Dictionary = GameState.world_clock.get_environment_profile()
+		target_tint = target_tint.lerp(Color(wc_prof["tint_2d"]), 0.78)
 	match ui.lighting_mode:
 		"dusk":
 			target_tint = Color(0.84, 0.76, 0.88)
@@ -444,11 +529,15 @@ func _on_player_knife_slash(tip_pos: Vector2, dir: Vector2) -> void:
 		active_region.on_knife_slash(tip_pos, dir)
 		active_region.sandbox_physics.on_knife_slash(active_region, tip_pos, dir)
 		active_region.organic_crime.on_knife_slash(active_region, tip_pos, dir)
+		if active_region.get("rage_bridge") != null:
+			active_region.rage_bridge.apply_knife_impulse(tip_pos, dir)
 
 
 func _on_companion_command_triggered(action_kind: String, origin: Vector2, target_pos: Vector2, stage: int) -> void:
 	if active_region != null:
 		active_region.sandbox_physics.on_dragon_command(active_region, action_kind, origin, target_pos, stage)
+		if active_region.get("rage_bridge") != null and action_kind in ["ember_puff", "golden_flame", "resonance_lunge"]:
+			active_region.rage_bridge.trigger_shockwave(target_pos, 96.0 + float(stage) * 18.0, 210.0 + float(stage) * 45.0, true)
 
 
 func _on_lighting_mode_changed(_mode: String) -> void:
@@ -466,6 +555,30 @@ func _on_start_game_requested(chosen_name: String) -> void:
 	GameState.reset_prologue(chosen_name)
 	ui.hide_all_overlays()
 	load_region("bruges", {"mode": "sailing"})
+
+
+func _on_fast_travel_requested(region_id: String) -> void:
+	ui.hide_all_overlays()
+	SoundManager.play_wing_beat()
+	match region_id:
+		"brabant_fens":
+			load_region("brabant_fens", {"hatched_state": true, "spawn": Vector2(930, 680)})
+		"louvain":
+			load_region("louvain", {"hatched_state": true, "spawn": Vector2(226, 1040), "facing": Vector2.RIGHT})
+		"old_heverlee":
+			load_region("old_heverlee", {"hatched_state": true, "spawn": Vector2(1100, 128), "facing": Vector2.DOWN})
+		"meuse_crossroads":
+			load_region("meuse_crossroads", {"hatched_state": true, "spawn": Vector2(128, 752), "facing": Vector2.RIGHT})
+		"bruges_city":
+			load_region("bruges_city", {"skip_intro": true, "hatched_state": true})
+		"bruges":
+			load_region("bruges", {"mode": "free", "spawn": Vector2(720, 120), "hatched_state": true})
+		"sanctuary":
+			load_region("sanctuary", {"skip_intro": true, "preserve_step": true})
+		"wilds":
+			load_region("wilds", {"hatched_state": true})
+		_:
+			load_region(region_id, {"skip_intro": true, "hatched_state": true})
 
 
 func _on_replay_requested() -> void:
@@ -504,13 +617,17 @@ func _get_current_region_label() -> String:
 		"bruges_city":
 			return "Walled City of Bruges"
 		"brabant_fens":
-			return "Brabant Reed-Fens"
+			return "Brabant Mill Farmstead" if GameState.post_leuven_flipped else "Brabant Reed-Fens"
 		"louvain":
 			return "Louvain (Dijle City)"
 		"louvain_catacombs":
 			return "Abbey Cathedral & Catacombs"
 		"custom_dungeon":
 			return "Custom Studio Dungeon"
+		"rage_proving_grounds":
+			return "RAGE Engine Proving Grounds"
+		"meuse_crossroads":
+			return "Meuse Toll-Bridge & Crossroads"
 	return "Flanders"
 
 

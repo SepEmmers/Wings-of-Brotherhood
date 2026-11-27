@@ -7,6 +7,46 @@ extends RefCounted
 
 static var _box_mesh_cache: Dictionary = {}
 static var _cyl_mesh_cache: Dictionary = {}
+static var _vcol_matte_mat: StandardMaterial3D = null
+static var _vcol_metal_mat: StandardMaterial3D = null
+
+
+static func _get_vcol_material(is_metal: bool) -> StandardMaterial3D:
+	if is_metal:
+		if _vcol_metal_mat == null:
+			_vcol_metal_mat = StandardMaterial3D.new()
+			_vcol_metal_mat.roughness = 0.48
+			_vcol_metal_mat.metallic = 0.62
+			_vcol_metal_mat.vertex_color_use_as_albedo = true
+			_vcol_metal_mat.vertex_color_is_srgb = true
+		return _vcol_metal_mat
+	if _vcol_matte_mat == null:
+		_vcol_matte_mat = StandardMaterial3D.new()
+		_vcol_matte_mat.roughness = 0.86
+		_vcol_matte_mat.metallic = 0.05
+		_vcol_matte_mat.vertex_color_use_as_albedo = true
+		_vcol_matte_mat.vertex_color_is_srgb = true
+	return _vcol_matte_mat
+
+
+static func _append_mesh_with_color(st: SurfaceTool, mesh: Mesh, xf: Transform3D, col: Color) -> void:
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var n_mat := xf.basis.inverse().transposed()
+	if indices.is_empty():
+		for i in range(verts.size()):
+			st.set_color(col)
+			if i < norms.size():
+				st.set_normal((n_mat * norms[i]).normalized())
+			st.add_vertex(xf * verts[i])
+	else:
+		for idx in indices:
+			st.set_color(col)
+			if idx < norms.size():
+				st.set_normal((n_mat * norms[idx]).normalized())
+			st.add_vertex(xf * verts[idx])
 
 
 static func subtract_rect_2d(subject: Rect2, clipper: Rect2) -> Array[Rect2]:
@@ -153,12 +193,30 @@ static func _mark_subtree_excluded(n: Node, dyn_nodes: Dictionary) -> void:
 		_mark_subtree_excluded(ch, dyn_nodes)
 
 
+static func _transform_aabb(xf: Transform3D, local_aabb: AABB) -> AABB:
+	var p := local_aabb.position
+	var s := local_aabb.size
+	var c0 := xf * p
+	var out_min := c0
+	var out_max := c0
+	for ix in range(2):
+		for iy in range(2):
+			for iz in range(2):
+				if ix == 0 and iy == 0 and iz == 0:
+					continue
+				var c := xf * Vector3(p.x + (s.x if ix == 1 else 0.0), p.y + (s.y if iy == 1 else 0.0), p.z + (s.z if iz == 1 else 0.0))
+				out_min = Vector3(minf(out_min.x, c.x), minf(out_min.y, c.y), minf(out_min.z, c.z))
+				out_max = Vector3(maxf(out_max.x, c.x), maxf(out_max.y, c.y), maxf(out_max.z, c.z))
+	return AABB(out_min, out_max - out_min)
+
+
 static func _gather_static_meshes(
 	node: Node,
 	parent_xform: Transform3D,
 	dyn_nodes: Dictionary,
 	dyn_mats: Dictionary,
-	out_items: Array[Dictionary]
+	out_items: Array[Dictionary],
+	empty_prop_holders: Array[Sprite3D]
 ) -> void:
 	if dyn_nodes.has(node) or node.has_meta("cutaway_dir"):
 		return
@@ -171,25 +229,35 @@ static func _gather_static_meshes(
 
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
-		if mi.mesh != null and mi.mesh.get_surface_count() > 0:
+		if mi.mesh != null and mi.mesh.get_surface_count() > 0 and cur_xform.basis.determinant() > 0.0:
 			var mat: Material = mi.material_override
 			if mat == null:
 				mat = mi.mesh.surface_get_material(0)
 			if mat is StandardMaterial3D and not dyn_mats.has(mat):
 				var smat := mat as StandardMaterial3D
 				if smat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and smat.billboard_mode == BaseMaterial3D.BILLBOARD_DISABLED:
+					var waabb := _transform_aabb(cur_xform, mi.mesh.get_aabb())
+					var sh: int = int(mi.cast_shadow)
+					if sh == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+						if waabb.end.y <= -0.50 or (waabb.size.y <= 0.12 and waabb.end.y <= 0.06):
+							sh = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					out_items.append({
 						"mi": mi,
 						"xform": cur_xform,
 						"mat": smat,
-						"shadow": int(mi.cast_shadow),
+						"shadow": sh,
+						"waabb": waabb,
 					})
+	elif node is Sprite3D and node.has_meta("prop3d_sig"):
+		var spr := node as Sprite3D
+		if spr.get_node_or_null("PropMesh3D") != null:
+			empty_prop_holders.append(spr)
 
 	for ch in node.get_children():
-		_gather_static_meshes(ch, cur_xform, dyn_nodes, dyn_mats, out_items)
+		_gather_static_meshes(ch, cur_xform, dyn_nodes, dyn_mats, out_items, empty_prop_holders)
 
 
-static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, chunk_size_m: float = 24.0) -> void:
+static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, chunk_size_m: float = 20.0) -> void:
 	if world_3d == null:
 		return
 	var dyn_nodes: Dictionary = {}
@@ -197,52 +265,74 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 	_collect_excluded_from_handles(handles, dyn_nodes, dyn_mats)
 
 	var candidates: Array[Dictionary] = []
+	var prop_holders: Array[Sprite3D] = []
 	for ch in world_3d.get_children():
-		_gather_static_meshes(ch, Transform3D.IDENTITY, dyn_nodes, dyn_mats, candidates)
+		_gather_static_meshes(ch, Transform3D.IDENTITY, dyn_nodes, dyn_mats, candidates, prop_holders)
 
 	if candidates.is_empty():
 		return
 
-	# Group by spatial chunk & shadow casting mode, then by material instance ID
+	# Group giant backdrop slabs separately from 20m x 20m spatial chunks so
+	# vast meadows/seabeds never inflate architectural chunk AABBs.
 	var chunk_groups: Dictionary = {}
 	for item: Dictionary in candidates:
-		var xf: Transform3D = item["xform"]
-		var cx: int = int(floor(xf.origin.x / chunk_size_m))
-		var cz: int = int(floor(xf.origin.z / chunk_size_m))
+		var waabb: AABB = item["waabb"]
 		var sh: int = int(item["shadow"])
-		var ckey := "%d_%d_%d" % [cx, cz, sh]
+		var ckey := ""
+		if maxf(waabb.size.x, waabb.size.z) > chunk_size_m * 1.25:
+			ckey = "backdrop_%d" % sh
+		else:
+			var ctr := waabb.get_center()
+			var cx: int = int(floor(ctr.x / chunk_size_m))
+			var cz: int = int(floor(ctr.z / chunk_size_m))
+			ckey = "%d_%d_%d" % [cx, cz, sh]
 		if not chunk_groups.has(ckey):
-			chunk_groups[ckey] = {"shadow": sh, "mats": {}}
+			chunk_groups[ckey] = {"shadow": sh, "total": 0, "mats": {}}
+		chunk_groups[ckey]["total"] = int(chunk_groups[ckey]["total"]) + 1
 		var smat: StandardMaterial3D = item["mat"]
-		var mid: int = smat.get_instance_id()
+		var is_vcol := (smat.albedo_texture == null and not smat.normal_enabled and not smat.emission_enabled)
+		var target_mat: StandardMaterial3D = _get_vcol_material(smat.metallic >= 0.30) if is_vcol else smat
+		if is_vcol:
+			item["vcol"] = smat.albedo_color
+			item["is_vcol"] = true
+		var mid: int = target_mat.get_instance_id()
 		var mats_dict: Dictionary = chunk_groups[ckey]["mats"]
 		if not mats_dict.has(mid):
-			mats_dict[mid] = {"mat": smat, "items": []}
+			mats_dict[mid] = {"mat": target_mat, "is_vcol": is_vcol, "items": []}
 		mats_dict[mid]["items"].append(item)
 
 	var batch_root := Node3D.new()
 	batch_root.name = "StaticBatchedChunks"
 	world_3d.add_child(batch_root)
 
+	var freed_meshes: Dictionary = {}
 	for ckey: String in chunk_groups.keys():
 		var cdata: Dictionary = chunk_groups[ckey]
+		if int(cdata["total"]) < 2:
+			continue
 		var mats_dict: Dictionary = cdata["mats"]
 		var chunk_mesh := ArrayMesh.new()
 		var has_surface := false
 		for mid in mats_dict.keys():
 			var mgroup: Dictionary = mats_dict[mid]
 			var items: Array = mgroup["items"]
-			if items.size() < 2:
+			if items.is_empty():
 				continue
 			var smat: StandardMaterial3D = mgroup["mat"]
+			var group_vcol: bool = bool(mgroup.get("is_vcol", false))
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			st.set_material(smat)
 			for item: Dictionary in items:
 				var mi: MeshInstance3D = item["mi"]
 				var xf: Transform3D = item["xform"]
-				st.append_from(mi.mesh, 0, xf)
+				if group_vcol:
+					_append_mesh_with_color(st, mi.mesh, xf, item["vcol"])
+				else:
+					st.append_from(mi.mesh, 0, xf)
+				freed_meshes[mi] = true
 				mi.queue_free()
+			st.index()
 			st.commit(chunk_mesh)
 			has_surface = true
 		if has_surface:
@@ -251,3 +341,18 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 			chunk_mi.mesh = chunk_mesh
 			chunk_mi.cast_shadow = int(cdata["shadow"])
 			batch_root.add_child(chunk_mi)
+
+	# Remove static Sprite3D 1x1 wrappers whose PropMesh3D children were all baked
+	for spr: Sprite3D in prop_holders:
+		if not is_instance_valid(spr) or spr.is_queued_for_deletion():
+			continue
+		var prop_root := spr.get_node_or_null("PropMesh3D")
+		if prop_root == null:
+			continue
+		var any_kept := false
+		for ch in prop_root.get_children():
+			if not freed_meshes.has(ch):
+				any_kept = true
+				break
+		if not any_kept:
+			spr.queue_free()

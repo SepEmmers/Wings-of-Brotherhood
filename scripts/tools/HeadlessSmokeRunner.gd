@@ -10,6 +10,9 @@ const RealmChartDataScript := preload("res://scripts/data/WorldRealmChartData.gd
 const JournalLoreScript := preload("res://scripts/data/JournalLoreData.gd")
 const PlayerCombatHelperScript := preload("res://scripts/systems/PlayerCombatHelper.gd")
 const CityHeatHelperScript := preload("res://scripts/systems/CityHeatHelper.gd")
+const SmokeRageChecksScript := preload("res://scripts/tools/SmokeRageChecks.gd")
+const SmokePhase3ChecksScript := preload("res://scripts/tools/SmokePhase3Checks.gd")
+const SmokePhase5ChecksScript := preload("res://scripts/tools/SmokePhase5Checks.gd")
 
 const EXPECTED_BOOK1_REGIONS := [
 	"bruges",
@@ -30,6 +33,8 @@ const EXPECTED_BOOK2_M2_REGIONS := [
 	"anna_ch1_sanctuary",
 	"anna_ch1_raid",
 	"custom_dungeon",
+	"rage_proving_grounds",
+	"meuse_crossroads",
 ]
 
 var main = null
@@ -482,6 +487,10 @@ func _verify_book2_systems() -> bool:
 	main.ui.hide_all_overlays()
 	main.player.position = hev_map.ROPE_POST_N + Vector2(0, -18)
 	main.active_region.on_rope_cast_hit(hev_map.ROPE_POST_S, "bowline")
+	for _wd in range(14):
+		if not main.player.winch_dash_active:
+			break
+		main.player._physics_process(0.1)
 	if main.player.position.y < hev_map.ROPE_POST_S.y or not GameState.heverlee_ambush_inspected or not GameState.inventory.has("Inquisitor Field Cipher"):
 		_fail("OldHeverlee Woods ambush forensics, cipher, or creek rope grapple failed.")
 		return false
@@ -504,6 +513,10 @@ func _verify_book2_systems() -> bool:
 	main.active_region.on_dragon_command(shr_map.SCONCE_W_POS + Vector2(0, 20), shr_map.SCONCE_W_POS, Vector2.UP, 1)
 	main.player.position = shr_map.CHASM_POST_W + Vector2(-18, 0)
 	main.active_region.on_rope_cast_hit(shr_map.CHASM_POST_E, "bowline")
+	for _wd2 in range(14):
+		if not main.player.winch_dash_active:
+			break
+		main.player._physics_process(0.1)
 	main.active_region.on_dragon_command(shr_map.SCONCE_E_POS + Vector2(0, 20), shr_map.SCONCE_E_POS, Vector2.UP, 1)
 	if not GameState.shrine_gate2_open:
 		_fail("Golden Shrine Twin Braziers + Chasm Rope anchor did not open Gate 2.")
@@ -600,6 +613,198 @@ func _verify_book2_systems() -> bool:
 	GameState.hints_enabled = prev_hints
 	GameState.dialogue_speed_mode = prev_speed
 	if not _verify_phase1_sandbox_systems():
+		return false
+	if not _verify_phase2_burnout_and_snap():
+		return false
+	if not SmokeRageChecksScript.verify(main, Callable(self, "_fail")):
+		return false
+	if not SmokePhase3ChecksScript.verify(main, Callable(self, "_fail")):
+		return false
+	if not SmokePhase5ChecksScript.verify(main, Callable(self, "_fail")):
+		return false
+	return true
+
+
+func _verify_phase2_burnout_and_snap() -> bool:
+	# 1. DialogueBox interactive choices + burnout counter + inline reply insertion
+	GameState.boy_burnout = 0
+	var bdata := load("res://scripts/data/BurnoutDialogueData.gd")
+	main.ui.show_dialogue([
+		{"speaker": "Quartermaster Vos", "text": "Three coppers.", "choices": bdata.get_port_vos_choices()}
+	])
+	main.ui.dialogue_panel.advance() # Reveal full line and populate choices
+	if not main.ui.has_dialogue_choices():
+		_fail("DialogueBox failed to expose interactive burnout choices.")
+		return false
+	if not main.ui.select_dialogue_choice(1) or GameState.boy_burnout != 15 or not main.ui.dialogue_active:
+		_fail("DialogueBox choice selection did not increment boy_burnout or queue inline reply.")
+		return false
+	main.ui.hide_all_overlays()
+
+	# 2. Post-Leuven Snap preset sets flip state & opens world travel
+	main._playtest_jump_to("book2_post_leuven_snap")
+	if not GameState.post_leuven_flipped or not GameState.brabant_farm_claimed or not GameState.free_travel_unlocked or GameState.active_perspective != "boy":
+		_fail("book2_post_leuven_snap did not activate post-Leuven flip flags.")
+		return false
+	main.ui.hide_all_overlays()
+
+	# 3. Old Heverlee Kestrel handoff stays in Boy perspective (playable Anna retired)
+	main._playtest_jump_to("book2_old_heverlee")
+	main.ui.hide_all_overlays()
+	GameState.boy_heverlee_relic_found = true
+	main.active_region._on_handoff_kestrel()
+	if GameState.active_perspective != "boy" or not GameState.heverlee_kestrel_sent or not GameState.post_leuven_flipped:
+		_fail("OldHeverlee Kestrel handoff unexpectedly switched to Anna or failed flip state.")
+		return false
+	main.ui.hide_all_overlays()
+
+	# 4. Brabant Farmstead Mail, Travel Post, Post-Louvain Continuity & [M] Realm Charter fast travel
+	main._playtest_jump_to("book2_brabant_farmstead")
+	main.ui.hide_all_overlays()
+	if int(GameState.current_step) < int(GameState.QuestStep.BOOK2_OLD_HEVERLEE):
+		_fail("book2_brabant_farmstead rewound current_step before BOOK2_OLD_HEVERLEE (got %d)." % int(GameState.current_step))
+		return false
+	if not GameState.brabant_hatched or not GameState.brabant_feed_intro_done or not GameState.brabant_sling_practiced or not GameState.brabant_vent_unlocked or not GameState.brabant_briar_burned:
+		_fail("book2_brabant_farmstead left pre-Louvain Brabant flags incomplete.")
+		return false
+	if GameState.hatchling_fed_count < 1 or not GameState.louvain_vent_opened or not GameState.louvain_archive_read or not GameState.louvain_breakout_won:
+		_fail("book2_brabant_farmstead missing Louvain completion flags or hatchling feed count.")
+		return false
+	if not main.active_region.is_portal_unlocked("brabant_to_louvain"):
+		_fail("book2_brabant_farmstead did not keep brabant_to_louvain portal unlocked.")
+		return false
+	if PlaytestPresetsScript.get_active_preset_id() != "book2_brabant_farmstead":
+		_fail("PlaytestPresets.get_active_preset_id() did not return book2_brabant_farmstead after flip.")
+		return false
+	if not main.active_region.is_interactable_active("bf_kestrel_mail") or not main.active_region.is_interactable_active("bf_farm_sign"):
+		_fail("Brabant Farmstead mail perch or travel post not active after flip.")
+		return false
+	# 4b. Milestone F1 Farmstead Crop Plots, Dragon Char-Fertilization & Seed/Harvest Ledger
+	var farm_reg = main.active_region
+	if GameState.farm_plots.size() != 8 or int(GameState.farm_seeds.get("turnip", 0)) < 1:
+		_fail("Milestone F1 farm plots or starter turnip seeds did not initialize.")
+		return false
+	if not farm_reg.is_interactable_active("bf_seed_shed") or not farm_reg.is_interactable_active("farm_plot_0"):
+		_fail("Milestone F1 seed shed or crop plot interactables not active.")
+		return false
+	var FarmMgrScript = load("res://scripts/systems/FarmHomesteadManager.gd")
+	if FarmMgrScript.get_unlocked_plot_count() != 4:
+		_fail("Milestone F1 expected 4 unlocked starter beds, got %d." % FarmMgrScript.get_unlocked_plot_count())
+		return false
+	farm_reg.farm_mgr.step(farm_reg, 65.0)
+	var harv_res: Dictionary = farm_reg.farm_mgr.interact_plot(farm_reg, 0)
+	if not bool(harv_res.get("ok", false)) or int(GameState.farm_harvest.get("turnip", 0)) < 2 or str(GameState.farm_plots[0]["state"]) != "tilled":
+		_fail("Milestone F1 ripe Plot 0 harvest failed.")
+		return false
+	var till_res: Dictionary = farm_reg.farm_mgr.interact_plot(farm_reg, 3)
+	var plant_res: Dictionary = farm_reg.farm_mgr.interact_plot(farm_reg, 3)
+	if not bool(till_res.get("ok", false)) or not bool(plant_res.get("ok", false)) or str(GameState.farm_plots[3]["state"]) != "planted":
+		_fail("Milestone F1 till & plant sequence on Plot 3 failed.")
+		return false
+	var p1_pos := Vector2(GameState.farm_plots[1]["pos"])
+	if not farm_reg.on_dragon_command(p1_pos + Vector2(0, 28), p1_pos, Vector2.UP, 1):
+		_fail("Milestone F1 dragon [R] ember command failed on crow-infested Plot 1.")
+		return false
+	if GameState.farm_crows_roasted < 1 or not bool(GameState.farm_plots[1]["charred"]) or bool(GameState.farm_plots[1]["has_crow"]):
+		_fail("Milestone F1 dragon ember did not roast crow and char Plot 1.")
+		return false
+	farm_reg.farm_mgr.advance_growth_on_rest(farm_reg, 120.0)
+	if str(GameState.farm_plots[1]["state"]) != "ripe":
+		_fail("Milestone F1 charred Plot 1 did not ripen cleanly on 2x speed tick (state=%s growth=%.2f)." % [str(GameState.farm_plots[1]["state"]), float(GameState.farm_plots[1]["growth"])])
+		return false
+	if not FarmMgrScript.unlock_next_plot() or FarmMgrScript.get_unlocked_plot_count() != 5:
+		_fail("Milestone F1 clearing 5th fen bed failed.")
+		return false
+	main.ui.open_farm_ledger(0)
+	if main.ui.farm_panel == null or not main.ui.farm_panel.visible:
+		_fail("Milestone F1 FarmBuildPanel Tab 0 failed to open.")
+		return false
+	main.ui.open_farm_ledger(1)
+	if main.ui.farm_panel == null or not main.ui.farm_panel.visible:
+		_fail("Milestone F1 FarmBuildPanel Tab 1 failed to open.")
+		return false
+	var coins_before := GameState.player_coins
+	var sold_val: int = FarmMgrScript.sell_all_harvest()
+	if sold_val <= 0 or GameState.player_coins <= coins_before or not FarmMgrScript.buy_seed("barley", 1):
+		_fail("Milestone F1 harvest sale or seed purchase failed.")
+		return false
+	main.ui.farm_panel.close_panel()
+
+	main.active_region._on_read_kestrel_mail()
+	if GameState.anna_dispatches_read < 1:
+		_fail("Brabant Farmstead Kestrel mail did not increment anna_dispatches_read.")
+		return false
+	main.ui.hide_all_overlays()
+	var mp = main.ui.map_panel
+	mp.set_view_mode(2)
+	mp.selected_node_id = "louvain"
+	mp.refresh()
+	if not mp.travel_btn.visible:
+		_fail("ForestMapPanel fast travel button not visible on discovered province after flip.")
+		return false
+	mp.visible = false
+	main._on_fast_travel_requested("bruges_city")
+	main.ui.hide_all_overlays()
+	if not GameState.post_leuven_flipped or int(GameState.current_step) < int(GameState.QuestStep.BOOK2_OLD_HEVERLEE):
+		_fail("Fast-traveling to bruges_city post-flip rewound current_step or cleared post_leuven_flipped.")
+		return false
+
+	# Milestone F2: Livestock pens, produce, hoard mound, [Z] size-shifting, and cattle airlift
+	main._playtest_jump_to("book2_farm_f2_livestock_hoard")
+	if GameState.farm_livestock.size() < 5 or GameState.max_companion_stage < 2 or GameState.active_companion_stage != 2:
+		_fail("Milestone F2 preset did not initialize livestock or Stage 2 companion.")
+		return false
+	if GameState.cycle_companion_stage() != 1 or GameState.active_companion_stage != 1:
+		_fail("Milestone F2 [Z] size-shift failed to cycle Stage 2 -> Stage 1.")
+		return false
+	if GameState.cycle_companion_stage() != 2 or GameState.active_companion_stage != 2:
+		_fail("Milestone F2 [Z] size-shift failed to restore Stage 1 -> Stage 2.")
+		return false
+	GameState.set_companion_posture("sling")
+	if GameState.active_companion_stage != 1:
+		_fail("Milestone F2 sling posture did not auto-compress Stage 2 dragon to Stage 1.")
+		return false
+	GameState.set_companion_posture("assist")
+	if GameState.active_companion_stage != 2:
+		_fail("Milestone F2 unfolding from sling did not restore Stage 2.")
+		return false
+	var LivestockHelperScript = load("res://scripts/systems/FarmLivestockHoardHelper.gd")
+	if not LivestockHelperScript.buy_livestock("sheep"):
+		_fail("Milestone F2 buy_livestock('sheep') failed.")
+		return false
+	var f2_reg = main.active_region
+	f2_reg.livestock_mgr.advance_on_rest(420.0)
+	if LivestockHelperScript.sell_all_produce() <= 0:
+		_fail("Milestone F2 produce tick or sell_all_produce failed.")
+		return false
+	var hoard_before := int(GameState.farm_hoard_value)
+	var goblet_found := false
+	for p in f2_reg.sandbox_physics.props:
+		if str(p.get("name", "")) == "Tarnished Abbey Goblet":
+			p["pos"] = Vector2(1196, 512)
+			goblet_found = true
+			break
+	if not goblet_found:
+		_fail("Milestone F2 Tarnished Abbey Goblet prop missing in brabant_fens.")
+		return false
+	f2_reg.livestock_mgr.step(f2_reg, 0.1)
+	if int(GameState.farm_hoard_value) <= hoard_before:
+		_fail("Milestone F2 Hoard Alcove did not absorb dropped shiny goblet.")
+		return false
+	main._playtest_jump_to("book2_farm_f2_livestock_hoard")
+	main._on_fast_travel_requested("louvain")
+	main.ui.hide_all_overlays()
+	var cows_before := 0
+	for a in GameState.farm_livestock:
+		if str(a.get("kind", "")) == "cow":
+			cows_before += 1
+	main.active_region.sandbox_physics.on_dragon_command(main.active_region, "resonance_lunge", Vector2(390, 960), Vector2(390, 960), 2)
+	var cows_after := 0
+	for a in GameState.farm_livestock:
+		if str(a.get("kind", "")) == "cow":
+			cows_after += 1
+	if cows_after <= cows_before:
+		_fail("Milestone F2 Stage 2+ Louvain cattle airlift did not deliver cow to Brabant.")
 		return false
 	return true
 

@@ -11,6 +11,8 @@ const QuestsHelper := preload("res://scripts/regions/LouvainCityQuests.gd")
 const LouvainCityHD2DStageScript := preload("res://scripts/hd2d/LouvainCityHD2DStage.gd")
 const CityHeatHelperScript := preload("res://scripts/systems/CityHeatHelper.gd")
 const PlayerCombatHelperScript := preload("res://scripts/systems/PlayerCombatHelper.gd")
+const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
+const LivingWorldRoutineScript := preload("res://scripts/systems/LivingWorldRoutineHelper.gd")
 
 const NPC_PIETER_POS := Vector2(676, 492)
 const NPC_MASON_POS := Vector2(1196, 748)
@@ -28,6 +30,7 @@ var south_gate_body: StaticBody2D
 var city_lights: Array[PointLight2D] = []
 
 var heat_helper = CityHeatHelperScript.new()
+var living_routines = null
 var patrols: Array[Dictionary] = []
 var ambient_citizens: Array[Dictionary] = []
 var breakout_enemies: Array[Dictionary] = []
@@ -123,6 +126,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 	heat_helper.reset(MapData.get_wanted_posters())
 	patrols.assign(MapData.get_catchpole_patrols())
 	ambient_citizens.assign(MapData.get_ambient_citizens())
+	_init_living_routines()
 
 	var spawn: Vector2 = opts.get("spawn", MapData.WEST_ENTRY_SPAWN)
 	player.position = spawn
@@ -155,6 +159,8 @@ func enter_region(opts: Dictionary = {}) -> void:
 	queue_foreground_redraw()
 	if hd2d_stage != null:
 		hd2d_stage.on_region_enter(opts)
+	if bool(opts.get("trigger_snap", false)):
+		trigger_post_leuven_snap_cutscene()
 
 
 func exit_region() -> void:
@@ -181,9 +187,59 @@ func handle_region_input(event: InputEvent) -> bool:
 	return false
 
 
+func init_sandbox_systems(region_id: String) -> void:
+	super.init_sandbox_systems(region_id)
+	if living_routines != null:
+		living_routines.register_with_crime(self)
+
+
+func _init_living_routines() -> void:
+	living_routines = LivingWorldRoutineScript.new()
+	var specs: Array[Dictionary] = []
+	var shelter_spots: Array[Vector2] = [Vector2(912, 876), Vector2(1200, 878), Vector2(686, 862), Vector2(360, 1266)]
+	var tavern_spots: Array[Vector2] = [Vector2(352, 1272), Vector2(408, 1274), Vector2(996, 916), Vector2(1088, 916)]
+	var home_spots: Array[Vector2] = [Vector2(760, 1546), Vector2(1210, 1546), Vector2(1420, 1324), Vector2(320, 686)]
+	for i in range(ambient_citizens.size()):
+		var c: Dictionary = ambient_citizens[i]
+		var wps: Array = c.get("pts", [c.get("pos", Vector2(980, 910))])
+		var wpos := Vector2(c.get("pos", Vector2(980, 910)))
+		var role := "scholar" if str(c.get("tex", "")).find("student") >= 0 else ("merchant" if i % 3 == 0 else "townsfolk")
+		specs.append({
+			"id": "louvain_rt_%d" % i,
+			"name": "Louvain %s" % role.capitalize(),
+			"role": role,
+			"tex": str(c.get("tex", "npc_city_burgher")),
+			"faction": "civilian",
+			"courage": 0.32,
+			"home_pos": home_spots[i % home_spots.size()],
+			"work_pos": wpos,
+			"tavern_pos": tavern_spots[i % tavern_spots.size()],
+			"shelter_pos": shelter_spots[i % shelter_spots.size()],
+			"patrol_pts": wps.duplicate(),
+			"spd": float(c.get("spd", 34.0)),
+			"barks": {
+				"dawn": ["Bells over Sint-Pieters already—time to open the stalls!", "Fresh loaves off the hearth before the scholars wake."],
+				"day": ["Cloth prices are steep on the Grote Markt today.", "Heard wagons rolling south toward the Meuse toll-bridge."],
+				"dusk": ["Lanterns up! Who's buying the first round by the tavern?", "Evening shift on the Dijle bridge—finally off my feet."],
+				"night": ["Best keep to the lamplight after curfew.", "Quiet cobbles tonight... save for wings overhead."],
+				"rain": ["Brabant rain again—get under the awning!", "My wool cloak's soaked clean through!"],
+				"dragon": ["By Saint Peter—a black-and-gold wyrm over the gables!", "Keep your heads down, that dragon's huge!"],
+			},
+		})
+	living_routines.setup(self, specs)
+
+
 func step_region(delta: float) -> void:
 	step_water_layer()
-	DrawHelper.step_citizens(ambient_citizens, player.position if player != null else Vector2.ZERO, delta)
+	if living_routines != null and GameState.world_clock != null and bool(GameState.world_clock.enabled):
+		living_routines.step(self, delta, GameState.world_clock)
+		for i in range(mini(ambient_citizens.size(), living_routines.citizens.size())):
+			var rc: Dictionary = living_routines.citizens[i]
+			ambient_citizens[i]["pos"] = Vector2(rc["pos"])
+			ambient_citizens[i]["dir"] = Vector2(rc["dir"])
+			ambient_citizens[i]["paused"] = not bool(rc.get("moving", false))
+	else:
+		DrawHelper.step_citizens(ambient_citizens, player.position if player != null else Vector2.ZERO, delta)
 	_step_fx(delta)
 	if abbey_vent_crawl_t > 0.0:
 		abbey_vent_crawl_t = maxf(0.0, abbey_vent_crawl_t - delta)
@@ -216,10 +272,6 @@ func step_region(delta: float) -> void:
 		else:
 			director.camera.position = player.position
 
-	if player != null and player.visible:
-		update_nearest_interactable(player.position)
-		if ui != null:
-			ui.update_world_map_state("louvain", player.position)
 	if not is_hd2d_stage_visible():
 		queue_redraw()
 		queue_foreground_redraw()
@@ -475,12 +527,21 @@ func on_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
 			snared["stun"] = maxf(float(snared.get("stun", 0.0)), 3.2)
 			_spawn_sparks(Vector2(snared["pos"]), Color(0.45, 0.90, 0.72), 14)
 		var zipped = res.get("zipped_target", null)
-		if zipped != null:
-			player.position = Vector2(zipped["pos"]) + (player.position - Vector2(zipped["pos"])).normalized() * 24.0
-			var z_dmg := 3 if float(zipped.get("snared_t", 0.0)) > 0.0 else 2
-			zipped["hp"] = int(zipped["hp"]) - z_dmg
-			zipped["alive"] = int(zipped["hp"]) > 0
-			_spawn_sparks(Vector2(zipped["pos"]), Color(1.0, 0.84, 0.32), 18)
+		if zipped is Dictionary and not zipped.is_empty():
+			var z_ref: Dictionary = zipped
+			var zpos := Vector2(z_ref["pos"])
+			var off := (player.position - zpos).normalized()
+			if off.length_squared() < 0.01:
+				off = Vector2.DOWN
+			var dest_z := zpos + off * 24.0
+			player.start_winch_dash(dest_z, zpos, func():
+				var z_dmg := 3 if float(z_ref.get("snared_t", 0.0)) > 0.0 else 2
+				z_ref["hp"] = maxi(0, int(z_ref["hp"]) - z_dmg)
+				z_ref["alive"] = int(z_ref["hp"]) > 0
+				_spawn_sparks(Vector2(z_ref["pos"]), Color(1.0, 0.84, 0.32), 18)
+				SoundManager.play_hit()
+				_check_breakout_clear()
+			)
 		SoundManager.play_rope()
 		_check_breakout_clear()
 		return
@@ -498,6 +559,19 @@ func on_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
 				_spawn_sparks(gp + Vector2(0, -10), Color(0.45, 0.90, 0.72), 12)
 		if snared_any:
 			SoundManager.play_rope()
+
+
+func trigger_post_leuven_snap_cutscene() -> void:
+	GameState.trigger_post_leuven_flip()
+	set_body_collision_enabled(south_gate_body, false)
+	ui.refresh_hud()
+	var on_go_farm := func():
+		if director != null:
+			director.load_region("brabant_fens", {"spawn": Vector2(930, 680), "facing": Vector2.RIGHT, "hatched_state": true, "farm_claimed_arrival": true})
+	var on_stay_here := func():
+		_sync_hint_context()
+		ui.refresh_hud()
+	ui.show_dialogue(BurnoutDialogueDataScript.get_post_leuven_snap_lines(on_go_farm, on_stay_here))
 
 
 func _check_breakout_clear() -> void:
@@ -520,9 +594,7 @@ func _check_breakout_clear() -> void:
 		if director != null and director.companion != null:
 			director.companion.notify_progress()
 		_sync_hint_context()
-		ui.show_dialogue([
-			{"speaker": GameState.gold_dragon_name, "telepathic": true, "text": "The road south is jarred wide open. Iron chains tremble when our fire sings through them—Old Heverlee awaits beyond the wall."}
-		])
+		trigger_post_leuven_snap_cutscene()
 	ui.refresh_hud()
 
 
@@ -614,6 +686,8 @@ func _on_exit_south() -> void:
 
 
 func is_portal_unlocked(id: String) -> bool:
+	if GameState.free_travel_unlocked:
+		return true
 	if id == "louvain_south_heverlee":
 		return GameState.louvain_breakout_won
 	return true

@@ -5,6 +5,7 @@ extends RefCounted
 ## separation, Flemish stepped-gable watermill, animated portcullis, culvert & dynamic lights.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const BrabantFensDrawScript := preload("res://scripts/regions/BrabantFensDraw.gd")
 
@@ -21,14 +22,11 @@ static func ground_y_at(p2d: Vector2) -> float:
 		return 0.16
 	if Rect2(760, 430, 598, 430).has_point(p2d):
 		return 0.065
-	for seg: Rect2 in BrabantFensDrawScript.get_road_segments():
-		if seg.has_point(p2d):
-			return 0.035
 	return 0.0
 
 
 static func build_diorama(root: Node3D, region, assets) -> Dictionary:
-	var flicker_lights: Array[Dictionary] = []
+	var lantern_specs: Array[Dictionary] = []
 
 	var env_pack: Dictionary = HD2DLib.setup_diorama_environment(
 		root,
@@ -40,16 +38,16 @@ static func build_diorama(root: Node3D, region, assets) -> Dictionary:
 		0.0065
 	)
 
-	_build_terrain_and_water(root)
-	var mill_handles := _build_watermill_cottage(root, region, flicker_lights)
-	var sluice_handles := _build_sluice_weir(root, region, assets, flicker_lights)
-	_build_bridges_and_gates(root, assets, flicker_lights)
-	var prop_handles := _build_props_and_flora(root, region, assets, flicker_lights)
+	_build_terrain_and_water(root, region)
+	var mill_handles := _build_watermill_cottage(root, region, lantern_specs)
+	var sluice_handles := _build_sluice_weir(root, region, assets, lantern_specs)
+	_build_bridges_and_gates(root, assets, lantern_specs)
+	var prop_handles := _build_props_and_flora(root, region, assets, lantern_specs)
 	_build_horizon_and_weather(root, assets)
 
 	var out := {
 		"env_pack": env_pack,
-		"flicker_lights": flicker_lights,
+		"lantern_specs": lantern_specs,
 	}
 	out.merge(mill_handles)
 	out.merge(sluice_handles)
@@ -68,35 +66,95 @@ static func _place_rect_box(root: Node3D, rect2d: Rect2, y_top: float, height: f
 	return mi
 
 
-static func _build_terrain_and_water(root: Node3D) -> void:
+static func _build_splat_material(region) -> ShaderMaterial:
+	var splat_rect := Rect2(100.0, 220.0, 2580.0, 900.0)
+	var sc := TerrainSplat.SplatCanvas.new(splat_rect, 256, 160)
+	var apron := Rect2(760, 430, 598, 430)
+
+	# Ch 1 (G): Organic fen pine/tuft mottling + circles beneath fen trees
+	sc.paint_mottle(1, 0.68, 0.006, 0.46, 409)
+	if region != null:
+		for tp2d: Vector2 in region.FEN_TREES:
+			sc.paint_circle(tp2d, 56.0, 1, 0.88, 58.0)
+		for extra: Vector2 in [Vector2(240, 270), Vector2(600, 265), Vector2(980, 265), Vector2(1260, 268), Vector2(1580, 270), Vector2(1980, 270), Vector2(2280, 420), Vector2(2320, 880)]:
+			sc.paint_circle(extra, 62.0, 1, 0.88, 58.0)
+
+	# Ch 2 (B): Damp peat marsh rim around both islands & reed clumps
+	for shore: Rect2 in [
+		Rect2(132, 250, 1608, 36), Rect2(132, 1044, 1608, 36),
+		Rect2(132, 250, 34, 830), Rect2(1706, 250, 34, 830),
+		Rect2(1868, 250, 780, 36), Rect2(1868, 1044, 780, 36),
+		Rect2(1868, 250, 34, 830),
+	]:
+		sc.paint_rect(shore, 2, 0.88, 62.0, 24.0)
+	if region != null:
+		for rp2d: Vector2 in region.REED_CLUMPS:
+			sc.paint_circle(rp2d, 48.0, 2, 0.84, 52.0)
+
+	# Ch 3 (A): Weathered stone gravel apron at sluice weir & East Louvain gatehouse
+	sc.paint_rect(Rect2(1330, 520, 110, 280), 3, 0.78, 56.0, 32.0)
+	sc.paint_rect(Rect2(2040, 620, 140, 180), 3, 0.82, 56.0, 32.0)
+
+	# Ch 0 (R): Subtle earthy fen-soil mottle + dirt dike trails + mill curb skirt + relic/cache wear
+	sc.paint_mottle(0, 0.32, 0.006, 0.62, 431)
+	for seg: Rect2 in BrabantFensDrawScript.get_road_segments():
+		sc.paint_rect(seg, 0, 1.0, 62.0, 34.0)
+	if region != null:
+		sc.paint_circle(region.GOLD_RELIC_POS, 52.0, 0, 0.88, 54.0)
+		sc.paint_circle(region.CACHE_POS, 46.0, 0, 0.82, 48.0)
+	sc.paint_rect(apron.grow(28.0), 0, 0.68, 52.0, 24.0)
+	sc.erase_rect(apron, 0, 20.0, 12.0)
+
+	return TerrainSplat.create_material(sc.build_texture(true), splat_rect, Vector2.ZERO, PX_PER_M, {
+		"tex_base": TEX_DIR + "tex_fen_moss.png",
+		"tex_r": TEX_DIR + "tex_fen_dirt.png",
+		"tex_g": TEX_DIR + "tex_pine_needles.png",
+		"tex_b": TEX_DIR + "tex_fen_peat.png",
+		"tex_a": TEX_DIR + "tex_weir_stone.png",
+		"tint_base": Color(0.95, 0.98, 0.92),
+		"tint_r": Color(0.96, 0.90, 0.82),
+		"tint_g": Color(0.88, 0.94, 0.84),
+		"tint_b": Color(0.76, 0.72, 0.68),
+		"tint_a": Color(0.86, 0.88, 0.90),
+		"uv_base": 0.42,
+		"uv_r": 0.52,
+		"uv_g": 0.44,
+		"uv_b": 0.46,
+		"uv_a": 0.58,
+		"side_layer": 3,
+		"wet_layer": 3,
+		"wobble_world_m": 1.40,
+		"edge_noise_amp": 0.38,
+		"blend_sharpness": 0.54,
+		"fusion_softness": 0.66,
+		"seam_tint_amp": 0.16,
+		"dist_anti_moire": 0.70,
+		"macro_var_amp": 0.16,
+	})
+
+
+static func _build_terrain_and_water(root: Node3D, region) -> void:
 	# Layer 0 (y = -0.34): Shimmering quantized fen marsh & canal water
 	var water := HD2DLib.make_water_plane(
-		Vector2(130.0, 100.0),
+		Vector2(88.0, 56.0),
 		Color(0.05, 0.13, 0.21),
 		Color(0.11, 0.25, 0.34),
 		Color(0.58, 0.72, 0.80)
 	)
-	water.position = Vector3(34.0, -0.34, 22.5)
+	water.position = Vector3(34.0, -0.34, 21.5)
 	root.add_child(water)
 
 	# Layer 1 (y_top = -0.08): Dark wet peat riverbank borders around both islands
 	_place_rect_box(root, Rect2(114, 232, 1644, 866), -0.08, 0.34, "tex_fen_peat.png", 0.45, 0.94)
 	_place_rect_box(root, Rect2(1852, 232, 820, 866), -0.08, 0.34, "tex_fen_peat.png", 0.45, 0.94)
 
-	# Layer 2 (y_top = 0.00): Main West fenland island & East Louvain bank
-	_place_rect_box(root, Rect2(132, 250, 1608, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94)
-	_place_rect_box(root, Rect2(1868, 250, 780, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94)
+	# Layer 2 (y_top = 0.00): Main West fenland island & East Louvain bank (splat-blended)
+	var splat_mat := _build_splat_material(region)
+	_place_rect_box(root, Rect2(132, 250, 1608, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94).material_override = splat_mat
+	_place_rect_box(root, Rect2(1868, 250, 780, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94).material_override = splat_mat
 
-	# Layer 3 (y_top = 0.035): Disjoint dirt dike trails from BrabantFensDraw
+	# Layer 3 (y_top = 0.065): Mill cobblestone courtyard + low stone curb borders
 	var apron := Rect2(760, 430, 598, 430)
-	var clean_roads := MeshBatcher.make_disjoint_rects(
-		BrabantFensDrawScript.get_road_segments(),
-		[apron, Rect2(140, 646, 172, 128), Rect2(1732, 656, 144, 114)]
-	)
-	for seg: Rect2 in clean_roads:
-		_place_rect_box(root, seg, 0.035, 0.07, "tex_fen_dirt.png", 0.52, 0.92)
-
-	# Layer 4 (y_top = 0.065): Mill cobblestone courtyard + low stone curb borders
 	_place_rect_box(root, apron, 0.065, 0.07, "tex_flemish_cobble.png", 0.58, 0.88)
 	var clean_curbs := MeshBatcher.make_disjoint_rects([
 		Rect2(756, 426, 606, 10),
@@ -166,20 +224,22 @@ static func _build_watermill_cottage(root: Node3D, region, flicker_lights: Array
 		mull_h.position = Vector3(wx, 1.50, 1.868)
 		mill.add_child(mull_h)
 
-	# Porch warm OmniLight3D (#2 of 7)
-	var porch_lgt := OmniLight3D.new()
-	porch_lgt.position = Vector3(0.0, 1.65, 2.55)
-	porch_lgt.light_color = Color(1.0, 0.76, 0.40)
-	porch_lgt.light_energy = 1.05
-	porch_lgt.omni_range = 6.5
-	mill.add_child(porch_lgt)
-	flicker_lights.append({"light": porch_lgt, "base": 1.05, "phase": 2.4})
+	# Porch warm pooled light candidate
+	flicker_lights.append({
+		"pos": mill.position + Vector3(0.0, 1.65, 2.55),
+		"color": Color(1.0, 0.76, 0.40),
+		"energy": 1.05,
+		"range": 6.5,
+		"attenuation": 1.55,
+		"flicker_phase": 2.4,
+		"flicker_amp": 0.08,
+	})
 
 	# Chimney stack & slow smoke drift
 	var chimney := HD2DLib.make_textured_box(Vector3(0.72, 1.60, 0.72), TEX_DIR + "tex_weir_stone.png", 0.75, 0.90)
 	chimney.position = Vector3(1.35, 4.10, -0.75)
 	mill.add_child(chimney)
-	var smoke := HD2DLib.make_smoke_particles(Vector3(0.20, 0.14, 0.20), 22)
+	var smoke := HD2DLib.make_smoke_particles(Vector3(0.20, 0.14, 0.20), 12)
 	smoke.position = Vector3(1.35, 5.00, -0.75)
 	mill.add_child(smoke)
 
@@ -224,8 +284,10 @@ static func _build_sluice_weir(root: Node3D, region, assets, flicker_lights: Arr
 		var bar := HD2DLib.make_color_box(Vector3(0.08, 0.90, 0.08), Color(0.24, 0.26, 0.30), 0.55, Color.BLACK, 0.0, 0.45)
 		bar.position = Vector3(vent_pos.x - 0.82, 0.46, vent_pos.z + bz)
 		root.add_child(bar)
-	var vent_glint := HD2DLib.make_ember_particles(Vector3(0.18, 0.18, 0.25), 14)
+	var vent_glint := HD2DLib.make_ember_particles(Vector3(0.18, 0.18, 0.25), 8)
 	vent_glint.position = Vector3(vent_pos.x - 1.05, 0.45, vent_pos.z)
+	vent_glint.emitting = false
+	vent_glint.visible = false
 	root.add_child(vent_glint)
 
 	# Gatehouse piers & overhead archway lintel spanning GATE_RECT
@@ -259,17 +321,19 @@ static func _build_sluice_weir(root: Node3D, region, assets, flicker_lights: Arr
 	gate_flame.position = Vector3(gx - 0.98, 2.50, gz)
 	root.add_child(gate_flame)
 	root.add_child(HD2DLib.make_soft_glow_halo(Vector3(gx - 0.98, 2.50, gz), 0.42, Color(1.0, 0.78, 0.36), 0.24))
-	var gate_lgt := OmniLight3D.new()
-	gate_lgt.position = Vector3(gx - 1.15, 2.30, gz)
-	gate_lgt.light_color = Color(1.0, 0.78, 0.44)
-	gate_lgt.light_energy = 2.4
-	gate_lgt.omni_range = 8.5
-	root.add_child(gate_lgt)
-	flicker_lights.append({"light": gate_lgt, "base": 2.4, "phase": 0.9})
+	flicker_lights.append({
+		"pos": Vector3(gx - 1.15, 2.30, gz),
+		"color": Color(1.0, 0.78, 0.44),
+		"energy": 2.4,
+		"range": 8.5,
+		"attenuation": 1.55,
+		"flicker_phase": 0.9,
+		"flicker_amp": 0.08,
+	})
 
 	# Animated 3D Forged-Iron Portcullis inside GATE_RECT
 	var portcullis := Node3D.new()
-	portcullis.position = Vector3(gx, 0.035, gz)
+	portcullis.position = Vector3(gx, 0.0, gz)
 	root.add_child(portcullis)
 	for bz in [-1.50, -0.75, 0.0, 0.75, 1.50]:
 		var spear := HD2DLib.make_color_box(Vector3(0.14, 2.50, 0.14), Color(0.24, 0.26, 0.30), 0.50, Color.BLACK, 0.0, 0.55)
@@ -281,7 +345,7 @@ static func _build_sluice_weir(root: Node3D, region, assets, flicker_lights: Arr
 		portcullis.add_child(crossbar)
 
 	# Medieval Iron Ratchet Lever on East masonry face
-	var lp: Vector3 = to_3d(region.LEVER_POS, 0.035)
+	var lp: Vector3 = to_3d(region.LEVER_POS, 0.0)
 	var base_blk := HD2DLib.make_textured_box(Vector3(0.55, 0.48, 0.55), TEX_DIR + "tex_weir_stone.png", 0.8)
 	base_blk.position = lp + Vector3(0.0, 0.24, 0.0)
 	root.add_child(base_blk)
@@ -339,13 +403,15 @@ static func _build_bridges_and_gates(root: Node3D, assets, flicker_lights: Array
 	lan.position = bl_pos
 	root.add_child(lan)
 	root.add_child(HD2DLib.make_soft_glow_halo(bl_pos + Vector3(0.0, 17.0 * 0.058, 0.0), 0.48, Color(1.0, 0.76, 0.32), 0.26))
-	var bridge_lgt := OmniLight3D.new()
-	bridge_lgt.position = bl_pos + Vector3(0.0, 1.02, 0.18)
-	bridge_lgt.light_color = Color(1.0, 0.80, 0.46)
-	bridge_lgt.light_energy = 2.2
-	bridge_lgt.omni_range = 8.0
-	root.add_child(bridge_lgt)
-	flicker_lights.append({"light": bridge_lgt, "base": 2.2, "phase": 3.7})
+	flicker_lights.append({
+		"pos": bl_pos + Vector3(0.0, 1.02, 0.18),
+		"color": Color(1.0, 0.80, 0.46),
+		"energy": 2.2,
+		"range": 8.0,
+		"attenuation": 1.55,
+		"flicker_phase": 3.7,
+		"flicker_amp": 0.08,
+	})
 
 	# Distant East Louvain Gatehouse Bastion Towers & Crimson Banners (#5 of 7)
 	for wy in [594.0, 774.0]:
@@ -371,13 +437,15 @@ static func _build_bridges_and_gates(root: Node3D, assets, flicker_lights: Array
 	var east_arch := HD2DLib.make_textured_box(Vector3(1.6, 0.95, 4.8), TEX_DIR + "tex_weir_stone.png", 0.58)
 	east_arch.position = to_3d(Vector2(2116, 718), 3.75)
 	root.add_child(east_arch)
-	var east_lgt := OmniLight3D.new()
-	east_lgt.position = to_3d(Vector2(2056, 718), 1.85)
-	east_lgt.light_color = Color(1.0, 0.60, 0.30)
-	east_lgt.light_energy = 2.5
-	east_lgt.omni_range = 9.0
-	root.add_child(east_lgt)
-	flicker_lights.append({"light": east_lgt, "base": 2.5, "phase": 5.1})
+	flicker_lights.append({
+		"pos": to_3d(Vector2(2056, 718), 1.85),
+		"color": Color(1.0, 0.60, 0.30),
+		"energy": 2.5,
+		"range": 9.0,
+		"attenuation": 1.55,
+		"flicker_phase": 5.1,
+		"flicker_amp": 0.08,
+	})
 
 
 static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights: Array[Dictionary]) -> Dictionary:
@@ -392,14 +460,17 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 	var campfire_spr := HD2DLib.make_sprite3d(assets.get_tex("prop_campfire_0.png"), "prop_campfire_0.png", 0.056, false, 0.50)
 	campfire_spr.position = camp_pos
 	root.add_child(campfire_spr)
-	var camp_lgt := OmniLight3D.new()
-	camp_lgt.position = camp_pos + Vector3(0.0, 1.25, 0.25)
-	camp_lgt.light_color = Color(1.0, 0.56, 0.18)
-	camp_lgt.light_energy = 2.65
-	camp_lgt.omni_range = 12.5
-	root.add_child(camp_lgt)
-	flicker_lights.append({"light": camp_lgt, "base": 2.65, "phase": 1.3})
-	var camp_embers := HD2DLib.make_ember_particles(Vector3(0.28, 0.18, 0.24), 32)
+	flicker_lights.append({
+		"pos": camp_pos + Vector3(0.0, 1.25, 0.25),
+		"color": Color(1.0, 0.56, 0.18),
+		"energy": 2.65,
+		"range": 12.5,
+		"attenuation": 1.55,
+		"flicker_phase": 1.3,
+		"flicker_amp": 0.09,
+		"priority_bias": 1.5,
+	})
+	var camp_embers := HD2DLib.make_ember_particles(Vector3(0.28, 0.18, 0.24), 16)
 	camp_embers.position = camp_pos + Vector3(0.0, 0.42, 0.0)
 	root.add_child(camp_embers)
 
@@ -424,19 +495,22 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 		var bulb := HD2DLib.make_soft_glow_halo(bp + Vector3(0.0, 14.5 * 0.056, 0.0), 0.58, Color(1.0, 0.66, 0.20), 0.34)
 		bulb.visible = false
 		root.add_child(bulb)
-		var blgt := OmniLight3D.new()
-		blgt.position = bp + Vector3(0.0, 1.25, 0.20)
-		blgt.light_color = Color(1.0, 0.68, 0.26)
-		blgt.light_energy = 2.8
-		blgt.omni_range = 9.5
-		blgt.visible = false
-		root.add_child(blgt)
-		flicker_lights.append({"light": blgt, "base": 2.8, "phase": 4.2 + float(bi) * 2.1, "brazier_idx": bi})
-		var b_embers := HD2DLib.make_ember_particles(Vector3(0.20, 0.14, 0.20), 20)
+		flicker_lights.append({
+			"pos": bp + Vector3(0.0, 1.25, 0.20),
+			"color": Color(1.0, 0.68, 0.26),
+			"energy": 2.8,
+			"range": 9.5,
+			"attenuation": 1.55,
+			"flicker_phase": 4.2 + float(bi) * 2.1,
+			"flicker_amp": 0.08,
+			"brazier_idx": bi,
+		})
+		var b_embers := HD2DLib.make_ember_particles(Vector3(0.20, 0.14, 0.20), 10)
 		b_embers.position = bp + Vector3(0.0, 0.84, 0.0)
 		b_embers.emitting = false
+		b_embers.visible = false
 		root.add_child(b_embers)
-		brazier_nodes.append({"bulb": bulb, "light": blgt, "embers": b_embers})
+		brazier_nodes.append({"bulb": bulb, "embers": b_embers})
 
 	# Dry Briar Thicket (BRIAR_POS) & Smuggler Crate (CACHE_POS)
 	var briar_group := Node3D.new()
@@ -463,7 +537,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 	root.add_child(cairn_glow)
 
 	var sign_spr := HD2DLib.make_sprite3d(assets.get_tex("prop_noticeboard.png"), "prop_noticeboard.png", 0.056)
-	sign_spr.position = to_3d(region.EAST_SIGN_POS, 0.035)
+	sign_spr.position = to_3d(region.EAST_SIGN_POS, 0.0)
 	root.add_child(sign_spr)
 
 	# 13 Canon Fen Trees + Scenic Framing Pines + Reed Clusters
@@ -494,6 +568,10 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 			rstone.position = to_3d(rp2d + Vector2(18, 6), 0.0)
 			root.add_child(rstone)
 
+	var fireflies := HD2DLib.make_firefly_particles(Vector3(24.0, 1.2, 13.0), 24)
+	fireflies.position = Vector3(33.0, 1.6, 21.0)
+	root.add_child(fireflies)
+
 	return {
 		"campfire_spr": campfire_spr,
 		"egg_spr": egg_spr,
@@ -502,6 +580,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 		"crate_mesh": crate_mesh,
 		"cairn_glow": cairn_glow,
 		"brazier_nodes": brazier_nodes,
+		"fireflies": fireflies,
 	}
 
 
@@ -511,10 +590,6 @@ static func _build_horizon_and_weather(root: Node3D, _assets) -> void:
 	root.add_child(hor_anchor)
 	HD2DLib.build_horizon_treeline_3d(hor_anchor, 46.0, 32.0, Color(0.11, 0.17, 0.16))
 
-	var fireflies := HD2DLib.make_firefly_particles(Vector3(28.0, 1.4, 15.0), 64)
-	fireflies.position = Vector3(33.0, 1.6, 21.0)
-	root.add_child(fireflies)
-
-	var mist := HD2DLib.make_mist_particles(Vector3(30.0, 0.45, 16.0), 34)
+	var mist := HD2DLib.make_mist_particles(Vector3(26.0, 0.40, 14.0), 14)
 	mist.position = Vector3(33.0, 0.55, 21.0)
 	root.add_child(mist)

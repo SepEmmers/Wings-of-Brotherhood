@@ -34,7 +34,12 @@ func _on_build_diorama() -> Dictionary:
 func _rebuild_custom_world() -> Dictionary:
 	if world_3d == null:
 		return {}
+	var old_batch := world_3d.get_node_or_null("StaticBatchedChunks")
+	if old_batch != null:
+		world_3d.remove_child(old_batch)
+		old_batch.queue_free()
 	if _dungeon_world != null and is_instance_valid(_dungeon_world):
+		world_3d.remove_child(_dungeon_world)
 		_dungeon_world.queue_free()
 		_dungeon_world = null
 	var wsz: Vector2 = region.world_size if region != null else Vector2(1600.0, 960.0)
@@ -90,6 +95,7 @@ func _on_create_dynamic_actors() -> void:
 func on_region_enter(opts: Dictionary = {}) -> void:
 	if _ensure_setup_valid():
 		_handles = _rebuild_custom_world()
+		MeshBatcher.bake_static_diorama_meshes(world_3d, _handles, 28.0)
 	super.on_region_enter(opts)
 
 

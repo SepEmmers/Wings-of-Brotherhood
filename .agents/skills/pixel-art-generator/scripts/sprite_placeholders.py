@@ -163,7 +163,7 @@ _PROP_AND_ICON_BOXES = {
     "prop_hay_bale.png": (24, 20, [(3, 5, 18, 12, "H1"), (5, 6, 14, 5, "H2"), (8, 5, 2, 12, "T1"), (14, 5, 2, 12, "T1")]),
     "prop_fence_h.png": (32, 16, [(2, 3, 5, 11, "T1"), (25, 3, 5, 11, "T1"), (0, 6, 32, 3, "T2"), (0, 11, 32, 3, "T2")]),
     "prop_fence_v.png": (12, 32, [(3, 1, 6, 30, "T2"), (2, 2, 8, 5, "T1"), (2, 14, 8, 5, "T1"), (2, 25, 8, 5, "T1")]),
-    # Queue 13/14 companion, campfire, stealth & Book II Louvain sprites now finished in sprite_dragons.py / sprite_props.py / sprite_louvain_props.py.
+    # Queue 13/14/15/16/17 companion, campfire, stealth, farmstead, livestock & Golden Dragon Stage 2-4 sprites now finished in dedicated generators.
 }
 
 

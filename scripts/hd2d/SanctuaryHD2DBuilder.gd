@@ -7,6 +7,8 @@ extends RefCounted
 ## livestock pastures, campfire hearth, spring well, winch posts, and egg pedestal.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
+const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
 const SanctuaryVillageDataScript := preload("res://scripts/regions/SanctuaryVillageData.gd")
 const SanctuaryAct4Script := preload("res://scripts/regions/SanctuaryAct4.gd")
 
@@ -67,20 +69,98 @@ static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
 static func _add_slab(parent: Node3D, rect: Rect2, y_top: float, thickness: float, tex_path: String, uv_dens: float = 0.55, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var w: float = maxf(0.05, rect.size.x / PX_PER_M)
 	var d: float = maxf(0.05, rect.size.y / PX_PER_M)
-	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90)
-	if tint != Color.WHITE and m.material_override is StandardMaterial3D:
-		(m.material_override as StandardMaterial3D).albedo_color = tint
+	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90, tint)
 	m.position = to_3d(rect.get_center(), y_top - thickness * 0.5)
 	parent.add_child(m)
 	return m
 
 
+static func _build_splat_material() -> ShaderMaterial:
+	var splat_rect := Rect2(-200.0, -200.0, 2200.0, 1540.0)
+	var sc := TerrainSplat.SplatCanvas.new(splat_rect, 256, 192)
+
+	# Ch 1 (G): Organic meadow mottle + outer surrounding meadows + perimeter pine bases
+	sc.paint_mottle(1, 0.68, 0.0052, 0.46, 211)
+	for outer_r: Rect2 in [
+		Rect2(-200, -200, 2200, 240),
+		Rect2(-200, 1100, 2200, 240),
+		Rect2(-200, 0, 240, 1140),
+		Rect2(1760, 0, 240, 1140),
+	]:
+		sc.paint_rect(outer_r, 1, 0.85, 96.0, 28.0)
+	for tp: Vector2 in [
+		Vector2(56, 110), Vector2(640, 124), Vector2(880, 110), Vector2(1380, 110),
+		Vector2(1742, 190), Vector2(1746, 480), Vector2(1744, 770), Vector2(1736, 1060),
+		Vector2(64, 760), Vector2(62, 1065), Vector2(640, 1075), Vector2(870, 1065),
+	]:
+		sc.paint_circle(tp, 58.0, 1, 0.90, 56.0)
+
+	# Ch 0 (R): Main camp trails + extra village paths + hearth/well/perch shoulder wear
+	var dirt_trails: Array[Rect2] = [
+		Rect2(175, 230, 345, 95),
+		Rect2(205, 575, 165, 195),
+		Rect2(308, 580, 64, 194),
+		Rect2(372, 710, 332, 64),
+		Rect2(836, 710, 376, 64),
+		Rect2(960, 440, 190, 90),
+		Rect2(1148, 450, 64, 260),
+		Rect2(1108, 330, 144, 120),
+	]
+	dirt_trails.append_array(SanctuaryVillageDataScript.get_extra_dirt_trails())
+	for dt: Rect2 in dirt_trails:
+		sc.paint_rect(dt, 0, 1.0, 62.0, 36.0)
+	sc.paint_circle(Vector2(416, 608), 58.0, 0, 0.96, 60.0) # Campfire hearth
+	sc.paint_circle(Vector2(515, 222), 50.0, 0, 0.88, 54.0) # Spring well
+
+	# Ch 2 (B): Anna & Virelai's cobblestone perch clearing framed with worn earthy shoulder
+	var perch_r := Rect2(120, 320, 440, 260)
+	sc.paint_rect(perch_r.grow(36.0), 0, 0.72, 64.0, 56.0)
+	var perch_core := perch_r.grow(-16.0)
+	sc.erase_rect(perch_core, 0, 44.0, 42.0)
+	sc.erase_rect(perch_core, 1, 44.0, 42.0)
+	sc.paint_rect(perch_r, 2, 1.0, 56.0, 48.0)
+
+	# Ch 3 (A): Hog yard muddy floor + gorge bank rims + spring well damp edge
+	sc.paint_rect(Rect2(932, 972, 220, 96), 3, 0.95, 52.0, 28.0)
+	sc.paint_rect(Rect2(696, -200, 28, 1540), 3, 0.85, 48.0, 12.0)
+	sc.paint_rect(Rect2(816, -200, 28, 1540), 3, 0.85, 48.0, 12.0)
+	sc.paint_circle(Vector2(515, 222), 28.0, 3, 0.72, 40.0)
+
+	return TerrainSplat.create_material(sc.build_texture(true), splat_rect, ORIGIN_2D, PX_PER_M, {
+		"tex_base": TEX_MOSS,
+		"tex_r": TEX_DIRT,
+		"tex_g": TEX_PINE_NEEDLES,
+		"tex_b": TEX_FLEMISH_COBBLE,
+		"tex_a": TEX_PEAT,
+		"tint_base": Color(0.92, 0.97, 0.86),
+		"tint_r": Color(0.96, 0.92, 0.86),
+		"tint_g": Color(0.90, 0.95, 0.85),
+		"tint_b": Color(0.94, 0.94, 0.92),
+		"tint_a": Color(0.76, 0.66, 0.50),
+		"uv_base": 0.48,
+		"uv_r": 0.56,
+		"uv_g": 0.44,
+		"uv_b": 0.58,
+		"uv_a": 0.60,
+		"side_layer": 4,
+		"wet_layer": 4,
+		"wobble_world_m": 1.45,
+		"edge_noise_amp": 0.38,
+		"blend_sharpness": 0.54,
+		"fusion_softness": 0.66,
+		"seam_tint_amp": 0.16,
+		"dist_anti_moire": 0.74,
+		"macro_var_amp": 0.16,
+	})
+
+
 static func _build_ground_and_gorge(root: Node3D) -> void:
 	# Deep gorge chasm seabed
 	_add_slab(root, Rect2(-1600, -1600, 5000, 4340), -1.65, 0.40, TEX_PEAT, 0.45, Color(0.30, 0.36, 0.42))
+	var splat_mat := _build_splat_material()
 
 	# Broad surrounding highland/coastal cliff meadows (±1600px outside 0..1800, 0..1140)
-	# Split cleanly around the central gorge (x = 720..820)
+	# Flush with camp plateaus (y_top = 0.0) and split cleanly around the central gorge (x = 720..820)
 	var outer_meadows: Array[Rect2] = [
 		Rect2(-1600, -1600, 2320, 1600),
 		Rect2(820, -1600, 2580, 1600),
@@ -90,11 +170,11 @@ static func _build_ground_and_gorge(root: Node3D) -> void:
 		Rect2(1800, 0, 1600, 1140),
 	]
 	for om: Rect2 in outer_meadows:
-		_add_slab(root, om, -0.02, 1.65, TEX_PINE_NEEDLES, 0.44, Color(0.92, 0.96, 0.88))
+		_add_slab(root, om, 0.0, 1.68, TEX_PINE_NEEDLES, 0.44, Color(0.92, 0.96, 0.88)).material_override = splat_mat
 
 	# Main Sanctuary camp plateaus split around the central gorge chasm
-	_add_slab(root, Rect2(0, 0, 720, 1140), 0.0, 1.68, TEX_MOSS, 0.48, Color(0.92, 0.97, 0.86))
-	_add_slab(root, Rect2(820, 0, 980, 1140), 0.0, 1.68, TEX_MOSS, 0.48, Color(0.92, 0.97, 0.86))
+	_add_slab(root, Rect2(0, 0, 720, 1140), 0.0, 1.68, TEX_MOSS, 0.48, Color(0.92, 0.97, 0.86)).material_override = splat_mat
+	_add_slab(root, Rect2(820, 0, 980, 1140), 0.0, 1.68, TEX_MOSS, 0.48, Color(0.92, 0.97, 0.86)).material_override = splat_mat
 
 	# Stone cliff rims lining the gorge chasm
 	_add_slab(root, Rect2(712, -1200, 8, 3540), 0.014, 1.70, TEX_STONE, 0.65, Color(0.84, 0.86, 0.90))
@@ -109,27 +189,6 @@ static func _build_ground_and_gorge(root: Node3D) -> void:
 	)
 	water.position = to_3d(GORGE_RECT.get_center(), WATER_Y)
 	root.add_child(water)
-
-	# Cobblestone clearing around Anna & Virelai's perch
-	_add_slab(root, Rect2(120, 320, 440, 260), 0.010, 0.025, TEX_FLEMISH_COBBLE, 0.58, Color(0.94, 0.94, 0.92))
-
-	# Flush dirt trails (main camp roads + SanctuaryVillageDataScript.get_extra_dirt_trails())
-	var dirt_trails: Array[Rect2] = [
-		Rect2(175, 230, 345, 95),
-		Rect2(205, 575, 165, 195),
-		Rect2(308, 580, 64, 194),
-		Rect2(372, 710, 332, 64),
-		Rect2(836, 710, 376, 64),
-		Rect2(960, 440, 190, 90),
-		Rect2(1148, 450, 64, 260),
-		Rect2(1108, 330, 144, 120),
-	]
-	dirt_trails.append_array(SanctuaryVillageDataScript.get_extra_dirt_trails())
-	for dt: Rect2 in dirt_trails:
-		_add_slab(root, dt, 0.008, 0.02, TEX_DIRT, 0.56, Color(0.96, 0.92, 0.86))
-
-	# Hog yard straw/dirt floor
-	_add_slab(root, Rect2(932, 972, 220, 96), 0.010, 0.02, TEX_DIRT, 0.62, Color(0.76, 0.64, 0.44))
 
 	# Timber gorge bridge (y = 0.08) + side rails + pilings
 	_add_slab(root, BRIDGE_RECT, 0.08, 0.26, TEX_OAK, 0.72, Color(0.96, 0.92, 0.86))
@@ -163,8 +222,9 @@ static func _build_pitched_building(
 	roof_h: float,
 	wall_tex: String,
 	roof_tex: String,
-	has_chimney: bool = false,
-	window_emissive: Color = Color(1.0, 0.76, 0.36)
+	_has_chimney: bool = false,
+	window_emissive: Color = Color(0.96, 0.72, 0.34),
+	tex_name: String = ""
 ) -> Node3D:
 	var foot := Rect2(
 		rect.position.x + 12.0,
@@ -172,51 +232,19 @@ static func _build_pitched_building(
 		maxf(48.0, rect.size.x - 24.0),
 		maxf(44.0, rect.size.y * 0.62)
 	)
-	var b := Node3D.new()
-	b.position = to_3d(foot.get_center(), 0.0)
-	parent.add_child(b)
-
-	var w: float = foot.size.x / PX_PER_M
-	var d: float = foot.size.y / PX_PER_M
-
-	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.08, 0.28, d + 0.08), TEX_STONE, 0.75, 0.92)
-	plinth.position = Vector3(0.0, 0.14, 0.0)
-	b.add_child(plinth)
-
-	var walls := HD2DLib.make_textured_box(Vector3(w, wall_h, d), wall_tex, 0.62, 0.88)
-	walls.position = Vector3(0.0, wall_h * 0.5, 0.0)
-	b.add_child(walls)
-
-	# Tidy stepped pitched roof with clean overhang eaves
-	var tiers := 4
-	var tier_h := roof_h / float(tiers)
-	for ti in range(tiers):
-		var frac := float(ti) / float(tiers)
-		var span_z := (d + 0.28) * (1.0 - frac * 0.82)
-		var slab := HD2DLib.make_textured_box(Vector3(w + 0.24, tier_h + 0.03, maxf(0.32, span_z)), roof_tex, 0.68, 0.84)
-		slab.position = Vector3(0.0, wall_h + (float(ti) + 0.5) * tier_h, 0.0)
-		b.add_child(slab)
-
-	var door := HD2DLib.make_textured_box(Vector3(0.86, 1.48, 0.10), TEX_TIMBER, 0.85, 0.86)
-	door.position = Vector3(0.0, 0.74, d * 0.5 + 0.02)
-	b.add_child(door)
-
-	var win_count := clampi(int(round(w / 1.85)), 2, 4)
-	for wi in range(win_count):
-		var wx := -w * 0.34 + (w * 0.68) * (float(wi) / maxf(1.0, float(win_count - 1)))
-		if absf(wx) < 0.70 and win_count > 2:
-			continue
-		_add_glowing_window(b, Vector3(wx, wall_h * 0.58, d * 0.5), Vector2(0.48, 0.62), window_emissive)
-
-	if has_chimney:
-		var chim := HD2DLib.make_textured_box(Vector3(0.48, 1.5, 0.48), TEX_STONE, 0.75, 0.90)
-		chim.position = Vector3(w * 0.32, wall_h + roof_h * 0.55, -d * 0.18)
-		b.add_child(chim)
-		var smk := HD2DLib.make_smoke_particles(Vector3(0.18, 0.12, 0.18), 8)
-		smk.position = chim.position + Vector3(0.0, 0.85, 0.0)
-		b.add_child(smk)
-
-	return b
+	return BuildingComposer.build(
+		parent,
+		to_3d(foot.get_center(), 0.0),
+		foot.size.x / PX_PER_M,
+		wall_h,
+		roof_h,
+		foot.size.y / PX_PER_M,
+		tex_name,
+		wall_tex,
+		roof_tex,
+		true,
+		window_emissive
+	)
 
 
 static func _build_village_buildings(root: Node3D) -> void:
@@ -225,12 +253,12 @@ static func _build_village_buildings(root: Node3D) -> void:
 		var r: Rect2 = b["rect"]
 		match tname:
 			"bldg_covert_lodge.png":
-				var lodge := _build_pitched_building(root, r, 2.25, 1.25, TEX_TIMBER, TEX_SLATE_ROOF, true)
+				var lodge := _build_pitched_building(root, r, 2.25, 1.25, TEX_TIMBER, TEX_SLATE_ROOF, true, Color(0.96, 0.74, 0.34), tname)
 				HD2DLib.add_landmark_turrets_and_buttresses(lodge, Vector3(maxf(48.0, r.size.x - 24.0) / PX_PER_M, 2.25, maxf(44.0, r.size.y * 0.62) / PX_PER_M), TEX_STONE, TEX_SLATE_ROOF, 2, false)
 			"bldg_covert_cottage.png":
-				_build_pitched_building(root, r, 2.05, 1.15, TEX_PLASTER, TEX_CLAY_ROOF, true)
+				_build_pitched_building(root, r, 2.05, 1.15, TEX_PLASTER, TEX_CLAY_ROOF, true, Color(0.96, 0.74, 0.34), tname)
 			"bldg_feed_barn.png":
-				_build_pitched_building(root, r, 2.35, 1.35, TEX_BRICK, TEX_CLAY_ROOF, false, Color(1.0, 0.70, 0.32))
+				_build_pitched_building(root, r, 2.35, 1.35, TEX_BRICK, TEX_CLAY_ROOF, false, Color(0.96, 0.68, 0.30), tname)
 			"prop_dragon_pavilion.png":
 				var foot := Rect2(
 					r.position.x + 12.0,
@@ -265,25 +293,38 @@ static func _build_tents_stalls_and_pastures(root: Node3D, assets_ref, handles: 
 		var ir: Rect2 = item["rect"]
 		if tname.begins_with("prop_tent_"):
 			var is_green := tname == "prop_tent_green.png"
-			var tent_col := Color(0.34, 0.52, 0.36) if is_green else Color(0.78, 0.68, 0.48)
+			var tent_col := Color(0.28, 0.50, 0.34) if is_green else Color(0.80, 0.70, 0.50)
 			var foot := Rect2(ir.position.x + 10.0, ir.position.y + ir.size.y * 0.30, maxf(36.0, ir.size.x - 20.0), maxf(32.0, ir.size.y * 0.65))
 			var tw: float = foot.size.x / PX_PER_M
 			var td: float = foot.size.y / PX_PER_M
 			var tent := Node3D.new()
 			tent.position = to_3d(foot.get_center(), 0.0)
 			root.add_child(tent)
-			for ti in range(4):
-				var frac := float(ti) / 4.0
-				var span_z := td * (1.0 - frac * 0.80)
-				var layer := HD2DLib.make_textured_box(Vector3(tw, 0.36, maxf(0.28, span_z)), TEX_SAIL, 0.72, 0.88)
-				if layer.material_override is StandardMaterial3D:
-					(layer.material_override as StandardMaterial3D).albedo_color = tent_col
-				layer.position = Vector3(0.0, 0.18 + float(ti) * 0.34, 0.0)
-				tent.add_child(layer)
-			var ridge := HD2DLib.make_textured_box(Vector3(tw + 0.16, 0.12, 0.12), TEX_TIMBER, 0.85, 0.88)
-			ridge.position = Vector3(0.0, 1.56, 0.0)
+			# Crisp A-frame pitched canvas slopes + dark doorway + rolled flaps + guy stakes
+			var slope_len := sqrt((td * 0.52) * (td * 0.52) + 1.18 * 1.18)
+			var pitch_deg := rad_to_deg(atan2(1.18, td * 0.52))
+			for side in [-1.0, 1.0]:
+				var slope := HD2DLib.make_textured_box(Vector3(tw, 0.10, slope_len), TEX_SAIL, 0.72, 0.88, tent_col if side < 0.0 else tent_col.darkened(0.08))
+				slope.position = Vector3(0.0, 0.68, side * td * 0.27)
+				slope.rotation_degrees.x = side * pitch_deg
+				tent.add_child(slope)
+				for st_x: float in [-tw * 0.44, tw * 0.44]:
+					var stake := HD2DLib.make_textured_box(Vector3(0.08, 0.24, 0.08), TEX_TIMBER, 0.85)
+					stake.position = Vector3(st_x, 0.12, side * (td * 0.58))
+					stake.rotation_degrees.x = side * 22.0
+					tent.add_child(stake)
+			var ridge := HD2DLib.make_textured_box(Vector3(tw + 0.18, 0.12, 0.12), TEX_TIMBER, 0.85, 0.88)
+			ridge.position = Vector3(0.0, 1.24, 0.0)
 			tent.add_child(ridge)
+			var entry_dark := HD2DLib.make_color_box(Vector3(0.46, 0.84, td * 0.64), Color(0.09, 0.08, 0.10), 0.95)
+			entry_dark.position = Vector3(0.0, 0.42, 0.02)
+			tent.add_child(entry_dark)
+			for fx: float in [-0.28, 0.28]:
+				var flap := HD2DLib.make_textured_box(Vector3(0.14, 0.76, 0.12), TEX_SAIL, 0.80, 0.88, tent_col.lightened(0.12))
+				flap.position = Vector3(fx, 0.38, td * 0.48)
+				tent.add_child(flap)
 		elif tname.begins_with("prop_stall_"):
+			var is_food := tname == "prop_stall_food.png"
 			var sw: float = maxf(40.0, ir.size.x - 16.0) / PX_PER_M
 			var sd: float = maxf(28.0, ir.size.y * 0.62) / PX_PER_M
 			var st := Node3D.new()
@@ -297,12 +338,39 @@ static func _build_tents_stalls_and_pastures(root: Node3D, assets_ref, handles: 
 					var post := HD2DLib.make_textured_box(Vector3(0.14, 1.65, 0.14), TEX_TIMBER, 0.85, 0.88)
 					post.position = Vector3(sx, 0.82, sz)
 					st.add_child(post)
-			var awn := HD2DLib.make_textured_box(Vector3(sw + 0.22, 0.16, sd + 0.22), TEX_SAIL, 0.78, 0.86)
-			if awn.material_override is StandardMaterial3D:
-				(awn.material_override as StandardMaterial3D).albedo_color = Color(0.76, 0.32, 0.24) if tname == "prop_stall_food.png" else Color(0.32, 0.50, 0.62)
-			awn.position = Vector3(0.0, 1.72, 0.0)
-			awn.rotation_degrees.x = 10.0
-			st.add_child(awn)
+			# Striped Flemish canvas awning
+			var stripe_main := Color(0.76, 0.24, 0.20) if is_food else Color(0.22, 0.50, 0.34)
+			var stripe_alt := Color(0.94, 0.90, 0.78)
+			var n_stripes := 5
+			var strip_w := (sw + 0.22) / float(n_stripes)
+			for si in range(n_stripes):
+				var awn := HD2DLib.make_textured_box(Vector3(strip_w, 0.14, sd + 0.22), TEX_SAIL, 0.78, 0.86, stripe_main if si % 2 == 0 else stripe_alt)
+				awn.position = Vector3(-(sw + 0.22) * 0.5 + strip_w * (float(si) + 0.5), 1.72, 0.0)
+				awn.rotation_degrees.x = 10.0
+				st.add_child(awn)
+			# Counter goods
+			if is_food:
+				for cx: float in [-0.36, -0.14]:
+					var cheese := HD2DLib.make_color_box(Vector3(0.20, 0.14, 0.20), Color(0.92, 0.74, 0.26), 0.75)
+					cheese.position = Vector3(cx, 0.75, 0.08)
+					st.add_child(cheese)
+				var loaf := HD2DLib.make_color_box(Vector3(0.24, 0.13, 0.18), Color(0.78, 0.52, 0.24), 0.82)
+				loaf.position = Vector3(0.14, 0.74, 0.10)
+				st.add_child(loaf)
+				var jug := HD2DLib.make_textured_cylinder(0.08, 0.11, 0.24, TEX_STONE, 0.9)
+				jug.position = Vector3(0.42, 0.80, 0.04)
+				st.add_child(jug)
+			else:
+				var rope_c := HD2DLib.make_textured_cylinder(0.16, 0.16, 0.12, TEX_SAIL, 0.9, 0.9, Color(0.84, 0.72, 0.46))
+				rope_c.position = Vector3(-0.34, 0.74, 0.08)
+				st.add_child(rope_c)
+				var bale := HD2DLib.make_textured_box(Vector3(0.32, 0.22, 0.24), TEX_TIMBER, 0.85, 0.85)
+				bale.position = Vector3(0.04, 0.79, 0.06)
+				st.add_child(bale)
+				var lan := HD2DLib.make_color_box(Vector3(0.14, 0.20, 0.14), Color(0.98, 0.80, 0.32), 0.25, Color(1.0, 0.78, 0.30), 1.35)
+				lan.position = Vector3(0.40, 0.78, 0.08)
+				lan.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				st.add_child(lan)
 		elif tname == "prop_mess_table.png":
 			var mw: float = ir.size.x / PX_PER_M
 			var md: float = ir.size.y / PX_PER_M

@@ -31,6 +31,8 @@ enum QuestStep {
 
 const KnotCatalogScript := preload("res://scripts/data/KnotCatalog.gd")
 const SettingsConfigScript := preload("res://scripts/data/SettingsConfig.gd")
+const FarmCatalogScript := preload("res://scripts/data/FarmCatalog.gd")
+const WorldClockWeatherScript := preload("res://scripts/systems/WorldClockWeather.gd")
 
 const KNOT_ORDER: Array[String] = KnotCatalogScript.KNOT_ORDER
 const KNOT_DATA: Dictionary = KnotCatalogScript.KNOT_DATA
@@ -128,6 +130,8 @@ var act4_kestrel_escaped: bool = false
 # Book II ("The Golden Heir") Companion, Heat, Campfire & Dual-Perspective State
 var active_perspective: String = "boy" # "boy" | "anna"
 var active_companion_stage: int = 0 # 0=Egg, 1=Hatchling, 2=Fledgling, 3=Young Drake, 4=Awakened Golden
+var max_companion_stage: int = 1
+var _pre_sling_stage: int = 1
 var companion_posture: String = "assist" # "assist" | "stay" | "sling"
 var dragon_bond: int = 0
 var hatchling_fed_count: int = 0
@@ -142,6 +146,26 @@ var npc_grudges: Dictionary = {}
 var district_notoriety: Dictionary = {}
 var confiscated_loot: Array[String] = []
 var player_coins: int = 12
+var boy_burnout: int = 0
+var post_leuven_flipped: bool = false
+var brabant_farm_claimed: bool = false
+var free_travel_unlocked: bool = false
+var anna_dispatches_read: int = 0
+var farm_plots: Array[Dictionary] = []
+var farm_seeds: Dictionary = {}
+var farm_harvest: Dictionary = {}
+var farm_selected_seed: String = "turnip"
+var farm_total_earned: int = 0
+var farm_crows_roasted: int = 0
+var farm_crops_harvested: int = 0
+var farm_livestock: Array[Dictionary] = []
+var farm_produce: Dictionary = {}
+var farm_hoard_value: int = 0
+var farm_hoard_items: Array[String] = []
+var farm_towed_livestock: Array[String] = []
+var farm_carried_shinies: Array[Dictionary] = []
+var farm_rest_cooldown_t: float = 0.0
+var world_clock = WorldClockWeatherScript.new()
 var last_campfire_region: String = "brabant_fens"
 var last_campfire_pos: Vector2 = Vector2.ZERO
 var discovered_realm_nodes: Array[String] = ["bruges_port"]
@@ -210,6 +234,8 @@ var display_mode: String = "windowed"
 var show_fps: bool = false
 var show_playtest_hud_btn: bool = false
 var hd2d_mode_enabled: bool = true
+var hd2d_aa_mode: String = "msaa4x_fxaa"
+var hd2d_cel_mode: String = "off"
 var invert_cam_x_arrows: bool = false
 var invert_cam_y_arrows: bool = false
 
@@ -296,6 +322,28 @@ func reset_prologue(chosen_name: String) -> void:
 	district_notoriety.clear()
 	confiscated_loot.clear()
 	player_coins = 12
+	boy_burnout = 0
+	post_leuven_flipped = false
+	brabant_farm_claimed = false
+	free_travel_unlocked = false
+	anna_dispatches_read = 0
+	farm_plots.clear()
+	farm_seeds.clear()
+	farm_harvest.clear()
+	farm_selected_seed = "turnip"
+	farm_total_earned = 0
+	farm_crows_roasted = 0
+	farm_crops_harvested = 0
+	max_companion_stage = 1
+	_pre_sling_stage = 1
+	farm_livestock.clear()
+	farm_produce.clear()
+	farm_hoard_value = 0
+	farm_hoard_items.clear()
+	farm_towed_livestock.clear()
+	farm_carried_shinies.clear()
+	farm_rest_cooldown_t = 0.0
+	world_clock.reset(10.5, 0, false)
 	reset_book2_state(false)
 	rope_unlocked = true
 	unlocked_knots = ["clove_hitch"]
@@ -307,6 +355,8 @@ func reset_prologue(chosen_name: String) -> void:
 func reset_book2_state(from_book1_finale: bool = false) -> void:
 	active_perspective = "boy"
 	active_companion_stage = 1 if from_book1_finale else 0
+	max_companion_stage = 1
+	_pre_sling_stage = 1
 	companion_posture = "assist"
 	dragon_bond = 10 if from_book1_finale else 0
 	hatchling_fed_count = 0
@@ -321,6 +371,26 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 	district_notoriety.clear()
 	confiscated_loot.clear()
 	player_coins = 12
+	boy_burnout = 0
+	post_leuven_flipped = false
+	brabant_farm_claimed = false
+	free_travel_unlocked = false
+	anna_dispatches_read = 0
+	farm_plots.clear()
+	farm_seeds.clear()
+	farm_harvest.clear()
+	farm_selected_seed = "turnip"
+	farm_total_earned = 0
+	farm_crows_roasted = 0
+	farm_crops_harvested = 0
+	farm_rest_cooldown_t = 0.0
+	farm_livestock.clear()
+	farm_produce.clear()
+	farm_hoard_value = 0
+	farm_hoard_items.clear()
+	farm_towed_livestock.clear()
+	farm_carried_shinies.clear()
+	world_clock.reset(10.5, 0, from_book1_finale)
 	last_campfire_region = "brabant_fens"
 	last_campfire_pos = Vector2.ZERO
 	if from_book1_finale:
@@ -394,16 +464,34 @@ func add_dragon_bond(amount: int) -> void:
 
 func set_companion_posture(new_posture: String) -> void:
 	if new_posture in ["assist", "stay", "sling"] and companion_posture != new_posture:
+		var prev_posture := companion_posture
 		companion_posture = new_posture
+		if companion_posture == "sling" and active_companion_stage > 1:
+			_pre_sling_stage = active_companion_stage
+			active_companion_stage = 1
+		elif prev_posture == "sling" and companion_posture != "sling" and _pre_sling_stage > 1:
+			active_companion_stage = _pre_sling_stage
+			_pre_sling_stage = 1
 		emit_signal("state_updated")
 
 
 func cycle_companion_posture() -> String:
 	var order: Array[String] = ["assist", "stay", "sling"]
 	var idx := order.find(companion_posture)
-	companion_posture = order[(idx + 1) % order.size()]
-	emit_signal("state_updated")
+	set_companion_posture(order[(idx + 1) % order.size()])
 	return companion_posture
+
+
+func cycle_companion_stage() -> int:
+	if max_companion_stage <= 1:
+		return active_companion_stage
+	_pre_sling_stage = 1
+	var next_s := 1 + (active_companion_stage % max_companion_stage)
+	active_companion_stage = next_s
+	if active_companion_stage > 1 and companion_posture == "sling":
+		companion_posture = "assist"
+	emit_signal("state_updated")
+	return active_companion_stage
 
 
 func add_city_heat(delta_heat: float) -> void:
@@ -433,6 +521,132 @@ func add_district_notoriety(region_id: String, amount: float) -> void:
 
 func get_district_notoriety(region_id: String) -> float:
 	return float(district_notoriety.get(region_id, 0.0))
+
+
+func add_burnout(amount: int) -> void:
+	boy_burnout = clampi(boy_burnout + amount, 0, 100)
+	emit_signal("state_updated")
+
+
+func trigger_post_leuven_flip() -> void:
+	post_leuven_flipped = true
+	brabant_farm_claimed = true
+	free_travel_unlocked = true
+	boy_burnout = 100
+	boy_age = maxi(boy_age, 17)
+	active_perspective = "boy"
+	book2_started = true
+	carrying_egg = false
+	remove_item("Black-and-Gold Dragon Egg")
+	brabant_hatched = true
+	brabant_feed_intro_done = true
+	brabant_sling_practiced = true
+	brabant_vent_unlocked = true
+	brabant_briar_burned = true
+	brabant_camp_rested = true
+	hatchling_fed_count = maxi(hatchling_fed_count, 2)
+	louvain_guild_visited = true
+	louvain_vent_opened = true
+	louvain_brazier_lit = true
+	louvain_crypt_ladder_open = true
+	louvain_found_1422 = true
+	louvain_found_1426 = true
+	louvain_archive_read = true
+	louvain_breakout_won = true
+	active_companion_stage = maxi(1, active_companion_stage)
+	dragon_bond = maxi(dragon_bond, 45)
+	resonance_chimes = maxi(resonance_chimes, 2)
+	smoke_pellets = maxi(smoke_pellets, 2)
+	raw_rations = maxi(raw_rations, 2)
+	player_coins = maxi(player_coins, 30)
+	if int(current_step) < int(QuestStep.BOOK2_OLD_HEVERLEE):
+		current_step = QuestStep.BOOK2_OLD_HEVERLEE
+	var prev_sup := suppress_item_banner
+	suppress_item_banner = true
+	add_item("Abbey Scriptorium Decree")
+	add_item("Bronze Resonance Chime")
+	add_item("Smoke-Pellet")
+	add_item("Raw River Ration")
+	suppress_item_banner = prev_sup
+	for nid: String in ["bruges_port", "bruges_city", "bruges_sanctuary", "whispering_pines", "brabant_fens", "louvain", "old_heverlee", "hesbaye_uplands"]:
+		if not discovered_realm_nodes.has(nid):
+			discovered_realm_nodes.append(nid)
+	world_clock.enabled = true
+	ensure_farm_initialized()
+	emit_signal("state_updated")
+
+
+func ensure_farm_initialized() -> void:
+	if farm_plots.is_empty():
+		for i in range(FarmCatalogScript.PLOT_POSITIONS.size()):
+			var p_pos: Vector2 = FarmCatalogScript.PLOT_POSITIONS[i]
+			var is_open := (i < 4)
+			var st := "untilled" if is_open else "locked"
+			var cid := ""
+			var gr := 0.0
+			var crow := false
+			if i == 0:
+				st = "planted"
+				cid = "turnip"
+				gr = 0.60
+			elif i == 1:
+				st = "planted"
+				cid = "barley"
+				gr = 0.25
+				crow = true
+			elif i == 2:
+				st = "tilled"
+			farm_plots.append({
+				"id": "farm_plot_%d" % i,
+				"pos": p_pos,
+				"unlocked": is_open,
+				"state": st,
+				"crop_id": cid,
+				"growth": gr,
+				"charred": false,
+				"has_crow": crow,
+			})
+		farm_seeds = {"turnip": 3, "barley": 1, "hops": 0, "flax": 0, "fen_herb": 0}
+		farm_harvest = {"turnip": 0, "barley": 0, "hops": 0, "flax": 0, "fen_herb": 0}
+		farm_selected_seed = "turnip"
+	else:
+		for i in range(farm_plots.size()):
+			if not farm_plots[i].has("unlocked"):
+				farm_plots[i]["unlocked"] = (i < 4)
+				if not bool(farm_plots[i]["unlocked"]):
+					farm_plots[i]["state"] = "locked"
+	if farm_produce.is_empty():
+		farm_produce = {"eggs": 0, "pork": 0, "wool": 0, "milk": 0}
+	if farm_livestock.is_empty():
+		farm_livestock.append({
+			"id": "liv_chicken_1",
+			"kind": "chicken",
+			"pen": 0,
+			"pos": Vector2(1210, 900),
+			"target": Vector2(1240, 912),
+			"dir": Vector2.RIGHT,
+			"pause_t": 0.8,
+			"prod_t": 0.0,
+			"stolen": false,
+		})
+	max_companion_stage = maxi(max_companion_stage, maxi(active_companion_stage, FarmCatalogScript.get_max_stage_for_hoard(farm_hoard_value)))
+
+
+func add_hoard_value(amount: int, item_label: String = "") -> Dictionary:
+	farm_hoard_value += maxi(0, amount)
+	if not item_label.is_empty():
+		farm_hoard_items.append(item_label)
+	var new_tier := FarmCatalogScript.get_hoard_tier(farm_hoard_value)
+	var new_max := FarmCatalogScript.get_max_stage_for_hoard(farm_hoard_value)
+	var unlocked_stage := new_max > max_companion_stage
+	if unlocked_stage:
+		max_companion_stage = new_max
+		active_companion_stage = new_max
+		if companion_posture == "sling":
+			companion_posture = "assist"
+	dragon_bond = clampi(dragon_bond + 5, 0, 100)
+	emit_signal("state_updated")
+	return {"tier": new_tier, "unlocked_stage": unlocked_stage, "max_stage": max_companion_stage}
 
 
 func get_hatchling_portrait() -> String:
@@ -580,6 +794,8 @@ func _apply_gameplay_defaults() -> void:
 	show_fps = bool(defs["show_fps"])
 	show_playtest_hud_btn = bool(defs["show_playtest_hud_btn"])
 	hd2d_mode_enabled = bool(defs["hd2d_mode_enabled"])
+	hd2d_aa_mode = str(defs["hd2d_aa_mode"])
+	hd2d_cel_mode = str(defs["hd2d_cel_mode"])
 	invert_cam_x_arrows = bool(defs["invert_cam_x_arrows"])
 	invert_cam_y_arrows = bool(defs["invert_cam_y_arrows"])
 

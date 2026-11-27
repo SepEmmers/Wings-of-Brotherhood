@@ -9,6 +9,9 @@ extends RefCounted
 ## sculpted Grote Markt stone fountain, and 17 pooled lantern lights.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
+const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const LouvainMapData := preload("res://scripts/regions/LouvainCityMapData.gd")
 
 const PX_PER_M := 36.0
@@ -16,6 +19,7 @@ const ORIGIN_2D := Vector2(1050.0, 1050.0)
 const WATER_Y := -0.80
 
 const TEX_MOSS := "res://assets/hd2d/textures/tex_fen_moss.png"
+const TEX_PINE_NEEDLES := "res://assets/hd2d/textures/tex_pine_needles.png"
 const TEX_PEAT := "res://assets/hd2d/textures/tex_fen_peat.png"
 const TEX_FLEMISH_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
 const TEX_HARBOR_COBBLE := "res://assets/hd2d/textures/tex_harbor_cobble.png"
@@ -30,12 +34,20 @@ const TEX_SPEKLAGEN := "res://assets/hd2d/textures/tex_louvain_speklagen.png"
 const TEX_TRACERY := "res://assets/hd2d/textures/tex_gothic_tracery.png"
 const TEX_HORIZON := "res://assets/hd2d/textures/tex_horizon_treeline.png"
 
+static var _cached_bridges: Array[Rect2] = []
+static var _cached_waters: Array[Rect2] = []
+
 
 static func ground_y_at(p2d: Vector2) -> float:
-	for br: Dictionary in LouvainMapData.get_bridges():
-		if Rect2(br["rect"]).has_point(p2d):
+	if _cached_bridges.is_empty():
+		for br: Dictionary in LouvainMapData.get_bridges():
+			_cached_bridges.append(Rect2(br["rect"]))
+	if _cached_waters.is_empty():
+		_cached_waters.assign(LouvainMapData.get_water_rects())
+	for br_r: Rect2 in _cached_bridges:
+		if br_r.has_point(p2d):
 			return 0.08
-	for w: Rect2 in LouvainMapData.get_water_rects():
+	for w: Rect2 in _cached_waters:
 		if w.has_point(p2d):
 			return WATER_Y
 	return 0.0
@@ -69,14 +81,75 @@ static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
 static func _add_slab(parent: Node3D, rect: Rect2, y_top: float, thickness: float, tex_path: String, uv_dens: float = 0.55, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var w: float = maxf(0.05, rect.size.x / PX_PER_M)
 	var d: float = maxf(0.05, rect.size.y / PX_PER_M)
-	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90)
-	if tint != Color.WHITE and m.material_override is StandardMaterial3D:
-		var mat := (m.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-		mat.albedo_color = tint
-		m.material_override = mat
+	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90, tint)
 	m.position = to_3d(rect.get_center(), y_top - thickness * 0.5)
 	parent.add_child(m)
 	return m
+
+
+static func _build_splat_material(cobble_rects: Array, water_rects: Array, out_roads: Array) -> ShaderMaterial:
+	var splat_rect := Rect2(-240.0, -240.0, 2580.0, 2580.0)
+	var sc := TerrainSplat.SplatCanvas.new(splat_rect, 256, 256)
+
+	# Ch 1 (G): Organic Brabant countryside mottling outside De Kuip
+	sc.paint_mottle(1, 0.64, 0.0055, 0.48, 719)
+	sc.erase_rect(Rect2(146, 146, 1808, 1808), 1, 36.0, 22.0)
+
+	# Ch 2 (B): Intra-muros Flemish cobblestone core
+	for cr: Rect2 in cobble_rects:
+		sc.paint_rect(cr, 2, 1.0, 18.0, 12.0)
+
+	# Ch 0 (R): City roads & outward Poort approach roads
+	var all_roads: Array = []
+	all_roads.append_array(LouvainMapData.get_roads())
+	all_roads.append_array(out_roads)
+	for rd: Rect2 in all_roads:
+		sc.erase_rect(rd, 2, 20.0, 14.0)
+		sc.paint_rect(rd, 0, 1.0, 36.0, 22.0)
+
+	# Ch 3 (A): Sandstone civic & abbey plazas
+	for pl: Dictionary in LouvainMapData.get_plazas():
+		var pr: Rect2 = pl["rect"]
+		sc.erase_rect(pr, 2, 20.0, 14.0)
+		sc.erase_rect(pr, 0, 20.0, 14.0)
+		sc.paint_rect(pr, 3, 1.0, 26.0, 18.0)
+
+	# Garden lawns cleanly blend back to lush grass
+	for lawn: Rect2 in LouvainMapData.get_garden_lawns():
+		sc.erase_rect(lawn, 2, 36.0, 24.0)
+		sc.erase_rect(lawn, 0, 36.0, 24.0)
+		sc.erase_rect(lawn, 3, 36.0, 24.0)
+
+	for wr: Rect2 in water_rects:
+		sc.erase_rect(wr, 2, 14.0, 6.0)
+		sc.erase_rect(wr, 0, 14.0, 6.0)
+
+	return TerrainSplat.create_material(sc.build_texture(false), splat_rect, ORIGIN_2D, PX_PER_M, {
+		"tex_base": TEX_MOSS,
+		"tex_r": TEX_HARBOR_COBBLE,
+		"tex_g": TEX_PINE_NEEDLES,
+		"tex_b": TEX_FLEMISH_COBBLE,
+		"tex_a": TEX_STONE,
+		"tint_base": Color(0.86, 0.92, 0.78),
+		"tint_r": Color(0.95, 0.93, 0.90),
+		"tint_g": Color(0.82, 0.89, 0.76),
+		"tint_b": Color(0.98, 0.94, 0.88),
+		"tint_a": Color(1.06, 0.98, 0.86),
+		"uv_base": 0.46,
+		"uv_r": 0.60,
+		"uv_g": 0.44,
+		"uv_b": 0.56,
+		"uv_a": 0.54,
+		"side_layer": 3,
+		"wet_layer": 0,
+		"wobble_world_m": 0.30,
+		"edge_noise_amp": 0.30,
+		"blend_sharpness": 0.40,
+		"fusion_softness": 0.48,
+		"seam_tint_amp": 0.12,
+		"dist_anti_moire": 0.70,
+		"macro_var_amp": 0.11,
+	})
 
 
 static func _build_ground_and_dijle(root: Node3D) -> void:
@@ -84,68 +157,75 @@ static func _build_ground_and_dijle(root: Node3D) -> void:
 	_add_slab(root, Rect2(-1600, -1600, 5300, 5300), -1.65, 0.40, TEX_PEAT, 0.45, Color(0.32, 0.38, 0.42))
 
 	# Broad Brabant countryside surrounding meadows split cleanly around the Dijle river channel (x: 436..560)
+	# and clipped against the intra-muros cobblestone core rectangles so the city isn't drawn twice.
 	var meadow_tint := Color(0.84, 0.90, 0.76)
-	_add_slab(root, Rect2(-1600, -1600, 5300, 1600), -0.02, 1.65, TEX_MOSS, 0.46, meadow_tint)
-	_add_slab(root, Rect2(-1600, 2100, 5300, 1600), -0.02, 1.65, TEX_MOSS, 0.46, meadow_tint)
-	_add_slab(root, Rect2(-1600, 0, 2036, 2100), -0.02, 1.65, TEX_MOSS, 0.46, meadow_tint)
-	_add_slab(root, Rect2(560, 0, 3140, 2100), -0.02, 1.65, TEX_MOSS, 0.46, meadow_tint)
-	# Narrow riverbank strips flanking the 84px Dijle channel outside Vismarkt & bridges
-	for side_r: Rect2 in [
-		Rect2(436, 0, 20, 700), Rect2(540, 0, 20, 700),
-		Rect2(436, 1094, 20, 166), Rect2(540, 1094, 20, 166),
-		Rect2(436, 1348, 20, 752), Rect2(540, 1348, 20, 752),
-	]:
-		_add_slab(root, side_r, -0.02, 1.65, TEX_MOSS, 0.48, meadow_tint)
-
-	# Intra-muros octagonal cobble interior (split cleanly around the Dijle x=436..560)
 	var cobble_tint := Color(0.98, 0.94, 0.88)
-	# Central core rectangles
-	_add_slab(root, Rect2(146, 596, 290, 908), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-	_add_slab(root, Rect2(560, 146, 944, 1808), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-	_add_slab(root, Rect2(1504, 596, 450, 908), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-	# NW & SW strips between x=436..560 inside octagon (y=248..700, 1348..1852)
-	_add_slab(root, Rect2(436, 248, 20, 452), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-	_add_slab(root, Rect2(540, 248, 20, 452), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-	_add_slab(root, Rect2(436, 1348, 20, 504), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-	_add_slab(root, Rect2(540, 1348, 20, 504), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-	# Stepped octagonal corner fills (NW, NE, SW, SE)
+	var cobble_rects: Array = [
+		Rect2(146, 596, 290, 908),
+		Rect2(560, 146, 944, 1808),
+		Rect2(1504, 596, 450, 908),
+		Rect2(436, 248, 20, 452),
+		Rect2(540, 248, 20, 452),
+		Rect2(436, 1348, 20, 504),
+		Rect2(540, 1348, 20, 504),
+	]
 	for step_i in range(6):
 		var frac := float(step_i + 1) / 7.0
 		var inset := int(roundf(450.0 * frac))
 		var span_y := int(roundf(450.0 / 7.0)) + 4
-		# NW (between x=146..436 at top)
 		var nw_x0 := maxi(146, 596 - inset)
 		if nw_x0 < 436:
-			_add_slab(root, Rect2(nw_x0, 146 + step_i * 64, 436 - nw_x0, span_y), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-		# NE
-		_add_slab(root, Rect2(1504, 146 + step_i * 64, inset, span_y), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-		# SW
+			cobble_rects.append(Rect2(nw_x0, 146 + step_i * 64, 436 - nw_x0, span_y))
+		cobble_rects.append(Rect2(1504, 146 + step_i * 64, inset, span_y))
 		var sw_x0 := maxi(146, 146 + inset)
 		if sw_x0 < 436:
-			_add_slab(root, Rect2(sw_x0, 1504 + step_i * 64, 436 - sw_x0, span_y), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
-		# SE
-		_add_slab(root, Rect2(1504, 1504 + step_i * 64, 450 - inset, span_y), 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
+			cobble_rects.append(Rect2(sw_x0, 1504 + step_i * 64, 436 - sw_x0, span_y))
+		cobble_rects.append(Rect2(1504, 1504 + step_i * 64, 450 - inset, span_y))
 
-	# Outward approach cobble roads leading through all 4 Poorts
-	for out_rd: Rect2 in [
-		Rect2(0, 996, 168, 88),
-		Rect2(1932, 996, 168, 88),
-		Rect2(1004, 0, 92, 168),
-		Rect2(1002, 1932, 96, 168),
-	]:
-		_add_slab(root, out_rd, 0.008, 0.03, TEX_HARBOR_COBBLE, 0.60, Color(0.95, 0.92, 0.88))
-
-	# Stone quay embankment rims lining the intra-muros Dijle & Vismarkt harbor
-	for qr: Rect2 in [
+	var water_rects := LouvainMapData.get_water_rects()
+	var bridge_rects: Array = []
+	for br: Dictionary in LouvainMapData.get_bridges():
+		bridge_rects.append(Rect2(br["rect"]))
+	var quay_rim_rects: Array = [
 		Rect2(448, 248, 8, 452), Rect2(540, 248, 8, 452),
 		Rect2(428, 784, 8, 202), Rect2(560, 784, 8, 202),
 		Rect2(448, 1094, 8, 166), Rect2(540, 1094, 8, 166),
 		Rect2(448, 1348, 8, 504), Rect2(540, 1348, 8, 504),
-	]:
+	]
+	var out_roads: Array = [
+		Rect2(0, 996, 168, 88),
+		Rect2(1932, 996, 168, 88),
+		Rect2(1004, 0, 92, 168),
+		Rect2(1002, 1932, 96, 168),
+	]
+	var splat_mat := _build_splat_material(cobble_rects, water_rects, out_roads)
+
+	var moss_blockers: Array = []
+	moss_blockers.append_array(water_rects)
+	moss_blockers.append_array(cobble_rects)
+	moss_blockers.append_array(quay_rim_rects)
+	var raw_moss: Array = [
+		Rect2(-1600, -1600, 5300, 1600),
+		Rect2(-1600, 2100, 5300, 1600),
+		Rect2(-1600, 0, 2036, 2100),
+		Rect2(560, 0, 3140, 2100),
+		Rect2(436, 0, 20, 700), Rect2(540, 0, 20, 700),
+		Rect2(436, 1094, 20, 166), Rect2(540, 1094, 20, 166),
+		Rect2(436, 1348, 20, 752), Rect2(540, 1348, 20, 752),
+	]
+	for mr: Rect2 in MeshBatcher.make_disjoint_rects(raw_moss, moss_blockers):
+		_add_slab(root, mr, 0.0, 1.68, TEX_MOSS, 0.46, meadow_tint).material_override = splat_mat
+
+	var clean_cobble := MeshBatcher.make_disjoint_rects(cobble_rects, water_rects)
+	for cr: Rect2 in clean_cobble:
+		_add_slab(root, cr, 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint).material_override = splat_mat
+
+	# Stone quay embankment rims lining the intra-muros Dijle & Vismarkt harbor
+	for qr: Rect2 in quay_rim_rects:
 		_add_slab(root, qr, 0.014, 1.70, TEX_STONE, 0.65, Color(0.90, 0.86, 0.80))
 
 	# Animated shader water planes for Dijle reaches & Vismarkt inner harbor
-	for wr: Rect2 in LouvainMapData.get_water_rects():
+	for wr: Rect2 in water_rects:
 		var water := HD2DLib.make_water_plane(
 			Vector2(wr.size.x / PX_PER_M, wr.size.y / PX_PER_M),
 			Color(0.05, 0.14, 0.21),
@@ -155,19 +235,14 @@ static func _build_ground_and_dijle(root: Node3D) -> void:
 		water.position = to_3d(wr.get_center(), WATER_Y)
 		root.add_child(water)
 
-	# Flush ground overlays (below y_lift = 0.022 contact shadows)
-	for rd: Rect2 in LouvainMapData.get_roads():
-		_add_slab(root, rd, 0.008, 0.02, TEX_HARBOR_COBBLE, 0.60, Color(0.95, 0.93, 0.90))
-
-	for bp: Rect2 in LouvainMapData.get_brick_paths():
+	# Architectural brick paths at y = 0.010
+	var overlay_blockers: Array = []
+	overlay_blockers.append_array(water_rects)
+	overlay_blockers.append_array(bridge_rects)
+	overlay_blockers.append_array(quay_rim_rects)
+	var clean_brick := MeshBatcher.make_disjoint_rects(LouvainMapData.get_brick_paths(), overlay_blockers)
+	for bp: Rect2 in clean_brick:
 		_add_slab(root, bp, 0.010, 0.025, TEX_BRICK, 0.62, Color(0.96, 0.88, 0.84))
-
-	for pl: Dictionary in LouvainMapData.get_plazas():
-		var pr: Rect2 = pl["rect"]
-		_add_slab(root, pr, 0.012, 0.03, TEX_STONE, 0.54, Color(1.06, 0.98, 0.86))
-
-	for lawn: Rect2 in LouvainMapData.get_garden_lawns():
-		_add_slab(root, lawn, 0.012, 0.03, TEX_MOSS, 0.52, Color(0.92, 0.98, 0.86))
 
 	# 3D treeline perimeter ridges at +-55m (no 2D horizon sprite cards)
 	HD2DLib.build_horizon_treeline_3d(root, 55.0, 55.0, Color(0.11, 0.17, 0.16))
@@ -189,8 +264,7 @@ static func _build_fortifications(root: Node3D, handles: Dictionary) -> void:
 
 	# Cardinal Gobertange sandstone ring-wall segments
 	for wr: Rect2 in LouvainMapData.get_cardinal_walls():
-		var wm := HD2DLib.make_textured_box(Vector3(wr.size.x / PX_PER_M, wall_h, wr.size.y / PX_PER_M), TEX_STONE, 0.65, 0.88)
-		(wm.material_override as StandardMaterial3D).albedo_color = sand_tint
+		var wm := HD2DLib.make_textured_box(Vector3(wr.size.x / PX_PER_M, wall_h, wr.size.y / PX_PER_M), TEX_STONE, 0.65, 0.88, sand_tint)
 		wm.position = to_3d(wr.get_center(), wall_h * 0.5)
 		root.add_child(wm)
 		var coping := HD2DLib.make_textured_box(Vector3(wr.size.x / PX_PER_M + 0.08, 0.18, wr.size.y / PX_PER_M + 0.08), TEX_STONE, 0.78, 0.90)
@@ -330,8 +404,7 @@ static func _add_angled_wall_segment(root: Node3D, a: Vector2, b: Vector2, wall_
 	if seg_len < 0.1:
 		return
 	var ang := atan2(diff.x, diff.y)
-	var wm := HD2DLib.make_textured_box(Vector3(1.0, wall_h, seg_len), TEX_STONE, 0.65, 0.88)
-	(wm.material_override as StandardMaterial3D).albedo_color = tint
+	var wm := HD2DLib.make_textured_box(Vector3(1.0, wall_h, seg_len), TEX_STONE, 0.65, 0.88, tint)
 	wm.position = to_3d(mid, wall_h * 0.5)
 	wm.rotation.y = ang
 	root.add_child(wm)
@@ -390,11 +463,11 @@ static func _build_3d_arch_gate(root: Node3D, r: Rect2, kind: String, wall_tex: 
 			root.add_child(bar)
 
 
-static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color, energy: float = 1.85) -> void:
+static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color, energy: float = 0.78) -> void:
 	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.12, win_sz.y + 0.12, 0.05), Color(0.18, 0.12, 0.08), 0.86)
 	frame.position = wall_pos + Vector3(0.0, 0.0, 0.025)
 	parent.add_child(frame)
-	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.04), emit_col.darkened(0.22), 0.28, emit_col, energy, 0.05)
+	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.04), emit_col.darkened(0.22), 0.28, emit_col, minf(energy, 0.88), 0.05)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	glass.position = wall_pos + Vector3(0.0, 0.0, 0.065)
 	parent.add_child(glass)
@@ -411,7 +484,8 @@ static func _build_stepped_gable(
 	wall_tex: String,
 	roof_tex: String,
 	half_timber_upper: bool = false,
-	window_emissive: Color = Color(1.0, 0.74, 0.34)
+	window_emissive: Color = Color(0.96, 0.72, 0.34),
+	tex_name: String = ""
 ) -> Node3D:
 	var foot := Rect2(
 		rect.position.x + 12.0,
@@ -419,60 +493,21 @@ static func _build_stepped_gable(
 		maxf(48.0, rect.size.x - 24.0),
 		maxf(44.0, rect.size.y * 0.62)
 	)
-	var b := Node3D.new()
-	b.position = to_3d(foot.get_center(), 0.0)
-	parent.add_child(b)
-
 	var w: float = foot.size.x / PX_PER_M
 	var d: float = foot.size.y / PX_PER_M
-
-	if half_timber_upper and wall_h >= 2.0:
-		var low_h := wall_h * 0.52
-		var up_h := wall_h * 0.48
-		var lower := HD2DLib.make_textured_box(Vector3(w, low_h, d), TEX_BRICK, 0.65, 0.88)
-		lower.position = Vector3(0.0, low_h * 0.5, 0.0)
-		b.add_child(lower)
-		var upper := HD2DLib.make_textured_box(Vector3(w + 0.08, up_h, d + 0.08), TEX_PLASTER, 0.62, 0.85)
-		upper.position = Vector3(0.0, low_h + up_h * 0.5, 0.0)
-		b.add_child(upper)
-	else:
-		var walls := HD2DLib.make_textured_box(Vector3(w, wall_h, d), wall_tex, 0.62, 0.88)
-		walls.position = Vector3(0.0, wall_h * 0.5, 0.0)
-		b.add_child(walls)
-
-	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.08, 0.28, d + 0.08), TEX_STONE, 0.75, 0.92)
-	plinth.position = Vector3(0.0, 0.14, 0.0)
-	b.add_child(plinth)
-
-	var tiers := 5
-	var tier_h := roof_h / float(tiers)
-	for ti in range(tiers):
-		var frac := float(ti) / float(tiers)
-		var span_z := (d + 0.18) * (1.0 - frac * 0.84)
-		var slab := HD2DLib.make_textured_box(Vector3(w + 0.14, tier_h + 0.03, maxf(0.28, span_z)), roof_tex, 0.68, 0.84)
-		slab.position = Vector3(0.0, wall_h + (float(ti) + 0.5) * tier_h, 0.0)
-		b.add_child(slab)
-
-	for gx: float in [-w * 0.5 - 0.04, w * 0.5 + 0.04]:
-		for si in range(4):
-			var sw := d * (0.82 - float(si) * 0.19)
-			var sh := roof_h * 0.27
-			var step_m := HD2DLib.make_textured_box(Vector3(0.18, sh, maxf(0.28, sw)), TEX_BRICK, 0.75, 0.88)
-			step_m.position = Vector3(gx, wall_h + (float(si) + 0.45) * sh * 0.92, 0.0)
-			b.add_child(step_m)
-
-	var door_f := HD2DLib.make_textured_box(Vector3(0.84, 1.50, 0.10), TEX_TIMBER, 0.85, 0.86)
-	door_f.position = Vector3(0.0, 0.75, d * 0.5 + 0.02)
-	b.add_child(door_f)
-
-	var win_count := clampi(int(round(w / 1.85)), 2, 5)
-	for wi in range(win_count):
-		var wx := -w * 0.36 + (w * 0.72) * (float(wi) / maxf(1.0, float(win_count - 1)))
-		if absf(wx) < 0.72 and win_count > 2:
-			continue
-		_add_glowing_window(b, Vector3(wx, wall_h * 0.58, d * 0.5), Vector2(0.50, 0.68), window_emissive)
-
-	return b
+	return BuildingComposer.build(
+		parent,
+		to_3d(foot.get_center(), 0.0),
+		w,
+		wall_h,
+		roof_h,
+		d,
+		tex_name,
+		wall_tex,
+		roof_tex,
+		half_timber_upper,
+		window_emissive
+	)
 
 
 static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
@@ -485,7 +520,7 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 		match tname:
 			"bldg_louvain_stadhuis.png":
 				# Ornate Brabant Gothic Het Stadhuis w/ corner turrets, buttresses & gable pinnacles
-				var hall := _build_stepped_gable(root, r, 3.2, 1.85, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(1.0, 0.80, 0.38))
+				var hall := _build_stepped_gable(root, r, 3.2, 1.85, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(0.98, 0.78, 0.36), tname)
 				HD2DLib.add_landmark_turrets_and_buttresses(hall, Vector3(foot_w, 3.2, foot_d), TEX_TRACERY, TEX_SLATE_ROOF, 4, true)
 				for px: float in [-foot_w * 0.46, -foot_w * 0.16, foot_w * 0.16, foot_w * 0.46]:
 					for pz: float in [-foot_d * 0.45, foot_d * 0.45]:
@@ -495,12 +530,12 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 
 			"bldg_louvain_st_peters.png":
 				# Massive Brabant Gothic Sint-Pieterskerk w/ corner turrets, buttresses & dynamic crowned spire
-				var nave := _build_stepped_gable(root, r, 3.6, 2.1, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(1.0, 0.76, 0.36))
+				var nave := _build_stepped_gable(root, r, 3.6, 2.1, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(0.98, 0.74, 0.36), tname)
 				HD2DLib.add_landmark_turrets_and_buttresses(nave, Vector3(foot_w, 3.6, foot_d), TEX_TRACERY, TEX_SLATE_ROOF, 4, false)
 				var west_work := HD2DLib.make_textured_box(Vector3(2.8, 5.4, 2.6), TEX_TRACERY, 0.68, 0.88)
 				west_work.position = Vector3(0.0, 2.7, -0.45)
 				nave.add_child(west_work)
-				_add_glowing_window(nave, Vector3(0.0, 2.3, foot_d * 0.5), Vector2(1.35, 1.75), Color(0.98, 0.60, 0.28), 2.3)
+				_add_glowing_window(nave, Vector3(0.0, 2.3, foot_d * 0.5), Vector2(1.35, 1.75), Color(0.96, 0.58, 0.26), 0.86)
 
 				# Crowned spire (visible when GameState.louvain_mason_done)
 				var spire_node := Node3D.new()
@@ -529,7 +564,7 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 
 			"bldg_louvain_lakenhalle.png":
 				# De Lakenhalle & 1425 University
-				var lhall := _build_stepped_gable(root, r, 2.95, 1.65, TEX_TRACERY, TEX_SLATE_ROOF, true, Color(1.0, 0.78, 0.38))
+				var lhall := _build_stepped_gable(root, r, 2.95, 1.65, TEX_TRACERY, TEX_SLATE_ROOF, true, Color(0.98, 0.76, 0.36), tname)
 				HD2DLib.add_landmark_turrets_and_buttresses(lhall, Vector3(foot_w, 2.95, foot_d), TEX_TRACERY, TEX_SLATE_ROOF, 2, true)
 				var turret := HD2DLib.make_textured_box(Vector3(1.2, 1.8, 1.2), TEX_SPEKLAGEN, 0.72, 0.88)
 				turret.position = Vector3(0.0, 4.9, 0.0)
@@ -537,7 +572,7 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 
 			"bldg_louvain_foundry.png":
 				# Bell-Foundry w/ tall brick furnace chimney & glowing embers
-				var fnd := _build_stepped_gable(root, r, 2.35, 1.25, TEX_BRICK, TEX_CLAY_ROOF, false, Color(1.0, 0.56, 0.20))
+				var fnd := _build_stepped_gable(root, r, 2.35, 1.25, TEX_BRICK, TEX_CLAY_ROOF, false, Color(0.98, 0.56, 0.20), tname)
 				var chim := HD2DLib.make_textured_box(Vector3(0.76, 3.6, 0.76), TEX_BRICK, 0.75, 0.88)
 				chim.position = Vector3(foot_w * 0.30, 3.0, -foot_d * 0.20)
 				fnd.add_child(chim)
@@ -547,7 +582,7 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 
 			"bldg_louvain_abbey.png":
 				# Abbey Cathedral inside Cloister + morning god-ray light shafts
-				var abb := _build_stepped_gable(root, r, 3.1, 1.8, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(0.98, 0.66, 0.30))
+				var abb := _build_stepped_gable(root, r, 3.1, 1.8, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(0.96, 0.64, 0.28), tname)
 				HD2DLib.add_landmark_turrets_and_buttresses(abb, Vector3(foot_w, 3.1, foot_d), TEX_TRACERY, TEX_SLATE_ROOF, 2, false)
 				var belfry := HD2DLib.make_textured_box(Vector3(1.4, 2.6, 1.4), TEX_TRACERY, 0.72, 0.88)
 				belfry.position = Vector3(0.0, 5.2, -0.3)
@@ -555,7 +590,7 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 				var bspire := HD2DLib.make_textured_cylinder(0.08, 0.78, 2.1, TEX_SLATE_ROOF, 0.75, 0.84)
 				bspire.position = Vector3(0.0, 7.55, -0.3)
 				abb.add_child(bspire)
-				_add_glowing_window(abb, Vector3(0.0, 2.0, foot_d * 0.5), Vector2(1.10, 1.45), Color(0.98, 0.56, 0.26), 1.65)
+				_add_glowing_window(abb, Vector3(0.0, 2.0, foot_d * 0.5), Vector2(1.10, 1.45), Color(0.96, 0.56, 0.26), 0.85)
 				for rx_off: float in [-1.8, 0.0, 1.8]:
 					abb.add_child(HD2DLib.make_god_ray_beam(Vector3(rx_off, 2.2, foot_d * 0.5 + 1.8), 3.6, 0.75, Color(1.0, 0.90, 0.62, 0.09)))
 
@@ -566,7 +601,7 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 				var roof_t: String = TEX_SLATE_ROOF if is_slate else TEX_CLAY_ROOF
 				var wh: float = 2.40 if tname in ["city_leuven_manor_7a.png", "city_leuven_garrison_7c.png"] else 1.95
 				var rh: float = 1.25 if wh > 2.2 else 1.04
-				_build_stepped_gable(root, r, wh, rh, wall_t, roof_t, is_timber)
+				_build_stepped_gable(root, r, wh, rh, wall_t, roof_t, is_timber, Color(0.96, 0.72, 0.34), tname)
 
 
 static func _build_landmarks_and_props(root: Node3D, assets_ref, handles: Dictionary) -> void:

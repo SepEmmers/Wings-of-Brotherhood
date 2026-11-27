@@ -5,6 +5,7 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 ## burnable dry bramble barrier, Overlook Campfire, Kestrel perch, and 6-slot pooled lights.
 
 const DioramaBuilder := preload("res://scripts/hd2d/OldHeverleeHD2DBuilder.gd")
+const StageFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
 const MapData := preload("res://scripts/regions/OldHeverleeMapData.gd")
 
 const MAX_SCOUT_SLOTS := 4
@@ -45,11 +46,8 @@ func _on_create_dynamic_actors() -> void:
 		var spr := HD2DLib.make_sprite3d(assets.get_tex("npc_watchman.png"), "npc_watchman.png", 0.054, true, 0.0, true, true, 0.34, 0.22)
 		spr.visible = false
 		world_3d.add_child(spr)
-		var ring := HD2DLib.make_color_box(Vector3(0.68, 0.04, 0.68), Color(0.95, 0.72, 0.24), 0.5, Color(0.95, 0.72, 0.24), 1.2)
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.visible = false
-		world_3d.add_child(ring)
-		_scout_slots.append({"spr": spr, "ring": ring})
+		var ov := StageFX.create_enemy_overlay(world_3d)
+		_scout_slots.append({"spr": spr, "ov": ov})
 
 	_bolt_pool.clear()
 	var bolt_mat := StandardMaterial3D.new()
@@ -87,7 +85,7 @@ func _on_sync_stage(_delta: float, t_now: float) -> void:
 	if region == null:
 		return
 	_sync_landmarks(t_now)
-	_sync_scouts()
+	_sync_scouts(t_now)
 	_sync_bolts_and_sparks()
 	_sync_lights(t_now)
 
@@ -122,7 +120,7 @@ func _sync_landmarks(t_now: float) -> void:
 			kspr.position = _to_3d(MapData.KESTREL_ROCK_POS, ky)
 
 
-func _sync_scouts() -> void:
+func _sync_scouts(t_now: float) -> void:
 	var scouts: Array = region.scouts
 	var slot_idx := 0
 	for s in scouts:
@@ -133,29 +131,20 @@ func _sync_scouts() -> void:
 		var slot: Dictionary = _scout_slots[slot_idx]
 		slot_idx += 1
 		var spr: Sprite3D = slot["spr"]
-		var ring: MeshInstance3D = slot["ring"]
+		var ov: Dictionary = slot["ov"]
 		var sp := Vector2(s.get("pos", Vector2.ZERO))
-		var sdir := Vector2(s.get("dir", Vector2.DOWN))
+		var sdir := Vector2(s.get("dir", Vector2.DOWN)).normalized()
 		var ntex := "npc_inquisitor.png" if String(s.get("kind", "")) == "shield" else "npc_watchman.png"
+		var sp3 := _to_3d(sp)
 		spr.visible = true
-		spr.position = _to_3d(sp)
+		spr.position = sp3
 		spr.flip_h = sdir.rotated(_cam_yaw_cur).x < -0.1
 		HD2DLib.apply_sprite3d_frame(spr, assets.get_tex(ntex), ntex)
-
-		var bound := bool(s.get("permanently_bound", false))
-		var snared := float(s.get("snared_t", 0.0)) > 0.0
-		ring.visible = bound or snared
-		if ring.visible:
-			ring.position = _to_3d(sp, _ground_y_at(sp) + 0.05)
-			var rmat := ring.material_override as StandardMaterial3D
-			if rmat != null:
-				var col := Color(0.95, 0.72, 0.24) if bound else Color(0.45, 0.90, 0.72)
-				rmat.albedo_color = col
-				rmat.emission = col
+		StageFX.sync_enemy_overlay(ov, s, spr, sp3, sdir, t_now, _cam_yaw_cur)
 
 	for i in range(slot_idx, _scout_slots.size()):
 		(_scout_slots[i]["spr"] as Sprite3D).visible = false
-		(_scout_slots[i]["ring"] as MeshInstance3D).visible = false
+		((_scout_slots[i]["ov"] as Dictionary)["root"] as Node3D).visible = false
 
 
 func _sync_bolts_and_sparks() -> void:
@@ -236,7 +225,7 @@ func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:
 		var r := Rect2(d.get("rect", Rect2()))
 		var center := r.get_center()
 		if ppos.distance_to(center) <= 82.0:
-			var label := str(d.get("label", ""))
+			var label := str(d.get("sign_label", d.get("label", "")))
 			if label != "":
 				var sp = _project_world_pt(center, 1.90)
 				if sp is Vector2:

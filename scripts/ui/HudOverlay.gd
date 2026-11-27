@@ -10,6 +10,7 @@ signal playtest_pressed
 const HEART_ICON_SIZE := Vector2(26, 26)
 const SLOT_SIZE := Vector2(38, 38)
 const BAR_SIZE := Vector2(118, 10)
+const FarmCatalogScript := preload("res://scripts/data/FarmCatalog.gd")
 
 var assets
 var _hud_wanted: bool = true
@@ -29,6 +30,8 @@ var _egg_row: HBoxContainer
 var _egg_bar_fill: ColorRect
 var _heat_row: HBoxContainer
 var _heat_bar_fill: ColorRect
+var _coins_row: HBoxContainer
+var _coins_lbl: Label
 
 # Top-right compact Zelda slots & utility buttons (inside HBoxContainer -> zero overlap)
 var _top_right_row: HBoxContainer
@@ -37,11 +40,15 @@ var _pulse_icon_rect: TextureRect
 var _companion_slot: PanelContainer
 var _companion_portrait: TextureRect
 var _companion_pip: ColorRect
+var _companion_stage_lbl: Label
 var _knot_slot: PanelContainer
 var _knot_icon_rect: TextureRect
 var hud_playtest_btn: Button
 var hud_menu_btn: Button
 var _fps_lbl: Label
+var _clock_pill: PanelContainer
+var _clock_dot: ColorRect
+var _clock_lbl: Label
 
 var _full_heart_tex: Texture2D
 var _empty_heart_tex: Texture2D
@@ -58,9 +65,45 @@ func setup(assets_ref) -> void:
 	_slot_style = assets.make_ui_9slice_style("ui_zelda_slot_9slice.png", 6.0, 5.0, 5.0)
 	_build_top_left_vitals()
 	_build_top_right_slots()
+	_build_clock_pill()
 	_build_fps_label()
 	apply_post_theme_fixes()
 	refresh_current()
+
+
+func _build_clock_pill() -> void:
+	_clock_pill = PanelContainer.new()
+	_clock_pill.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_clock_pill.offset_left = -142
+	_clock_pill.offset_right = 142
+	_clock_pill.offset_top = 12
+	_clock_pill.offset_bottom = 44
+	_clock_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.08, 0.12, 0.86)
+	sb.border_color = Color(0.82, 0.66, 0.34, 0.88)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(5)
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	_clock_pill.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 7)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_clock_pill.add_child(row)
+	_clock_dot = ColorRect.new()
+	_clock_dot.custom_minimum_size = Vector2(10, 10)
+	_clock_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_clock_dot.color = Color(1.0, 0.86, 0.38)
+	_clock_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_clock_dot)
+	_clock_lbl = _make_hud_label("Day 1  •  10:30 Morning  •  Clear", 12, Color(0.98, 0.93, 0.78))
+	row.add_child(_clock_lbl)
+	_clock_pill.visible = false
+	add_child(_clock_pill)
 
 
 func _build_fps_label() -> void:
@@ -114,6 +157,22 @@ func _build_top_left_vitals() -> void:
 	_heat_bar_fill = heat_pack["fill"]
 	_heat_row.visible = false
 	_top_left_vbox.add_child(_heat_row)
+
+	_coins_row = HBoxContainer.new()
+	_coins_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coins_row.add_theme_constant_override("separation", 5)
+	_coins_row.visible = false
+	var coin_ic := TextureRect.new()
+	coin_ic.texture = assets.get_tex("icon_groschen.png")
+	coin_ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	coin_ic.custom_minimum_size = Vector2(18, 18)
+	coin_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	coin_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	coin_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coins_row.add_child(coin_ic)
+	_coins_lbl = _make_hud_label("0 Gr", 12, Color(0.98, 0.86, 0.42))
+	_coins_row.add_child(_coins_lbl)
+	_top_left_vbox.add_child(_coins_row)
 
 	_flight_row = VBoxContainer.new()
 	_flight_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -203,6 +262,9 @@ func _build_top_right_slots() -> void:
 	_companion_pip.position = Vector2(4, SLOT_SIZE.y - 9)
 	_companion_pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	comp_pack["overlay"].add_child(_companion_pip)
+	_companion_stage_lbl = _make_hud_label("S1", 9, Color(0.98, 0.88, 0.48))
+	_companion_stage_lbl.position = Vector2(2, 0)
+	comp_pack["overlay"].add_child(_companion_stage_lbl)
 	_companion_slot.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			SoundManager.play_ui_click()
@@ -322,6 +384,20 @@ func apply_post_theme_fixes() -> void:
 
 func step(delta: float) -> void:
 	_hud_t += delta
+	if _clock_pill != null:
+		var wc = GameState.world_clock
+		var show_clk: bool = _hud_wanted and not _flight_mode and wc != null and bool(wc.enabled)
+		_clock_pill.visible = show_clk
+		if show_clk:
+			_clock_lbl.text = wc.format_clock_text()
+			if wc.is_raining():
+				_clock_dot.color = Color(0.54, 0.74, 0.96)
+			elif wc.is_night():
+				_clock_dot.color = Color(0.76, 0.82, 1.0)
+			elif wc.get_schedule_slot() in ["dawn", "dusk"]:
+				_clock_dot.color = Color(1.0, 0.62, 0.30)
+			else:
+				_clock_dot.color = Color(1.0, 0.88, 0.36)
 	if _pulse_timers.is_empty():
 		return
 	var expired: Array[String] = []
@@ -405,6 +481,8 @@ func refresh(flight_mode: bool = false, flight_status: String = "") -> void:
 		_flight_status_lbl.visible = not flight_status.is_empty()
 		_egg_row.visible = false
 		_heat_row.visible = false
+		if _coins_row != null:
+			_coins_row.visible = false
 	else:
 		_sync_hearts()
 		_egg_row.visible = GameState.carrying_egg
@@ -413,6 +491,13 @@ func refresh(flight_mode: bool = false, flight_status: String = "") -> void:
 			_egg_bar_fill.size.x = BAR_SIZE.x * w_pct
 			_egg_bar_fill.color = Color(0.96, 0.62, 0.20) if GameState.egg_warmth >= 35.0 else Color(0.92, 0.24, 0.20)
 		_heat_row.visible = false
+		if _coins_row != null and _coins_lbl != null:
+			_coins_row.visible = GameState.post_leuven_flipped
+			if _coins_row.visible:
+				var sid := GameState.farm_selected_seed
+				var cname := str(FarmCatalogScript.get_crop(sid).get("name", sid))
+				var scnt := int(GameState.farm_seeds.get(sid, 0))
+				_coins_lbl.text = "%d Gr  •  %s (%d)" % [GameState.player_coins, cname, scnt]
 
 	if _knot_slot != null:
 		_knot_slot.visible = GameState.rope_unlocked and not flight_mode
@@ -429,7 +514,12 @@ func refresh(flight_mode: bool = false, flight_status: String = "") -> void:
 				"stay": _companion_pip.color = Color(0.95, 0.68, 0.24)
 				"sling": _companion_pip.color = Color(0.36, 0.78, 0.96)
 				_: _companion_pip.color = Color(0.36, 0.88, 0.50)
-			_companion_slot.tooltip_text = "%s (%s) — Click or press [X] to switch posture" % [GameState.gold_dragon_name, GameState.companion_posture.capitalize()]
+			var stage_info := "Stage %d/%d • [Z] Shift • " % [GameState.active_companion_stage, GameState.max_companion_stage] if GameState.max_companion_stage > 1 else ""
+			var extra_hint := " • [K] Gust • [E]/[U] Ride" if GameState.active_companion_stage >= 3 else (" • [K] Gust" if GameState.active_companion_stage >= 2 else "")
+			_companion_slot.tooltip_text = "%s (%s%s) — Click or [X] Posture%s" % [GameState.gold_dragon_name, stage_info, GameState.companion_posture.capitalize(), extra_hint]
+			if _companion_stage_lbl != null:
+				_companion_stage_lbl.text = "S%d" % maxi(1, GameState.active_companion_stage)
+				_companion_stage_lbl.visible = GameState.max_companion_stage > 1 or GameState.active_companion_stage > 1
 
 	sync_playtest_btn_visibility()
 	visible = _hud_wanted

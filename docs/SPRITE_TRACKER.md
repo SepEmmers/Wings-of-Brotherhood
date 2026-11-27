@@ -216,6 +216,48 @@ Each protagonist tier spans **51 `24x28` sprites** (`18` walk/idle + `15` action
 
 ---
 
+### Queue 17 — 8-Way Flemish Saddle & Draft Horse Sprites (`sprite_horses.py` `[x]`)
+
+- [x] `animal_horse_side_0..2.png` (`34x30`), `animal_horse_side_rear.png` (`34x32`), `animal_horse_diag_down_0..2.png` (`32x30`), `animal_horse_diag_up_0..2.png` (`32x30`), `animal_horse_down_0..2.png` (`24x30`), `animal_horse_up_0..2.png` (`24x30`) — 8-way (5-direction + horizontal mirror) 32-color `PAL` Flemish bay horses w/ dark umber outline, white blaze & fetlocks, emerald saddle cloth, leather saddle & brass bit, plus baked HD-2D `_n.png` normal maps (`sprite_horses.py`, `RageHorseMount3D.gd`).
+
+---
+
 ## Completed Archive (`[x]`)
+
+---
+
+## Queue 18 — Brabant Farmstead Hub, Crops & HUD Icons (Milestone F1) — Completed (`sprite_farmstead.py`)
+
+- [x] `prop_farm_mail_perch.png` (`24x28`) — Oak Kestrel courier perch post with crimson-waxed mail satchel (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `sprite_farmstead.py`).
+- [x] `prop_farm_signpost.png` (`26x30`) — Multi-arrow Brabant wooden travel fingerpost (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `sprite_farmstead.py`).
+- [x] `prop_farm_seed_shed.png` (`52x42`) — Roofed timber homestead seed stall with burlap sacks & open ledger (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `sprite_farmstead.py`).
+- [x] `prop_farm_hoard_alcove.png` (`44x32`) — Straw-lined dragon roost platform with starter gold coins & chalice glint (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `sprite_farmstead.py`).
+- [x] `prop_farm_plot_soil.png` (`32x32`) — Timber-framed tilled dark peat soil bed (`BrabantFensDraw.gd`, `sprite_farmstead.py`).
+- [x] `prop_farm_plot_charred.png` (`32x32`) — Ember-dusted potash-charred soil bed (`BrabantFensDraw.gd`, `sprite_farmstead.py`).
+- [x] `prop_crop_sprout.png` (`20x20`) — Young green crop sprouts (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `sprite_farmstead.py`).
+- [x] `prop_crop_turnip.png` (`22x22`) — Ripe purple-white Flemish turnip leaves & roots (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `FarmBuildPanel.gd`, `sprite_farmstead.py`).
+- [x] `prop_crop_barley.png` (`22x24`) — Ripe golden Brabant barley stalks (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `FarmBuildPanel.gd`, `sprite_farmstead.py`).
+- [x] `prop_crop_hops.png` (`22x24`) — Trellised green fen hops cones (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `FarmBuildPanel.gd`, `sprite_farmstead.py`).
+- [x] `prop_crop_flax.png` (`22x24`) — Sky-blue flowering Bruges flax bundle (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `FarmBuildPanel.gd`, `sprite_farmstead.py`).
+- [x] `prop_crop_fen_herb.png` (`22x24`) — Luminous amber-emerald alchemical fen-herb cluster (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `FarmBuildPanel.gd`, `sprite_farmstead.py`).
+- [x] `prop_farm_crow_0.png` (`18x16`) — Raiding black fen crow idle frame (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `sprite_farmstead.py`).
+- [x] `prop_farm_crow_1.png` (`18x16`) — Raiding black fen crow pecking frame (`BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`, `sprite_farmstead.py`).
+- [x] `icon_groschen.png` (`16x16`) — Stamped Flemish gold Groschen coin icon (`HudOverlay.gd`, `FarmBuildPanel.gd`, `sprite_farmstead.py`).
+- [x] `icon_seed_pouch.png` (`16x16`) — Tied linen seed pouch icon (`FarmBuildPanel.gd`, `ItemCatalog.gd`, `sprite_farmstead.py`).
+
+---
+
+## Queue 19 — Brabant Farmstead Livestock (Milestone F2) — Completed (`sprite_farmstead.py`)
+
+- [x] `animal_chicken_0.png` (`16x14`) — Brabant Fen Hen idle grazing frame (`BrabantFarmHD2DLayer.gd`, `BrabantFensDraw.gd`, `sprite_farmstead.py`).
+- [x] `animal_chicken_1.png` (`16x14`) — Brabant Fen Hen pecking/stepping frame (`BrabantFarmHD2DLayer.gd`, `BrabantFensDraw.gd`, `sprite_farmstead.py`).
+
+---
+
+## Queue 20 — Golden Dragon Stages 2–4 & Flight Sheets (Phase 3) — Completed (`sprite_gold_dragon_stages.py`)
+
+- [x] `dragon_gold_s2_*.png` (`34x32`, 14 sprites) — Stage 2 Obsidian-and-Gold Fledgling 8-way walk, eat/breath & wing-gust spread frames (`HatchlingCompanion.gd`, `HD2DRegionHost.gd`, `sprite_gold_dragon_stages.py`).
+- [x] `dragon_gold_s3_*.png` (`48x44` ground/eat, `56x48` fly, 14 sprites) — Stage 3 Obsidian-and-Gold Young Drake saddled ground & soaring flight sheets (`HatchlingCompanion.gd`, `HD2DRegionHost.gd`, `sprite_gold_dragon_stages.py`).
+- [x] `dragon_gold_s4_*.png` (`64x56` ground/eat, `72x60` fly, 14 sprites) — Stage 4 Awakened Obsidian-and-Gold Sovereign Wyrm saddled ground, roaring breath & claw-airlift soaring flight sheets (`HatchlingCompanion.gd`, `HD2DRegionHost.gd`, `sprite_gold_dragon_stages.py`).
 
 *(Crossed-off items move or flip `- [x]` here cleanly once polished pixel art is committed into `assets/sprites/`.)*

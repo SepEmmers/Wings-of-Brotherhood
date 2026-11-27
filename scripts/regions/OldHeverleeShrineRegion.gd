@@ -188,12 +188,10 @@ func get_rope_anchors() -> Array[Vector2]:
 
 func on_rope_cast_hit(target_pos: Vector2, _knot_id: String) -> void:
 	if target_pos.distance_to(MapData.CHASM_POST_E) <= 70.0 and player.position.x < MapData.CHASM_RECT.position.x:
-		player.position = MapData.CHASM_POST_E + Vector2(28, 0)
-		SoundManager.play_rope()
+		player.start_winch_dash(MapData.CHASM_POST_E + Vector2(28, 0), MapData.CHASM_POST_E)
 		_spawn_sparks(MapData.CHASM_POST_E, Color(0.96, 0.84, 0.36), 12)
 	elif target_pos.distance_to(MapData.CHASM_POST_W) <= 70.0 and player.position.x > MapData.CHASM_RECT.end.x:
-		player.position = MapData.CHASM_POST_W + Vector2(-28, 0)
-		SoundManager.play_rope()
+		player.start_winch_dash(MapData.CHASM_POST_W + Vector2(-28, 0), MapData.CHASM_POST_W)
 		_spawn_sparks(MapData.CHASM_POST_W, Color(0.96, 0.84, 0.36), 12)
 
 

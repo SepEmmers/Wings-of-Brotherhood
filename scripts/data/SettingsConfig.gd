@@ -16,6 +16,8 @@ const DEFAULTS: Dictionary = {
 	"show_fps": false,
 	"show_playtest_hud_btn": false,
 	"hd2d_mode_enabled": true,
+	"hd2d_aa_mode": "msaa2x",
+	"hd2d_cel_mode": "off",
 	"invert_cam_x_arrows": false,
 	"invert_cam_y_arrows": false,
 }
@@ -40,6 +42,22 @@ const DISPLAY_MODE_LABELS: Dictionary = {
 	"windowed": "Windowed",
 	"maximized": "Maximized",
 	"fullscreen": "Fullscreen",
+}
+
+const HD2D_AA_ORDER: Array[String] = ["off", "msaa2x", "msaa4x", "msaa4x_fxaa"]
+const HD2D_AA_LABELS: Dictionary = {
+	"off": "Off",
+	"msaa2x": "MSAA 2x",
+	"msaa4x": "MSAA 4x",
+	"msaa4x_fxaa": "MSAA 4x + FXAA",
+}
+
+const HD2D_CEL_ORDER: Array[String] = ["off", "storybook", "woodcut", "ghibli_warm"]
+const HD2D_CEL_LABELS: Dictionary = {
+	"off": "Off (PBR)",
+	"storybook": "Storybook Cel",
+	"woodcut": "Woodcut Ink",
+	"ghibli_warm": "Painterly Sunlit",
 }
 
 const DEFAULT_ACTION_KEYS: Dictionary = {
@@ -241,6 +259,8 @@ static func load_into_state(state) -> void:
 	state.show_fps = bool(DEFAULTS["show_fps"])
 	state.show_playtest_hud_btn = bool(DEFAULTS["show_playtest_hud_btn"])
 	state.hd2d_mode_enabled = bool(DEFAULTS["hd2d_mode_enabled"])
+	state.hd2d_aa_mode = str(DEFAULTS["hd2d_aa_mode"])
+	state.hd2d_cel_mode = str(DEFAULTS["hd2d_cel_mode"])
 	state.invert_cam_x_arrows = bool(DEFAULTS["invert_cam_x_arrows"])
 	state.invert_cam_y_arrows = bool(DEFAULTS["invert_cam_y_arrows"])
 
@@ -262,6 +282,12 @@ static func load_into_state(state) -> void:
 	state.screen_shake_enabled = bool(cfg.get_value("gameplay", "screen_shake_enabled", state.screen_shake_enabled))
 	state.show_playtest_hud_btn = bool(cfg.get_value("gameplay", "show_playtest_hud_btn", state.show_playtest_hud_btn))
 	state.hd2d_mode_enabled = bool(cfg.get_value("gameplay", "hd2d_mode_enabled", state.hd2d_mode_enabled))
+	var aa_m := str(cfg.get_value("gameplay", "hd2d_aa_mode", state.hd2d_aa_mode))
+	if HD2D_AA_LABELS.has(aa_m):
+		state.hd2d_aa_mode = aa_m
+	var cel_m := str(cfg.get_value("gameplay", "hd2d_cel_mode", state.hd2d_cel_mode))
+	if HD2D_CEL_LABELS.has(cel_m):
+		state.hd2d_cel_mode = cel_m
 	state.invert_cam_x_arrows = bool(cfg.get_value("gameplay", "invert_cam_x_arrows", state.invert_cam_x_arrows))
 	state.invert_cam_y_arrows = bool(cfg.get_value("gameplay", "invert_cam_y_arrows", state.invert_cam_y_arrows))
 
@@ -292,6 +318,8 @@ static func save_from_state(state) -> void:
 	cfg.set_value("gameplay", "screen_shake_enabled", state.screen_shake_enabled)
 	cfg.set_value("gameplay", "show_playtest_hud_btn", state.show_playtest_hud_btn)
 	cfg.set_value("gameplay", "hd2d_mode_enabled", state.hd2d_mode_enabled)
+	cfg.set_value("gameplay", "hd2d_aa_mode", state.hd2d_aa_mode)
+	cfg.set_value("gameplay", "hd2d_cel_mode", state.hd2d_cel_mode)
 	cfg.set_value("gameplay", "invert_cam_x_arrows", state.invert_cam_x_arrows)
 	cfg.set_value("gameplay", "invert_cam_y_arrows", state.invert_cam_y_arrows)
 

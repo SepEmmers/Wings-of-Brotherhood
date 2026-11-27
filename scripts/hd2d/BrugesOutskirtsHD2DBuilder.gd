@@ -6,6 +6,8 @@ extends RefCounted
 ## groves into an Octopath-style HD-2D twilight stealth diorama.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
+const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 
 const PX_PER_M := 48.0
@@ -25,6 +27,7 @@ const ROAD_RECTS: Array[Rect2] = [
 ]
 
 const TEX_MOSS := "res://assets/hd2d/textures/tex_fen_moss.png"
+const TEX_PINE_NEEDLES := "res://assets/hd2d/textures/tex_pine_needles.png"
 const TEX_PEAT := "res://assets/hd2d/textures/tex_fen_peat.png"
 const TEX_DIRT := "res://assets/hd2d/textures/tex_fen_dirt.png"
 const TEX_FLEMISH_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
@@ -61,7 +64,7 @@ static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 		0.0032
 	)
 
-	_build_terrain_and_canal(root)
+	_build_terrain_and_canal(root, region_ref)
 	_build_bridge_and_roads(root)
 	_build_tollhouse_and_shrine(root, assets_ref, handles)
 	_build_props_and_foliage(root, region_ref, assets_ref, handles)
@@ -77,7 +80,73 @@ static func _add_ground_slab(parent: Node3D, rect: Rect2, y_top: float, thicknes
 	return m
 
 
-static func _build_terrain_and_canal(root: Node3D) -> void:
+static func _build_splat_material(region_ref) -> ShaderMaterial:
+	var splat_rect := Rect2(-120.0, -120.0, 2640.0, 1380.0)
+	var sc := TerrainSplat.SplatCanvas.new(splat_rect, 256, 160)
+
+	# Ch 1 (G): Organic coastal turf mottling + pine stand needles
+	sc.paint_mottle(1, 0.66, 0.0055, 0.47, 521)
+	if region_ref != null:
+		for tp in region_ref.PINE_POSITIONS:
+			sc.paint_circle(Vector2(tp), 50.0, 1, 0.86, 54.0)
+
+	# Ch 0 (R): Dirt causeway roads + worn patches around roadside cover props
+	for rd: Rect2 in ROAD_RECTS:
+		sc.paint_rect(rd, 0, 1.0, 68.0, 38.0)
+	if region_ref != null:
+		for cs in region_ref.COVER_SPECS:
+			sc.paint_circle(Rect2(cs["rect"]).get_center(), 40.0, 0, 0.60, 48.0)
+
+	# Ch 2 (B): West gate cobble, Tollhouse apron, and canal bridge approaches framed in dirt
+	var cobble_rects: Array = [
+		Rect2(0, 504, 380, 112),
+		Rect2(TOLLHOUSE_RECT.position.x - 16.0, TOLLHOUSE_RECT.end.y - 4.0, TOLLHOUSE_RECT.size.x + 32.0, 46.0),
+		Rect2(1072, 496, 80, 96),
+		Rect2(1248, 496, 80, 96),
+	]
+	for cr: Rect2 in cobble_rects:
+		sc.paint_rect(cr.grow(26.0), 0, 0.68, 56.0, 34.0)
+		sc.erase_rect(cr.grow(-10.0), 0, 32.0, 22.0)
+		sc.paint_rect(cr, 2, 1.0, 44.0, 28.0)
+
+	# Ch 3 (A): Wayside Cairn clearing + stony canal bank verges
+	sc.paint_rect(SHRINE_RECT.grow(42.0), 0, 0.68, 56.0, 34.0)
+	sc.paint_rect(SHRINE_RECT.grow(18.0), 3, 0.96, 54.0, 34.0)
+	sc.paint_rect(Rect2(1134, -120, 22, 1380), 3, 0.72, 44.0, 10.0)
+	sc.paint_rect(Rect2(1244, -120, 22, 1380), 3, 0.72, 44.0, 10.0)
+
+	sc.erase_rect(CANAL_RECT, 0, 20.0, 6.0)
+	sc.erase_rect(CANAL_RECT, 2, 20.0, 6.0)
+
+	return TerrainSplat.create_material(sc.build_texture(true), splat_rect, ORIGIN_2D, PX_PER_M, {
+		"tex_base": TEX_MOSS,
+		"tex_r": TEX_DIRT,
+		"tex_g": TEX_PINE_NEEDLES,
+		"tex_b": TEX_FLEMISH_COBBLE,
+		"tex_a": TEX_STONE,
+		"tint_base": Color(0.88, 0.94, 0.84),
+		"tint_r": Color(0.95, 0.90, 0.84),
+		"tint_g": Color(0.86, 0.92, 0.82),
+		"tint_b": Color(0.96, 0.95, 0.92),
+		"tint_a": Color(0.84, 0.86, 0.88),
+		"uv_base": 0.50,
+		"uv_r": 0.58,
+		"uv_g": 0.46,
+		"uv_b": 0.63,
+		"uv_a": 0.68,
+		"side_layer": 4,
+		"wet_layer": 0,
+		"wobble_world_m": 1.35,
+		"edge_noise_amp": 0.38,
+		"blend_sharpness": 0.54,
+		"fusion_softness": 0.64,
+		"seam_tint_amp": 0.16,
+		"dist_anti_moire": 0.74,
+		"macro_var_amp": 0.16,
+	})
+
+
+static func _build_terrain_and_canal(root: Node3D, region_ref) -> void:
 	# Vast sunken Zwin feeder canal peat bed + expansive water channel
 	_add_ground_slab(root, Rect2(1140, -1100, 120, 3400), -1.55, 0.40, TEX_PEAT, 0.48, Color(0.36, 0.40, 0.44))
 	var water := HD2DLib.make_water_plane(
@@ -89,9 +158,10 @@ static func _build_terrain_and_canal(root: Node3D) -> void:
 	water.position = to_3d(Vector2(1200.0, 600.0), WATER_Y)
 	root.add_child(water)
 
-	# Expansive Flanders coastal fenland turf extending far beyond camera horizon
-	_add_ground_slab(root, Rect2(-1400, -1100, 2552, 3400), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84))
-	_add_ground_slab(root, Rect2(1248, -1100, 2552, 3400), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84))
+	# Expansive splat-blended Flanders coastal fenland turf extending far beyond camera horizon
+	var splat_mat := _build_splat_material(region_ref)
+	_add_ground_slab(root, Rect2(-1400, -1100, 2552, 3400), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84)).material_override = splat_mat
+	_add_ground_slab(root, Rect2(1248, -1100, 2552, 3400), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84)).material_override = splat_mat
 
 	# Stone canal quay curbs along West (x=1152) & East (x=1248) banks
 	for curb_x: float in [1146.0, 1242.0]:
@@ -103,31 +173,6 @@ static func _build_terrain_and_canal(root: Node3D) -> void:
 
 
 static func _build_bridge_and_roads(root: Node3D) -> void:
-	# Disjoint ground overlays at y_top = 0.018 (below y_lift = 0.034 contact shadows)
-	var overlay_blockers: Array = [BRIDGE_RECT, CANAL_RECT]
-
-	var cobble_rects: Array = [
-		Rect2(0, 504, 380, 112),
-		Rect2(TOLLHOUSE_RECT.position.x - 16.0, TOLLHOUSE_RECT.end.y - 4.0, TOLLHOUSE_RECT.size.x + 32.0, 46.0),
-		Rect2(1072, 496, 80, 96),
-		Rect2(1248, 496, 80, 96),
-	]
-	var clean_cobbles := MeshBatcher.make_disjoint_rects(cobble_rects, overlay_blockers)
-	for cr: Rect2 in clean_cobbles:
-		_add_ground_slab(root, cr, 0.018, 0.036, TEX_FLEMISH_COBBLE, 0.63)
-	overlay_blockers.append_array(clean_cobbles)
-
-	# Stone clearing around Wayside Cairn shrine
-	var clean_shrine := MeshBatcher.make_disjoint_rects([SHRINE_RECT.grow(18.0)], overlay_blockers)
-	for sr: Rect2 in clean_shrine:
-		_add_ground_slab(root, sr, 0.018, 0.036, TEX_STONE, 0.68, Color(0.84, 0.86, 0.88))
-	overlay_blockers.append_array(clean_shrine)
-
-	# Flush dirt causeway road network (clipped against cobbles, canal & bridge)
-	var clean_roads := MeshBatcher.make_disjoint_rects(ROAD_RECTS, overlay_blockers)
-	for rd: Rect2 in clean_roads:
-		_add_ground_slab(root, rd, 0.018, 0.036, TEX_DIRT, 0.58)
-
 	# 3D stone arched causeway bridge across Zwin feeder canal (deck at y = 0.08)
 	_add_ground_slab(root, BRIDGE_RECT, 0.08, 0.24, TEX_HARBOR_COBBLE, 0.68, Color(0.94, 0.94, 0.96))
 	# Arched stone piers into the canal
@@ -164,62 +209,22 @@ static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vecto
 static func _build_tollhouse_and_shrine(root: Node3D, assets_ref, handles: Dictionary) -> void:
 	# Flemish brick + plaster Tollhouse cottage trimmed to its exact 2D collider
 	var th_rect := Rect2(568, 302, 132, 82)
-	var b := Node3D.new()
+	var b := BuildingComposer.build(
+		root,
+		to_3d(th_rect.get_center(), 0.0),
+		th_rect.size.x / PX_PER_M,
+		2.15,
+		1.30,
+		th_rect.size.y / PX_PER_M,
+		"building_house.png",
+		TEX_PLASTER,
+		TEX_CLAY_ROOF,
+		true,
+		Color(0.98, 0.72, 0.30)
+	)
 	b.name = "TollhouseCottage"
-	b.position = to_3d(th_rect.get_center(), 0.0)
-	root.add_child(b)
-
-	var w: float = th_rect.size.x / PX_PER_M
-	var d: float = th_rect.size.y / PX_PER_M
-	var wall_h := 2.15
-	var roof_h := 1.30
-	var plinth_h := 0.28
-	var body_h := wall_h - plinth_h
-
-	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.10, plinth_h, d + 0.10), TEX_STONE, 0.75, 0.92)
-	plinth.position = Vector3(0.0, plinth_h * 0.5, 0.0)
-	b.add_child(plinth)
-
-	var lower := HD2DLib.make_textured_box(Vector3(w, body_h * 0.52, d), TEX_BRICK, 0.65, 0.88)
-	lower.position = Vector3(0.0, plinth_h + body_h * 0.26, 0.0)
-	b.add_child(lower)
-
-	var upper := HD2DLib.make_textured_box(Vector3(w + 0.08, body_h * 0.48, d + 0.08), TEX_PLASTER, 0.62, 0.85)
-	upper.position = Vector3(0.0, plinth_h + body_h * 0.76, 0.0)
-	b.add_child(upper)
-
-	# Multi-tier pitched clay tile roof with tidy overhang
-	var tiers := 6
-	var tier_h := roof_h / float(tiers)
-	for ti in range(tiers):
-		var frac := float(ti) / float(tiers)
-		var span_z := (d + 0.20) * (1.0 - frac * 0.84)
-		var slab := HD2DLib.make_textured_box(Vector3(maxf(0.4, w - 0.06), tier_h, maxf(0.28, span_z)), TEX_CLAY_ROOF, 0.68, 0.84)
-		slab.position = Vector3(0.0, wall_h + (float(ti) + 0.5) * tier_h, 0.0)
-		b.add_child(slab)
-
-	# Crow-stepped brick gables at West & East ends
-	var step_h := roof_h / 4.0
-	for gx: float in [-w * 0.5 - 0.01, w * 0.5 + 0.01]:
-		for si in range(4):
-			var sw := d * (0.86 - float(si) * 0.20)
-			var step_m := HD2DLib.make_textured_box(Vector3(0.20, step_h, maxf(0.30, sw)), TEX_BRICK, 0.75, 0.88)
-			step_m.position = Vector3(gx, wall_h + (float(si) + 0.5) * step_h, 0.0)
-			b.add_child(step_m)
-
-	# Oak doorway & warm glowing windows
-	var door_f := HD2DLib.make_textured_box(Vector3(0.88, 1.55, 0.08), TEX_TIMBER, 0.85, 0.86)
-	door_f.position = Vector3(0.0, 0.775, d * 0.5 + 0.045)
-	b.add_child(door_f)
-
-	for wx: float in [-w * 0.30, w * 0.30]:
-		_add_glowing_window(b, Vector3(wx, wall_h * 0.54, d * 0.5 + 0.042), Vector2(0.52, 0.68), Color(1.0, 0.74, 0.32))
-
-	var chim := HD2DLib.make_textured_box(Vector3(0.48, roof_h * 0.85, 0.48), TEX_BRICK, 0.80, 0.90)
-	chim.position = Vector3(-w * 0.28, wall_h + roof_h * 0.62, -d * 0.16)
-	b.add_child(chim)
 	var smk := HD2DLib.make_smoke_particles(Vector3(0.20, 0.12, 0.20), 16)
-	smk.position = chim.position + Vector3(0.0, roof_h * 0.48, 0.0)
+	smk.position = Vector3((th_rect.size.x / PX_PER_M) * 0.28, 3.65, -(th_rect.size.y / PX_PER_M) * 0.18)
 	b.add_child(smk)
 
 	handles["tollhouse_glow_pos"] = to_3d(Vector2(TOLLHOUSE_RECT.get_center().x, TOLLHOUSE_RECT.end.y + 12.0), 1.35)

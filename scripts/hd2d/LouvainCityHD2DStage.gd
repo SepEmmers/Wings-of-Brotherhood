@@ -8,6 +8,7 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 ## vision cones, breakout skirmishers + bolts, and Bronze Resonance Chime torus wave.
 
 const DioramaBuilder := preload("res://scripts/hd2d/LouvainCityHD2DBuilder.gd")
+const StageFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
 const LouvainMapData := preload("res://scripts/regions/LouvainCityMapData.gd")
 
 const ABBEY_VENT_CRAWL_DUR := 3.40
@@ -17,6 +18,7 @@ var _citizen_sprs: Array[Sprite3D] = []
 var _patrol_sprs: Array[Sprite3D] = []
 var _patrol_cones: Array[Dictionary] = []
 var _enemy_sprs: Array[Sprite3D] = []
+var _enemy_overlays: Array[Dictionary] = []
 var _bolt_meshes: Array[MeshInstance3D] = []
 var _spark_meshes: Array[MeshInstance3D] = []
 var _poster_sprs: Dictionary = {}
@@ -25,6 +27,7 @@ var _smoke_halos: Array[MeshInstance3D] = []
 var _resonance_torus: MeshInstance3D
 var _vent_hatchling_spr: Sprite3D
 var _vent_eye_orb: MeshInstance3D
+var _cached_barges: Array = []
 
 
 func _on_build_diorama() -> Dictionary:
@@ -86,11 +89,13 @@ func _on_create_dynamic_actors() -> void:
 		_patrol_cones.append(c_pack)
 
 	_enemy_sprs.clear()
+	_enemy_overlays.clear()
 	for _ei in range(8):
 		var espr := HD2DLib.make_sprite3d(assets.get_tex("npc_city_guard_0.png"), "npc_city_guard_0.png", 0.048, true, 0.0, true, true, 0.34, 0.22)
 		espr.visible = false
 		world_3d.add_child(espr)
 		_enemy_sprs.append(espr)
+		_enemy_overlays.append(StageFX.create_enemy_overlay(world_3d))
 
 	_bolt_meshes.clear()
 	for _bi in range(10):
@@ -218,7 +223,7 @@ func _sync_lighting_and_sky(t_now: float) -> void:
 			"flicker_phase": float(ld["flicker_phase"]),
 			"flicker_amp": float(ld["flicker_amp"]),
 		})
-	sync_pooled_lights(candidates, _cam_focus, t_now, 44.0)
+	sync_pooled_lights(candidates, _cam_focus, t_now, 44.0, 2 if mood == "day" else -1)
 
 
 func _sync_landmarks_and_abbey(t_now: float) -> void:
@@ -319,10 +324,11 @@ func _sync_landmarks_and_abbey(t_now: float) -> void:
 
 func _sync_barges(t_now: float) -> void:
 	var barge_nodes: Array = _handles.get("barge_nodes", [])
-	var boats := LouvainMapData.get_river_barges()
-	for i in range(mini(barge_nodes.size(), boats.size())):
+	if _cached_barges.is_empty():
+		_cached_barges = LouvainMapData.get_river_barges()
+	for i in range(mini(barge_nodes.size(), _cached_barges.size())):
 		var bn: Node3D = barge_nodes[i]
-		var bt: Dictionary = boats[i]
+		var bt: Dictionary = _cached_barges[i]
 		var r: Rect2 = bt["rect"]
 		var ph: float = float(bt.get("phase", 0.0))
 		bn.position = DioramaBuilder.to_3d(r.get_center(), DioramaBuilder.WATER_Y + 0.08 + sin(t_now * 1.9 + ph) * 0.025)
@@ -330,6 +336,8 @@ func _sync_barges(t_now: float) -> void:
 
 
 func _sync_npcs_and_citizens(t_now: float) -> void:
+	var max_d: float = 56.0 if wide_vista else 34.0
+	var max_d_sq: float = max_d * max_d
 	var named_defs := {
 		"pieter": {"pos": region.NPC_PIETER_POS, "flip": false},
 		"mason": {"pos": region.NPC_MASON_POS, "flip": false},
@@ -343,9 +351,13 @@ func _sync_npcs_and_citizens(t_now: float) -> void:
 		if spr == null:
 			continue
 		var np: Vector2 = Vector2(named_defs[nk]["pos"])
+		var np3 := _to_3d(np, DioramaBuilder.ground_y_at(np))
+		if np3.distance_squared_to(_cam_focus) > max_d_sq:
+			spr.visible = false
+			continue
 		spr.visible = true
 		spr.flip_h = bool(named_defs[nk]["flip"])
-		spr.position = _to_3d(np, DioramaBuilder.ground_y_at(np))
+		spr.position = np3
 
 	var walk_f := int(t_now * 4.2) % 2
 	var cits: Array = region.ambient_citizens
@@ -356,18 +368,24 @@ func _sync_npcs_and_citizens(t_now: float) -> void:
 			continue
 		var c: Dictionary = cits[i]
 		var cp := Vector2(c["pos"])
+		var cp3 := _to_3d(cp, DioramaBuilder.ground_y_at(cp))
+		if cp3.distance_squared_to(_cam_focus) > max_d_sq:
+			cspr.visible = false
+			continue
 		var paused: bool = bool(c.get("paused", false)) or float(c.get("spd", 0.0)) <= 0.5
 		var tbase := String(c["tex"])
 		var ctex := "%s.png" % tbase if paused else "%s_%d.png" % [tbase, walk_f]
 		var view_face := Vector2(c["dir"]).rotated(_cam_yaw_cur)
 		cspr.visible = true
 		cspr.flip_h = view_face.x < -0.1
-		cspr.position = _to_3d(cp, DioramaBuilder.ground_y_at(cp))
+		cspr.position = cp3
 		HD2DLib.apply_sprite3d_frame(cspr, assets.get_tex(ctex, "%s_0.png" % tbase), ctex)
 
 
 func _sync_patrols_and_combat(t_now: float) -> void:
 	var walk_f := int(t_now * 4.5) % 2
+	var max_d: float = 56.0 if wide_vista else 34.0
+	var max_d_sq: float = max_d * max_d
 	var show_patrols: bool = not GameState.louvain_breakout_won and region.breakout_enemies.is_empty()
 	var pats: Array = region.patrols
 
@@ -382,6 +400,11 @@ func _sync_patrols_and_combat(t_now: float) -> void:
 			continue
 		var pat: Dictionary = pats[i]
 		var gp := Vector2(pat["pos"])
+		var gp3 := _to_3d(gp, DioramaBuilder.ground_y_at(gp))
+		if gp3.distance_squared_to(_cam_focus) > max_d_sq:
+			pspr.visible = false
+			c_mi.visible = false
+			continue
 		var gdir := Vector2(pat["dir"]).normalized()
 		var view_face := gdir.rotated(_cam_yaw_cur)
 		var snared_p := float(pat.get("stun", 0.0)) > 0.0
@@ -389,7 +412,7 @@ func _sync_patrols_and_combat(t_now: float) -> void:
 		pspr.visible = true
 		pspr.flip_h = view_face.x < -0.1
 		pspr.modulate = Color(0.75, 0.92, 0.80) if snared_p else Color.WHITE
-		pspr.position = _to_3d(gp, DioramaBuilder.ground_y_at(gp))
+		pspr.position = gp3
 		HD2DLib.apply_sprite3d_frame(pspr, assets.get_tex(ptex, "npc_church_hunter.png"), ptex)
 
 		if snared_p:
@@ -400,8 +423,8 @@ func _sync_patrols_and_combat(t_now: float) -> void:
 			var cc: Dictionary = c_pack["cache"]
 			if (
 				bool(cc["lure"]) != lured
-				or Vector2(cc["pos"]).distance_squared_to(gp) > 0.25
-				or Vector2(cc["dir"]).distance_squared_to(gdir) > 0.0004
+				or Vector2(cc["pos"]).distance_squared_to(gp) > 6.25
+				or Vector2(cc["dir"]).distance_squared_to(gdir) > 0.0025
 			):
 				cc["lure"] = lured
 				cc["pos"] = gp
@@ -414,7 +437,8 @@ func _sync_patrols_and_combat(t_now: float) -> void:
 	for e: Dictionary in enemies:
 		if int(e["hp"]) <= 0 or ei >= _enemy_sprs.size():
 			continue
-		var espr: Sprite3D = _enemy_sprs[ei]
+		var slot_idx := ei
+		var espr: Sprite3D = _enemy_sprs[slot_idx]
 		ei += 1
 		var ep := Vector2(e["pos"])
 		var edir := Vector2(e["dir"]).normalized()
@@ -422,13 +446,17 @@ func _sync_patrols_and_combat(t_now: float) -> void:
 		var etex := ("npc_city_guard_%d.png" if String(e["kind"]) == "shield" else "npc_church_hunter_%d.png") % walk_f
 		var stun_t := float(e.get("stun", 0.0))
 		var snared_t := float(e.get("snared_t", 0.0))
+		var ep3 := _to_3d(ep, DioramaBuilder.ground_y_at(ep))
 		espr.visible = true
 		espr.flip_h = view_face.x < -0.1
-		espr.position = _to_3d(ep, DioramaBuilder.ground_y_at(ep))
+		espr.position = ep3
 		espr.modulate = Color(0.84, 0.82, 0.96) if (stun_t > 0.0 or snared_t > 0.0) else Color.WHITE
 		HD2DLib.apply_sprite3d_frame(espr, assets.get_tex(etex, "npc_church_hunter.png"), etex)
+		StageFX.sync_enemy_overlay(_enemy_overlays[slot_idx], e, espr, ep3, edir, t_now, _cam_yaw_cur)
 	for rem in range(ei, _enemy_sprs.size()):
 		_enemy_sprs[rem].visible = false
+		if rem < _enemy_overlays.size():
+			(_enemy_overlays[rem]["root"] as Node3D).visible = false
 
 	var bolts: Array = region.enemy_bolts
 	for bi in range(_bolt_meshes.size()):

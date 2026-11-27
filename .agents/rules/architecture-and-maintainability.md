@@ -39,3 +39,10 @@ When parallel agents operate in the workspace, respect file boundaries to avoid 
 ## 4. Verification & Context Continuity
 - **Mandatory Godot & Visual Audit Check:** After ANY `.gd` or `.tscn` edit, run awaited headless Godot 4.3 verification (`tools\smoke_test.ps1` / `--quit-after 20 --log-file`), confirm `ExitCode=0` with **zero** `ERROR:`, `USER SCRIPT ERROR:`, `SCRIPT ERROR:`, or ObjectDB leak warnings, and for any visual/region/UI change run `tools\capture_audit.ps1` and inspect the captured PNGs directly with `read_file` before finishing.
 - **Keep Docs Current:** Update `docs/ARCHITECTURE.md` whenever adding/moving/splitting files, new regions, new autoloads, or new input actions so every agent stays synchronized.
+
+## 5. Git Discipline & Commit Hygiene
+- **Verified Commits Only:** Never commit unverified or broken code. Every commit touching `.gd`, `.tscn`, or runtime assets MUST pass `tools\smoke_test.ps1` (`ERRORS=0`) first (plus `tools\capture_audit.ps1` inspection for visual/UI/region changes).
+- **Scoped Staging (Multi-Agent Safe):** Always inspect `git status -s` and `git diff --stat` before staging. Stage only the specific paths belonging to your task (`git add <paths>`) so unrelated user edits or parallel-agent changes are never swept into your commit.
+- **Atomic, Descriptive Messages:** Make one focused commit per completed feature, bugfix, or refactor using a clear imperative subject (e.g., `Add Brabant watermill pulley puzzle`, `Fix SettingsPanel toggle arguments`). Never use vague messages like `commit`, `update`, or `wip`.
+- **Keep the Repo Clean:** Never commit temp files, logs (`tools/*.log`), `.godot/`, `tools/godot/`, `tools/audit_shots/`, or `__pycache__/`. If a file should remain local-only, confirm it is covered by `.gitignore`.
+- **Local Commit vs. Push & History Safety:** Commit verified work locally at the end of a feature/fix and report the commit hash in your final reply. Only `git push` when the user explicitly asks, and never run destructive history commands (`git push --force`, `git reset --hard`, amending already-pushed commits) without explicit user approval.

@@ -159,10 +159,84 @@ const PRESETS: Array = [
 		"summary": "Test Universal 2-Point Rope Tethering [F], Grab/Throw Props [E], Spreading Fire & Keg Explosions [R], and Organic Witness/Grudge/Faction Brawl AI.",
 		"kit": "Stage 1 Hatchling • All 4 Knots • 25 Groschen • Interactive Market",
 	},
+	{
+		"id": "book2_post_leuven_snap",
+		"chapter": "book2",
+		"kind": "cutscene",
+		"tag": "SNAP",
+		"title": "Phase 2: The Post-Leuven Burnout Snap",
+		"label": "Phase 2: 'Fuck It, I'm Living on a Farm' Snap",
+		"region": "louvain",
+		"location": "Louvain Abbey Forecourt",
+		"summary": "Experience the Boy's canonical post-Leuven burnout flip, unlocking open-world travel and claiming the Brabant Water-Mill Farmstead.",
+		"kit": "Stage 1 Hatchling • Burnout Snap • Open-World Unlock",
+	},
+	{
+		"id": "book2_brabant_farmstead",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "FARM",
+		"title": "Phase 2: Claimed Brabant Farmstead & Angry Mail",
+		"label": "Phase 2: Brabant Mill Farmstead & Open World",
+		"region": "brabant_fens",
+		"location": "Brabant Water-Mill Farmstead",
+		"summary": "Start post-flip at the rent-free Brabant Mill Farmstead with Captain Anna's furious Kestrel dispatches, the Travel Post, and [M] Realm Fast Travel.",
+		"kit": "Stage 1 Hatchling • Open World [M] Travel • 40 Groschen",
+	},
+	{
+		"id": "book2_farm_f2_livestock_hoard",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "F2",
+		"title": "Farm F2: Livestock Pens, Hoard Mound & Stage 2 Dragon",
+		"label": "Farm F2: Livestock Pens, Hoard & Size-Shift",
+		"region": "brabant_fens",
+		"location": "Brabant Farmstead — Pens & Hoard Alcove",
+		"summary": "Playtest F2: fenced Stock Yard & Pasture (hens, hog, ewe, stolen dairy cow), Tier 2 Shiny Hoard Mound, Stage 2 Golden Fledgling, and [Z] Size-Shifting.",
+		"kit": "Stage 2 Dragon ([Z] Shift) • 5 Livestock • 80 Groschen",
+	},
+	{
+		"id": "book2_phase3_dragon_flight",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "P3-DRG",
+		"title": "Phase 3: Stage 4 Dragon Flight, Wing-Gust & Airlift",
+		"label": "Phase 3: Stage 4 Dragon Flight, Wing-Gust & Airlift",
+		"region": "louvain",
+		"location": "Louvain Grote Markt (Sovereign Wyrm Sandbox)",
+		"summary": "Awakened Stage 4 Obsidian-and-Gold Wyrm: ride over city walls [E]/[U], soar & boost [C]/[Shift], scatter patrols with Wing-Gust [K]/[V], airlift cows/guards/carts [F], and size-shift [Z].",
+		"kit": "Stage 4 Wyrm • In-Map Flight • Airlift • [Z] Size-Shift",
+	},
+	{
+		"id": "book2_phase5_living_world",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "P5-LIVE",
+		"title": "Phase 5: Living World — Meuse Crossroads, Routines & Weather",
+		"label": "Phase 5: Living World — Meuse Crossroads & Routines",
+		"region": "meuse_crossroads",
+		"location": "Meuse Toll-Bridge & Noble Crossroads (HD-2D Borderlands)",
+		"summary": "Explore the new Meuse borderland: Gilded Boar Inn, Stone Toll-Bridge, Lord Van Dalen's Manor & prize cattle pastures, 12 scheduled routine NPCs (Dawn/Day/Dusk/Night + rain shelter + night lanterns), passing RAGE convoys, and live clock/weather ([N] +3h, [B] Weather).",
+		"kit": "Stage 4 Aurelius • Live Day/Night & Weather • 12 Routine NPCs • 180 Gr",
+	},
+	{
+		"id": "rage_proving_grounds",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "RAGE",
+		"title": "RAGE Engine: C++ Euphoria, Carts & Destruction Arena",
+		"label": "RAGE Engine: HD-2D Euphoria, Carts & Destruction",
+		"region": "rage_proving_grounds",
+		"location": "Bruges Proving Grounds (HD-2D Canal & Plaza)",
+		"summary": "Playtest our C++20 GDExtension RAGE engine: 5-part Euphoria pixel active ragdolls, bridge parapet ledge-hangs, drifting horse-carts [E]/[C], canal barges, splintering stalls, powder keg blasts [R], rain/night bell, and cross-border pursuit into Bruges.",
+		"kit": "C++20 RAGE Core • Stage 2 Golden Dragon • All 4 Knots • 50 Groschen",
+	},
 ]
 
 
 static func get_active_preset_id() -> String:
+	if GameState.post_leuven_flipped:
+		return "book2_brabant_farmstead"
 	match GameState.current_step:
 		GameState.QuestStep.BOOK2_BRABANT_FENS:
 			return "book2_brabant_hatchling" if GameState.brabant_hatched else "book2_brabant_arrival"
@@ -343,4 +417,86 @@ static func apply_preset(scene_id: String, unlock_post_sanctuary: Callable) -> D
 			GameState.smoke_pellets = 3
 			GameState.current_step = GameState.QuestStep.BOOK2_LOUVAIN_HATCH
 			return {"region": "louvain", "params": {"spawn": Vector2(1000, 960), "facing": Vector2.UP}}
+		"book2_post_leuven_snap":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.brabant_hatched = true
+			GameState.brabant_feed_intro_done = true
+			GameState.brabant_sling_practiced = true
+			GameState.brabant_vent_unlocked = true
+			GameState.brabant_briar_burned = true
+			GameState.brabant_camp_rested = true
+			GameState.hatchling_fed_count = 2
+			GameState.louvain_guild_visited = true
+			GameState.louvain_vent_opened = true
+			GameState.louvain_brazier_lit = true
+			GameState.louvain_crypt_ladder_open = true
+			GameState.louvain_found_1422 = true
+			GameState.louvain_found_1426 = true
+			GameState.louvain_archive_read = true
+			GameState.active_companion_stage = 1
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.dragon_bond = 42
+			GameState.resonance_chimes = 2
+			GameState.smoke_pellets = 2
+			GameState.raw_rations = 2
+			GameState.boy_burnout = 85
+			GameState.add_item("Abbey Scriptorium Decree")
+			GameState.add_item("Bronze Resonance Chime")
+			GameState.add_item("Smoke-Pellet")
+			GameState.current_step = GameState.QuestStep.BOOK2_LOUVAIN_HATCH
+			return {"region": "louvain", "params": {"spawn": Vector2(1344, 800), "facing": Vector2.DOWN, "trigger_snap": true}}
+		"book2_brabant_farmstead":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.active_companion_stage = 1
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.player_coins = 40
+			return {"region": "brabant_fens", "params": {"spawn": Vector2(910, 680), "facing": Vector2.RIGHT, "hatched_state": true, "farm_claimed_arrival": true}}
+		"book2_farm_f2_livestock_hoard":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.active_companion_stage = 1
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.player_coins = 140
+			var LivestockMgr = load("res://scripts/systems/FarmLivestockHoardHelper.gd")
+			LivestockMgr.add_livestock("chicken", false)
+			LivestockMgr.add_livestock("pig", false)
+			LivestockMgr.add_livestock("sheep", false)
+			LivestockMgr.add_livestock("cow", true)
+			GameState.add_hoard_value(210, "Bishop's Silver Candlestick")
+			return {"region": "brabant_fens", "params": {"spawn": Vector2(1180, 660), "facing": Vector2.UP, "hatched_state": true}}
+		"book2_phase3_dragon_flight":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.add_hoard_value(1850, "Crown of Flanders Hoard")
+			GameState.player_coins = 250
+			return {"region": "louvain", "params": {"spawn": Vector2(960, 960), "facing": Vector2.RIGHT}}
+		"book2_phase5_living_world":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.add_hoard_value(1850, "Crown of Flanders Hoard")
+			GameState.player_coins = 180
+			GameState.hd2d_mode_enabled = true
+			GameState.world_clock.reset(10.5, 0, true)
+			return {"region": "meuse_crossroads", "params": {"spawn": Vector2(470, 740), "facing": Vector2.RIGHT, "hatched_state": true, "force_hd2d": true}}
+		"rage_proving_grounds":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.brabant_hatched = true
+			GameState.brabant_feed_intro_done = true
+			GameState.hatchling_fed_count = 2
+			GameState.active_companion_stage = 2
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.dragon_bond = 60
+			GameState.trigger_post_leuven_flip()
+			GameState.player_coins = 50
+			GameState.hd2d_mode_enabled = true
+			return {"region": "rage_proving_grounds", "params": {"spawn": Vector2(520, 620), "facing": Vector2.RIGHT, "force_hd2d": true}}
 	return {}

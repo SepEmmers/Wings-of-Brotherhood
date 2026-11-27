@@ -25,7 +25,10 @@ var portrait_frame: PanelContainer
 var portrait_rect: TextureRect
 var speaker_label: Label
 var dialogue_label: Label
+var choices_box: VBoxContainer
 var continue_hint: Label
+var _current_choices: Array = []
+var _choices_shown: bool = false
 var _header_rule: ColorRect
 var _fx_layer: Control
 
@@ -125,6 +128,11 @@ func setup(assets_ref) -> void:
 	dialogue_label.add_theme_constant_override("shadow_offset_y", 2)
 	dlg_box.add_child(dialogue_label)
 
+	choices_box = VBoxContainer.new()
+	choices_box.add_theme_constant_override("separation", 5)
+	choices_box.visible = false
+	dlg_box.add_child(choices_box)
+
 	continue_hint = Label.new()
 	continue_hint.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	continue_hint.text = "[E / Space] Continue"
@@ -152,7 +160,7 @@ func _make_chrome_style(tex_name: String, m: float, ph: float, pv: float, fb_bg:
 	return sb
 
 
-func _apply_box_bounds(telepathic: bool, text_str: String = "") -> void:
+func _apply_box_bounds(telepathic: bool, text_str: String = "", choice_count: int = 0) -> void:
 	var half_w := 335.0 if telepathic else 350.0
 	var bot_pad := -28.0 if telepathic else -26.0
 	var min_h := 146.0 if telepathic else 140.0
@@ -163,7 +171,9 @@ func _apply_box_bounds(telepathic: bool, text_str: String = "") -> void:
 			var avail_w := (half_w * 2.0) - 166.0
 			var sz := ui_font.get_multiline_string_size(text_str, HORIZONTAL_ALIGNMENT_LEFT, avail_w, 15)
 			needed_text_h = maxf(58.0, ceilf(sz.y) + 8.0)
-	var box_h := clampf(88.0 + needed_text_h, min_h, 240.0)
+	var choice_h := float(choice_count) * 34.0
+	var max_h := 340.0 if choice_count > 0 else 240.0
+	var box_h := clampf(88.0 + needed_text_h + choice_h, min_h, max_h)
 	offset_left = -half_w
 	offset_right = half_w
 	offset_top = bot_pad - box_h
@@ -187,11 +197,92 @@ func hide_box() -> void:
 	visible = false
 	dialogue_active = false
 	dialogue_on_complete = Callable()
+	_current_choices.clear()
+	_choices_shown = false
+	if choices_box != null:
+		choices_box.visible = false
+		for ch in choices_box.get_children():
+			ch.queue_free()
 	_portrait_blink_tex = null
 	_portrait_bounce_t = 0.0
 	_blink_active_t = 0.0
 	if portrait_rect != null:
 		portrait_rect.position = Vector2.ZERO
+
+
+func has_active_choices() -> bool:
+	return dialogue_active and _choices_shown and not _current_choices.is_empty()
+
+
+func select_choice(idx: int) -> bool:
+	if idx < 0 or idx >= _current_choices.size():
+		return false
+	SoundManager.play_ui_click()
+	var ch: Dictionary = _current_choices[idx]
+	var burn := int(ch.get("burnout", 0))
+	if burn != 0:
+		GameState.add_burnout(burn)
+	var reply_lines: Variant = ch.get("reply", [])
+	if reply_lines is Array and not (reply_lines as Array).is_empty():
+		var insert_pos := dialogue_index + 1
+		for rl in reply_lines:
+			dialogue_queue.insert(insert_pos, rl)
+			insert_pos += 1
+	_current_choices.clear()
+	_choices_shown = false
+	if choices_box != null:
+		choices_box.visible = false
+		for c in choices_box.get_children():
+			c.queue_free()
+	var ccb: Variant = ch.get("callback", Callable())
+	if ccb is Callable and (ccb as Callable).is_valid():
+		var prev_queue := dialogue_queue
+		(ccb as Callable).call()
+		if dialogue_queue != prev_queue:
+			return true
+		if not dialogue_active:
+			return true
+	dialogue_index += 1
+	if dialogue_index < dialogue_queue.size():
+		_load_current_line()
+	else:
+		dialogue_active = false
+		visible = false
+		_portrait_blink_tex = null
+		if portrait_rect != null:
+			portrait_rect.position = Vector2.ZERO
+		emit_signal("dialogue_completed")
+		if dialogue_on_complete.is_valid():
+			var cb := dialogue_on_complete
+			dialogue_on_complete = Callable()
+			cb.call()
+	return true
+
+
+func _show_choices_if_ready() -> void:
+	if _choices_shown or _current_choices.is_empty() or choices_box == null:
+		return
+	_choices_shown = true
+	for c in choices_box.get_children():
+		c.queue_free()
+	for i in range(_current_choices.size()):
+		var ch: Dictionary = _current_choices[i]
+		var btn := Button.new()
+		btn.text = "[%d] %s" % [i + 1, str(ch.get("label", "Continue"))]
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.custom_minimum_size = Vector2(0, 28)
+		var idx := i
+		btn.pressed.connect(func(): select_choice(idx))
+		choices_box.add_child(btn)
+		if int(ch.get("burnout", 0)) > 0:
+			btn.add_theme_color_override("font_color", Color(0.98, 0.84, 0.44))
+	if assets != null:
+		assets.style_buttons_recursive(choices_box)
+		for i in range(_current_choices.size()):
+			if int(_current_choices[i].get("burnout", 0)) > 0 and i < choices_box.get_child_count():
+				(choices_box.get_child(i) as Button).add_theme_color_override("font_color", Color(0.98, 0.84, 0.44))
+	choices_box.visible = true
+	continue_hint.visible = false
 
 
 func advance() -> void:
@@ -200,7 +291,12 @@ func advance() -> void:
 	if dialogue_visible_chars < dialogue_full_text.length():
 		dialogue_visible_chars = dialogue_full_text.length()
 		dialogue_label.text = dialogue_full_text
-		continue_hint.visible = true
+		if not _current_choices.is_empty():
+			_show_choices_if_ready()
+		else:
+			continue_hint.visible = true
+		return
+	if _choices_shown and not _current_choices.is_empty():
 		return
 	dialogue_index += 1
 	if dialogue_index < dialogue_queue.size():
@@ -239,9 +335,12 @@ func process_typewriter(delta: float) -> void:
 		var cadence := 5 if _line_telepathic else 3
 		if cur_chars > prev_chars and cur_chars % cadence == 0:
 			SoundManager.play_voice_blip(current_voice_kind, current_voice_pitch)
-	continue_hint.visible = (int(dialogue_visible_chars) >= dialogue_full_text.length()) and GameState.control_prompts_enabled
-	if continue_hint.visible:
-		continue_hint.modulate.a = 0.72 + 0.28 * sin(_telepathy_pulse_t * 3.2) if _line_telepathic else 1.0
+	if int(dialogue_visible_chars) >= dialogue_full_text.length() and not _current_choices.is_empty():
+		_show_choices_if_ready()
+	else:
+		continue_hint.visible = (int(dialogue_visible_chars) >= dialogue_full_text.length()) and GameState.control_prompts_enabled
+		if continue_hint.visible:
+			continue_hint.modulate.a = 0.72 + 0.28 * sin(_telepathy_pulse_t * 3.2) if _line_telepathic else 1.0
 
 
 func _draw() -> void:
@@ -359,8 +458,14 @@ func _load_current_line() -> void:
 	current_voice_kind = "dragon" if _line_telepathic else _voice_kind_for(spk)
 	if _line_telepathic:
 		SoundManager.play_chime()
+	_current_choices = entry.get("choices", []).duplicate(true)
+	_choices_shown = false
+	if choices_box != null:
+		choices_box.visible = false
+		for ch in choices_box.get_children():
+			ch.queue_free()
 	dialogue_full_text = entry.get("text", "")
-	_apply_box_bounds(_line_telepathic, dialogue_full_text)
+	_apply_box_bounds(_line_telepathic, dialogue_full_text, _current_choices.size())
 	dialogue_visible_chars = 0.0
 	dialogue_label.text = ""
 	continue_hint.visible = false
@@ -396,7 +501,7 @@ func _step_portrait_reaction(delta: float) -> void:
 
 
 func _apply_line_visual_mode() -> void:
-	_apply_box_bounds(_line_telepathic)
+	_apply_box_bounds(_line_telepathic, dialogue_full_text, _current_choices.size())
 	if _line_telepathic:
 		if _telepathic_panel_sb != null:
 			add_theme_stylebox_override("panel", _telepathic_panel_sb)

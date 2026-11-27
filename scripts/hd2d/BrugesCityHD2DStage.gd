@@ -6,6 +6,7 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 ## Arbalester skirmishes, St. Donatian acoustic bell waves, and 6-slot pooled lighting.
 
 const DioramaBuilder := preload("res://scripts/hd2d/BrugesCityHD2DBuilder.gd")
+const StageFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
 const BrugesCityMapDataScript := preload("res://scripts/regions/BrugesCityMapData.gd")
 const BrugesCityBoatsScript := preload("res://scripts/regions/BrugesCityBoats.gd")
 
@@ -16,6 +17,7 @@ var _anselm_cone_mi: MeshInstance3D
 var _anselm_cone_mesh: ArrayMesh
 var _dropped_note_spr: Sprite3D
 var _enemy_sprs: Array[Sprite3D] = []
+var _enemy_overlays: Array[Dictionary] = []
 var _bolt_meshes: Array[MeshInstance3D] = []
 var _spark_meshes: Array[MeshInstance3D] = []
 var _bell_ring_meshes: Array[MeshInstance3D] = []
@@ -109,11 +111,13 @@ func _on_create_dynamic_actors() -> void:
 	world_3d.add_child(_dropped_note_spr)
 
 	_enemy_sprs.clear()
+	_enemy_overlays.clear()
 	for _ei in range(6):
 		var espr := HD2DLib.make_sprite3d(assets.get_tex("npc_church_hunter_0.png", "npc_church_hunter.png"), "npc_church_hunter_0.png", 0.048, true, 0.0, true, true, 0.34, 0.22)
 		espr.visible = false
 		world_3d.add_child(espr)
 		_enemy_sprs.append(espr)
+		_enemy_overlays.append(StageFX.create_enemy_overlay(world_3d))
 
 	_bolt_meshes.clear()
 	for _bi in range(8):
@@ -244,7 +248,7 @@ func _sync_lighting_and_sky(t_now: float) -> void:
 			"priority_bias": 2.5,
 		})
 
-	sync_pooled_lights(candidates, _cam_focus, t_now, 46.0)
+	sync_pooled_lights(candidates, _cam_focus, t_now, 46.0, 2 if mood == "day" else -1)
 
 
 func _sync_boats(t_now: float) -> void:
@@ -373,7 +377,8 @@ func _sync_enemies_and_fx(t_now: float) -> void:
 	for e: Dictionary in e_list:
 		if int(e["hp"]) <= 0 or ei >= _enemy_sprs.size():
 			continue
-		var spr: Sprite3D = _enemy_sprs[ei]
+		var slot_idx := ei
+		var spr: Sprite3D = _enemy_sprs[slot_idx]
 		ei += 1
 		var ep: Vector2 = Vector2(e["pos"])
 		var edir: Vector2 = Vector2(e["dir"]).normalized()
@@ -383,11 +388,15 @@ func _sync_enemies_and_fx(t_now: float) -> void:
 		var stun_t: float = float(e["stun"])
 		spr.visible = true
 		spr.flip_h = view_face.x < -0.1
-		spr.position = _to_3d(ep, DioramaBuilder.ground_y_at(ep))
+		var ep3 := _to_3d(ep, DioramaBuilder.ground_y_at(ep))
+		spr.position = ep3
 		spr.modulate = Color(1.0, 0.45, 0.45) if hurt_t > 0.0 else (Color(0.84, 0.82, 0.96) if stun_t > 0.0 else Color.WHITE)
 		HD2DLib.apply_sprite3d_frame(spr, assets.get_tex(gtex, "npc_church_hunter.png"), gtex)
+		StageFX.sync_enemy_overlay(_enemy_overlays[slot_idx], e, spr, ep3, edir, t_now, _cam_yaw_cur)
 	for rem_i in range(ei, _enemy_sprs.size()):
 		_enemy_sprs[rem_i].visible = false
+		if rem_i < _enemy_overlays.size():
+			(_enemy_overlays[rem_i]["root"] as Node3D).visible = false
 
 	var bolts: Array = region.enemy_bolts
 	for bi in range(_bolt_meshes.size()):

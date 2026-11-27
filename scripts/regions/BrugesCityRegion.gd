@@ -10,6 +10,7 @@ const BrugesCityMapDataScript := preload("res://scripts/regions/BrugesCityMapDat
 const BrugesCityDrawScript := preload("res://scripts/regions/BrugesCityDraw.gd")
 const BrugesCityHD2DStageScript := preload("res://scripts/hd2d/BrugesCityHD2DStage.gd")
 const PlayerCombatHelperScript := preload("res://scripts/systems/PlayerCombatHelper.gd")
+const LivingWorldRoutineScript := preload("res://scripts/systems/LivingWorldRoutineHelper.gd")
 
 const NPC_JORIS_POS := Vector2(1448, 1210)
 const NPC_BEATRIJS_POS := Vector2(2288, 1360)
@@ -40,6 +41,7 @@ var lantern_positions: Array[Vector2] = [
 ]
 
 var townsfolk_states: Array[Dictionary] = []
+var living_routines = null
 
 var enemies: Array[Dictionary] = []
 var enemy_bolts: Array[Dictionary] = []
@@ -111,7 +113,8 @@ func _ready() -> void:
 
 
 func enter_region(opts: Dictionary = {}) -> void:
-	GameState.current_step = GameState.QuestStep.ACT4_BRUGES_CITY
+	if not GameState.post_leuven_flipped:
+		GameState.current_step = GameState.QuestStep.ACT4_BRUGES_CITY
 	GameState.carrying_egg = false
 	GameState.boy_hp = GameState.boy_max_hp
 
@@ -341,12 +344,23 @@ func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
 			sn["hurt_flash"] = 0.16
 			_spawn_sparks(Vector2(sn["pos"]) + Vector2(0, -10), Color(0.45, 0.90, 0.72), 10)
 		var zipped = res.get("zipped_target", null)
-		if zipped != null:
-			player.position = Vector2(zipped["pos"]) + (player.position - Vector2(zipped["pos"])).normalized() * 24.0
-			zipped["hp"] = maxi(0, int(zipped["hp"]) - 2)
-			zipped["alive"] = int(zipped["hp"]) > 0
-			zipped["hurt_flash"] = 0.25
-			_spawn_sparks(Vector2(zipped["pos"]) + Vector2(0, -10), Color(1.0, 0.84, 0.32), 16)
+		if zipped is Dictionary and not zipped.is_empty():
+			var z_ref: Dictionary = zipped
+			var zpos := Vector2(z_ref["pos"])
+			var off := (player.position - zpos).normalized()
+			if off.length_squared() < 0.01:
+				off = Vector2.DOWN
+			var dest_z := zpos + off * 24.0
+			player.start_winch_dash(dest_z, zpos, func():
+				if int(z_ref.get("hp", 0)) > 0:
+					z_ref["hp"] = maxi(0, int(z_ref["hp"]) - 2)
+					z_ref["alive"] = int(z_ref["hp"]) > 0
+					z_ref["hurt_flash"] = 0.25
+				_spawn_sparks(Vector2(z_ref["pos"]) + Vector2(0, -10), Color(1.0, 0.84, 0.32), 16)
+				SoundManager.play_hit()
+				if not _has_living_enemies():
+					_on_encounter_victory()
+			)
 		SoundManager.play_knot_cinch()
 		if not _has_living_enemies():
 			_on_encounter_victory()
@@ -769,9 +783,18 @@ func _step_sparks(delta: float) -> void:
 		sp["pos"] = Vector2(sp["pos"]) + Vector2(sp["vel"]) * delta
 		if float(sp["t"]) <= 0.0: combat_sparks.remove_at(i)
 
+func init_sandbox_systems(region_id: String) -> void:
+	super.init_sandbox_systems(region_id)
+	if living_routines != null:
+		living_routines.register_with_crime(self)
+
+
 func _init_townsfolk_states() -> void:
 	townsfolk_states.clear()
 	var base_list: Array[Dictionary] = BrugesCityMapDataScript.get_ambient_townsfolk()
+	var rt_specs: Array[Dictionary] = []
+	var shelters: Array[Vector2] = [Vector2(1070, 1210), Vector2(1448, 1254), Vector2(2260, 1320), Vector2(1492, 742)]
+	var taverns: Array[Vector2] = [Vector2(1140, 1246), Vector2(1380, 1252), Vector2(1540, 1252)]
 	for i in range(base_list.size()):
 		var src: Dictionary = base_list[i]
 		var wps: Array = src.get("waypoints", [])
@@ -780,8 +803,41 @@ func _init_townsfolk_states() -> void:
 		if wps.size() >= 2 and (Vector2(wps[1]) - start_pos).length_squared() > 1.0:
 			init_dir = (Vector2(wps[1]) - start_pos).normalized()
 		townsfolk_states.append({"id": String(src["id"]), "tex": String(src["tex"]), "name": String(src["name"]), "bark": String(src.get("bark", "")), "pos": start_pos, "waypoints": wps.duplicate(), "wp_idx": 1 if wps.size() >= 2 else 0, "dir": init_dir, "moving": false, "phase": float(i) * 0.85})
+		var is_grd: bool = String(src["tex"]).find("guard") >= 0
+		rt_specs.append({
+			"id": "bruges_rt_%s" % String(src["id"]),
+			"name": String(src["name"]),
+			"role": "guard" if is_grd else "townsfolk",
+			"tex": String(src["tex"]),
+			"faction": "watch" if is_grd else "civilian",
+			"courage": 0.72 if is_grd else 0.30,
+			"home_pos": start_pos,
+			"work_pos": start_pos,
+			"tavern_pos": taverns[i % taverns.size()],
+			"shelter_pos": shelters[i % shelters.size()],
+			"patrol_pts": wps.duplicate(),
+			"spd": 34.0,
+			"barks": {
+				"dawn": ["Belfry chimes—boats unloading at Spiegelrei!", "Sweep the Markt before the bailiff inspects!"],
+				"day": ["Fine wool off the Flanders barges today.", "Mind the cranes along the canal quay."],
+				"dusk": ["Warm ale by the Markt ovens beats canal fog.", "Light the bridge lanterns—dusk is rolling in from the sea."],
+				"night": ["Curfew bells already—hurrying home.", "Steady lantern on the bridge, watchman."],
+				"rain": ["North Sea squall! Duck under the cloth-hall arches!", "Rain's slicking every canal cobble in Bruges!"],
+				"dragon": ["A golden-rimmed wyrm right over the Belfry!", "Shield the horses—dragon overhead!"],
+			},
+		})
+	living_routines = LivingWorldRoutineScript.new()
+	living_routines.setup(self, rt_specs)
 
 func _step_townsfolk(delta: float) -> void:
+	if living_routines != null and not priest_tail_active and GameState.world_clock != null and bool(GameState.world_clock.enabled):
+		living_routines.step(self, delta, GameState.world_clock)
+		for i in range(mini(townsfolk_states.size(), living_routines.citizens.size())):
+			var rc: Dictionary = living_routines.citizens[i]
+			townsfolk_states[i]["pos"] = Vector2(rc["pos"])
+			townsfolk_states[i]["dir"] = Vector2(rc["dir"])
+			townsfolk_states[i]["moving"] = bool(rc.get("moving", false))
+		return
 	for tf in townsfolk_states:
 		var wps: Array = tf["waypoints"]
 		if wps.size() < 2:

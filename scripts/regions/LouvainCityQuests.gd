@@ -5,6 +5,9 @@ extends RefCounted
 ## Louvain vs. Brussels Sint-Pieterskerk spire-raising crane quest).
 
 
+const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
+
+
 static func on_interact_clay(r) -> void:
 	if GameState.louvain_clay_collected or GameState.louvain_bell_mould_fixed:
 		return
@@ -108,7 +111,7 @@ static func on_interact_mason(r) -> void:
 	GameState.louvain_mason_started = true
 	r.ui.show_dialogue([
 		{"speaker": "Master Mason Matthijs", "portrait": "portrait_uncle.png", "text": "Brussels brags their belfry spire will scrape the clouds first! My quarry barge docked over at Vismarkt Harbor Quay loaded with white Gobertange ashlar stone, then Catchpoles hauled the carter off."},
-		{"speaker": "Master Mason Matthijs", "portrait": "portrait_uncle.png", "text": "Unlash that ashlar stone crate on Vismarkt Quay and man the timber hoist crane right beside me—we'll stack the highest spire in Brabant!"}
+		{"speaker": "Master Mason Matthijs", "portrait": "portrait_uncle.png", "text": "Unlash that ashlar stone crate on Vismarkt Quay and man the timber hoist crane right beside me—we'll stack the highest spire in Brabant!", "choices": BurnoutDialogueDataScript.get_louvain_mason_choices()}
 	])
 
 

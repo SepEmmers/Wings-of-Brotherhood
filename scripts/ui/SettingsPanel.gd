@@ -43,6 +43,8 @@ var display_btn: Button
 var show_fps_btn: Button
 var playtest_hud_btn: Button
 var hd2d_mode_btn: Button
+var hd2d_aa_btn: Button
+var hd2d_cel_btn: Button
 var invert_cam_x_btn: Button
 var invert_cam_y_btn: Button
 
@@ -477,6 +479,30 @@ func _build_gameplay_tab(parent: VBoxContainer) -> void:
 			GameState.apply_and_save_settings()
 	)["btn"]
 
+	hd2d_aa_btn = _add_toggle_row(
+		list_vbox,
+		"HD-2D Anti-Aliasing",
+		"Smooths 3D diorama edges using MSAA and edge-aware FXAA while keeping pixel sprites crisp.",
+		"ui_icon_display.png",
+		func():
+			var order: Array[String] = SettingsConfigScript.HD2D_AA_ORDER
+			var idx := order.find(GameState.hd2d_aa_mode)
+			GameState.hd2d_aa_mode = order[(idx + 1) % order.size()]
+			GameState.apply_and_save_settings()
+	)["btn"]
+
+	hd2d_cel_btn = _add_toggle_row(
+		list_vbox,
+		"Cel-Shading Shader (Exp.)",
+		"Experimental custom toon lighting, warm ink outlines, and cross-hatching ([G] cycles live).",
+		"ui_icon_display.png",
+		func():
+			var order: Array[String] = SettingsConfigScript.HD2D_CEL_ORDER
+			var idx := order.find(GameState.hd2d_cel_mode)
+			GameState.hd2d_cel_mode = order[(idx + 1) % order.size()]
+			GameState.apply_and_save_settings()
+	)["btn"]
+
 	invert_cam_x_btn = _add_toggle_row(
 		list_vbox,
 		"Invert Camera X (Arrows)",
@@ -728,6 +754,10 @@ func sync_from_state() -> void:
 		display_btn.text = SettingsConfigScript.DISPLAY_MODE_LABELS.get(GameState.display_mode, "Windowed")
 	if hd2d_mode_btn != null:
 		hd2d_mode_btn.text = "ON" if GameState.hd2d_mode_enabled else "OFF"
+	if hd2d_aa_btn != null:
+		hd2d_aa_btn.text = SettingsConfigScript.HD2D_AA_LABELS.get(GameState.hd2d_aa_mode, "MSAA 4x + FXAA")
+	if hd2d_cel_btn != null:
+		hd2d_cel_btn.text = SettingsConfigScript.HD2D_CEL_LABELS.get(GameState.hd2d_cel_mode, "Off (PBR)")
 	if invert_cam_x_btn != null:
 		invert_cam_x_btn.text = "ON" if GameState.invert_cam_x_arrows else "OFF"
 	if invert_cam_y_btn != null:
@@ -826,6 +856,8 @@ func apply_post_theme_fixes() -> void:
 	_apply_toggle_style(show_fps_btn, GameState.show_fps)
 	_apply_cycle_style(speed_btn)
 	_apply_cycle_style(display_btn)
+	_apply_cycle_style(hd2d_aa_btn)
+	_apply_cycle_style(hd2d_cel_btn)
 	if _assets != null:
 		for s in [master_slider, ambience_slider, sfx_slider, voices_slider]:
 			if s != null:

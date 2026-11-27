@@ -9,12 +9,14 @@ const RealmChartDraw := preload("res://scripts/ui/WorldRealmChartDraw.gd")
 ## Mode 2: Full Realm Charter of Flanders, Brabant & the Meuse Borderlands (Belgium).
 
 signal close_requested
+signal travel_requested(region_id: String)
 
 var map_canvas: ForestMapCanvas
 var m_title: Label
 var map_zone_label: Label
 var map_notes_label: Label
 var view_btn: Button
+var travel_btn: Button
 var view_mode_btns: Array[Button] = []
 
 var view_mode: int = 0
@@ -99,11 +101,24 @@ func setup(assets_ref) -> void:
 	map_notes_label.add_theme_color_override("font_color", Color(0.92, 0.88, 0.76))
 	mv.add_child(map_notes_label)
 
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 8)
+	mv.add_child(footer)
+
+	travel_btn = Button.new()
+	travel_btn.text = "Travel to Selected Province"
+	travel_btn.custom_minimum_size = Vector2(0, 30)
+	travel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	travel_btn.visible = false
+	travel_btn.pressed.connect(_on_travel_pressed)
+	footer.add_child(travel_btn)
+
 	var m_close := Button.new()
 	m_close.text = "Fold Chart [M / Esc]"
-	m_close.custom_minimum_size = Vector2(0, 30)
+	m_close.custom_minimum_size = Vector2(180, 30)
+	m_close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m_close.pressed.connect(func(): emit_signal("close_requested"))
-	mv.add_child(m_close)
+	footer.add_child(m_close)
 
 
 func set_player_location(region_id: String, player_pos: Vector2) -> void:
@@ -115,7 +130,7 @@ func set_player_location(region_id: String, player_pos: Vector2) -> void:
 	if _last_region_mode_check != region_id:
 		_last_region_mode_check = region_id
 		if int(GameState.current_step) >= int(GameState.QuestStep.BOOK2_BRABANT_FENS) or region_id in [
-			"brabant_fens", "louvain", "louvain_catacombs", "old_heverlee", "old_heverlee_shrine", "anna_ch1_sanctuary", "anna_ch1_raid", "hesbaye_uplands", "namur_citadel", "ardennes_ridge", "blood_citadel"
+			"brabant_fens", "louvain", "louvain_catacombs", "old_heverlee", "old_heverlee_shrine", "meuse_crossroads", "anna_ch1_sanctuary", "anna_ch1_raid", "hesbaye_uplands", "namur_citadel", "ardennes_ridge", "blood_citadel"
 		]:
 			view_mode = 2
 		elif region_id in ["wilds", "hearth"] and GameState.has_forest_map:
@@ -163,11 +178,12 @@ func _region_display_name(rid: String) -> String:
 		"wilds": return "Whispering Pines — %s" % GameState.active_wilds_zone
 		"hearth": return "Frontier Watchtower Hearth"
 		"flight": return "Aerial Sortie over Flanders"
-		"brabant_fens": return "Brabant Reed-Fens"
+		"brabant_fens": return "Brabant Mill Farmstead" if GameState.post_leuven_flipped else "Brabant Reed-Fens"
 		"louvain": return "Louvain — Dijle Cloth-Quarter"
 		"louvain_catacombs": return "Louvain — Cathedral & Catacombs"
 		"old_heverlee": return "Old Heverlee Woods"
 		"old_heverlee_shrine": return "Old Heverlee — First Golden Shrine"
+		"meuse_crossroads": return "Meuse Toll-Bridge & Noble Crossroads"
 		"anna_ch1_sanctuary": return "Sanctuary — Anna's Council"
 		"anna_ch1_raid": return "Brabant River — Blood-Barge Raid"
 		"hesbaye_uplands": return "Hesbaye Uplands"
@@ -188,6 +204,10 @@ func _format_realm_notes() -> String:
 			return "%s (%s) — %s  [%s]" % [str(node["name"]), str(node["subtitle"]), str(node["lore"]), feat_str]
 	var cur_node := RealmChartData.get_node_by_id(RealmChartData.node_id_for_region(current_region_id))
 	var cur_name := str(cur_node.get("name", _region_display_name(current_region_id)))
+	if GameState.post_leuven_flipped:
+		return "Open-World Farmstead Era: %s & %s retired to %s; Captain Anna fuming via Kestrel from %s. Select any charted province to fly/travel!" % [
+			GameState.player_name, GameState.gold_dragon_name, cur_name, str(RealmChartData.get_node_by_id(RealmChartData.get_anna_anchor_node_id()).get("name", "Sanctuary Cliffs"))
+		]
 	if GameState.book2_started or int(GameState.current_step) >= int(GameState.QuestStep.BOOK2_BRABANT_FENS):
 		var anna_n := RealmChartData.get_node_by_id(RealmChartData.get_anna_anchor_node_id())
 		return "Theater Overview: Boy & %s currently at %s; Captain Anna & Virelai operating near %s. Hover or click any province seal to read survey notes." % [
@@ -223,7 +243,39 @@ func refresh() -> void:
 	else:
 		m_title.text = "KINGDOM REALM CHARTER — FLANDERS, BRABANT & MEUSE"
 		map_notes_label.text = _format_realm_notes()
+	_sync_travel_button()
 	map_canvas.queue_redraw()
+
+
+func _region_id_for_realm_node(node_id: String) -> String:
+	match node_id:
+		"bruges_port": return "bruges"
+		"bruges_city": return "bruges_city"
+		"bruges_sanctuary": return "sanctuary"
+		"whispering_pines": return "wilds"
+		"brabant_fens": return "brabant_fens"
+		"louvain": return "louvain"
+		"old_heverlee": return "old_heverlee"
+		"hesbaye_uplands": return "meuse_crossroads"
+		_: return ""
+
+
+func _sync_travel_button() -> void:
+	if travel_btn == null:
+		return
+	var target_nid := selected_node_id
+	var target_rid := _region_id_for_realm_node(target_nid)
+	var show_t := (view_mode == 2 and GameState.free_travel_unlocked and target_rid != "")
+	travel_btn.visible = show_t
+	if show_t:
+		var node := RealmChartData.get_node_by_id(target_nid)
+		travel_btn.text = "Fly / Travel to %s" % str(node.get("name", target_rid))
+
+
+func _on_travel_pressed() -> void:
+	var target_rid := _region_id_for_realm_node(selected_node_id)
+	if target_rid != "" and GameState.free_travel_unlocked:
+		emit_signal("travel_requested", target_rid)
 
 
 class _MapLabelOverlay extends Control:
@@ -408,7 +460,7 @@ class ForestMapCanvas extends Control:
 				return Vector2(544, 72)
 			"anna_ch1_sanctuary":
 				return Vector2(532, 160)
-			"anna_ch1_raid", "brabant_fens", "louvain", "louvain_catacombs", "old_heverlee", "old_heverlee_shrine":
+			"anna_ch1_raid", "brabant_fens", "louvain", "louvain_catacombs", "old_heverlee", "old_heverlee_shrine", "meuse_crossroads":
 				return Vector2(746, 212)
 			_:
 				return Vector2(258, 252)

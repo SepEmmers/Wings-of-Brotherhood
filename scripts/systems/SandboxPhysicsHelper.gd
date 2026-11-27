@@ -4,6 +4,7 @@ extends RefCounted
 ## TOTK-style universal physics, 2-point rope tethering [F], carry/parabolic throw [E],
 ## and systemic spreading fire, water dousing, and keg explosion chemistry [R].
 
+const FarmLivestockHoardHelperScript := preload("res://scripts/systems/FarmLivestockHoardHelper.gd")
 const TETHER_EXPIRE_SEC := 6.0
 
 var props: Array[Dictionary] = []
@@ -13,9 +14,10 @@ var fire_patches: Array[Dictionary] = []
 var blast_fx: Array[Dictionary] = []
 var carried_prop_id: String = ""
 var _next_uid: int = 1
+var _cached_cols: Array[Rect2] = []
 
 
-func setup_for_region(_region: Node2D, region_id: String) -> void:
+func setup_for_region(region: Node2D, region_id: String) -> void:
 	props.clear()
 	tethers.clear()
 	pending_tether_a = {}
@@ -23,6 +25,7 @@ func setup_for_region(_region: Node2D, region_id: String) -> void:
 	blast_fx.clear()
 	carried_prop_id = ""
 	_next_uid = 1
+	_cached_cols = _read_region_colliders(region)
 	for spec: Dictionary in _get_curated_props(region_id):
 		spawn_prop(spec)
 
@@ -45,12 +48,15 @@ func _get_curated_props(region_id: String) -> Array[Dictionary]:
 				{"kind": "hay_bale", "name": "Market Hay", "tex": "prop_hay_bale.png", "pos": Vector2(1612, 1296), "weight": 1.0, "flammable": true},
 				{"kind": "candlestick", "name": "Gilded Candlestick", "tex": "prop_altar_candle.png", "pos": Vector2(2268, 520), "weight": 0.7, "flammable": false, "shiny_value": 15, "owner_faction": "inquisitor", "owner_id": "tf_cloister_monk"},
 				{"kind": "powder_keg", "name": "Catchpole Powder Keg", "tex": "prop_barrel.png", "pos": Vector2(616, 1344), "weight": 1.4, "flammable": true, "explosive": true, "tint": Color(1.0, 0.54, 0.40)},
+				{"kind": "livestock", "animal_kind": "pig", "name": "Guild Prize Hog", "tex": "animal_pig_0.png", "pos": Vector2(1570, 1280), "weight": 1.4, "flammable": false, "owner_faction": "merchant", "owner_id": "city_joris"},
 			]
 		"outskirts":
 			return [
 				{"kind": "hay_bale", "name": "Roadside Hay", "tex": "prop_hay_bale.png", "pos": Vector2(660, 444), "weight": 1.0, "flammable": true},
 				{"kind": "barrel", "name": "Toll Ale Cask", "tex": "prop_barrel.png", "pos": Vector2(692, 434), "weight": 1.4, "flammable": true, "owner_faction": "merchant", "owner_id": "outskirts_toll"},
 				{"kind": "powder_keg", "name": "Dike Blasting Keg", "tex": "prop_barrel.png", "pos": Vector2(1096, 512), "weight": 1.3, "flammable": true, "explosive": true, "tint": Color(1.0, 0.56, 0.42)},
+				{"kind": "livestock", "animal_kind": "pig", "name": "Tollhouse Hog", "tex": "animal_pig_0.png", "pos": Vector2(730, 466), "weight": 1.4, "flammable": false, "owner_faction": "merchant", "owner_id": "outskirts_toll"},
+				{"kind": "livestock", "animal_kind": "cow", "name": "Roadside Dairy Cow", "tex": "animal_cow_0.png", "pos": Vector2(1010, 488), "weight": 1.9, "flammable": false, "owner_faction": "civilian", "owner_id": "outskirts_farmer"},
 			]
 		"louvain":
 			return [
@@ -60,6 +66,8 @@ func _get_curated_props(region_id: String) -> Array[Dictionary]:
 				{"kind": "oil_keg", "name": "Abbey Lamp Oil", "tex": "prop_barrel.png", "pos": Vector2(1296, 840), "weight": 1.3, "flammable": true, "explosive": true, "tint": Color(0.98, 0.72, 0.36)},
 				{"kind": "hay_bale", "name": "Stables Hay Bale", "tex": "prop_hay_bale.png", "pos": Vector2(360, 1020), "weight": 1.0, "flammable": true},
 				{"kind": "candlestick", "name": "Silver Chalice", "tex": "prop_altar_candle.png", "pos": Vector2(1386, 540), "weight": 0.7, "flammable": false, "shiny_value": 20, "owner_faction": "inquisitor", "owner_id": "patrol_abbey"},
+				{"kind": "livestock", "animal_kind": "cow", "name": "Bishop's Prize Cow", "tex": "animal_cow_0.png", "pos": Vector2(390, 960), "weight": 1.9, "flammable": false, "owner_faction": "inquisitor", "owner_id": "lv_bishop_drover"},
+				{"kind": "livestock", "animal_kind": "sheep", "name": "Market Ewe", "tex": "animal_sheep_0.png", "pos": Vector2(900, 968), "weight": 1.4, "flammable": false, "owner_faction": "merchant", "owner_id": "lv_market_vendor"},
 			]
 		"brabant_fens":
 			return [
@@ -67,6 +75,7 @@ func _get_curated_props(region_id: String) -> Array[Dictionary]:
 				{"kind": "barrel", "name": "Fen Mash Barrel", "tex": "prop_barrel.png", "pos": Vector2(996, 616), "weight": 1.4, "flammable": true},
 				{"kind": "powder_keg", "name": "Old Blasting Keg", "tex": "prop_barrel.png", "pos": Vector2(1272, 650), "weight": 1.3, "flammable": true, "explosive": true, "tint": Color(1.0, 0.56, 0.42)},
 				{"kind": "hay_bale", "name": "Dry Reed Bale", "tex": "prop_hay_bale.png", "pos": Vector2(1038, 764), "weight": 1.0, "flammable": true},
+				{"kind": "shiny", "name": "Tarnished Abbey Goblet", "tex": "prop_altar_candle.png", "pos": Vector2(1240, 588), "weight": 0.6, "flammable": false, "shiny_value": 25, "tint": Color(1.0, 0.90, 0.45)},
 			]
 		_:
 			return [
@@ -80,6 +89,7 @@ func spawn_prop(spec: Dictionary) -> Dictionary:
 	var p := {
 		"id": pid,
 		"kind": str(spec.get("kind", "crate")),
+		"animal_kind": str(spec.get("animal_kind", "")),
 		"name": str(spec.get("name", "Crate")),
 		"tex": str(spec.get("tex", "prop_crate.png")),
 		"pos": Vector2(spec.get("pos", Vector2.ZERO)),
@@ -199,11 +209,55 @@ func on_knife_slash(region: Node2D, tip_pos: Vector2, dir: Vector2) -> bool:
 	return hit
 
 
-func on_dragon_command(region: Node2D, action_kind: String, _origin: Vector2, target_pos: Vector2, stage: int) -> void:
+func on_dragon_command(region: Node2D, action_kind: String, origin: Vector2, target_pos: Vector2, stage: int) -> void:
+	if GameState.post_leuven_flipped and stage >= 2:
+		var airlifted := false
+		for p: Dictionary in props:
+			if bool(p["detonated"]) or bool(p["carried"]):
+				continue
+			if str(p.get("kind", "")) != "livestock":
+				continue
+			var ak := str(p.get("animal_kind", ""))
+			if ak.is_empty():
+				continue
+			var pp := Vector2(p["pos"])
+			if pp.distance_to(target_pos) <= 96.0 or pp.distance_to(origin) <= 96.0:
+				if FarmLivestockHoardHelperScript.add_livestock(ak, true):
+					p["detonated"] = true
+					airlifted = true
+					blast_fx.append({"pos": pp, "t": 0.45, "max_t": 0.45, "radius": 68.0, "col": Color(1.0, 0.86, 0.36)})
+					SoundManager.play_wing_beat()
+					SoundManager.play_dragon_cry()
+					if str(p.get("owner_faction", "")) != "" and region != null and region.get("organic_crime") != null:
+						region.organic_crime.report_crime(region, "theft", pp, str(p.get("owner_id", "")), 35.0)
+		if airlifted:
+			return
 	if action_kind in ["ember_puff", "golden_flame", "resonance_lunge"]:
 		ignite_at(region, target_pos, 56.0 + float(stage) * 14.0)
 	if region != null and region.get("organic_crime") != null:
 		region.organic_crime.on_dragon_display(region, target_pos, stage)
+
+
+func harvest_towed_loot_on_exit() -> void:
+	var seen_ids: Dictionary = {}
+	for t: Dictionary in tethers:
+		for side in [t["a"], t["b"]]:
+			if str(side.get("kind", "")) == "prop":
+				var pid := str(side.get("id", ""))
+				if seen_ids.has(pid):
+					continue
+				var p := find_prop(pid)
+				if not p.is_empty() and not bool(p["detonated"]):
+					if str(p.get("kind", "")) == "livestock" and not str(p.get("animal_kind", "")).is_empty():
+						seen_ids[pid] = true
+						GameState.farm_towed_livestock.append(str(p["animal_kind"]))
+	if is_player_carrying_prop():
+		var cp := get_carried_prop()
+		if not cp.is_empty():
+			if str(cp.get("kind", "")) == "livestock" and not str(cp.get("animal_kind", "")).is_empty():
+				GameState.farm_towed_livestock.append(str(cp["animal_kind"]))
+			elif int(cp.get("shiny_value", 0)) > 0:
+				GameState.farm_carried_shinies.append({"name": str(cp["name"]), "value": int(cp["shiny_value"])})
 
 
 func on_rope_cast_hit(region: Node2D, tip_pos: Vector2, knot_id: String) -> bool:
@@ -212,6 +266,10 @@ func on_rope_cast_hit(region: Node2D, tip_pos: Vector2, knot_id: String) -> bool
 	var target := _find_tether_target(region, tip_pos)
 	if target.is_empty():
 		return false
+	if str(target.get("kind", "")) == "prop":
+		var tp := find_prop(str(target.get("id", "")))
+		if str(tp.get("kind", "")) == "livestock" and str(tp.get("owner_faction", "")) != "" and region.get("organic_crime") != null:
+			region.organic_crime.report_crime(region, "theft", Vector2(tp["pos"]), str(tp.get("owner_id", "")), 25.0)
 
 	# Clear expired pending selection
 	if not pending_tether_a.is_empty() and float(pending_tether_a.get("timer", 0.0)) <= 0.0:
@@ -309,6 +367,8 @@ func detonate_at(region: Node2D, world_pos: Vector2, radius: float = 115.0) -> v
 	if region != null and region.get("organic_crime") != null:
 		region.organic_crime.apply_blast_at(region, world_pos, radius)
 		region.organic_crime.report_crime(region, "arson", world_pos, "", 45.0)
+	if region != null and region.get("rage_bridge") != null:
+		region.rage_bridge.trigger_shockwave(world_pos, radius * 1.15, 290.0, true)
 	ignite_at(region, world_pos, radius * 0.65)
 
 
@@ -571,6 +631,12 @@ func _find_boat_rect_at(boats: Array, pos: Vector2) -> int:
 
 
 func _get_region_colliders(region: Node2D) -> Array[Rect2]:
+	if not _cached_cols.is_empty():
+		return _cached_cols
+	return _read_region_colliders(region)
+
+
+func _read_region_colliders(region: Node2D) -> Array[Rect2]:
 	if region == null:
 		return []
 	var sc = region.get("static_colliders")

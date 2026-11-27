@@ -12,6 +12,8 @@ const WORLD_SIZE := Vector2(2200, 1500)
 
 const NORTH_ENTRY_SPAWN := Vector2(1100, 128)
 const NORTH_PORTAL_RECT := Rect2(1036, 12, 128, 66)
+const EAST_MEUSE_PORTAL_RECT := Rect2(2124, 1020, 76, 128)
+const EAST_MEUSE_RETURN_SPAWN := Vector2(2064, 1084)
 
 const AMBUSH_STUMP_POS := Vector2(540, 476)
 const CIPHER_TABLE_POS := Vector2(1310, 424)
@@ -41,6 +43,7 @@ static func get_dirt_trails() -> Array[Rect2]:
 		Rect2(1504, 420, 72, 336),   # North bank approach to Rope Grapple Post
 		Rect2(1504, 838, 72, 340),   # South bank continuation from Rope Post
 		Rect2(1160, 1110, 700, 76),  # Main woodland trail east to Overlook Campfire
+		Rect2(1852, 1054, 348, 68),  # East border highroad spur toward Meuse Crossroads
 	]
 
 
@@ -80,7 +83,8 @@ static func get_cover_ferns() -> Array[Vector2]:
 static func get_static_colliders(briar_burned: bool) -> Array[Rect2]:
 	var out: Array[Rect2] = [
 		Rect2(-24, 0, 24, WORLD_SIZE.y),
-		Rect2(WORLD_SIZE.x, 0, 24, WORLD_SIZE.y),
+		Rect2(WORLD_SIZE.x, 0, 24, 1012),
+		Rect2(WORLD_SIZE.x, 1156, 24, WORLD_SIZE.y - 1156),
 		Rect2(0, -24, 1020, 48),
 		Rect2(1180, -24, 1020, 48),
 		Rect2(0, WORLD_SIZE.y, WORLD_SIZE.x, 24),

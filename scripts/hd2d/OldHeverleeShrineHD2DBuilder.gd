@@ -47,11 +47,7 @@ static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 static func _add_box_at_rect(parent: Node3D, rect: Rect2, y_bot: float, height: float, tex_path: String, uv_dens: float = 0.65, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var w: float = rect.size.x / PX_PER_M
 	var d: float = rect.size.y / PX_PER_M
-	var m := HD2DLib.make_textured_box(Vector3(w, height, d), tex_path, uv_dens, 0.90)
-	if tint != Color.WHITE and m.material_override is StandardMaterial3D:
-		var mat := (m.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-		mat.albedo_color = tint
-		m.material_override = mat
+	var m := HD2DLib.make_textured_box(Vector3(w, height, d), tex_path, uv_dens, 0.90, tint)
 	m.position = to_3d(rect.get_center(), y_bot + height * 0.5)
 	parent.add_child(m)
 	return m

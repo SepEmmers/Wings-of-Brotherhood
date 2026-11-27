@@ -6,6 +6,7 @@ extends RefCounted
 ## pine-forested cliff banks, stone canyon walls, and distant horizon cards.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
 
 const PX_PER_M := 36.0
 const ORIGIN_2D := Vector2(1200.0, 800.0)
@@ -13,6 +14,8 @@ const WATER_Y := -0.95
 const FLIGHT_Y := 2.3
 
 const TEX_MOSS := "res://assets/hd2d/textures/tex_fen_moss.png"
+const TEX_PINE_NEEDLES := "res://assets/hd2d/textures/tex_pine_needles.png"
+const TEX_DIRT := "res://assets/hd2d/textures/tex_fen_dirt.png"
 const TEX_PEAT := "res://assets/hd2d/textures/tex_fen_peat.png"
 const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
@@ -34,9 +37,7 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 static func _add_ground_slab(parent: Node3D, rect: Rect2, y_top: float, thickness: float, tex_path: String, uv_dens: float = 0.45, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var w: float = rect.size.x / PX_PER_M
 	var d: float = rect.size.y / PX_PER_M
-	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90)
-	if tint != Color.WHITE and m.material_override is StandardMaterial3D:
-		(m.material_override as StandardMaterial3D).albedo_color = tint
+	var m := HD2DLib.make_textured_box(Vector3(w, thickness, d), tex_path, uv_dens, 0.90, tint)
 	m.position = to_3d(rect.get_center(), y_top - thickness * 0.5)
 	parent.add_child(m)
 	return m
@@ -60,6 +61,57 @@ static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
 	return handles
 
 
+static func _build_splat_material() -> ShaderMaterial:
+	var splat_rect := Rect2(-200.0, -200.0, 2800.0, 2000.0)
+	var sc := TerrainSplat.SplatCanvas.new(splat_rect, 256, 192)
+
+	# Ch 1 (G): Canyon pine-needle mottling & pine stand pockets
+	sc.paint_mottle(1, 0.72, 0.0055, 0.45, 907)
+	for py in range(-100, 1800, 180):
+		for px: float in [540.0, 670.0, 1730.0, 1860.0]:
+			sc.paint_circle(Vector2(px + float((py / 180) % 2) * 28.0, float(py)), 86.0, 1, 0.88, 76.0)
+
+	# Ch 0 (R): Scree & worn rocky paths along canyon terraces
+	sc.paint_mottle(0, 0.58, 0.0045, 0.54, 919)
+	sc.paint_rect(Rect2(420, -200, 56, 2000), 0, 0.85, 72.0, 24.0)
+	sc.paint_rect(Rect2(1924, -200, 56, 2000), 0, 0.85, 72.0, 24.0)
+
+	# Ch 2 (B): Damp peat river-rim verges along x=760 and x=1640
+	sc.paint_rect(Rect2(710, -200, 64, 2000), 2, 0.88, 68.0, 20.0)
+	sc.paint_rect(Rect2(1626, -200, 64, 2000), 2, 0.88, 68.0, 20.0)
+
+	# Ch 3 (A): Stone outcrops along cliff lips
+	sc.paint_rect(Rect2(396, -200, 32, 2000), 3, 0.78, 64.0, 18.0)
+	sc.paint_rect(Rect2(1972, -200, 32, 2000), 3, 0.78, 64.0, 18.0)
+
+	return TerrainSplat.create_material(sc.build_texture(true), splat_rect, ORIGIN_2D, PX_PER_M, {
+		"tex_base": TEX_MOSS,
+		"tex_r": TEX_DIRT,
+		"tex_g": TEX_PINE_NEEDLES,
+		"tex_b": TEX_PEAT,
+		"tex_a": TEX_STONE,
+		"tint_base": Color(0.72, 0.80, 0.70),
+		"tint_r": Color(0.78, 0.74, 0.68),
+		"tint_g": Color(0.68, 0.78, 0.66),
+		"tint_b": Color(0.50, 0.48, 0.48),
+		"tint_a": Color(0.72, 0.74, 0.78),
+		"uv_base": 0.40,
+		"uv_r": 0.48,
+		"uv_g": 0.38,
+		"uv_b": 0.44,
+		"uv_a": 0.52,
+		"side_layer": 3,
+		"wet_layer": 3,
+		"wobble_world_m": 1.65,
+		"edge_noise_amp": 0.40,
+		"blend_sharpness": 0.58,
+		"fusion_softness": 0.68,
+		"seam_tint_amp": 0.14,
+		"dist_anti_moire": 0.78,
+		"macro_var_amp": 0.17,
+	})
+
+
 static func _build_canyon_and_river(root: Node3D) -> void:
 	# Central sunken Meuse/Brabant river channel (x = 760..1640, extended y = -1400..3000)
 	_add_ground_slab(root, Rect2(740, -1400, 920, 4400), -1.75, 0.45, TEX_PEAT, 0.40, Color(0.24, 0.28, 0.36))
@@ -72,17 +124,19 @@ static func _build_canyon_and_river(root: Node3D) -> void:
 	river.position = to_3d(Vector2(1200.0, 800.0), WATER_Y)
 	root.add_child(river)
 
+	var splat_mat := _build_splat_material()
+
 	# West & East inner pine-forested cliff banks (y = 0.0)
-	_add_ground_slab(root, Rect2(420, -1400, 340, 4400), 0.0, 1.85, TEX_MOSS, 0.42, Color(0.72, 0.80, 0.70))
-	_add_ground_slab(root, Rect2(1640, -1400, 340, 4400), 0.0, 1.85, TEX_MOSS, 0.42, Color(0.72, 0.80, 0.70))
+	_add_ground_slab(root, Rect2(420, -1400, 340, 4400), 0.0, 1.85, TEX_MOSS, 0.42, Color(0.72, 0.80, 0.70)).material_override = splat_mat
+	_add_ground_slab(root, Rect2(1640, -1400, 340, 4400), 0.0, 1.85, TEX_MOSS, 0.42, Color(0.72, 0.80, 0.70)).material_override = splat_mat
 
 	# Stone canyon cliff rims along x = 760 and x = 1640
 	_add_ground_slab(root, Rect2(736, -1400, 32, 4400), 0.04, 1.90, TEX_STONE, 0.55, Color(0.68, 0.70, 0.76))
 	_add_ground_slab(root, Rect2(1632, -1400, 32, 4400), 0.04, 1.90, TEX_STONE, 0.55, Color(0.68, 0.70, 0.76))
 
 	# Steep outer canyon terraces (x < 420 and x > 1980, y = 1.35, extending ±2200px)
-	_add_ground_slab(root, Rect2(-2200, -1400, 2620, 4400), 1.35, 3.15, TEX_MOSS, 0.36, Color(0.62, 0.70, 0.62))
-	_add_ground_slab(root, Rect2(1980, -1400, 2620, 4400), 1.35, 3.15, TEX_MOSS, 0.36, Color(0.62, 0.70, 0.62))
+	_add_ground_slab(root, Rect2(-2200, -1400, 2620, 4400), 1.35, 3.15, TEX_MOSS, 0.36, Color(0.62, 0.70, 0.62)).material_override = splat_mat
+	_add_ground_slab(root, Rect2(1980, -1400, 2620, 4400), 1.35, 3.15, TEX_MOSS, 0.36, Color(0.62, 0.70, 0.62)).material_override = splat_mat
 	_add_ground_slab(root, Rect2(400, -1400, 28, 4400), 1.38, 1.45, TEX_STONE, 0.52, Color(0.62, 0.64, 0.70))
 	_add_ground_slab(root, Rect2(1972, -1400, 28, 4400), 1.38, 1.45, TEX_STONE, 0.52, Color(0.62, 0.64, 0.70))
 

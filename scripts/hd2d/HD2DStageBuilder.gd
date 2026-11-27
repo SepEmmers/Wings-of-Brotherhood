@@ -17,6 +17,8 @@ static var _contact_mat_cache: Dictionary = {}
 static var _halo_mesh_cache: Dictionary = {}
 static var _halo_mat_cache: Dictionary = {}
 static var _water_shader: Shader = null
+static var _water_mat_cache: Dictionary = {}
+static var _particle_quad_cache: Dictionary = {}
 static var _assets_rev_cache: Dictionary = {}
 static var _soft_radial_tex: Texture2D = null
 static var _god_ray_tex: Texture2D = null
@@ -60,7 +62,8 @@ static func sync_light_pool(
 	focus_pos3: Vector3,
 	cam: Camera3D,
 	t_now: float,
-	max_dist: float = 28.0
+	max_dist: float = 28.0,
+	max_active: int = -1
 ) -> void:
 	if pool.is_empty():
 		return
@@ -92,11 +95,12 @@ static func sync_light_pool(
 		scored.append({"score": dist_sq - bias, "data": d})
 
 	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) < float(b["score"]))
+	var active_cap: int = pool.size() if max_active < 0 else mini(pool.size(), max_active)
 	for i in range(pool.size()):
 		var lgt: OmniLight3D = pool[i]
 		if lgt == null:
 			continue
-		if i < scored.size():
+		if i < scored.size() and i < active_cap:
 			var d: Dictionary = scored[i]["data"]
 			var energy: float = float(d.get("energy", 2.0))
 			var ph: float = float(d.get("flicker_phase", -1.0))
@@ -113,20 +117,17 @@ static func sync_light_pool(
 			lgt.visible = false
 
 
-static func load_png(res_path: String, gen_mipmaps: bool = true) -> Texture2D:
-	var cache_key := "%s|%d" % [res_path, 1 if gen_mipmaps else 0]
-	if _tex_cache.has(cache_key):
-		return _tex_cache[cache_key]
+static func load_png(res_path: String, _gen_mipmaps: bool = false) -> Texture2D:
+	if _tex_cache.has(res_path):
+		return _tex_cache[res_path]
 	var abs_path: String = ProjectSettings.globalize_path(res_path)
 	if not FileAccess.file_exists(abs_path):
 		return null
 	var img := Image.load_from_file(abs_path)
 	if img == null or img.is_empty():
 		return null
-	if gen_mipmaps:
-		img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	_tex_cache[cache_key] = tex
+	_tex_cache[res_path] = tex
 	return tex
 
 
@@ -171,7 +172,7 @@ static func make_sprite_material(tex: Texture2D, tex_name: String, emissive_boos
 		if norm_tex != null:
 			mat.normal_enabled = true
 			mat.normal_texture = norm_tex
-			mat.normal_scale = 0.52
+			mat.normal_scale = 1.15
 
 	if emissive_boost > 0.0:
 		mat.emission_enabled = true
@@ -247,6 +248,7 @@ static func make_contact_shadow(radius_x: float = 0.34, radius_z: float = 0.22, 
 		_contact_mat_cache[mat_key] = mat
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.name = "ContactShadow"
 	mi.position = Vector3(0.0, y_lift, 0.0)
 	return mi
 
@@ -254,8 +256,10 @@ static func make_contact_shadow(radius_x: float = 0.34, radius_z: float = 0.22, 
 static func apply_sprite3d_frame(spr: Sprite3D, tex: Texture2D, tex_name: String, emissive_boost: float = 0.0, fixed_y_billboard: bool = true) -> void:
 	if spr == null:
 		return
-	var is_living: bool = tex_name.is_empty() or PropFactory.is_living_tex(tex_name)
-	if not is_living:
+	if tex != null and spr.texture == tex and spr.material_override != null and not spr.has_meta("prop3d_sig"):
+		return
+	var use_2d_billboard: bool = tex_name.is_empty() or PropFactory.is_living_tex(tex_name) or PropFactory.is_flat_billboard_tex(tex_name)
+	if not use_2d_billboard:
 		var sig := "%s|%.2f|%.3f" % [tex_name, emissive_boost, spr.pixel_size]
 		if str(spr.get_meta("prop3d_sig", "")) != sig:
 			var old_mesh := spr.get_node_or_null("PropMesh3D")
@@ -299,32 +303,39 @@ static func make_sprite3d(
 	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if not tex_name.is_empty() and not PropFactory.is_living_tex(tex_name):
+	var is_2d: bool = tex_name.is_empty() or PropFactory.is_living_tex(tex_name) or PropFactory.is_flat_billboard_tex(tex_name)
+	if not is_2d:
 		apply_sprite3d_frame(spr, tex, tex_name, emissive_boost, fixed_y_billboard)
 	elif tex != null:
 		apply_sprite3d_frame(spr, tex, tex_name, emissive_boost, fixed_y_billboard)
-	if add_contact_shadow and (tex_name.is_empty() or PropFactory.is_living_tex(tex_name)):
+	if add_contact_shadow and is_2d:
 		spr.add_child(make_contact_shadow(shadow_rx, shadow_rz))
 	return spr
 
 
-static func make_surface_material(tex_path: String, _uv_density: float = 0.55, rough: float = 0.88, tint: Color = Color.WHITE) -> StandardMaterial3D:
-	var cache_key := "%s|%.2f|%s" % [tex_path, rough, tint.to_html()]
+static func make_surface_material(tex_path: String, uv_density: float = 0.55, rough: float = 0.88, tint: Color = Color.WHITE, triplanar: bool = true) -> StandardMaterial3D:
+	var cache_key := "%s|%.2f|%.2f|%s" % [tex_path, uv_density, rough, tint.to_html()] if triplanar else "%s|uv|%.2f|%s" % [tex_path, rough, tint.to_html()]
 	if _surface_mat_cache.has(cache_key):
 		return _surface_mat_cache[cache_key]
 
 	var mat := StandardMaterial3D.new()
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC
-	mat.albedo_texture = load_png(tex_path, true)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.albedo_texture = load_png(tex_path, false)
 	mat.albedo_color = tint
-	mat.uv1_triplanar = false
+	if triplanar:
+		mat.uv1_triplanar = true
+		mat.uv1_world_triplanar = false
+		mat.uv1_scale = Vector3(uv_density, uv_density, uv_density)
+	else:
+		mat.uv1_triplanar = false
+		mat.uv1_scale = Vector3.ONE
 
 	var norm_path := tex_path.get_basename() + "_n.png"
-	var norm_tex := load_png(norm_path, true)
+	var norm_tex := load_png(norm_path, false)
 	if norm_tex != null:
 		mat.normal_enabled = true
 		mat.normal_texture = norm_tex
-		mat.normal_scale = 0.42
+		mat.normal_scale = 1.12
 
 	mat.roughness = rough
 	mat.metallic = 0.04
@@ -360,6 +371,13 @@ static func setup_diorama_environment(
 	env.glow_enabled = true
 	env.glow_intensity = 0.45
 	env.glow_bloom = 0.22
+	env.set_glow_level(0, 0.0)
+	env.set_glow_level(1, 1.0)
+	env.set_glow_level(2, 0.6)
+	env.set_glow_level(3, 0.0)
+	env.set_glow_level(4, 0.0)
+	env.set_glow_level(5, 0.0)
+	env.set_glow_level(6, 0.0)
 	env.fog_enabled = true
 	env.fog_light_color = fog_color
 	env.fog_density = fog_density
@@ -371,11 +389,12 @@ static func setup_diorama_environment(
 	sun.light_energy = sun_energy
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1 = 0.34
 	sun.directional_shadow_blend_splits = false
-	sun.directional_shadow_max_distance = 52.0
-	sun.shadow_bias = 0.05
-	sun.shadow_normal_bias = 1.15
-	sun.shadow_blur = 1.1
+	sun.directional_shadow_max_distance = 36.0
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 0.50
+	sun.shadow_blur = 0.8
 	sun.rotation_degrees = Vector3(-44.0, -32.0, 0.0)
 	parent.add_child(sun)
 
@@ -388,7 +407,10 @@ static func apply_environment_mood(
 	sky_horizon: Color,
 	fog_col: Color,
 	sun_energy: float,
-	sun_col: Color
+	sun_col: Color,
+	sun_rot_deg: Vector3 = Vector3.INF,
+	fog_density: float = -1.0,
+	ambient_energy: float = -1.0
 ) -> void:
 	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
 	var sun: DirectionalLight3D = env_pack.get("sun")
@@ -398,26 +420,35 @@ static func apply_environment_mood(
 			sky_mat.sky_top_color = sky_top
 		if not sky_mat.sky_horizon_color.is_equal_approx(sky_horizon):
 			sky_mat.sky_horizon_color = sky_horizon
-	if env != null and not env.fog_light_color.is_equal_approx(fog_col):
-		env.fog_light_color = fog_col
+		if not sky_mat.ground_horizon_color.is_equal_approx(sky_horizon):
+			sky_mat.ground_horizon_color = sky_horizon
+	if env != null:
+		if not env.fog_light_color.is_equal_approx(fog_col):
+			env.fog_light_color = fog_col
+		if fog_density >= 0.0 and not is_equal_approx(env.fog_density, fog_density):
+			env.fog_density = fog_density
+		if ambient_energy >= 0.0 and not is_equal_approx(env.ambient_light_energy, ambient_energy):
+			env.ambient_light_energy = ambient_energy
 	if sun != null:
 		if not is_equal_approx(sun.light_energy, sun_energy):
 			sun.light_energy = sun_energy
 		if not sun.light_color.is_equal_approx(sun_col):
 			sun.light_color = sun_col
+		if sun_rot_deg.is_finite() and not sun.rotation_degrees.is_equal_approx(sun_rot_deg):
+			sun.rotation_degrees = sun_rot_deg
 
 
 static func make_textured_box(size_vec: Vector3, tex_path: String, uv_density: float = 0.55, rough: float = 0.88, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = MeshBatcher.make_uv_box_mesh(size_vec, uv_density)
-	mi.material_override = make_surface_material(tex_path, uv_density, rough, tint)
+	mi.material_override = make_surface_material(tex_path, uv_density, rough, tint, false)
 	return mi
 
 
 static func make_textured_cylinder(radius_top: float, radius_bot: float, height: float, tex_path: String, uv_density: float = 0.60, rough: float = 0.88, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = MeshBatcher.make_uv_cylinder_mesh(radius_top, radius_bot, height, uv_density, 12)
-	mi.material_override = make_surface_material(tex_path, uv_density, rough, tint)
+	mi.mesh = MeshBatcher.make_uv_cylinder_mesh(radius_top, radius_bot, height, uv_density, 14)
+	mi.material_override = make_surface_material(tex_path, uv_density, rough, tint, false)
 	return mi
 
 
@@ -451,17 +482,21 @@ static func make_water_plane(size_vec: Vector2, deep: Color, crest: Color, foam:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = size_vec
-	pm.subdivide_width = 16
-	pm.subdivide_depth = 16
+	pm.subdivide_width = clampi(int(ceil(size_vec.x * 0.4)), 4, 16)
+	pm.subdivide_depth = clampi(int(ceil(size_vec.y * 0.4)), 4, 16)
 	mi.mesh = pm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if _water_shader == null:
 		_water_shader = load("res://assets/shaders/hd2d_fen_water.gdshader")
-	var mat := ShaderMaterial.new()
-	mat.shader = _water_shader
-	mat.set_shader_parameter("deep_color", deep)
-	mat.set_shader_parameter("crest_color", crest)
-	mat.set_shader_parameter("foam_color", foam)
+	var wkey := "%s|%s|%s" % [deep.to_html(), crest.to_html(), foam.to_html()]
+	var mat: ShaderMaterial = _water_mat_cache.get(wkey)
+	if mat == null:
+		mat = ShaderMaterial.new()
+		mat.shader = _water_shader
+		mat.set_shader_parameter("deep_color", deep)
+		mat.set_shader_parameter("crest_color", crest)
+		mat.set_shader_parameter("foam_color", foam)
+		_water_mat_cache[wkey] = mat
 	mi.material_override = mat
 	return mi
 
@@ -533,18 +568,24 @@ static func _make_particle_base(amount: int, lifetime: float, box_extents: Vecto
 	gp.amount = amount
 	gp.lifetime = lifetime
 	gp.emitting = true
-	gp.visibility_aabb = AABB(-box_extents * 2.5 - Vector3(2, 2, 2), box_extents * 5.0 + Vector3(4, 6, 4))
+	gp.visibility_aabb = AABB(-box_extents * 1.5 - Vector3(1.0, 1.0, 1.0), box_extents * 3.0 + Vector3(2.0, 4.5, 2.0))
+	if maxf(box_extents.x, box_extents.z) <= 1.5:
+		gp.visibility_range_end = 42.0
 
-	var qm := QuadMesh.new()
-	qm.size = qsize
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.albedo_color = col
-	if soft_circle:
-		mat.albedo_texture = _get_soft_radial_tex()
-	qm.material = mat
+	var pkey := "%.3f|%.3f|%s|%d" % [qsize.x, qsize.y, col.to_html(true), 1 if soft_circle else 0]
+	var qm: QuadMesh = _particle_quad_cache.get(pkey)
+	if qm == null:
+		qm = QuadMesh.new()
+		qm.size = qsize
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		mat.albedo_color = col
+		if soft_circle:
+			mat.albedo_texture = _get_soft_radial_tex()
+		qm.material = mat
+		_particle_quad_cache[pkey] = qm
 	gp.draw_pass_1 = qm
 	return gp
 
@@ -592,7 +633,7 @@ static func make_firefly_particles(box_extents: Vector3, amount: int = 56) -> GP
 
 
 static func make_mist_particles(box_extents: Vector3, amount: int = 38) -> GPUParticles3D:
-	var gp := _make_particle_base(amount, 6.0, box_extents, Color(0.76, 0.84, 0.94, 0.18), Vector2(3.2, 1.25), true)
+	var gp := _make_particle_base(amount, 6.0, box_extents, Color(0.76, 0.84, 0.94, 0.18), Vector2(2.1, 0.85), true)
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	pm.emission_box_extents = box_extents
@@ -713,38 +754,53 @@ static func add_landmark_turrets_and_buttresses(
 static func build_horizon_treeline_3d(root: Node3D, rx: float, rz: float, col: Color = Color(0.11, 0.17, 0.16)) -> void:
 	if root == null:
 		return
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = 0.94
-	var hill_m := CylinderMesh.new()
-	hill_m.top_radius = 0.25
-	hill_m.bottom_radius = 2.6
-	hill_m.height = 4.6
-	hill_m.radial_segments = 7
-	var step := 6.5
+	var ridge_mat := make_surface_material("res://assets/hd2d/textures/tex_leaf_canopy.png", 0.32, 0.94, col.darkened(0.08), false)
+	var bough_mat := make_surface_material("res://assets/hd2d/textures/tex_conifer_boughs.png", 0.42, 0.90, col.lightened(0.32), false)
+	var bough_back_mat := make_surface_material("res://assets/hd2d/textures/tex_conifer_boughs.png", 0.42, 0.92, col.lightened(0.14), false)
+
+	var mound_m := MeshBatcher.make_uv_cylinder_mesh(1.15, 3.6, 2.8, 0.32, 8)
+	var pine_m := MeshBatcher.make_uv_cylinder_mesh(0.04, 2.1, 4.8, 0.42, 7)
+
+	var _place_perimeter := func(p_vec: Vector3, seed_v: float, dir_out: Vector3) -> void:
+		var m_sc := 0.85 + 0.35 * absf(sin(seed_v * 0.53))
+		var mound := MeshInstance3D.new()
+		mound.mesh = mound_m
+		mound.material_override = ridge_mat
+		mound.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mound.scale = Vector3(1.28, m_sc, 1.28)
+		mound.position = p_vec + dir_out * 2.1 + Vector3(0.0, 1.25 * m_sc, 0.0)
+		root.add_child(mound)
+
+		var h_sc := 0.82 + 0.52 * absf(sin(seed_v * 0.37))
+		var w_sc := 0.92 + 0.28 * absf(cos(seed_v * 0.61))
+		var jitter := sin(seed_v * 1.13) * 0.85
+		var tree := MeshInstance3D.new()
+		tree.mesh = pine_m
+		tree.material_override = bough_mat
+		tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tree.scale = Vector3(w_sc, h_sc, w_sc)
+		tree.position = p_vec + dir_out * (0.4 + absf(jitter) * 0.6) + Vector3(0.0, 2.15 * h_sc, 0.0)
+		root.add_child(tree)
+
+		var b_sc := 0.95 + 0.48 * absf(cos(seed_v * 0.43))
+		var back_tree := MeshInstance3D.new()
+		back_tree.mesh = pine_m
+		back_tree.material_override = bough_back_mat
+		back_tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		back_tree.scale = Vector3(w_sc * 1.12, b_sc, w_sc * 1.12)
+		back_tree.position = p_vec + dir_out * 2.5 + Vector3(jitter * 0.9, 2.15 * b_sc, jitter * 0.9)
+		root.add_child(back_tree)
+
+	var step := 4.2
 	var x := -rx
 	while x <= rx:
-		for z_s: float in [-rz, rz]:
-			var m := MeshInstance3D.new()
-			m.mesh = hill_m
-			m.material_override = mat
-			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var h_sc := 0.85 + 0.45 * absf(sin(x * 0.37))
-			m.scale = Vector3(1.15, h_sc, 1.15)
-			m.position = Vector3(x, 2.0 * h_sc, z_s)
-			root.add_child(m)
+		_place_perimeter.call(Vector3(x, 0.0, -rz), x, Vector3(0.0, 0.0, -1.0))
+		_place_perimeter.call(Vector3(x, 0.0, rz), x + 19.3, Vector3(0.0, 0.0, 1.0))
 		x += step
 	var z := -rz + step
 	while z <= rz - step:
-		for x_s: float in [-rx, rx]:
-			var m2 := MeshInstance3D.new()
-			m2.mesh = hill_m
-			m2.material_override = mat
-			m2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var h_sc2 := 0.85 + 0.45 * absf(cos(z * 0.41))
-			m2.scale = Vector3(1.15, h_sc2, 1.15)
-			m2.position = Vector3(x_s, 2.0 * h_sc2, z)
-			root.add_child(m2)
+		_place_perimeter.call(Vector3(-rx, 0.0, z), z + 7.1, Vector3(-1.0, 0.0, 0.0))
+		_place_perimeter.call(Vector3(rx, 0.0, z), z + 31.7, Vector3(1.0, 0.0, 0.0))
 		z += step
 
 

@@ -24,6 +24,9 @@ from sprite_boy_tiers import generate_boy_tiers
 from sprite_portraits import generate_all_portraits
 from sprite_hatching_cutscene import generate_hatching_cutscene_art
 from sprite_heist_cutscene import generate_heist_cutscene_art
+from sprite_horses import generate_horses
+from sprite_farmstead import generate_farmstead_sprites
+from sprite_gold_dragon_stages import generate_gold_dragon_stages
 from sprite_old_heverlee_shrine import make_old_heverlee_assets
 from sprite_placeholders import generate_placeholder_sprites
 from kit_buildings import generate_modular_buildings
@@ -60,6 +63,9 @@ def main():
     generate_modular_buildings(SPRITES_DIR)
     generate_modular_interiors(SPRITES_DIR)
     make_dragons(SPRITES_DIR)
+    generate_gold_dragon_stages(SPRITES_DIR)
+    generate_horses(SPRITES_DIR)
+    generate_farmstead_sprites(SPRITES_DIR)
     make_props_and_icons(SPRITES_DIR)
     make_ui_sprites(SPRITES_DIR)
     generate_hatching_cutscene_art(SPRITES_DIR)

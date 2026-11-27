@@ -429,6 +429,8 @@ static func get_preset_by_id(scene_id: String) -> Dictionary:
 
 
 static func get_active_chapter_id() -> String:
+	if GameState.post_leuven_flipped:
+		return "book2"
 	var step := GameState.current_step
 	if step <= GameState.QuestStep.BROTHERHOOD_AMBUSH:
 		return "ch1"
@@ -442,6 +444,8 @@ static func get_active_chapter_id() -> String:
 
 
 static func get_active_preset_id() -> String:
+	if GameState.post_leuven_flipped:
+		return "book2_brabant_farmstead"
 	match GameState.current_step:
 		GameState.QuestStep.ON_THE_SHIP:
 			return "ship_docked" if GameState.ship_docked else "boat_sailing"

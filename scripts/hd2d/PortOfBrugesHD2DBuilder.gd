@@ -6,7 +6,10 @@ extends RefCounted
 ## merchant cog *De Zwaan*, outdoor bakery oven, and Flemish harbor ramparts.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
+const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
+const ShipBuilder := preload("res://scripts/hd2d/HD2DShipBuilder.gd")
 
 const PX_PER_M := 48.0
 const ORIGIN_2D := Vector2(800.0, 520.0)
@@ -16,6 +19,7 @@ const DECK_Y := WATER_Y + 1.04
 const TEX_COBBLES := "res://assets/hd2d/textures/tex_harbor_cobble.png"
 const TEX_FLEMISH_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
 const TEX_MOSS := "res://assets/hd2d/textures/tex_fen_moss.png"
+const TEX_PINE_NEEDLES := "res://assets/hd2d/textures/tex_pine_needles.png"
 const TEX_DIRT := "res://assets/hd2d/textures/tex_fen_dirt.png"
 const TEX_PEAT := "res://assets/hd2d/textures/tex_fen_peat.png"
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
@@ -69,6 +73,64 @@ static func _add_ground_slab(parent: Node3D, rect: Rect2, y_top: float, thicknes
 	return m
 
 
+static func _build_splat_material() -> ShaderMaterial:
+	var splat_rect := Rect2(200.0, -200.0, 1600.0, 1440.0)
+	var sc := TerrainSplat.SplatCanvas.new(splat_rect, 256, 160)
+
+	# Ch 1 (G): Organic coastal countryside mottling outside the harbor plaza
+	sc.paint_mottle(1, 0.62, 0.0055, 0.49, 601)
+
+	# Ch 2 (B): Heavy harbor cobbles over main port plaza, erased cleanly for lawns
+	sc.paint_rect(Rect2(256, 0, 1344, 1040), 2, 1.0, 22.0, 14.0)
+	sc.erase_rect(Rect2(928, 24, 640, 328), 2, 42.0, 28.0)
+	sc.erase_rect(Rect2(1088, 608, 480, 384), 2, 42.0, 28.0)
+	sc.erase_rect(Rect2(256, 0, 1344, 1040), 1, 20.0, 10.0)
+
+	# Ch 0 (R): Ropewalk & cottage dirt paths + soft transition verges along harbor lawns
+	for dr: Rect2 in [
+		Rect2(880, 215, 620, 78),
+		Rect2(1068, 535, 360, 88),
+		Rect2(1262, 836, 98, 130),
+	]:
+		sc.erase_rect(dr, 2, 28.0, 18.0)
+		sc.paint_rect(dr, 0, 1.0, 40.0, 24.0)
+	sc.paint_rect(Rect2(928, 24, 640, 328).grow(12.0), 0, 0.42, 34.0, 24.0)
+	sc.paint_rect(Rect2(1088, 608, 480, 384).grow(12.0), 0, 0.42, 34.0, 24.0)
+
+	# Ch 3 (A): North Gate Flemish cobble avenue
+	var cobble_strip := Rect2(660, 0, 120, 276)
+	sc.erase_rect(cobble_strip, 2, 18.0, 12.0)
+	sc.erase_rect(cobble_strip, 0, 18.0, 12.0)
+	sc.paint_rect(cobble_strip, 3, 1.0, 22.0, 14.0)
+
+	return TerrainSplat.create_material(sc.build_texture(false), splat_rect, ORIGIN_2D, PX_PER_M, {
+		"tex_base": TEX_MOSS,
+		"tex_r": TEX_DIRT,
+		"tex_g": TEX_PINE_NEEDLES,
+		"tex_b": TEX_COBBLES,
+		"tex_a": TEX_FLEMISH_COBBLE,
+		"tint_base": Color(0.88, 0.94, 0.84),
+		"tint_r": Color(0.95, 0.90, 0.84),
+		"tint_g": Color(0.84, 0.90, 0.80),
+		"tint_b": Color.WHITE,
+		"tint_a": Color(1.04, 1.00, 0.94),
+		"uv_base": 0.50,
+		"uv_r": 0.58,
+		"uv_g": 0.46,
+		"uv_b": 0.58,
+		"uv_a": 0.62,
+		"side_layer": 3,
+		"wet_layer": 0,
+		"wobble_world_m": 0.52,
+		"edge_noise_amp": 0.34,
+		"blend_sharpness": 0.44,
+		"fusion_softness": 0.54,
+		"seam_tint_amp": 0.14,
+		"dist_anti_moire": 0.70,
+		"macro_var_amp": 0.12,
+	})
+
+
 static func _build_ground_and_water(root: Node3D, _handles: Dictionary) -> void:
 	# Vast Zwin estuary seabed + expansive open sea channel west & north-west
 	_add_ground_slab(root, Rect2(-2400, -1400, 2660, 3840), -1.62, 0.40, TEX_PEAT, 0.45, Color(0.32, 0.40, 0.46))
@@ -76,13 +138,15 @@ static func _build_ground_and_water(root: Node3D, _handles: Dictionary) -> void:
 	water.position = to_3d(Vector2(-1070.0, 520.0), WATER_Y)
 	root.add_child(water)
 
-	# Surrounding coastal Flanders countryside beyond harbor ramparts
-	_add_ground_slab(root, Rect2(256, -1400, 3400, 1400), -0.02, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80))
-	_add_ground_slab(root, Rect2(1600, 0, 2056, 2440), -0.02, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80))
-	_add_ground_slab(root, Rect2(256, 1040, 1344, 1400), -0.02, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80))
+	var splat_mat := _build_splat_material()
 
-	# Heavy Flemish cobble harbor plaza + stone quay wall (disjoint X span)
-	_add_ground_slab(root, Rect2(256, 0, 1344, 1040), 0.0, 1.85, TEX_COBBLES, 0.58)
+	# Surrounding coastal Flanders countryside beyond harbor ramparts (flush at y_top = 0.0)
+	_add_ground_slab(root, Rect2(256, -1400, 3400, 1400), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
+	_add_ground_slab(root, Rect2(1600, 0, 2056, 2440), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
+	_add_ground_slab(root, Rect2(256, 1040, 1344, 1400), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
+
+	# Splat-blended harbor plaza + stone quay wall
+	_add_ground_slab(root, Rect2(256, 0, 1344, 1040), 0.0, 1.85, TEX_COBBLES, 0.58).material_override = splat_mat
 	_add_ground_slab(root, Rect2(228, 0, 28, 1040), 0.01, 1.80, TEX_STONE, 0.62, Color(0.84, 0.84, 0.88))
 
 	# Weathered oak wharf deck along the quay edge + sunken oak pilings
@@ -91,29 +155,6 @@ static func _build_ground_and_water(root: Node3D, _handles: Dictionary) -> void:
 		var piling := HD2DLib.make_textured_cylinder(0.13, 0.15, 1.85, TEX_TIMBER, 0.75, 0.90)
 		piling.position = to_3d(Vector2(223.0, float(py)), -0.68)
 		root.add_child(piling)
-
-	# Disjoint ground overlays at y_top = 0.018 (below y_lift = 0.034 contact shadows)
-	var cobble_strip := Rect2(660, 0, 120, 276)
-	_add_ground_slab(root, cobble_strip, 0.018, 0.036, TEX_FLEMISH_COBBLE, 0.62, Color(1.06, 1.02, 0.96))
-
-	var dirt_rects := [
-		Rect2(880, 215, 620, 78),
-		Rect2(1068, 535, 360, 88),
-		Rect2(1262, 836, 98, 130),
-	]
-	var clean_dirt := MeshBatcher.make_disjoint_rects(dirt_rects, [cobble_strip])
-	for dr: Rect2 in clean_dirt:
-		_add_ground_slab(root, dr, 0.018, 0.036, TEX_DIRT, 0.58)
-
-	var lawn_blockers: Array = [cobble_strip]
-	lawn_blockers.append_array(clean_dirt)
-	var clean_lawns := MeshBatcher.make_disjoint_rects([
-		Rect2(928, 24, 640, 328),
-		Rect2(1088, 608, 480, 384),
-	], lawn_blockers)
-	for lr: Rect2 in clean_lawns:
-		var ltint := Color(0.92, 0.96, 0.86) if lr.position.y < 500.0 else Color(0.94, 0.98, 0.88)
-		_add_ground_slab(root, lr, 0.018, 0.036, TEX_MOSS, 0.52, ltint)
 
 	# 3D treeline perimeter ridges + coastal sea spray along the Zwin quay (no 2D horizon sprite cards)
 	HD2DLib.build_horizon_treeline_3d(root, 42.0, 36.0, Color(0.12, 0.18, 0.22))
@@ -130,119 +171,34 @@ static func _build_stepped_gable_building(
 	wall_tex: String,
 	roof_tex: String,
 	is_half_timber_upper: bool = false,
-	add_chimney: bool = true,
-	window_emissive: Color = Color(1.0, 0.72, 0.30)
+	_add_chimney: bool = true,
+	window_emissive: Color = Color(0.96, 0.72, 0.30),
+	tex_name: String = ""
 ) -> Node3D:
-	var b := Node3D.new()
-	b.position = to_3d(rect.get_center(), 0.0)
-	parent.add_child(b)
-
-	var w: float = rect.size.x / PX_PER_M
-	var d: float = rect.size.y / PX_PER_M
-
-	var plinth_h := 0.30
-	var plinth := HD2DLib.make_textured_box(Vector3(w + 0.10, plinth_h, d + 0.10), TEX_STONE, 0.75, 0.92)
-	plinth.position = Vector3(0.0, plinth_h * 0.5, 0.0)
-	b.add_child(plinth)
-
-	var body_h := maxf(0.4, wall_h - plinth_h)
-	if is_half_timber_upper and wall_h >= 1.9:
-		var low_h := body_h * 0.52
-		var up_h := body_h * 0.48
-		var lower := HD2DLib.make_textured_box(Vector3(w, low_h, d), TEX_BRICK, 0.65, 0.88)
-		lower.position = Vector3(0.0, plinth_h + low_h * 0.5, 0.0)
-		b.add_child(lower)
-		var upper := HD2DLib.make_textured_box(Vector3(w + 0.10, up_h, d + 0.10), TEX_PLASTER, 0.62, 0.85)
-		upper.position = Vector3(0.0, plinth_h + low_h + up_h * 0.5, 0.0)
-		b.add_child(upper)
-	else:
-		var walls := HD2DLib.make_textured_box(Vector3(w, body_h, d), wall_tex, 0.62, 0.88)
-		walls.position = Vector3(0.0, plinth_h + body_h * 0.5, 0.0)
-		b.add_child(walls)
-
-	# Multi-tier pitched Flemish roof with tidy overhang
-	var tiers := 6
-	var tier_h := roof_h / float(tiers)
-	for ti in range(tiers):
-		var frac := float(ti) / float(tiers)
-		var span_z := (d + 0.22) * (1.0 - frac * 0.84)
-		var slab := HD2DLib.make_textured_box(Vector3(maxf(0.4, w - 0.06), tier_h, maxf(0.28, span_z)), roof_tex, 0.68, 0.84)
-		slab.position = Vector3(0.0, wall_h + (float(ti) + 0.5) * tier_h, 0.0)
-		b.add_child(slab)
-
-	# Flemish crow-stepped brick gables (trapgevels) at West & East ends
-	var step_h := roof_h / 4.0
-	for gx in [-w * 0.5 - 0.01, w * 0.5 + 0.01]:
-		for si in range(4):
-			var sw := d * (0.86 - float(si) * 0.20)
-			var step_m := HD2DLib.make_textured_box(Vector3(0.20, step_h, maxf(0.30, sw)), TEX_BRICK, 0.75, 0.88)
-			step_m.position = Vector3(gx, wall_h + (float(si) + 0.5) * step_h, 0.0)
-			b.add_child(step_m)
-
-	# Front recessed oak door & protruding warm mullioned windows (pane proud of frame!)
-	var door_f := HD2DLib.make_textured_box(Vector3(0.92, 1.62, 0.08), TEX_TIMBER, 0.85, 0.86)
-	door_f.position = Vector3(0.0, 0.81, d * 0.5 + 0.055)
-	b.add_child(door_f)
-
-	var win_count := clampi(int(round(w / 1.95)), 2, 5)
-	for wi in range(win_count):
-		var wx := -w * 0.36 + (w * 0.72) * (float(wi) / maxf(1.0, float(win_count - 1)))
-		if absf(wx) < 0.75 and win_count > 2:
-			continue
-		_add_glowing_window(b, Vector3(wx, wall_h * 0.56, d * 0.5 + 0.052), Vector2(0.56, 0.74), window_emissive)
-
-	if add_chimney:
-		var ch_x := -w * 0.28
-		var ch_y := wall_h + roof_h * 0.65
-		var chim := HD2DLib.make_textured_box(Vector3(0.52, roof_h * 0.85, 0.52), TEX_BRICK, 0.80, 0.90)
-		chim.position = Vector3(ch_x, ch_y, -d * 0.16)
-		b.add_child(chim)
-		var smk := HD2DLib.make_smoke_particles(Vector3(0.22, 0.14, 0.22), 16)
-		smk.position = Vector3(ch_x, ch_y + roof_h * 0.48, -d * 0.16)
-		b.add_child(smk)
-
-	return b
-
-
-static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color) -> void:
-	# Dark timber frame -> Glowing glass pane -> Non-overlapping cross mullions
-	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.14, win_sz.y + 0.14, 0.04), Color(0.18, 0.12, 0.08), 0.86)
-	frame.position = wall_pos + Vector3(0.0, 0.0, 0.020)
-	parent.add_child(frame)
-
-	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.028), emit_col.darkened(0.25), 0.28, emit_col, 1.9, 0.05)
-	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	glass.position = wall_pos + Vector3(0.0, 0.0, 0.056)
-	parent.add_child(glass)
-
-	var v_bar := HD2DLib.make_color_box(Vector3(0.05, win_sz.y + 0.04, 0.022), Color(0.16, 0.10, 0.07), 0.86)
-	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.082)
-	parent.add_child(v_bar)
-	var h_bar := HD2DLib.make_color_box(Vector3(win_sz.x + 0.04, 0.05, 0.022), Color(0.16, 0.10, 0.07), 0.86)
-	h_bar.position = wall_pos + Vector3(0.0, 0.0, 0.106)
-	parent.add_child(h_bar)
+	return BuildingComposer.build(
+		parent,
+		to_3d(rect.get_center(), 0.0),
+		rect.size.x / PX_PER_M,
+		wall_h,
+		roof_h,
+		rect.size.y / PX_PER_M,
+		tex_name,
+		wall_tex,
+		roof_tex,
+		is_half_timber_upper,
+		window_emissive
+	)
 
 
 static func _build_harbor_architecture(root: Node3D, assets_ref, handles: Dictionary) -> void:
 	# 1. Port Warehouse aligned to 2D collider (364, 112, 288, 122)
-	var wh := _build_stepped_gable_building(root, Rect2(364, 112, 288, 122), 2.65, 1.45, TEX_BRICK, TEX_CLAY_ROOF, false, true)
-	var hoist_beam := HD2DLib.make_textured_box(Vector3(0.24, 0.24, 1.05), TEX_TIMBER, 0.90, 0.88)
-	hoist_beam.position = Vector3(0.0, 2.60, (122.0 / PX_PER_M) * 0.5 + 0.40)
-	wh.add_child(hoist_beam)
+	_build_stepped_gable_building(root, Rect2(364, 112, 288, 122), 2.65, 1.45, TEX_BRICK, TEX_SLATE_ROOF, false, false, Color(0.96, 0.72, 0.32), "building_warehouse.png")
 
-	# 2. Clara's Ropewalk aligned to 2D collider (950, 96, 456, 102) with south rope-braiding awning
-	var rw := _build_stepped_gable_building(root, Rect2(950, 96, 456, 102), 2.35, 1.35, TEX_BRICK, TEX_SLATE_ROOF, true, true)
-	var rw_awning := HD2DLib.make_textured_box(Vector3(7.4, 0.12, 1.15), TEX_OAK, 0.72, 0.86)
-	rw_awning.position = Vector3(0.0, 1.55, (102.0 / PX_PER_M) * 0.5 + 0.52)
-	rw_awning.rotation_degrees.x = 12.0
-	rw.add_child(rw_awning)
+	# 2. Clara's Ropewalk aligned to 2D collider (950, 96, 456, 102)
+	_build_stepped_gable_building(root, Rect2(950, 96, 456, 102), 2.25, 1.28, TEX_TIMBER, TEX_SLATE_ROOF, true, false, Color(0.96, 0.72, 0.32), "building_ropewalk.png")
 
 	# 3. Baker Pieter's Shop aligned to collider (722, 536, 148, 72) + Outdoor Domed Bread Oven (876, 550, 56, 46)
-	var bk := _build_stepped_gable_building(root, Rect2(722, 536, 148, 72), 2.05, 1.25, TEX_PLASTER, TEX_CLAY_ROOF, true, true, Color(1.0, 0.64, 0.22))
-	var bk_stall := HD2DLib.make_textured_box(Vector3(2.8, 0.10, 0.88), TEX_OAK, 0.75, 0.86)
-	bk_stall.position = Vector3(0.0, 1.38, (72.0 / PX_PER_M) * 0.5 + 0.38)
-	bk_stall.rotation_degrees.x = 14.0
-	bk.add_child(bk_stall)
+	_build_stepped_gable_building(root, Rect2(722, 536, 148, 72), 2.05, 1.25, TEX_PLASTER, TEX_CLAY_ROOF, true, true, Color(0.98, 0.66, 0.24), "building_baker.png")
 
 	var oven_rect := Rect2(876, 550, 56, 46)
 	var oven_base := HD2DLib.make_textured_box(Vector3(1.15, 0.78, 0.96), TEX_STONE, 0.85, 0.90)
@@ -264,7 +220,7 @@ static func _build_harbor_architecture(root: Node3D, assets_ref, handles: Dictio
 	root.add_child(oven_embers)
 
 	# 4. Uncle Willem's Cottage aligned to 2D collider (1216, 756, 192, 92)
-	_build_stepped_gable_building(root, Rect2(1216, 756, 192, 92), 2.35, 1.38, TEX_BRICK, TEX_CLAY_ROOF, false, true, Color(1.0, 0.78, 0.36))
+	_build_stepped_gable_building(root, Rect2(1216, 756, 192, 92), 2.35, 1.38, TEX_PLASTER, TEX_CLAY_ROOF, true, true, Color(0.98, 0.74, 0.34), "building_house.png")
 	handles["willem_door_pos"] = to_3d(Vector2(1312, 856), 1.45)
 
 	# 5. Northern Flemish Harbor Ramparts & Gatehouses (North Gate x=720, NE Towpath x=1526)
@@ -303,69 +259,14 @@ static func _build_harbor_architecture(root: Node3D, assets_ref, handles: Dictio
 
 
 static func _build_merchant_cog(root: Node3D, region_ref, handles: Dictionary) -> void:
-	var ship := Node3D.new()
-	ship.name = "MerchantCogDeZwaan"
-	var spos: Vector2 = region_ref.ship_pos if region_ref != null else Vector2(140, 480)
-	ship.position = to_3d(spos, WATER_Y + 0.08)
-	root.add_child(ship)
-
-	# Oak hull tiers + raised stern quarterdeck & forecastle
-	var keel := HD2DLib.make_textured_box(Vector3(2.45, 0.95, 4.10), TEX_TIMBER, 0.60, 0.86)
-	keel.position = Vector3(0.0, 0.35, 0.0)
-	ship.add_child(keel)
-	var deck := HD2DLib.make_textured_box(Vector3(2.25, 0.16, 3.85), TEX_OAK, 0.65, 0.84)
-	deck.position = Vector3(0.0, 0.88, 0.0)
-	ship.add_child(deck)
-	var stern := HD2DLib.make_textured_box(Vector3(2.35, 0.64, 1.25), TEX_TIMBER, 0.65, 0.86)
-	stern.position = Vector3(0.0, 1.28, 1.35)
-	ship.add_child(stern)
-	var bow := HD2DLib.make_textured_box(Vector3(1.55, 0.52, 0.95), TEX_TIMBER, 0.65, 0.86)
-	bow.position = Vector3(0.0, 1.22, -2.15)
-	ship.add_child(bow)
-
-	# Tall mast, crow's nest & square stitched sailcloth
-	var mast := HD2DLib.make_textured_cylinder(0.11, 0.15, 5.2, TEX_OAK, 0.75, 0.88)
-	mast.position = Vector3(0.0, 3.2, -0.15)
-	ship.add_child(mast)
-	var yard := HD2DLib.make_textured_box(Vector3(3.35, 0.14, 0.14), TEX_OAK, 0.80, 0.86)
-	yard.position = Vector3(0.0, 4.55, -0.15)
-	ship.add_child(yard)
-
-	var sail := HD2DLib.make_textured_box(Vector3(2.95, 2.55, 0.08), TEX_SAIL, 0.45, 0.92)
-	sail.position = Vector3(0.0, 3.25, -0.02)
-	ship.add_child(sail)
-
-	var ship_crate := HD2DLib.make_textured_box(Vector3(0.58, 0.54, 0.58), TEX_OAK, 0.85, 0.88)
-	ship_crate.position = Vector3(-20.0 / PX_PER_M, 1.23, 44.0 / PX_PER_M)
-	ship.add_child(ship_crate)
-
-	var stern_post := HD2DLib.make_color_box(Vector3(0.08, 0.36, 0.08), Color(0.16, 0.14, 0.14), 0.75)
-	stern_post.position = Vector3(0.55, 1.74, 1.72)
-	ship.add_child(stern_post)
-	var stern_cap := HD2DLib.make_color_box(Vector3(0.22, 0.06, 0.22), Color(0.18, 0.16, 0.16), 0.65)
-	stern_cap.position = Vector3(0.55, 2.02, 1.72)
-	ship.add_child(stern_cap)
-	var stern_glass := HD2DLib.make_color_box(Vector3(0.14, 0.18, 0.14), Color(0.95, 0.74, 0.32), 0.25, Color(1.0, 0.74, 0.30), 1.65)
-	stern_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	stern_glass.position = Vector3(0.55, 1.91, 1.72)
-	ship.add_child(stern_glass)
-	var stern_halo := HD2DLib.make_soft_glow_halo(Vector3(0.55, 1.91, 1.72), 0.36, Color(1.0, 0.76, 0.32), 0.22)
-	ship.add_child(stern_halo)
-
-	var gangplank := HD2DLib.make_textured_box(Vector3(1.55, 0.12, 0.78), TEX_OAK, 0.78, 0.88)
-	gangplank.position = to_3d(Vector2(236, 480), 0.16)
-	gangplank.visible = bool(region_ref.gangplank_deployed) if region_ref != null else false
-	root.add_child(gangplank)
-
-	var moor_line := HD2DLib.make_color_box(Vector3(0.06, 0.06, 1.0), Color(0.76, 0.62, 0.36), 0.86)
-	moor_line.visible = GameState.ship_moored
-	root.add_child(moor_line)
-
-	handles["ship"] = ship
-	handles["ship_sail"] = sail
-	handles["ship_crate"] = ship_crate
-	handles["ship_moor_line"] = moor_line
-	handles["gangplank"] = gangplank
+	ShipBuilder.build_merchant_cog(
+		root,
+		region_ref,
+		handles,
+		PX_PER_M,
+		WATER_Y,
+		func(p2d: Vector2, y_val: float) -> Vector3: return to_3d(p2d, y_val)
+	)
 
 
 static func _build_harbor_props_and_foliage(root: Node3D, region_ref, assets_ref, handles: Dictionary) -> void:

@@ -151,15 +151,15 @@ const REALM_NODES := [
 	},
 	{
 		"id": "hesbaye_uplands",
-		"name": "Hesbaye Uplands",
-		"subtitle": "Open Downs & Watch-Signal Cairns",
+		"name": "Meuse Crossroads & Hesbaye",
+		"subtitle": "Gilded Boar Inn, Toll-Bridge & Noble Pastures",
 		"pos": Vector2(0.645, 0.585),
-		"region_ids": ["hesbaye_uplands"],
+		"region_ids": ["meuse_crossroads", "hesbaye_uplands"],
 		"book": 2,
-		"unlock_step": 18,
-		"kind": "wilds",
-		"features": ["Anna Aerial Liaison", "Campfire Roost"],
-		"lore": "Wind-swept chalk hills overlooking the road from Brabant toward the Meuse; Anna's sky-scouts track Cabal supply trains below.",
+		"unlock_step": 17,
+		"kind": "city",
+		"features": ["Gilded Boar Inn", "Meuse Toll-Bridge", "Noble Cattle Pastures", "NPC Daily Routines"],
+		"lore": "Busy crossroads village and fortified stone bridge spanning the Meuse south-east of Old Heverlee, flanked by Lord Van Dalen's manor and passing merchant convoys.",
 	},
 	{
 		"id": "namur_citadel",
@@ -267,6 +267,8 @@ static func get_anna_anchor_node_id() -> String:
 
 
 static func get_kestrel_curve_nodes() -> Array[String]:
+	if GameState.post_leuven_flipped:
+		return ["bruges_sanctuary", "brabant_fens"]
 	if int(GameState.current_step) >= int(GameState.QuestStep.BOOK2_NAMUR_CROSSING):
 		return ["hesbaye_uplands", "namur_citadel"]
 	if int(GameState.current_step) >= int(GameState.QuestStep.BOOK2_LOUVAIN_HATCH):

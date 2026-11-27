@@ -10,10 +10,13 @@ signal posture_changed(new_posture: String)
 signal command_triggered(action_kind: String, origin: Vector2, target_pos: Vector2, stage: int)
 signal eat_finished
 
+const DragonFlightAirliftHelperScript := preload("res://scripts/systems/DragonFlightAirliftHelper.gd")
+
 var assets = null
 var player: CharacterBody2D = null
 var ui: CanvasLayer = null
 var region = null
+var flight_helper = DragonFlightAirliftHelperScript.new()
 
 var facing: Vector2 = Vector2.DOWN
 var walk_phase: float = 0.0
@@ -112,6 +115,15 @@ func clear_hint_context() -> void:
 	_eat_active = false
 	_eat_done_cb = Callable()
 	_ember_motes.clear()
+	if flight_helper != null:
+		flight_helper.force_clear_mount(self)
+
+
+func is_mounted() -> bool: return flight_helper != null and flight_helper.mounted
+func get_altitude_px() -> float: return flight_helper.altitude_px if flight_helper != null else 0.0
+func toggle_mount() -> bool: return flight_helper != null and flight_helper.toggle_mount(self)
+func trigger_wing_gust() -> Dictionary: return flight_helper.trigger_wing_gust(self) if flight_helper != null else {"ok": false, "affected": 0}
+func trigger_claw_grab() -> bool: return flight_helper != null and flight_helper.trigger_claw_grab_or_drop(self)
 
 
 func notify_progress() -> void:
@@ -125,6 +137,49 @@ func handle_input(event: InputEvent) -> bool:
 	if ui != null and ui.is_blocking_gameplay():
 		return false
 	if region != null and not region.uses_standard_player_movement():
+		return false
+
+	var pkc := KEY_NONE
+	if event is InputEventKey:
+		var kev := event as InputEventKey
+		pkc = kev.physical_keycode if kev.physical_keycode != KEY_NONE else kev.keycode
+
+	if is_mounted():
+		if event is InputEventKey and event.pressed:
+			if pkc == KEY_Q or pkc == KEY_E:
+				return true
+			if not event.echo:
+				if pkc == KEY_U or pkc == KEY_SPACE:
+					toggle_mount()
+					queue_redraw()
+					return true
+				if pkc == KEY_Z and GameState.max_companion_stage > 1:
+					if event.shift_pressed:
+						flight_helper.compress_to_hatchling(self)
+					else:
+						var ns_m := GameState.cycle_companion_stage()
+						flight_helper.on_stage_shifted(self, ns_m)
+						_gold_sense_glow = 0.85
+						SoundManager.play_dragon_purr() if ns_m == 1 else SoundManager.play_dragon_cry()
+					queue_redraw()
+					return true
+		if event.is_action_pressed("dodge"):
+			flight_helper.cycle_altitude(self)
+			queue_redraw()
+			return true
+		if event.is_action_pressed("rope_action"):
+			flight_helper.trigger_claw_grab_or_drop(self)
+			queue_redraw()
+			return true
+		if event.is_action_pressed("dragon_command"):
+			flight_helper.trigger_mounted_flame(self)
+			queue_redraw()
+			return true
+		var mb_gust := (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (event as InputEventMouseButton).pressed)
+		if event.is_action_pressed("knife_attack") or mb_gust:
+			flight_helper.trigger_wing_gust(self)
+			queue_redraw()
+			return true
 		return false
 
 	if event.is_action_pressed("dragon_posture") and _cmd_phase == "" and not _eat_active:
@@ -143,18 +198,40 @@ func handle_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("dragon_command") and _command_cooldown <= 0.0:
 		trigger_command()
 		return true
+	if event is InputEventKey and event.pressed and not event.echo and pkc == KEY_K and GameState.active_companion_stage >= 2 and _cmd_phase == "" and not _eat_active:
+		flight_helper.trigger_wing_gust(self)
+		queue_redraw()
+		return true
+	if event is InputEventKey and event.pressed and not event.echo and pkc == KEY_U and GameState.active_companion_stage >= 3 and _cmd_phase == "" and not _eat_active:
+		if not (region.has_method("is_rage_driving") and region.is_rage_driving()):
+			toggle_mount()
+			queue_redraw()
+			return true
+	if event is InputEventKey and event.pressed and not event.echo and pkc == KEY_Z and GameState.max_companion_stage > 1 and _cmd_phase == "" and not _eat_active:
+		if event.shift_pressed:
+			if GameState.active_companion_stage > 1:
+				flight_helper.compress_to_hatchling(self)
+			else:
+				flight_helper.expand_to_max_stage(self)
+		else:
+			var ns := GameState.cycle_companion_stage()
+			flight_helper.on_stage_shifted(self, ns)
+			SoundManager.play_dragon_purr() if ns == 1 else SoundManager.play_dragon_cry()
+		_gold_sense_glow = 0.85
+		queue_redraw()
+		return true
 	return false
 
 
 func trigger_command() -> void:
 	if player == null or _vent_crawl_t > 0.0 or _cmd_phase != "" or _eat_active:
 		return
-	var stage := GameState.active_companion_stage
 	var pf: Vector2 = player.facing
 	var aim: Vector2 = pf.normalized() if pf.length_squared() > 0.01 else Vector2.DOWN
 	if GameState.companion_posture == "sling":
 		GameState.set_companion_posture("assist")
 		global_position = player.global_position + aim * 12.0
+	var stage := GameState.active_companion_stage
 
 	var default_kind := _command_kind_for_stage(stage)
 	var reach: float = 72.0 + float(stage) * 16.0
@@ -232,6 +309,8 @@ func _begin_command_action() -> void:
 		_spawn_breath_motes(_cmd_kind, _cmd_aim)
 		SoundManager.play_chime()
 	if not _cmd_has_region_target:
+		if _cmd_kind == "resonance_lunge" and flight_helper != null:
+			flight_helper.execute_stage2_guard_tackle(self)
 		emit_signal("command_triggered", _cmd_kind, _pulse_origin, _pulse_target, stage)
 	queue_redraw()
 
@@ -305,7 +384,7 @@ func _command_kind_for_stage(stage: int) -> String:
 		return "golden_flame"
 	if stage == 2:
 		return "resonance_lunge"
-	if GameState.brabant_hatched and GameState.hatchling_fed_count == 0 and GameState.current_step == GameState.QuestStep.BOOK2_BRABANT_FENS:
+	if GameState.brabant_hatched and GameState.hatchling_fed_count == 0 and GameState.current_step == GameState.QuestStep.BOOK2_BRABANT_FENS and not GameState.post_leuven_flipped:
 		return "dry_cough"
 	return "ember_puff"
 
@@ -347,6 +426,8 @@ func step(delta: float) -> void:
 	_gold_sense_glow = maxf(0.0, _gold_sense_glow - delta)
 	_nudge_marker_t = maxf(0.0, _nudge_marker_t - delta)
 	_hint_cooldown = maxf(0.0, _hint_cooldown - delta)
+	if flight_helper != null:
+		flight_helper.step_timers(delta)
 
 	for i in range(_ember_motes.size() - 1, -1, -1):
 		var m: Dictionary = _ember_motes[i]
@@ -355,6 +436,11 @@ func step(delta: float) -> void:
 		m["pos"] = Vector2(m["pos"]) + Vector2(m["vel"]) * delta
 		if float(m["life"]) <= 0.0:
 			_ember_motes.remove_at(i)
+
+	if is_mounted():
+		flight_helper.step_mounted(self, delta)
+		queue_redraw()
+		return
 
 	if _vent_crawl_t > 0.0:
 		_vent_crawl_t = maxf(0.0, _vent_crawl_t - delta)
@@ -547,7 +633,7 @@ func _step_automatic_hint(delta: float) -> void:
 	_hint_cooldown = 40.0
 
 	# Pre-telepathy or mute early Act I: subtle golden visual flare + soft chirp instead of words
-	var stage := GameState.active_companion_stage
+	var stage := maxi(GameState.active_companion_stage, GameState.max_companion_stage)
 	var can_speak := stage >= 2 or GameState.dragon_bond >= 15
 	if not can_speak:
 		_gold_sense_glow = 1.4
@@ -583,20 +669,57 @@ func _draw() -> void:
 			draw_arc(Vector2(0, -8), pulse_r, 0.0, TAU, 20, Color(0.98, 0.82, 0.32, clampf(_gold_sense_glow, 0.0, 0.75)), 1.6)
 		return
 
+	var stage := clampi(GameState.active_companion_stage, 1, 4)
+	var sprefix := "dragon_gold_s%d" % stage
+	var fh = flight_helper
+	var is_mounted: bool = fh != null and bool(fh.mounted)
+	var alt_lift: float = float(fh.altitude_px) if (is_mounted and fh != null) else 0.0
+	var walk_mod := 2 if stage == 1 else 4
 	var step_idx := 0
 	var bob := 0.0
 	if is_moving:
-		step_idx = int(walk_phase) % 2
+		step_idx = int(floor(walk_phase * 1.4)) % walk_mod
 		bob = -2.2 * absf(sin(walk_phase * 0.6))
 	else:
 		bob = -1.2 + sin(_idle_t * 1.45) * 1.9
 		step_idx = 1 if fmod(_idle_t * 0.48, 1.0) > 0.68 else 0
 
-	# Shadow narrows subtly as dragonet hovers upward
-	var shadow_s := clampf(1.0 + bob * 0.03, 0.84, 1.06)
-	draw_set_transform(Vector2(0, 2), 0.0, Vector2(shadow_s, 0.45 * shadow_s))
-	draw_circle(Vector2.ZERO, 9.0 + float(GameState.active_companion_stage) * 2.0, Color(0.05, 0.06, 0.08, 0.42))
-	draw_set_transform(Vector2.ZERO)
+	var tackle_hop := 0.0
+	var tackle_t := float(fh.tackle_anim_t) if fh != null else 0.0
+	if tackle_t > 0.0 and stage == 2:
+		tackle_hop = sin(clampf(1.0 - tackle_t / 0.34, 0.0, 1.0) * PI) * 26.0
+	var total_lift: float = alt_lift + tackle_hop
+
+	# Ground shadow + diegetic landing/drop reticle
+	if total_lift > 6.0 and fh != null:
+		var hdg := float(fh.heading)
+		var fdir := Vector2.from_angle(hdg)
+		var rdir := Vector2(-fdir.y, fdir.x)
+		var flap_span := 0.80 + 0.34 * absf(sin(float(fh.wing_flap_phase) * PI * 0.5))
+		var sh_sc := (0.95 + float(stage) * 0.35) * clampf(1.0 - total_lift * 0.0022, 0.68, 1.02)
+		var sh_alpha := clampf(0.56 - total_lift * 0.0018, 0.34, 0.56)
+		var sh_col := Color(0.04, 0.05, 0.09, sh_alpha)
+		var wing_pts := PackedVector2Array([
+			fdir * (10.0 * sh_sc),
+			fdir * (3.0 * sh_sc) + rdir * (22.0 * sh_sc * flap_span),
+			-fdir * (11.0 * sh_sc) + rdir * (14.0 * sh_sc * flap_span),
+			-fdir * (18.0 * sh_sc),
+			-fdir * (11.0 * sh_sc) - rdir * (14.0 * sh_sc * flap_span),
+			fdir * (3.0 * sh_sc) - rdir * (22.0 * sh_sc * flap_span),
+		])
+		draw_colored_polygon(wing_pts, sh_col)
+		var ret_col := Color(0.95, 0.78, 0.38, 0.62)
+		if bool(fh.hover_grab_ready) or not str(fh.airlift_kind).is_empty():
+			ret_col = Color(1.0, 0.88, 0.32, 0.84)
+		elif not bool(fh.can_land_here):
+			ret_col = Color(0.90, 0.32, 0.28, 0.56)
+		draw_arc(Vector2(0, 2), 14.0 + float(stage) * 3.0, 0.0, TAU, 24, ret_col, 1.8)
+		draw_line(Vector2(0, 2), Vector2(0, -total_lift + 4.0), Color(ret_col.r, ret_col.g, ret_col.b, 0.22), 1.2)
+	else:
+		var shadow_s := clampf(1.0 + bob * 0.03, 0.84, 1.06)
+		draw_set_transform(Vector2(0, 2), 0.0, Vector2(shadow_s, 0.45 * shadow_s))
+		draw_circle(Vector2.ZERO, 9.0 + float(stage) * 2.2, Color(0.05, 0.06, 0.08, 0.44))
+		draw_set_transform(Vector2.ZERO)
 
 	if _gold_sense_glow > 0.0:
 		var pulse_r := 14.0 + (1.0 - fmod(_gold_sense_glow, 1.0)) * 12.0
@@ -619,30 +742,102 @@ func _draw() -> void:
 	elif facing.y < 0.0:
 		dir_key = "up"
 
-	var tex_key := "dragon_gold_s1_%s_%d.png" % [dir_key, step_idx]
-	if _eat_active and _eat_t >= 0.32:
+	var tex_key := "%s_%s_%d.png" % [sprefix, dir_key, step_idx]
+	var swoop_dip := 0.0
+	if ((fh != null and float(fh.flame_anim_t) > 0.0) or str(_cmd_phase) == "spew") and stage >= 2:
+		var aim_v: Vector2 = Vector2.from_angle(float(fh.heading)) if is_mounted else Vector2(_cmd_aim)
+		flip_x = aim_v.x < 0.0
+		var ff := 0
+		if fh != null and float(fh.flame_anim_t) > 0.0:
+			var fp := clampf(1.0 - float(fh.flame_anim_t) / 0.34, 0.0, 1.0)
+			ff = 0 if fp < 0.20 else (1 + int(floor(_idle_t * 16.0)) % 2)
+		else:
+			ff = 1 + int(floor(_idle_t * 14.0)) % 2
+		tex_key = "%s_flame_%d.png" % [sprefix, ff]
+		lunge_off = aim_v * 4.5
+		var adir := aim_v.normalized() if aim_v.length_squared() > 0.01 else facing
+		var aper := Vector2(-adir.y, adir.x)
+		var snout := Vector2(0, -total_lift - 10.0) + adir * 16.0
+		draw_colored_polygon(PackedVector2Array([snout, snout + adir * 44.0 + aper * 14.0, snout + adir * 44.0 - aper * 14.0]), Color(1.0, 0.72, 0.22, 0.56))
+	elif fh != null and float(fh.gust_fx_t) > 0.0 and stage >= 2:
+		var gp := clampf(1.0 - float(fh.gust_fx_t) / 0.62, 0.0, 1.0)
+		var gf := 0 if gp < 0.24 else (1 if gp < 0.65 else 2)
+		tex_key = "%s_gust_%d.png" % [sprefix, gf]
+		flip_x = Vector2(fh.gust_fx_dir).x < 0.0
+	elif fh != null and (float(fh.grab_anim_t) > 0.0 or float(fh.drop_anim_t) > 0.0) and stage >= 2:
+		if float(fh.grab_anim_t) > 0.0:
+			var gdur: float = maxf(0.01, float(fh.grab_anim_dur))
+			var gp2 := clampf(1.0 - float(fh.grab_anim_t) / gdur, 0.0, 1.0)
+			var sw_u := sin((gp2 / 0.46) * PI * 0.5) if gp2 < 0.46 else cos(((gp2 - 0.46) / 0.54) * PI * 0.5)
+			swoop_dip = maxf(0.0, alt_lift - 4.0) * sw_u
+			tex_key = "%s_grab_%d.png" % [sprefix, 0 if gp2 < 0.44 else 1]
+			flip_x = cos(float(fh.heading)) < 0.0
+		else:
+			var gp3 := clampf(1.0 - float(fh.drop_anim_t) / 0.26, 0.0, 1.0)
+			tex_key = "%s_grab_%d.png" % [sprefix, 0 if gp3 < 0.55 else 1]
+			flip_x = cos(float(fh.heading)) < 0.0
+	elif tackle_t > 0.0 and stage == 2:
+		var tp := clampf(1.0 - tackle_t / 0.34, 0.0, 1.0)
+		tex_key = "dragon_gold_s2_tackle_%d.png" % (0 if tp < 0.50 else 1)
+		flip_x = (Vector2(fh.tackle_end_pos) - Vector2(fh.tackle_start_pos)).x < 0.0
+	elif _eat_active and _eat_t >= 0.32:
 		flip_x = facing.x < 0.0
 		var phase_bite := fmod(_eat_t - 0.32, 0.36)
 		var is_open := (_eat_t < 1.38) and (phase_bite < 0.17)
-		tex_key = "dragon_gold_s1_eat_%d.png" % (0 if is_open else 1)
+		tex_key = "%s_eat_%d.png" % [sprefix, 0 if is_open else 1]
 		if is_open:
 			lunge_off = facing * 3.0
 	elif _cmd_phase == "spew":
 		lunge_off = _cmd_aim * 4.0
 		if absf(_cmd_aim.x) >= 0.25 or _cmd_aim.y >= 0.0:
 			flip_x = _cmd_aim.x < 0.0
-			tex_key = "dragon_gold_s1_eat_0.png"
+			tex_key = "%s_eat_0.png" % sprefix
+	elif is_mounted and stage >= 2 and (alt_lift > 6.0 or not str(fh.airlift_kind).is_empty()):
+		var hv := Vector2.from_angle(float(fh.heading))
+		var f_dir := "down"
+		if absf(hv.x) > 0.30 and absf(hv.y) > 0.30:
+			f_dir = "diag_down" if hv.y >= 0.0 else "diag_up"
+			flip_x = hv.x < 0.0
+		elif absf(hv.x) > absf(hv.y) * 1.05:
+			f_dir = "side"
+			flip_x = hv.x < 0.0
+		elif hv.y < 0.0:
+			f_dir = "up"
+		var f_idx := int(floor(float(fh.wing_flap_phase))) % 4
+		var act_verb := "carry" if not str(fh.airlift_kind).is_empty() else "fly"
+		tex_key = "%s_%s_%s_%d.png" % [sprefix, act_verb, f_dir, f_idx]
 
 	var tex: Texture2D = null
 	if assets != null:
 		tex = assets.get_tex_flipped(tex_key) if flip_x else assets.get_tex(tex_key)
 	if tex != null:
-		var sz := Vector2(26.0 + float(GameState.active_companion_stage) * 5.0, 24.0 + float(GameState.active_companion_stage) * 4.5)
-		var pos := Vector2(-sz.x * 0.5, -sz.y + 4.0 + bob) + lunge_off
+		const STAGE_SIZES_2D: Array[Vector2] = [Vector2(26, 24), Vector2(44, 38), Vector2(60, 52), Vector2(76, 64)]
+		var sz: Vector2 = STAGE_SIZES_2D[stage - 1]
+		var pos := Vector2(-sz.x * 0.5, -sz.y + 4.0 + bob - total_lift + swoop_dip) + lunge_off
 		draw_texture_rect(tex, Rect2(pos, sz), false)
 	else:
-		draw_circle(Vector2(0, -8), 8.0, Color(0.24, 0.22, 0.24))
-		draw_circle(Vector2(0, -10), 4.0, Color(0.94, 0.76, 0.26))
+		draw_circle(Vector2(0, -8 - total_lift), 8.0, Color(0.24, 0.22, 0.24))
+		draw_circle(Vector2(0, -10 - total_lift), 4.0, Color(0.94, 0.76, 0.26))
+	if fh != null:
+		if float(fh.gust_fx_t) > 0.0:
+			var g_dir := Vector2(fh.gust_fx_dir)
+			var g_ang: float = g_dir.angle()
+			var gp: float = clampf(1.0 - float(fh.gust_fx_t) / 0.62, 0.0, 1.0)
+			for gi in range(3):
+				var stag := clampf((gp - float(gi) * 0.14) / 0.86, 0.0, 1.0)
+				if stag > 0.01:
+					draw_arc(to_local(Vector2(fh.gust_fx_origin)), 22.0 + stag * float(fh.gust_fx_range), g_ang - 0.65, g_ang + 0.65, 16, Color(1.0, 0.92, 0.62, (0.85 - float(gi) * 0.22) * (1.0 - stag)), 3.6 - float(gi) * 0.8)
+		if float(fh.shift_fx_t) > 0.0:
+			var sp: float = 1.0 - float(fh.shift_fx_t) / 0.55
+			var sc: Color = Color(fh.shift_fx_color)
+			sc.a = 0.85 * (1.0 - sp)
+			draw_arc(Vector2(0, -10 - total_lift), 14.0 + sp * 34.0, 0.0, TAU, 24, sc, 3.0)
+		if fh.airlift_kind == "prop" and assets != null and not str(fh.airlift_tex).is_empty():
+			var ctex: Texture2D = assets.get_tex(str(fh.airlift_tex))
+			if ctex != null:
+				var gprog_c := clampf(1.0 - float(fh.grab_anim_t) / maxf(0.01, float(fh.grab_anim_dur)), 0.0, 1.0) if float(fh.grab_anim_t) > 0.0 else 1.0
+				var cy_cargo := -10.0 if (float(fh.grab_anim_t) > 0.0 and gprog_c < 0.46) else (-total_lift + swoop_dip - 10.0)
+				draw_texture_rect(ctex, Rect2(-12.0, cy_cargo, 24.0, 24.0), false)
 
 	# Draw carved meat ration tossed on the ground / flying arc while eating
 	if _eat_active and _eat_t < 1.24 and assets != null:

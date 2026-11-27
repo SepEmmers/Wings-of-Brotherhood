@@ -4,6 +4,7 @@ extends RefCounted
 ## draw passes for Book II Act I Leg 1: Brabant Reed-Fens (2160x1440).
 
 const WORLD_SIZE := Vector2(2160, 1440)
+const FarmCatalogScript := preload("res://scripts/data/FarmCatalog.gd")
 
 
 static func get_water_rects() -> Array[Rect2]:
@@ -90,6 +91,9 @@ static func draw_region_entities(r, t_now: float) -> void:
 	if cam_rect.intersects(cottage_rect.grow(30.0)):
 		assets.draw_sprite_building(r, cottage_rect, "bldg_covert_cottage.png", "", font)
 
+	if GameState.post_leuven_flipped:
+		_draw_farmstead_2d(r, assets, cam_rect, t_now)
+
 	var wall_v: Texture2D = assets.get_tex("prop_wall_v.png")
 	for seg: Rect2 in r.SLUICE_WALL_SEGMENTS:
 		if cam_rect.intersects(seg.grow(24.0)) and wall_v != null:
@@ -134,7 +138,7 @@ static func draw_region_entities(r, t_now: float) -> void:
 		if not r.hatch_anim_active and not GameState.brabant_hatched:
 			var pulse := 0.5 + 0.5 * sin(t_now * 3.6)
 			r.draw_arc(fpos, 26.0 + pulse * 4.0, 0.0, TAU, 24, Color(0.96, 0.80, 0.34, 0.55), 1.8)
-		elif not r.hatch_anim_active and GameState.brabant_hatched and GameState.hatchling_fed_count == 0 and r.director != null and r.director.companion != null:
+		elif not r.hatch_anim_active and GameState.brabant_hatched and GameState.hatchling_fed_count == 0 and not GameState.post_leuven_flipped and r.director != null and r.director.companion != null:
 			var cp_pos: Vector2 = Vector2(r.director.companion.global_position) + Vector2(0, -34)
 			var h_bob := sin(t_now * 4.5) * 2.2
 			r.draw_circle(cp_pos + Vector2(0, h_bob), 9.0, Color(0.14, 0.10, 0.08, 0.82))
@@ -380,5 +384,88 @@ static func _draw_integrated_prompts(r, fg: Node2D) -> void:
 				r.assets.draw_interact_bubble(fg, Vector2(b["pos"]) + Vector2(0, -32), "[%s] Kindle Brazier" % cmd_k, font)
 				break
 
-	if GameState.brabant_vent_unlocked and ppos.x >= 1915.0 and GameState.companion_posture != "sling" and not GameState.brabant_sling_practiced:
+	if GameState.brabant_vent_unlocked and not GameState.post_leuven_flipped and ppos.x >= 1915.0 and GameState.companion_posture != "sling" and not GameState.brabant_sling_practiced:
 		r.assets.draw_interact_bubble(fg, ppos + Vector2(0, -48), "[%s] Tuck Into Cloak-Sling" % post_k, font)
+	if GameState.post_leuven_flipped:
+		for plot: Dictionary in GameState.farm_plots:
+			var pp := Vector2(plot["pos"])
+			if ppos.distance_to(pp) <= 84.0:
+				if bool(plot.get("has_crow", false)):
+					r.assets.draw_interact_bubble(fg, pp + Vector2(0, -34), "[%s] Roast Crow & Char" % cmd_k, font)
+					break
+				elif str(plot.get("state", "")) in ["tilled", "planted"] and not bool(plot.get("charred", false)):
+					r.assets.draw_interact_bubble(fg, pp + Vector2(0, -34), "[%s] Char-Fertilize (2x)" % cmd_k, font)
+					break
+
+
+static func _draw_farmstead_2d(r, assets, cam_rect: Rect2, t_now: float) -> void:
+	# Homestead hub props
+	var hub_specs := [
+		[FarmCatalogScript.MAIL_PERCH_POS, "prop_farm_mail_perch.png", Vector2(28, 34)],
+		[FarmCatalogScript.TRAVEL_POST_POS, "prop_farm_signpost.png", Vector2(30, 36)],
+		[FarmCatalogScript.SEED_SHED_POS, "prop_farm_seed_shed.png", Vector2(76, 62)],
+		[FarmCatalogScript.HOARD_ALCOVE_POS, "prop_farm_hoard_alcove.png", Vector2(64, 46)],
+	]
+	for hs in hub_specs:
+		var pos: Vector2 = hs[0]
+		if not cam_rect.intersects(Rect2(pos - Vector2(48, 48), Vector2(96, 96))):
+			continue
+		var tex: Texture2D = assets.get_tex(str(hs[1]))
+		var sz: Vector2 = hs[2]
+		if tex != null:
+			r.draw_texture_rect(tex, Rect2(pos - Vector2(sz.x * 0.5, sz.y * 0.72), sz), false)
+
+	# 8 Farm Crop Plots
+	GameState.ensure_farm_initialized()
+	for plot: Dictionary in GameState.farm_plots:
+		var pp := Vector2(plot["pos"])
+		if not cam_rect.intersects(Rect2(pp - Vector2(48, 48), Vector2(96, 96))):
+			continue
+		var st := str(plot.get("state", "untilled"))
+		var charred := bool(plot.get("charred", false))
+		if st == "untilled":
+			r.draw_rect(Rect2(pp - Vector2(24, 24), Vector2(48, 48)), Color(0.32, 0.24, 0.14, 0.55), false, 2.0)
+			for corner in [Vector2(-24, -24), Vector2(20, -24), Vector2(-24, 20), Vector2(20, 20)]:
+				r.draw_rect(Rect2(pp + corner, Vector2(4, 4)), Color(0.42, 0.30, 0.18))
+		else:
+			var soil_tex: Texture2D = assets.get_tex("prop_farm_plot_charred.png" if charred else "prop_farm_plot_soil.png")
+			if soil_tex != null:
+				r.draw_texture_rect(soil_tex, Rect2(pp - Vector2(26, 26), Vector2(52, 52)), false)
+			if charred:
+				var gl := 0.5 + 0.5 * sin(t_now * 5.0 + pp.x * 0.1)
+				r.draw_circle(pp + Vector2(-8, 4), 2.2, Color(1.0, 0.68, 0.24, 0.45 + 0.35 * gl))
+				r.draw_circle(pp + Vector2(10, -5), 2.0, Color(1.0, 0.52, 0.18, 0.40 + 0.35 * (1.0 - gl)))
+
+		if st == "planted" or st == "ripe":
+			var cid := str(plot.get("crop_id", "turnip"))
+			var crop := FarmCatalogScript.get_crop(cid)
+			var gr := float(plot.get("growth", 0.0))
+			var ctex_name := str(crop.get("sprite", "prop_crop_turnip.png")) if (st == "ripe" or gr >= 0.55) else "prop_crop_sprout.png"
+			var ctex: Texture2D = assets.get_tex(ctex_name)
+			if ctex != null:
+				var sc := 1.05 if st == "ripe" else lerpf(0.70, 0.96, gr)
+				var csz := Vector2(28, 30) * sc
+				r.draw_texture_rect(ctex, Rect2(pp - Vector2(csz.x * 0.5, csz.y * 0.72), csz), false)
+			if st == "ripe":
+				var gp := 0.5 + 0.5 * sin(t_now * 4.5 + pp.y * 0.1)
+				r.draw_circle(pp + Vector2(0, -18), 4.0 + gp * 2.0, Color(1.0, 0.88, 0.34, 0.32 + 0.25 * gp))
+
+		if bool(plot.get("has_crow", false)):
+			var cf := int(t_now * 4.5) % 2
+			var crow_tex: Texture2D = assets.get_tex("prop_farm_crow_%d.png" % cf)
+			if crow_tex != null:
+				var hop := -absf(sin(t_now * 5.0)) * 3.0
+				r.draw_texture_rect(crow_tex, Rect2(pp + Vector2(6, -24 + hop), Vector2(22, 20)), false)
+
+	# Lightweight 2D placeholders for Livestock Pens & Hoard Tier (primary visuals live in HD-2D)
+	for pen: Dictionary in FarmCatalogScript.PEN_SPECS:
+		var pr: Rect2 = Rect2(pen["rect"])
+		if cam_rect.intersects(pr.grow(32.0)):
+			r.draw_rect(pr, Color(0.42, 0.30, 0.18, 0.72), false, 3.0)
+	for anim: Dictionary in GameState.farm_livestock:
+		var ap := Vector2(anim.get("pos", Vector2.ZERO))
+		if cam_rect.has_point(ap):
+			r.draw_circle(ap, 6.0, Color(0.92, 0.84, 0.64, 0.85))
+	var h_tier := FarmCatalogScript.get_hoard_tier(GameState.farm_hoard_value)
+	if h_tier > 0 and cam_rect.has_point(FarmCatalogScript.HOARD_ALCOVE_POS):
+		r.draw_circle(FarmCatalogScript.HOARD_ALCOVE_POS + Vector2(0, -6), 8.0 + float(h_tier) * 3.0, Color(0.98, 0.84, 0.32, 0.45))

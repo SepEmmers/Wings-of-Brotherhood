@@ -465,8 +465,7 @@ func on_rope_cast_hit(target_pos: Vector2, _knot_id: String) -> void:
 			var np: Vector2 = get_node_pos(n)
 			if target_pos.distance_to(np) <= 70.0 and player.position.distance_to(np) > 56.0:
 				var jump_dir: Vector2 = (np - player.position).normalized()
-				player.position = np + jump_dir * 28.0
-				SoundManager.play_rope()
+				player.start_winch_dash(np + jump_dir * 28.0, np)
 				spawn_sparks(np, Color(0.96, 0.84, 0.36), 12)
 				return
 

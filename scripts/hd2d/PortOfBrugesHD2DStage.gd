@@ -214,7 +214,7 @@ func _sync_lighting_and_sky(t_now: float) -> void:
 	var ship: Node3D = _handles.get("ship")
 	if ship != null:
 		candidates.append({
-			"pos": ship.position + Vector3(0.55, 1.92, 1.72),
+			"pos": ship.position + Vector3(_handles.get("ship_lantern_local", Vector3(0.68, 2.52, -2.74))),
 			"color": Color(1.0, 0.76, 0.34),
 			"energy": 2.6 * maxf(0.60, lantern_gain),
 			"range": 8.0,
@@ -223,7 +223,7 @@ func _sync_lighting_and_sky(t_now: float) -> void:
 			"flicker_amp": 0.07,
 		})
 
-	sync_pooled_lights(candidates, _cam_focus, t_now)
+	sync_pooled_lights(candidates, _cam_focus, t_now, 28.0, 2 if mood == "day" else -1)
 
 
 func _sync_world_handles(t_now: float) -> void:
@@ -232,16 +232,21 @@ func _sync_world_handles(t_now: float) -> void:
 		ship.position = DioramaBuilder.to_3d(Vector2(region.ship_pos), DioramaBuilder.WATER_Y + 0.08 + sin(t_now * 1.4) * 0.025)
 		ship.rotation.z = sin(t_now * 1.1) * 0.02
 
-	var sail: MeshInstance3D = _handles.get("ship_sail")
+	var sail: Node3D = _handles.get("ship_sail")
 	if sail != null:
 		if GameState.ship_docked:
-			sail.scale = Vector3(0.95, 0.24, 1.0)
-			sail.position.y = 4.22
+			sail.scale = Vector3(0.96, 0.15, 0.30)
+			sail.position.y = 4.56
 		else:
-			sail.scale = Vector3(1.0, 1.0, 1.0)
-			sail.position.y = 3.25
+			sail.scale = Vector3(1.0, 1.0, 0.94 + 0.08 * sin(t_now * 2.6))
+			sail.position.y = 4.56
 
-	var ship_crate: MeshInstance3D = _handles.get("ship_crate")
+	var pennant: Node3D = _handles.get("ship_pennant")
+	if pennant != null:
+		pennant.rotation.y = sin(t_now * 4.2) * 0.22 + cos(t_now * 2.7) * 0.10
+		pennant.rotation.z = sin(t_now * 5.1) * 0.06
+
+	var ship_crate: Node3D = _handles.get("ship_crate")
 	if ship_crate != null:
 		ship_crate.visible = not GameState.carrying_crate and not GameState.cargo_delivered
 
@@ -249,7 +254,7 @@ func _sync_world_handles(t_now: float) -> void:
 	if moor_line != null:
 		moor_line.visible = GameState.ship_moored
 		if moor_line.visible:
-			var a3 := DioramaBuilder.to_3d(Vector2(region.ship_pos) + Vector2(30, -52), DioramaBuilder.DECK_Y + 0.14)
+			var a3 := DioramaBuilder.to_3d(Vector2(region.ship_pos) + Vector2(30, -52), DioramaBuilder.DECK_Y + 0.24)
 			var b3 := DioramaBuilder.to_3d(Vector2(240, 310), 0.38)
 			var d3 := b3 - a3
 			var dist3 := maxf(0.2, d3.length())
@@ -257,7 +262,7 @@ func _sync_world_handles(t_now: float) -> void:
 			moor_line.scale = Vector3(1.0, 1.0, dist3)
 			moor_line.look_at(b3, Vector3.UP)
 
-	var gp: MeshInstance3D = _handles.get("gangplank")
+	var gp: Node3D = _handles.get("gangplank")
 	if gp != null:
 		gp.visible = bool(region.gangplank_deployed)
 
@@ -281,7 +286,7 @@ func _sync_world_handles(t_now: float) -> void:
 	var wake_ribbons: Array = _handles.get("ship_wake_ribbons", [])
 	if ship != null and not wake_ribbons.is_empty():
 		var moving_ship: bool = (not GameState.ship_docked) or bool(region.ship_intro_active)
-		var base_stern := ship.position + Vector3(0.0, 0.0, -1.65)
+		var base_stern := ship.position + Vector3(0.0, 0.0, -2.82)
 		for wi in range(wake_ribbons.size()):
 			var wd: Dictionary = wake_ribbons[wi]
 			var mi: MeshInstance3D = wd["mesh"]
@@ -305,8 +310,8 @@ func _sync_world_handles(t_now: float) -> void:
 				mi.visible = wi < 4
 				if mi.visible:
 					var s_side: float = -1.0 if (wi % 2 == 0) else 1.0
-					var z_off: float = -1.1 + float(wi / 2) * 2.1
-					mi.position = Vector3(ship.position.x + s_side * 1.32, DioramaBuilder.WATER_Y + 0.032, ship.position.z + z_off)
+					var z_off: float = -1.7 + float(wi / 2) * 3.1
+					mi.position = Vector3(ship.position.x + s_side * 1.46, DioramaBuilder.WATER_Y + 0.032, ship.position.z + z_off)
 					mi.rotation.y = 0.0
 					mi.scale = Vector3(0.55 + lap * 0.25, 1.0, 1.35)
 					wmat.albedo_color = Color(0.80, 0.92, 0.98, 0.20 + lap * 0.14)

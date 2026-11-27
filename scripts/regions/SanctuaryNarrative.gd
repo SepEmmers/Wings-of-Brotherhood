@@ -6,6 +6,7 @@ extends RefCounted
 
 const SanctuaryMontageCutsceneScript := preload("res://scripts/regions/SanctuaryMontageCutscene.gd")
 const SanctuaryAct4Script := preload("res://scripts/regions/SanctuaryAct4.gd")
+const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
 
 
 static func intro_after_abduction(r) -> void:
@@ -43,7 +44,7 @@ static func interact_hendrick(r) -> void:
 		elif not GameState.sanctuary_leather_chore_done:
 			r.ui.show_dialogue([
 				{"speaker": "Saddler Hendrick", "portrait": "portrait_hendrick.png", "text": "So Anna dragged a Louvain-born dockrat out of the Zwin mist. Wipe that scowl off—while you stand on this cliff, you work for your porridge."},
-				{"speaker": "Saddler Hendrick", "portrait": "portrait_hendrick.png", "text": "My curing bench's running bare—there's salted wyrm-hide rolled down by the south store-crates if your back works better than your mouth."}
+				{"speaker": "Saddler Hendrick", "portrait": "portrait_hendrick.png", "text": "My curing bench's running bare—there's salted wyrm-hide rolled down by the south store-crates if your back works better than your mouth.", "choices": BurnoutDialogueDataScript.get_sanctuary_hendrick_choices()}
 			])
 		elif not GameState.virelai_harness_spliced:
 			r.ui.show_dialogue([
@@ -204,7 +205,7 @@ static func interact_anna(r) -> void:
 			r.ui.show_dialogue([
 				{"speaker": "Captain Anna", "portrait": "portrait_anna.png", "text": "You dressed Kestrel's torn wing and stopped flinching when Virelai breathes near you."},
 				{"speaker": GameState.player_name, "portrait": "portrait_boy_neutral.png", "text": "Doesn't mean I belong here. As soon as winter breaks, I want word on Clara."},
-				{"speaker": "Captain Anna", "portrait": "portrait_anna.png", "text": "And we've scouts watching every eastern road. Until we locate those hunter wagons, learn the clouds with us—no twelve-year-old rides a storm-sortie raw."}
+				{"speaker": "Captain Anna", "portrait": "portrait_anna.png", "text": "And we've scouts watching every eastern road. Until we locate those hunter wagons, learn the clouds with us—no twelve-year-old rides a storm-sortie raw.", "choices": BurnoutDialogueDataScript.get_sanctuary_anna_choices()}
 			], func(): trigger_time_skip_to_year3(r))
 	elif GameState.sanctuary_phase == 2:
 		if not GameState.sanctuary_pennants_strung:

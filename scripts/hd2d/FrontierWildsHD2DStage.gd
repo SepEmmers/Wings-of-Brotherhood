@@ -151,7 +151,7 @@ func _sync_dragon_and_egg(t_now: float) -> void:
 		_egg_nest_spr.visible = show_egg
 		if show_egg:
 			var epos: Vector2 = region.EGG_NEST_POS + Vector2(region.egg_reveal_offset)
-			_egg_nest_spr.position = _to_3d(epos, 0.05)
+			_egg_nest_spr.position = _to_3d(epos, _ground_y_at(epos) + 0.05)
 			if _egg_halo != null:
 				var pulse := 0.85 + 0.25 * sin(t_now * 4.2)
 				_egg_halo.scale = Vector3(pulse, pulse, pulse)
@@ -207,7 +207,7 @@ func _sync_hunters(t_now: float) -> void:
 			cc["pos"] = hpos
 			cc["dir"] = hdir
 			var col := Color(0.98, 0.28, 0.20, 0.56) if tier == 2 else (Color(0.98, 0.58, 0.24, 0.44) if tier == 1 else Color(0.98, 0.80, 0.34, 0.34))
-			build_vision_cone_mesh(cone_mesh, hpos + Vector2(0.0, -6.0), hdir, 136.0, deg_to_rad(32.0), region.sight_blockers, col, 0.085, 18)
+			build_vision_cone_mesh(cone_mesh, hpos + Vector2(0.0, -6.0), hdir, 136.0, deg_to_rad(32.0), region.sight_blockers, col, _ground_y_at(hpos) + 0.085, 18)
 
 
 func _sync_wilds_lights(t_now: float) -> void:
@@ -217,7 +217,7 @@ func _sync_wilds_lights(t_now: float) -> void:
 
 	if not GameState.carrying_egg:
 		candidates.append({
-			"pos": _to_3d(region.EGG_NEST_POS, 0.75),
+			"pos": _to_3d(region.EGG_NEST_POS, _ground_y_at(region.EGG_NEST_POS) + 0.75),
 			"color": Color(0.98, 0.72, 0.34),
 			"energy": 2.1,
 			"range": 7.0,

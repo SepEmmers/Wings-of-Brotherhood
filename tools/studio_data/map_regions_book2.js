@@ -61,6 +61,10 @@ window.STUDIO_BOOK2_REGIONS = {
         townsfolk: [],
         markers: [
           { key: "KESTREL_LANDING_POS", label: "Kestrel Landing", tex: "dragon_greyling_down_0.png", x: 228, y: 708 },
+          { key: "MAIL_PERCH_POS", label: "Kestrel Mail Perch", tex: "prop_farm_mail_perch.png", x: 868, y: 566 },
+          { key: "TRAVEL_POST_POS", label: "Farm Travel Post", tex: "prop_farm_signpost.png", x: 772, y: 650 },
+          { key: "SEED_SHED_POS", label: "Seed & Harvest Shed", tex: "prop_farm_seed_shed.png", x: 1062, y: 512 },
+          { key: "HOARD_ALCOVE_POS", label: "Dragon Hoard Roost", tex: "prop_farm_hoard_alcove.png", x: 1196, y: 512 },
           { key: "CAMPFIRE_POS", label: "Mill Campfire", tex: "prop_campfire.png", x: 960, y: 680 },
           { key: "EAST_LOUVAIN_PORTAL", label: "Louvain West Gate", tex: "prop_milestone.png", x: 2110, y: 710 },
         ],

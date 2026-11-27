@@ -5,15 +5,19 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 ## and Brabant-specific world prompt projections.
 
 const DioramaBuilder := preload("res://scripts/hd2d/BrabantFensHD2DBuilder.gd")
+const FarmLayer := preload("res://scripts/hd2d/BrabantFarmHD2DLayer.gd")
 
 var _vent_hatchling_spr: Sprite3D
 var _kestrel_spr: Sprite3D
+var _last_mood_key: String = ""
 
 
 func _on_build_diorama() -> Dictionary:
 	px_per_m = DioramaBuilder.PX_PER_M
 	world_3d.name = "BrabantDiorama3D"
-	return DioramaBuilder.build_diorama(world_3d, region, assets)
+	var out := DioramaBuilder.build_diorama(world_3d, region, assets)
+	out.merge(FarmLayer.build(world_3d, assets))
+	return out
 
 
 func _ground_y_at(p2d: Vector2) -> float:
@@ -42,6 +46,7 @@ func _on_create_dynamic_actors() -> void:
 func _on_sync_stage(delta: float, t_now: float) -> void:
 	_sync_lighting_mood(t_now)
 	_sync_world_handles(delta, t_now)
+	FarmLayer.sync(_handles, region, assets, t_now)
 	_sync_vent_crawl(t_now)
 	_sync_kestrel(t_now)
 
@@ -50,34 +55,32 @@ func _sync_lighting_mood(t_now: float) -> void:
 	var env_pack: Dictionary = _handles.get("env_pack", {})
 	if not env_pack.is_empty():
 		var mode: String = str(region.ui.lighting_mode) if region.ui != null else "auto"
-		var is_dawn := GameState.brabant_hatched and mode == "auto"
-		if mode == "dawn":
-			is_dawn = true
-		elif mode == "night":
-			is_dawn = false
-		var top_col := Color(0.08, 0.13, 0.26) if is_dawn else (Color(0.14, 0.12, 0.24) if mode == "dusk" else Color(0.04, 0.07, 0.16))
-		var hor_col := Color(0.24, 0.31, 0.45) if is_dawn else (Color(0.32, 0.24, 0.34) if mode == "dusk" else Color(0.14, 0.19, 0.32))
-		var sun_e := 0.78 if is_dawn else (0.72 if mode == "dusk" else 0.56)
-		var sun_col := Color(0.82, 0.86, 1.0) if is_dawn else (Color(0.95, 0.78, 0.66) if mode == "dusk" else Color(0.66, 0.78, 1.0))
-		HD2DLib.apply_environment_mood(env_pack, top_col, hor_col, hor_col.darkened(0.22), sun_e, sun_col)
+		var mood_key := "%d|%d|%s" % [1 if GameState.post_leuven_flipped else 0, 1 if GameState.brabant_hatched else 0, mode]
+		if mood_key != _last_mood_key:
+			_last_mood_key = mood_key
+			if GameState.post_leuven_flipped and mode == "auto":
+				var top_col := Color(0.24, 0.42, 0.66)
+				var hor_col := Color(0.62, 0.68, 0.72)
+				HD2DLib.apply_environment_mood(env_pack, top_col, hor_col, hor_col.darkened(0.22), 1.08, Color(1.0, 0.93, 0.80))
+			else:
+				var is_dawn := GameState.brabant_hatched and mode == "auto"
+				if mode == "dawn":
+					is_dawn = true
+				elif mode == "night":
+					is_dawn = false
+				var top_col := Color(0.08, 0.13, 0.26) if is_dawn else (Color(0.14, 0.12, 0.24) if mode == "dusk" else Color(0.04, 0.07, 0.16))
+				var hor_col := Color(0.24, 0.31, 0.45) if is_dawn else (Color(0.32, 0.24, 0.34) if mode == "dusk" else Color(0.14, 0.19, 0.32))
+				var sun_e := 0.78 if is_dawn else (0.72 if mode == "dusk" else 0.56)
+				var sun_col := Color(0.82, 0.86, 1.0) if is_dawn else (Color(0.95, 0.78, 0.66) if mode == "dusk" else Color(0.66, 0.78, 1.0))
+				HD2DLib.apply_environment_mood(env_pack, top_col, hor_col, hor_col.darkened(0.22), sun_e, sun_col)
 
-	var flicks: Array = _handles.get("flicker_lights", [])
-	var max_l_sq: float = 32.0 * 32.0
-	for fd: Dictionary in flicks:
-		var lgt: OmniLight3D = fd.get("light")
-		if lgt == null:
-			continue
-		var bi: int = int(fd.get("brazier_idx", -1))
+	var candidates: Array = []
+	for ld: Dictionary in _handles.get("lantern_specs", []):
+		var bi: int = int(ld.get("brazier_idx", -1))
 		if bi >= 0 and bi < region.brazier_states.size() and not bool(region.brazier_states[bi].get("lit", false)):
-			lgt.visible = false
 			continue
-		var near_cam: bool = lgt.global_position.distance_squared_to(_cam_focus) <= max_l_sq
-		lgt.visible = near_cam
-		if not near_cam:
-			continue
-		var ph := float(fd.get("phase", 0.0))
-		var base := float(fd.get("base", 2.2))
-		lgt.light_energy = base * (1.0 + 0.08 * sin(t_now * 7.2 + ph) + 0.04 * cos(t_now * 13.5 + ph))
+		candidates.append(ld)
+	sync_pooled_lights(candidates, _cam_focus, t_now, 32.0)
 
 
 func _sync_world_handles(delta: float, t_now: float) -> void:
@@ -87,7 +90,7 @@ func _sync_world_handles(delta: float, t_now: float) -> void:
 
 	var portcullis: Node3D = _handles.get("portcullis")
 	if portcullis != null:
-		portcullis.position.y = lerpf(0.035, 2.38, clampf(float(region.gate_open_anim), 0.0, 1.0))
+		portcullis.position.y = lerpf(0.0, 2.38, clampf(float(region.gate_open_anim), 0.0, 1.0))
 
 	var lever: Node3D = _handles.get("lever_arm")
 	if lever != null:
@@ -96,7 +99,15 @@ func _sync_world_handles(delta: float, t_now: float) -> void:
 
 	var vglint: GPUParticles3D = _handles.get("vent_glint")
 	if vglint != null:
-		vglint.emitting = GameState.brabant_hatched and not GameState.brabant_vent_unlocked
+		var emit_v := GameState.brabant_hatched and not GameState.brabant_vent_unlocked
+		vglint.emitting = emit_v
+		vglint.visible = emit_v
+
+	var fflies: GPUParticles3D = _handles.get("fireflies")
+	if fflies != null:
+		var show_ff := not GameState.post_leuven_flipped
+		fflies.emitting = show_ff
+		fflies.visible = show_ff
 
 	var cf: Sprite3D = _handles.get("campfire_spr")
 	if cf != null:
@@ -133,6 +144,7 @@ func _sync_world_handles(delta: float, t_now: float) -> void:
 		var bn: Dictionary = bnodes[bi]
 		bn["bulb"].visible = lit
 		bn["embers"].emitting = lit
+		bn["embers"].visible = lit
 
 
 func _sync_vent_crawl(t_now: float) -> void:
@@ -225,7 +237,7 @@ func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:
 						assets.draw_interact_bubble(canvas, sp_z, "[%s] Kindle Brazier" % cmd_k, font)
 					break
 
-		if GameState.brabant_vent_unlocked and ppos.x >= 1915.0 and GameState.companion_posture != "sling" and not GameState.brabant_sling_practiced:
+		if GameState.brabant_vent_unlocked and not GameState.post_leuven_flipped and ppos.x >= 1915.0 and GameState.companion_posture != "sling" and not GameState.brabant_sling_practiced:
 			var sp_s = _project_world_pt(ppos, 2.05)
 			if sp_s is Vector2:
 				assets.draw_interact_bubble(canvas, sp_s, "[%s] Tuck Into Cloak-Sling" % post_k, font)
@@ -234,3 +246,4 @@ func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:
 		var sp_g = _project_world_pt(Vector2(2092, 690), 2.1)
 		if sp_g is Vector2:
 			assets.draw_interact_bubble(canvas, sp_g, "Louvain West Gate ->", font)
+	FarmLayer.draw_hd2d_prompts(self, canvas, font, assets)

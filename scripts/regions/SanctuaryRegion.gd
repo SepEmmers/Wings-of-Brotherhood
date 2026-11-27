@@ -184,7 +184,7 @@ func _ready() -> void:
 
 
 func enter_region(opts: Dictionary = {}) -> void:
-	if not opts.get("preserve_step", false):
+	if not opts.get("preserve_step", false) and not GameState.post_leuven_flipped:
 		GameState.current_step = GameState.QuestStep.ACT2_SANCTUARY
 	GameState.boy_hp = GameState.boy_max_hp
 	GameState.sanctuary_carrying_item = ""

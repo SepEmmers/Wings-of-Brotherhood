@@ -65,6 +65,7 @@
 
 ### Queue 4 — Floating Non-Sign World Text Labels & Transitional Era Banners
 *(Keep written text ONLY where an actual physical sign, poster, book, or parchment exists in the world.)*
+- [ ] **Brabant Farmstead Crop Plot Growth Percentage Prompts** (`scripts/systems/FarmHomesteadManager.gd` -> `get_plot_prompt`, `BrabantFensDraw.gd`, `BrabantFarmHD2DLayer.gd`): Temporary `%` growth & `(Char 2x)` prompt bubbles over planted beds (`"Brabant Barley 45%"`). Replace later with purely visual multi-stage foliage silhouettes, soil moisture sheen, and floating ember sparks.
 - [x] **Willem's Cottage & Bruges Non-Sign Labels** (`scripts/regions/WillemHouseRegion.gd`, `scripts/regions/PortOfBrugesDraw.gd`): Removed bed and Herald labels, leaving `"Noticeboard"` strictly on the painted board.
 - [x] **Sanctuary & Wilds Scenery/Prop Floating Labels** (`scripts/regions/SanctuaryDraw.gd`, `scripts/regions/SanctuaryVillageData.gd`, `scripts/regions/FrontierWildsDraw.gd`): Replaced world text labels with silhouettes, flapping cord, pulsing glints, and carved oak stall plaques strictly on actual stalls.
 - [x] **Flight Combat & Net Labels** (`scripts/regions/VirelaiFlightDraw.gd`): Replaced `"WRECKED"`, `"Ballista (%d/%d)"`, `"Shoot Net (%s)"`, and `"[F] SPLICE LOOSE BUCKLE!"` with smoldering broken wagon wheels & embers, physical bolt-rack slots & hull damage cracks/smoke, vibrating strained corner anchor cables, and flashing left-flank harness buckle sparks.

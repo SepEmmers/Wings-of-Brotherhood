@@ -25,14 +25,23 @@ float ripple_fn(vec2 p, float t) {
 
 void vertex() {
 	vec2 wp = VERTEX.xz;
-	float h = wave_fn(wp, TIME * wave_speed);
+	float t = TIME * wave_speed;
+	float a = wp.x * 0.55 + t * 1.2;
+	float b = wp.y * 0.42 - t * 0.85;
+	float c = (wp.x + wp.y) * 0.90 - t * 1.6;
+	float sa = sin(a);
+	float ca = cos(a);
+	float sb = sin(b);
+	float cb = cos(b);
+	float sc = sin(c);
+	float cc = cos(c);
+	float h = (sa * cb + sc * 0.40) * 0.55;
 	VERTEX.y += h * wave_height;
 	v_world_pos = VERTEX;
 
-	float eps = 0.35;
-	float hx = wave_fn(wp + vec2(eps, 0.0), TIME * wave_speed) * wave_height;
-	float hz = wave_fn(wp + vec2(0.0, eps), TIME * wave_speed) * wave_height;
-	NORMAL = normalize(vec3(h * wave_height - hx, eps, h * wave_height - hz));
+	float dh_dx = (0.55 * ca * cb + 0.36 * cc) * 0.55 * wave_height;
+	float dh_dz = (-0.42 * sa * sb + 0.36 * cc) * 0.55 * wave_height;
+	NORMAL = normalize(vec3(-dh_dx, 1.0, -dh_dz));
 }
 
 void fragment() {

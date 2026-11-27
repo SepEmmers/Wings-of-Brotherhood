@@ -33,6 +33,7 @@ func _ready() -> void:
 	clear_walk_portals()
 	register_walk_portal("hev_to_louvain", MapData.NORTH_PORTAL_RECT, Vector2.UP, _on_exit_north, "^ Louvain South Gate", "LOUVAIN — NAAMSEPOORT", "Walled University City")
 	register_walk_portal("hev_to_shrine", MapData.SHRINE_DOOR_RECT, Vector2.UP, _on_enter_shrine, "^ Descend to Golden Shrine", "FIRST GOLDEN DRAGON SHRINE", "Subterranean Relic Vault")
+	register_walk_portal("hev_to_meuse", MapData.EAST_MEUSE_PORTAL_RECT, Vector2.RIGHT, _on_exit_east_meuse, "> Meuse Crossroads", "MEUSE TOLL-BRIDGE & CROSSROADS", "The Gilded Boar Inn & Noble Pastures")
 	hd2d_stage = OldHeverleeHD2DStageScript.new()
 	add_child(hd2d_stage)
 	hd2d_stage.setup(self, assets)
@@ -217,26 +218,29 @@ func get_rope_anchors() -> Array[Vector2]:
 
 func on_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
 	if target_pos.distance_to(MapData.ROPE_POST_S) <= 68.0 and player.position.y < 765.0:
-		player.position = MapData.ROPE_POST_S + Vector2(0, 26)
-		SoundManager.play_rope()
+		player.start_winch_dash(MapData.ROPE_POST_S + Vector2(0, 26), MapData.ROPE_POST_S)
 		_spawn_sparks(MapData.ROPE_POST_S, Color(0.96, 0.84, 0.40), 12)
 		return
 	if target_pos.distance_to(MapData.ROPE_POST_N) <= 68.0 and player.position.y > 830.0:
-		player.position = MapData.ROPE_POST_N + Vector2(0, -26)
-		SoundManager.play_rope()
+		player.start_winch_dash(MapData.ROPE_POST_N + Vector2(0, -26), MapData.ROPE_POST_N)
 		_spawn_sparks(MapData.ROPE_POST_N, Color(0.96, 0.84, 0.40), 12)
 		return
 	var res := PlayerCombatHelperScript.resolve_knot_targets(knot_id, player.position, target_pos, scouts)
 	if bool(res.get("hit", false)):
 		var zipped = res.get("zipped_target", null)
 		if zipped is Dictionary and not zipped.is_empty():
-			var zpos := Vector2(zipped["pos"])
+			var z_ref: Dictionary = zipped
+			var zpos := Vector2(z_ref["pos"])
 			var pull_dir := (zpos - player.position).normalized()
 			if pull_dir.length_squared() < 0.01:
 				pull_dir = Vector2.RIGHT
-			player.position = zpos - pull_dir * 26.0
-			zipped["stun"] = maxf(float(zipped.get("stun", 0.0)), 0.7)
-			_spawn_sparks(zpos, Color(1.0, 0.86, 0.36), 16)
+			var dest := zpos - pull_dir * 26.0
+			player.start_winch_dash(dest, zpos, func():
+				var cur_p := Vector2(z_ref["pos"])
+				z_ref["stun"] = maxf(float(z_ref.get("stun", 0.0)), 0.7)
+				_spawn_sparks(cur_p, Color(1.0, 0.86, 0.36), 16)
+				SoundManager.play_hit()
+			)
 		for b in res.get("bound", []):
 			_spawn_sparks(Vector2(b["pos"]), Color(0.95, 0.72, 0.24), 14)
 		for snared in res.get("snared", []):
@@ -334,13 +338,31 @@ func _on_handoff_kestrel() -> void:
 	if not GameState.boy_heverlee_relic_found or GameState.heverlee_kestrel_sent:
 		return
 	GameState.heverlee_kestrel_sent = true
+	GameState.trigger_post_leuven_flip()
+	GameState.player_coins += 25
 	SoundManager.play_chime()
+	ui.refresh_hud()
 	ui.show_dialogue([
-		{"speaker": GameState.player_name, "portrait": GameState.get_boy_portrait(false), "text": "Fly fast east to Anna, girl—tell her the Church bleeds live dragons at Namur, and they seized Clara five years back."},
-		{"speaker": GameState.gold_dragon_name, "telepathic": true, "text": "Grey wings climb above the beech ridge... Now let's see what Aunt Anna answers on the river winds."}
-	], func():
-		director.load_region("anna_ch1_sanctuary", {})
-	)
+		{"speaker": GameState.player_name, "portrait": GameState.get_boy_portrait(false), "text": "Fly east to Anna, girl—tell her the Church bleeds dragons at Namur, they took Clara, and oh yeah: I quit. Moved to a rent-free mill in Brabant. Tell her not to write."},
+		{
+			"speaker": GameState.gold_dragon_name,
+			"telepathic": true,
+			"text": "Kestrel's wings vanish over the beech ridge. Anna is going to lose her mind—shall we head back to our Brabant Farmstead or keep causing trouble here?",
+			"choices": [
+				{
+					"label": "Head back to Brabant Water-Mill Farmstead!",
+					"callback": func():
+						if director != null:
+							director.load_region("brabant_fens", {"spawn": Vector2(930, 680), "facing": Vector2.RIGHT, "hatched_state": true, "farm_claimed_arrival": true}),
+					"reply": [],
+				},
+				{
+					"label": "Stay in Old Heverlee Woods (Open World active)",
+					"reply": [],
+				},
+			],
+		},
+	])
 
 
 func _on_enter_shrine() -> void:
@@ -350,6 +372,10 @@ func _on_enter_shrine() -> void:
 
 func _on_exit_north() -> void:
 	director.load_region("louvain", {"spawn": Vector2(1050, 1924), "facing": Vector2.UP})
+
+
+func _on_exit_east_meuse() -> void:
+	director.load_region("meuse_crossroads", {"spawn": Vector2(128, 752), "facing": Vector2.RIGHT, "hatched_state": true, "skip_intro": true})
 
 
 func is_portal_unlocked(id: String) -> bool:

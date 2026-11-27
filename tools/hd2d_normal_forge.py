@@ -24,6 +24,7 @@ SPRITE_PREFIXES = (
     "boy",
     "npc_",
     "dragon_",
+    "animal_",
     "prop_",
     "bldg_",
     "building_",
@@ -620,6 +621,203 @@ def _sculpt_pine_needles(out_path: Path) -> None:
     _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.15)
 
 
+def _sculpt_tree_bark(out_path: Path) -> None:
+    """Gnarled vertical tree bark ridges with deep vertical crevices and rough plates."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 3801)
+    n2 = _hash_noise(s, s, 3802)
+    # Periodic vertical bark plates warped smoothly along Y
+    warp = np.sin(yy * (2.0 * np.pi / 32.0) + np.cos(xx * (2.0 * np.pi / 16.0)) * 0.8) * 1.4
+    col_coord = (xx.astype(np.float32) + warp) % 8.0
+    crevice = (col_coord < 1.3) | ((col_coord > 4.2) & (col_coord < 4.9) & (n2 > 0.45))
+    plate_edge = (col_coord >= 1.3) & (col_coord < 2.2)
+    lichen = (~crevice) & (n1 > 0.90) & (n2 > 0.65)
+    # Vertical fiber striations
+    fiber = np.sin(xx * (2.0 * np.pi / 4.0) + yy * (2.0 * np.pi / 64.0) * 2.0) * 0.5 + 0.5
+    base = np.array([92.0, 62.0, 40.0], dtype=np.float32)
+    deep = np.array([38.0, 24.0, 16.0], dtype=np.float32)
+    hi = np.array([124.0, 88.0, 58.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = base[c] + (fiber - 0.5) * 16.0 + (n1 - 0.5) * 18.0
+        val = np.where(plate_edge, hi[c] + (n2 - 0.5) * 12.0, val)
+        val = np.where(crevice, deep[c] + n2 * 10.0, val)
+        rgb[:, :, c] = val
+    rgb[lichen] = np.array([86.0, 106.0, 68.0], dtype=np.float32)
+    height = np.where(crevice, 0.25 + n2 * 0.25, np.where(plate_edge, 2.35 + n1 * 0.35, 1.85 + fiber * 0.35 + n1 * 0.30))
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.55)
+
+
+def _sculpt_conifer_boughs(out_path: Path) -> None:
+    """Layered dark evergreen pine needle clusters & bough scallops matching prop_tree_pine.png."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 3901)
+    n2 = _hash_noise(s, s, 3902)
+    # Overlapping downward-draping needle tiers (tileable 16px rows, 16px columns staggered)
+    row = yy // 16
+    ry = yy % 16
+    bx = (xx + (row % 2) * 8) % 16
+    scallop_y = ry.astype(np.float32) - np.abs(bx.astype(np.float32) - 7.5) * 0.45
+    under_shadow = scallop_y > 11.5
+    tip_hi = (scallop_y >= 2.0) & (scallop_y <= 5.5) & ((bx + ry) % 3 == 0)
+    needle_stroke = ((bx * 2 + ry) % 4 == 0) & (n1 > 0.35)
+    deep_c = np.array([24.0, 52.0, 38.0], dtype=np.float32)
+    mid_c = np.array([42.0, 86.0, 56.0], dtype=np.float32)
+    hi_c = np.array([72.0, 126.0, 74.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = mid_c[c] + (n1 - 0.5) * 16.0
+        val = np.where(needle_stroke, hi_c[c] * 0.85 + mid_c[c] * 0.15 + (n2 - 0.5) * 10.0, val)
+        val = np.where(tip_hi, hi_c[c] + n2 * 12.0, val)
+        val = np.where(under_shadow, deep_c[c] + n1 * 10.0, val)
+        rgb[:, :, c] = val
+    height = np.where(under_shadow, 0.45 + n1 * 0.25, np.where(tip_hi, 2.30 + n2 * 0.30, 1.55 + n1 * 0.40))
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.40)
+
+
+def _sculpt_leaf_canopy(out_path: Path) -> None:
+    """Clustered oak & lime foliage clumps matching prop_tree_oak.png and prop_bush.png."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4001)
+    n2 = _hash_noise(s, s, 4002)
+    row = yy // 16
+    ry = (yy % 16).astype(np.float32) - 7.5
+    rx = ((xx + (row % 2) * 8) % 16).astype(np.float32) - 7.5
+    dist = np.sqrt(rx * rx + ry * ry)
+    crevice = dist > 7.4
+    leaf_rim = (dist >= 4.2) & (dist <= 6.8) & (ry < 1.5)
+    leaf_speck = (~crevice) & ((xx * 3 + yy * 7) % 7 <= 1) & (n2 > 0.40)
+    deep_c = np.array([34.0, 68.0, 34.0], dtype=np.float32)
+    mid_c = np.array([64.0, 114.0, 50.0], dtype=np.float32)
+    hi_c = np.array([106.0, 158.0, 68.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = mid_c[c] + (n1 - 0.5) * 16.0
+        val = np.where(leaf_rim | leaf_speck, hi_c[c] + (n2 - 0.5) * 14.0, val)
+        val = np.where(crevice, deep_c[c] + n1 * 10.0, val)
+        rgb[:, :, c] = val
+    height = np.where(crevice, 0.35 + n1 * 0.25, np.where(leaf_rim, 2.35 + n2 * 0.30, 1.75 + n1 * 0.45))
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.42)
+
+
+def _sculpt_straw_thatch(out_path: Path) -> None:
+    """Bundled golden-ochre reed thatch & straw stalks for cottages, hay bales & nests."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4101)
+    n2 = _hash_noise(s, s, 4102)
+    tier_y = yy % 16
+    eave_shadow = tier_y >= 14
+    stalk = (xx + (yy // 16) * 5) % 3 == 0
+    stalk_hi = stalk & (n1 > 0.38)
+    deep_c = np.array([112.0, 82.0, 36.0], dtype=np.float32)
+    mid_c = np.array([168.0, 132.0, 60.0], dtype=np.float32)
+    hi_c = np.array([212.0, 174.0, 88.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = mid_c[c] + (n1 - 0.5) * 18.0
+        val = np.where(stalk_hi, hi_c[c] + (n2 - 0.5) * 14.0, val)
+        val = np.where(eave_shadow | ((~stalk) & (n2 < 0.25)), deep_c[c] + n1 * 10.0, val)
+        rgb[:, :, c] = val
+    height = np.where(eave_shadow, 0.35 + n2 * 0.25, np.where(stalk_hi, 2.15 + n1 * 0.35, 1.45 + n2 * 0.40))
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.35)
+
+
+def _sculpt_gold_hoard(out_path: Path) -> None:
+    """Overlapping stamped Flemish gold coins & bullion gleam with deep rim occlusion."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4201)
+    n2 = _hash_noise(s, s, 4202)
+    row = yy // 8
+    cy = (yy % 8).astype(np.float32) - 3.5
+    cx = ((xx + (row % 2) * 4) % 8).astype(np.float32) - 3.5
+    dist = np.sqrt(cx * cx + cy * cy)
+    coin_edge = (dist >= 2.7) & (dist <= 3.7)
+    coin_face = dist < 2.7
+    rim_glint = (dist >= 1.8) & (dist < 2.7) & ((cx + cy) < 0.0)
+    deep_c = np.array([128.0, 82.0, 18.0], dtype=np.float32)
+    mid_c = np.array([218.0, 162.0, 42.0], dtype=np.float32)
+    hi_c = np.array([252.0, 224.0, 108.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = deep_c[c] + n1 * 18.0
+        val = np.where(coin_face, mid_c[c] + (n2 - 0.5) * 22.0, val)
+        val = np.where(rim_glint, hi_c[c] + (n1 - 0.5) * 12.0, val)
+        val = np.where(coin_edge, deep_c[c] + 10.0, val)
+        rgb[:, :, c] = val
+    height = np.where(coin_edge, 0.35 + n1 * 0.20, np.where(rim_glint, 2.35 + n2 * 0.25, 1.75 + n1 * 0.35))
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.45)
+
+
+def _sculpt_burlap_weave(out_path: Path) -> None:
+    """Coarse medieval Flemish hemp burlap sack weave with natural warp/weft relief."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4301)
+    n2 = _hash_noise(s, s, 4302)
+    warp = (xx % 4 == 0) | (xx % 4 == 1)
+    weft = (yy % 4 == 0) | (yy % 4 == 1)
+    cross = ((xx // 4 + yy // 4) % 2 == 0)
+    ridge = np.where(cross, warp, weft)
+    deep_c = np.array([118.0, 92.0, 58.0], dtype=np.float32)
+    mid_c = np.array([166.0, 134.0, 86.0], dtype=np.float32)
+    hi_c = np.array([198.0, 166.0, 112.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = np.where(ridge, mid_c[c] + (n1 - 0.5) * 16.0, deep_c[c] + (n2 - 0.5) * 14.0)
+        val = np.where(ridge & (n2 > 0.72), hi_c[c], val)
+        rgb[:, :, c] = val
+    height = np.where(ridge, 1.95 + n1 * 0.35, 0.75 + n2 * 0.30)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.30)
+
+
+def _sculpt_tilled_soil(out_path: Path) -> None:
+    """Parallel plowed Flemish peat soil furrow ridges with damp dark troughs."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4401)
+    n2 = _hash_noise(s, s, 4402)
+    wave = np.sin((yy.astype(np.float32) + np.sin(xx * (2.0 * np.pi / 32.0)) * 0.8) * (2.0 * np.pi / 8.0))
+    clod = n1 * 0.45 + n2 * 0.55
+    deep_c = np.array([34.0, 24.0, 18.0], dtype=np.float32)
+    mid_c = np.array([66.0, 44.0, 30.0], dtype=np.float32)
+    hi_c = np.array([96.0, 66.0, 44.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = mid_c[c] + wave * 18.0 + (clod - 0.5) * 16.0
+        val = np.where(wave < -0.45, deep_c[c] + clod * 10.0, val)
+        val = np.where((wave > 0.55) & (n2 > 0.45), hi_c[c] + (n1 - 0.5) * 10.0, val)
+        rgb[:, :, c] = val
+    height = 1.45 + wave * 0.85 + clod * 0.35
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.50)
+
+
+def _sculpt_charred_soil(out_path: Path) -> None:
+    """Dragon-scorched potash & charcoal furrow ridges with scattered warm ember ash."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4501)
+    n2 = _hash_noise(s, s, 4502)
+    wave = np.sin((yy.astype(np.float32) + np.sin(xx * (2.0 * np.pi / 32.0)) * 0.8) * (2.0 * np.pi / 8.0))
+    ember = (n1 > 0.965) & (n2 > 0.55)
+    ash = (wave > 0.4) & (n2 > 0.78)
+    deep_c = np.array([20.0, 18.0, 22.0], dtype=np.float32)
+    mid_c = np.array([40.0, 36.0, 40.0], dtype=np.float32)
+    ash_c = np.array([82.0, 76.0, 74.0], dtype=np.float32)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = np.where(wave < -0.35, deep_c[c] + n1 * 8.0, mid_c[c] + (n2 - 0.5) * 12.0)
+        val = np.where(ash, ash_c[c], val)
+        rgb[:, :, c] = val
+    rgb[ember] = np.array([232.0, 132.0, 38.0], dtype=np.float32)
+    height = 1.35 + wave * 0.80 + n1 * 0.35
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.45)
+
+
 def main() -> None:
     TEX_OUT_DIR.mkdir(parents=True, exist_ok=True)
     NORM_OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -641,6 +839,14 @@ def main() -> None:
     _sculpt_gothic_tracery(TEX_OUT_DIR / "tex_gothic_tracery.png")
     _sculpt_shrine_basalt(TEX_OUT_DIR / "tex_shrine_basalt.png")
     _sculpt_pine_needles(TEX_OUT_DIR / "tex_pine_needles.png")
+    _sculpt_tree_bark(TEX_OUT_DIR / "tex_tree_bark.png")
+    _sculpt_conifer_boughs(TEX_OUT_DIR / "tex_conifer_boughs.png")
+    _sculpt_leaf_canopy(TEX_OUT_DIR / "tex_leaf_canopy.png")
+    _sculpt_straw_thatch(TEX_OUT_DIR / "tex_straw_thatch.png")
+    _sculpt_gold_hoard(TEX_OUT_DIR / "tex_gold_hoard.png")
+    _sculpt_burlap_weave(TEX_OUT_DIR / "tex_burlap_weave.png")
+    _sculpt_tilled_soil(TEX_OUT_DIR / "tex_tilled_soil.png")
+    _sculpt_charred_soil(TEX_OUT_DIR / "tex_charred_soil.png")
     _sculpt_horizon_treeline(TEX_OUT_DIR / "tex_horizon_treeline.png")
 
     norm_count = 0
@@ -650,7 +856,7 @@ def main() -> None:
             _bake_sprite_normal(p, NORM_OUT_DIR / f"{p.stem}_n.png")
             norm_count += 1
 
-    print(f"HD2D_FORGE_DONE textures=18 normals={norm_count}")
+    print(f"HD2D_FORGE_DONE textures=26 normals={norm_count}")
 
 
 if __name__ == "__main__":

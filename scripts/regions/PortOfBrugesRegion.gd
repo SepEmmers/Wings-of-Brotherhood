@@ -3,6 +3,7 @@ extends "res://scripts/regions/RegionBase.gd"
 const PortOfBrugesDrawScript := preload("res://scripts/regions/PortOfBrugesDraw.gd")
 const PortOfBrugesAmbushScript := preload("res://scripts/regions/PortOfBrugesAmbush.gd")
 const PortOfBrugesHD2DStageScript := preload("res://scripts/hd2d/PortOfBrugesHD2DStage.gd")
+const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
 
 ## Port of Bruges & Merchant Cog 'De Zwaan' (Book I — Chapter 1).
 ## Features sailing arrival, Clove Hitch mooring, canal knot-grapple salvage,
@@ -439,8 +440,7 @@ func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
 	if knot_id == "dragon_splice":
 		for bpos in WHARF_BOLLARDS:
 			if tip_pos.distance_to(bpos) <= 95.0:
-				player.start_winch_dash(bpos + Vector2(24, 0))
-				SoundManager.play_knot_cinch()
+				player.start_winch_dash(bpos + Vector2(24, 0), bpos)
 				return
 
 
@@ -506,6 +506,8 @@ func is_interactable_active(id: String) -> bool:
 
 
 func is_portal_unlocked(id: String) -> bool:
+	if GameState.free_travel_unlocked:
+		return true
 	if id in ["north_city_gate", "ne_outskirts_gate"]:
 		return GameState.current_step >= GameState.QuestStep.ACT2_SANCTUARY
 	return true
@@ -555,7 +557,7 @@ func _on_interact_warehouse() -> void:
 		SoundManager.play_chime()
 		ui.refresh_hud()
 		var lines: Array[Dictionary] = [
-			{"speaker": "Quartermaster Vos", "portrait": "portrait_quartermaster.png", "text": "Ah, %s—set the herring crate inside the bay. Here's three copper groats for your hauling." % GameState.player_name}
+			{"speaker": "Quartermaster Vos", "portrait": "portrait_quartermaster.png", "text": "Ah, %s—set the herring crate inside the bay. Here's three copper groats for your hauling." % GameState.player_name, "choices": BurnoutDialogueDataScript.get_port_vos_choices()}
 		]
 		if GameState.drifted_crate_recovered and not GameState.has_mariner_compass:
 			GameState.has_mariner_compass = true
@@ -563,8 +565,6 @@ func _on_interact_warehouse() -> void:
 			GameState.add_item("Mariner's Brass Compass")
 			player.show_held_item(assets.get_tex("icon_compass.png"), 1.35)
 			lines.append({"speaker": "Quartermaster Vos", "portrait": "portrait_quartermaster.png", "text": "Wait—dry hemp wrapped inside that tide-drift crate? Good weight to it. Trade you an old pocket compass I've no use for; needle still holds true north."})
-		else:
-			lines.append({"speaker": GameState.player_name, "portrait": "portrait_boy_neutral.png", "text": "Obliged, Master Vos."})
 		ui.show_dialogue(lines)
 	elif GameState.drifted_crate_recovered and not GameState.has_mariner_compass:
 		GameState.has_mariner_compass = true
@@ -654,7 +654,7 @@ func _on_interact_sister_ropewalk() -> void:
 			ui.open_knot_minigame("bruges_whipping", func(_id):
 				GameState.add_item("Brass Hook & Whipping Line")
 				ui.show_dialogue([
-					{"speaker": "Clara", "portrait": "portrait_clara.png", "text": "Not bad, little brother—weighted like that, you could haul drifted timber straight out of the canal. Oh, Uncle Willem's out of bread. Stop by Pieter's stall in the square on your way home, yeah?"}
+					{"speaker": "Clara", "portrait": "portrait_clara.png", "text": "Not bad, little brother—weighted like that, you could haul drifted timber straight out of the canal. Oh, Uncle Willem's out of bread. Stop by Pieter's stall in the square on your way home, yeah?", "choices": BurnoutDialogueDataScript.get_port_clara_choices()}
 				], func():
 					if GameState.shuttle_pouch_recovered and not GameState.clara_gift_received:
 						_give_clara_pouch_reward()

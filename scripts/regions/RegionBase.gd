@@ -6,8 +6,10 @@ extends Node2D
 ## region renders efficiently by default.
 
 const RegionNavHelperScript := preload("res://scripts/regions/RegionNavHelper.gd")
+const RegionPortalHintDrawScript := preload("res://scripts/regions/RegionPortalHintDraw.gd")
 const SandboxPhysicsHelperScript := preload("res://scripts/systems/SandboxPhysicsHelper.gd")
 const OrganicCrimeHelperScript := preload("res://scripts/systems/OrganicCrimeHelper.gd")
+const RageRuntimeBridgeScript := preload("res://scripts/systems/RageRuntimeBridge.gd")
 
 var director: Node
 var assets
@@ -38,6 +40,7 @@ var _hd2d_was_hiding_2d: bool = false
 var _nav := RegionNavHelperScript.new()
 var sandbox_physics = SandboxPhysicsHelperScript.new()
 var organic_crime = OrganicCrimeHelperScript.new()
+var rage_bridge = RageRuntimeBridgeScript.new()
 var _sandbox_layer: RegionForegroundLayer = null
 
 
@@ -395,6 +398,7 @@ func is_interactable_active(_id: String) -> bool:
 func init_sandbox_systems(region_id: String) -> void:
 	sandbox_physics.setup_for_region(self, region_id)
 	organic_crime.setup_for_region(self, region_id)
+	rage_bridge.setup_for_region(self, region_id)
 	if _sandbox_layer == null or not is_instance_valid(_sandbox_layer):
 		_sandbox_layer = RegionForegroundLayer.new()
 		_sandbox_layer.name = "SandboxOverlayLayer"
@@ -408,15 +412,26 @@ func init_sandbox_systems(region_id: String) -> void:
 		add_child(_sandbox_layer)
 
 
+func is_rage_driving() -> bool:
+	return rage_bridge != null and rage_bridge.is_player_driving()
+
+
 func step_sandbox_systems(delta: float) -> void:
 	sandbox_physics.step(delta, self)
 	organic_crime.step(delta, self)
+	if rage_bridge != null:
+		rage_bridge.step(delta)
 	if not is_hd2d_stage_visible() and _sandbox_layer != null and is_instance_valid(_sandbox_layer):
 		_sandbox_layer.queue_redraw()
 
 
 func update_nearest_interactable(pos: Vector2) -> void:
 	nearest_interactable = {}
+	if director != null and director.companion != null and director.companion.is_mounted():
+		return
+	if is_rage_driving():
+		nearest_interactable = rage_bridge.get_nearest_vehicle_prompt(pos)
+		return
 	var best_dist := INF
 	for item in interactables:
 		if not is_interactable_active(item["id"]):
@@ -428,7 +443,20 @@ func update_nearest_interactable(pos: Vector2) -> void:
 			nearest_interactable = item.duplicate()
 			nearest_interactable["pos"] = ipos
 	if nearest_interactable.is_empty():
-		if sandbox_physics.is_player_carrying_prop():
+		var comp = director.companion if director != null else null
+		if comp != null and comp.is_companion_enabled() and GameState.active_companion_stage >= 3 and GameState.companion_posture != "sling" and pos.distance_to(comp.global_position) <= 84.0:
+			nearest_interactable = {
+				"id": "dragon_mount",
+				"name": "Ride %s (Stage %d)" % [GameState.gold_dragon_name, GameState.active_companion_stage],
+				"pos": comp.global_position,
+				"radius": 84.0,
+				"callback": func(): comp.toggle_mount(),
+			}
+			return
+		var veh_prompt: Dictionary = rage_bridge.get_nearest_vehicle_prompt(pos) if rage_bridge != null else {}
+		if not veh_prompt.is_empty():
+			nearest_interactable = veh_prompt
+		elif sandbox_physics.is_player_carrying_prop():
 			var cp: Dictionary = sandbox_physics.get_carried_prop()
 			nearest_interactable = {"id": "sb_throw", "name": "Throw " + str(cp.get("name", "Prop")), "pos": pos, "radius": 42.0, "callback": func(): sandbox_physics.throw_carried_prop(self, player.facing)}
 		else:
@@ -442,7 +470,7 @@ func update_nearest_interactable(pos: Vector2) -> void:
 				if not gp.is_empty():
 					var gid := str(gp["id"])
 					nearest_interactable = {"id": "sb_grab_" + gid, "name": "Grab " + str(gp["name"]), "pos": Vector2(gp["pos"]), "radius": 50.0, "callback": func(): sandbox_physics.grab_prop(self, gid)}
-	if _portal_hint_layer != null and is_instance_valid(_portal_hint_layer):
+	if not is_hd2d_stage_visible() and _portal_hint_layer != null and is_instance_valid(_portal_hint_layer):
 		_portal_hint_layer.queue_redraw()
 
 
@@ -483,86 +511,17 @@ func is_portal_unlocked(_id: String) -> bool:
 
 
 func _clean_wayboard_label(raw_lbl: String) -> String:
-	var s := raw_lbl.strip_edges()
-	for pref in ["<- ", "-> ", "^ ", "v ", "← ", "→ ", "↑ ", "↓ "]:
-		if s.begins_with(pref):
-			s = s.substr(pref.length()).strip_edges()
-	for suf in [" ->", " <-", " →", " ←"]:
-		if s.ends_with(suf):
-			s = s.substr(0, s.length() - suf.length()).strip_edges()
-	return s
+	return RegionPortalHintDrawScript.clean_wayboard_label(raw_lbl)
 
 
 func _draw_portal_hints(canvas: Node2D) -> void:
-	if is_hd2d_stage_visible():
-		return
-	if _portal_hint_layer != null and is_instance_valid(_portal_hint_layer) and canvas != _portal_hint_layer:
-		return
-	var font: Font = assets.get_ui_font() if assets != null else ThemeDB.fallback_font
-	if _bubble_on_hint_layer:
-		draw_interact_bubble_if_active_on(canvas, font)
-	if _roadblock_badge_timer > 0.0 and _roadblock_badge_pos.is_finite() and assets != null:
-		var badge_tex: Texture2D = assets.get_tex("ui_exclamation_badge.png")
-		if badge_tex != null:
-			var bob := sin(_roadblock_badge_timer * 14.0) * 2.0
-			canvas.draw_texture_rect(badge_tex, Rect2(_roadblock_badge_pos + Vector2(-8.0, -52.0 - absf(bob)), Vector2(16.0, 18.0)), false)
-	if player == null or not player.visible or (ui != null and ui.is_blocking_gameplay()):
-		return
-	var t_now: float = float(assets.time_elapsed) if assets != null else 0.0
-	var pulse := 0.5 + 0.5 * sin(t_now * 4.4)
-	if _wayboard_style == null and assets != null:
-		_wayboard_style = assets.make_ui_9slice_style("ui_wayboard_9slice.png", 5.0, 10.0, 6.0)
-	for wp: Dictionary in walk_portals:
-		var pid := str(wp.get("id", ""))
-		if pid != "" and not is_interactable_active(pid):
-			continue
-		if not is_portal_unlocked(pid):
-			continue
-		var r: Rect2 = wp["rect"]
-		var ctr := r.get_center()
-		if player.position.distance_to(ctr) > 120.0:
-			continue
-		var dhint: Vector2 = wp.get("dir", Vector2.ZERO)
-		var dn := dhint.normalized() if dhint.length_squared() > 0.01 else Vector2.UP
-		var arrow_name := "ui_wayboard_arrow_u.png"
-		if absf(dn.x) >= absf(dn.y):
-			arrow_name = "ui_wayboard_arrow_l.png" if dn.x < 0.0 else "ui_wayboard_arrow_r.png"
-		else:
-			arrow_name = "ui_wayboard_arrow_u.png" if dn.y < 0.0 else "ui_wayboard_arrow_d.png"
-		var arrow_tex: Texture2D = assets.get_tex(arrow_name) if assets != null else null
-		if GameState.hints_enabled and arrow_tex != null:
-			var c_base := ctr + dn * (2.0 + pulse * 3.0)
-			canvas.draw_texture_rect(arrow_tex, Rect2(c_base - Vector2(6.0, 6.0), Vector2(12.0, 12.0)), false)
-		var lbl := _clean_wayboard_label(str(wp.get("sign_label", "")))
-		if lbl != "":
-			var has_arrow := arrow_tex != null
-			var arrow_pad := 18.0 if has_arrow else 0.0
-			var tw := maxf(font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 18.0 + arrow_pad, 84.0)
-			var py := r.end.y + 8.0 if dn.y < -0.5 else (r.position.y - 28.0 if dn.y > 0.5 else ctr.y - 40.0)
-			var px := clampf(ctr.x - tw * 0.5, 8.0, maxf(8.0, ctr.x + 200.0))
-			if dn.x > 0.5:
-				px = r.position.x - tw - 8.0
-			elif dn.x < -0.5:
-				px = r.end.x + 8.0
-			var box := Rect2(px, py, tw, 22.0)
-			canvas.draw_rect(Rect2(box.position + Vector2(1, 2), box.size), Color(0.03, 0.02, 0.02, 0.52))
-			if _wayboard_style != null:
-				canvas.draw_style_box(_wayboard_style, box)
-			else:
-				canvas.draw_rect(box, Color(0.24, 0.16, 0.10, 0.94))
-				canvas.draw_rect(box, Color(0.76, 0.60, 0.30, 0.88), false, 1.2)
-			var left_arrow := (dn.x < -0.5)
-			var text_x := px + (24.0 if (has_arrow and left_arrow) else 9.0)
-			if has_arrow:
-				var ax := px + 7.0 if left_arrow else (px + tw - 18.0)
-				canvas.draw_texture_rect(arrow_tex, Rect2(ax, py + 5.0, 11.0, 11.0), false)
-			canvas.draw_string(font, Vector2(text_x, py + 15.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.96, 0.90, 0.72))
+	RegionPortalHintDrawScript.draw_portal_hints(self, canvas)
 
 
 func step_walk_portals(delta: float) -> void:
 	if _roadblock_badge_timer > 0.0:
 		_roadblock_badge_timer = maxf(0.0, _roadblock_badge_timer - delta)
-	if _portal_hint_layer != null and player != null:
+	if not is_hd2d_stage_visible() and _portal_hint_layer != null and player != null:
 		var near_any := false
 		for wp: Dictionary in walk_portals:
 			if player.position.distance_to(wp["rect"].get_center()) <= 125.0:
@@ -595,6 +554,8 @@ func step_walk_portals(delta: float) -> void:
 			var old_rid: String = dir_ref.current_region_id if dir_ref != null else ""
 			var b_title := str(wp.get("banner_title", ""))
 			var b_sub := str(wp.get("banner_sub", ""))
+			if rage_bridge != null:
+				rage_bridge.prepare_portal_handoff(pid, Vector2.ZERO, dhint)
 			portal_cooldown = 0.90
 			cb.call()
 			if dir_ref != null and dir_ref.current_region_id != old_rid and ui_ref != null and ui_ref.has_method("play_border_transition") and b_title != "":

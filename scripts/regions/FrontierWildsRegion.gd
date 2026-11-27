@@ -127,7 +127,8 @@ func _register_interactables() -> void:
 
 func enter_region(opts: Dictionary = {}) -> void:
 	var step := int(opts.get("step", GameState.QuestStep.ACT3_WILDS_TRACKING))
-	GameState.current_step = step
+	if not GameState.post_leuven_flipped:
+		GameState.current_step = step
 	player.position = opts.get("spawn", SPAWN_CRASH)
 	player.facing = Vector2.UP
 	player.visible = true
@@ -140,7 +141,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 	winch_hint_pos = Vector2(-9999, -9999)
 	egg_reveal_offset = Vector2.ZERO
 	flare_sparks.clear(); wilds_fx_particles.clear(); nest_sparks.clear(); breath_streaks.clear(); blown_debris.clear()
-	gate_blown_clear = GameState.carrying_egg or step >= GameState.QuestStep.ACT3_EGG_TREK
+	gate_blown_clear = GameState.carrying_egg or step >= GameState.QuestStep.ACT3_EGG_TREK or GameState.post_leuven_flipped
 	dragon_visual_state = "dead" if gate_blown_clear else "dying"
 	_sync_dynamic_gates()
 	GameState.last_safe_fire_pos = FIRE_0_POS if not GameState.carrying_egg else FIRE_ALPHA_POS
