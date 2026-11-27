@@ -80,6 +80,22 @@ var hd2d_stage = null
 func _ready() -> void:
 	hd2d_stage = BrugesOutskirtsHD2DStageScript.new()
 	add_child(hd2d_stage)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh = director.get("hd2d_world_host")
+		var chunk_pos3: Vector3 = Vector3((world_offset.x + 1200.0 - 9835.0) / 36.0, 0.0, (world_offset.y + 570.0 - 3906.0) / 36.0)
+		hd2d_stage.configure_as_world_chunk(wh, "outskirts", world_offset, 36.0, Vector2(1200.0, 570.0), chunk_pos3, 1.0)
+	hd2d_stage.setup(self, assets)
+
+
+func mount_hd2d_as_world_chunk(world_host: Node, rid: String, offset: Vector2, chunk_pos_3d: Vector3) -> void:
+	open_world_mounted = true
+	world_offset = offset
+	if hd2d_stage != null:
+		hd2d_stage.teardown()
+		hd2d_stage.queue_free()
+	hd2d_stage = BrugesOutskirtsHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.configure_as_world_chunk(world_host, rid, offset, 36.0, Vector2(1200.0, 570.0), chunk_pos_3d, 1.0)
 	hd2d_stage.setup(self, assets)
 
 
@@ -103,19 +119,21 @@ func enter_region(opts: Dictionary = {}) -> void:
 	ensure_foreground_layer(func(fg: Node2D): _draw_foreground(fg), 18)
 
 	var spawn: Vector2 = opts.get("spawn", Vector2(108, 560))
-	player.position = spawn
+	if not bool(opts.get("preserve_player_pos", false)):
+		set_player_local_pos(spawn)
+		if opts.has("facing"):
+			player.facing = opts["facing"]
+		else:
+			player.facing = Vector2.RIGHT if spawn.x < 1200.0 else Vector2.LEFT
 	player.visible = true
 	player.cutscene_hidden = false
 	player.can_move = true
-	if opts.has("facing"):
-		player.facing = opts["facing"]
-	else:
-		player.facing = Vector2.RIGHT if spawn.x < 1200.0 else Vector2.LEFT
 
-	director.camera.limit_left = 0
-	director.camera.limit_top = 0
-	director.camera.limit_right = int(WORLD_SIZE.x)
-	director.camera.limit_bottom = int(WORLD_SIZE.y)
+	if not open_world_mounted:
+		director.camera.limit_left = 0
+		director.camera.limit_top = 0
+		director.camera.limit_right = int(WORLD_SIZE.x)
+		director.camera.limit_bottom = int(WORLD_SIZE.y)
 	director.camera.position = player.position
 
 	ui.set_hud_visible(true)
@@ -144,7 +162,10 @@ func _setup_collisions() -> void:
 	var static_body := StaticBody2D.new()
 	static_body.name = "OutskirtsBounds"
 	add_child(static_body)
+	colliders = static_body
 
+	var east_top: float = 444.0 if open_world_mounted else 462.0
+	var east_bot: float = 592.0 if open_world_mounted else 578.0
 	var bounds_rects: Array[Rect2] = [
 		Rect2(0, -16, 2400, 34),
 		# West boundary (opening at y=502..618 for Bruges East Gate)
@@ -153,9 +174,9 @@ func _setup_collisions() -> void:
 		# South boundary (opening at x=318..442 for Port Towpath)
 		Rect2(0, 1122, 318, 34),
 		Rect2(442, 1122, 1958, 34),
-		# East boundary (opening at y=462..578 for Sanctuary West Trail)
-		Rect2(2382, 0, 34, 462),
-		Rect2(2382, 578, 34, 562),
+		# East boundary (opening at y=444..592 in open-world for Sanctuary West Trail)
+		Rect2(2382, 0, 34, east_top),
+		Rect2(2382, east_bot, 34, 1140.0 - east_bot),
 		# Zwin Feeder Canal (open across bridge y=496..592)
 		Rect2(1152, 0, 96, 496),
 		Rect2(1152, 592, 96, 548),
@@ -197,8 +218,11 @@ func _setup_interactables() -> void:
 func _setup_walk_portals() -> void:
 	clear_walk_portals()
 	register_walk_portal("outskirts_west_city", Rect2(0, 504, 84, 112), Vector2.LEFT, _go_to_bruges_city, "<- Walled City of Bruges", "WALLED CITY OF BRUGES", "East Gate Bastion")
+	walk_portals[-1]["is_open_world_portal"] = true
 	register_walk_portal("outskirts_south_port", Rect2(320, 1056, 120, 84), Vector2.DOWN, _go_to_port, "v Port (NE Towpath)", "PORT OF BRUGES", "North-East Towpath Gate")
+	walk_portals[-1]["is_open_world_portal"] = true
 	register_walk_portal("outskirts_east_sanctuary", Rect2(2308, 444, 92, 148), Vector2.RIGHT, _go_to_sanctuary, "Sanctuary Ridge ->", "BROTHERHOOD SANCTUARY", "Western Cliff Trail")
+	walk_portals[-1]["is_open_world_portal"] = true
 
 
 func _setup_wardens() -> void:
@@ -336,7 +360,8 @@ func _step_wardens(delta: float, hostile: bool) -> void:
 			w["alert"] = 0.0
 			continue
 		var eye := Vector2(w["pos"]) + Vector2(0.0, -8.0)
-		var see_player := can_vision_cone_see(eye, Vector2(w["dir"]), player.position, 215.0, 0.56, sight_blockers, 22.0)
+		var p_local := get_player_local_pos()
+		var see_player := can_vision_cone_see(eye, Vector2(w["dir"]), p_local, 215.0, 0.56, sight_blockers, 22.0)
 		if see_player:
 			any_seen = true
 			w["alert"] = minf(1.0, float(w["alert"]) + delta * 1.95)
@@ -344,14 +369,14 @@ func _step_wardens(delta: float, hostile: bool) -> void:
 				w["chasing"] = true
 				SoundManager.play_alert_horn()
 				if organic_crime != null:
-					organic_crime.report_crime(self, "assault", player.position, "", 25.0)
+					organic_crime.report_crime(self, "assault", p_local, "", 25.0)
 		elif bool(w.get("chasing", false)):
-			var dp := pos.distance_to(player.position)
+			var dp := pos.distance_to(p_local)
 			if dp > 380.0:
 				w["chasing"] = false
 				w["alert"] = 0.0
 			else:
-				var cd := compute_nav_move_dir(pos, player.position, solid_rects, 12.0)
+				var cd := compute_nav_move_dir(pos, p_local, solid_rects, 12.0)
 				if cd.length_squared() > 0.01:
 					w["dir"] = cd.normalized()
 					w["pos"] = steer_and_move_actor(pos, cd, 104.0, delta, solid_rects, 12.0)
@@ -364,7 +389,7 @@ func _step_wardens(delta: float, hostile: bool) -> void:
 						GameState.boy_hp = GameState.boy_max_hp
 						w["chasing"] = false
 						w["alert"] = 0.0
-						player.position = Vector2(160, 560)
+						set_player_local_pos(Vector2(160, 560))
 					ui.refresh_hud()
 		else:
 			w["alert"] = maxf(0.0, float(w["alert"]) - delta * 1.1)

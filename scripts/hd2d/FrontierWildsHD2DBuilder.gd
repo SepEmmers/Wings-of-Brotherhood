@@ -139,17 +139,19 @@ static func _dist_to_seg_cache(p: Vector2, cache: Dictionary) -> float:
 
 static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.06, 0.10, 0.20),
-		Color(0.18, 0.24, 0.34),
-		Color(0.14, 0.18, 0.26),
-		0.72,
-		Color(0.84, 0.88, 0.98),
-		0.0028
-	)
+	var is_ow: bool = bool(root.get_meta("open_world_chunk", false))
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.06, 0.10, 0.20),
+			Color(0.18, 0.24, 0.34),
+			Color(0.14, 0.18, 0.26),
+			0.72,
+			Color(0.84, 0.88, 0.98),
+			0.0028
+		)
 
-	_build_base_terrain_and_horizon(root, region_ref, handles)
+	_build_base_terrain_and_horizon(root, region_ref, handles, is_ow)
 	_build_rivers_and_bridges(root, region_ref)
 	_build_clearings_and_trails(root, region_ref)
 	_build_escarpment_ridge(root, region_ref, assets_ref)
@@ -256,18 +258,18 @@ static func _build_splat_material(region_ref) -> ShaderMaterial:
 	})
 
 
-static func _build_base_terrain_and_horizon(root: Node3D, region_ref, handles: Dictionary) -> void:
+static func _build_base_terrain_and_horizon(root: Node3D, region_ref, handles: Dictionary, is_ow: bool = false) -> void:
 	var gorge_pts: PackedVector2Array = region_ref.gorge_river_pts if region_ref != null else PackedVector2Array()
 	var creek_pts: PackedVector2Array = region_ref.creek_river_pts if region_ref != null else PackedVector2Array()
 	var gorge_cache := _build_segment_cache(gorge_pts, 64.0)
 	var creek_cache := _build_segment_cache(creek_pts, 58.0)
 	var splat_mat := _build_splat_material(region_ref)
 
-	# Sculpted 3D heightfield covering [-120..3000, -120..2280] at 24px spacing
-	var x0 := -120.0
-	var z0 := -120.0
-	var cols := 130
-	var rows := 100
+	# Sculpted 3D heightfield (clamped strictly to [0..2880, 0..2160] in open-world)
+	var x0 := 0.0 if is_ow else -120.0
+	var z0 := 0.0 if is_ow else -120.0
+	var cols := 120 if is_ow else 130
+	var rows := 90 if is_ow else 100
 	var vstride := cols + 1
 
 	var heights := PackedFloat32Array()
@@ -377,34 +379,35 @@ static func _build_base_terrain_and_horizon(root: Node3D, region_ref, handles: D
 
 	# Outer surround slabs outside [-120..3000, -120..2280] extending to ±1600px (sharing splat_mat on woodland)
 	# North surround (at HIGH_Y, split cleanly around Gorge entry x=500..590 & Creek entry x=1820..1920)
-	_add_ground_slab(root, Rect2(-1600.0, -1600.0, 2100.0, 1480.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(500.0, -1600.0, 90.0, 1480.0), HIGH_Y - RIVER_CARVE_DEPTH, 1.1, TEX_PEAT, 0.48, Color(0.56, 0.52, 0.48))
-	_add_ground_slab(root, Rect2(590.0, -1600.0, 1230.0, 1480.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(1820.0, -1600.0, 100.0, 1480.0), HIGH_Y - 0.88, 1.1, TEX_PEAT, 0.48, Color(0.56, 0.52, 0.48))
-	_add_ground_slab(root, Rect2(1920.0, -1600.0, 2560.0, 1480.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+	if not is_ow:
+		_add_ground_slab(root, Rect2(-1600.0, -1600.0, 2100.0, 1480.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(500.0, -1600.0, 90.0, 1480.0), HIGH_Y - RIVER_CARVE_DEPTH, 1.1, TEX_PEAT, 0.48, Color(0.56, 0.52, 0.48))
+		_add_ground_slab(root, Rect2(590.0, -1600.0, 1230.0, 1480.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(1820.0, -1600.0, 100.0, 1480.0), HIGH_Y - 0.88, 1.1, TEX_PEAT, 0.48, Color(0.56, 0.52, 0.48))
+		_add_ground_slab(root, Rect2(1920.0, -1600.0, 2560.0, 1480.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
 
-	# West surround (HIGH_Y north of y=445, gentle ramp y=445..705, 0.0 south of y=705)
-	_add_ground_slab(root, Rect2(-1600.0, -120.0, 1480.0, 565.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(-1600.0, 705.0, 1480.0, 1575.0), 0.0, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
-	var west_ramp := _build_ramp_slab(Rect2(-1600.0, 445.0, 1480.0, 260.0), HIGH_Y, 0.0, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86))
-	west_ramp.material_override = splat_mat
-	root.add_child(west_ramp)
-	terrain_meshes.append(west_ramp)
+		# West surround (HIGH_Y north of y=445, gentle ramp y=445..705, 0.0 south of y=705)
+		_add_ground_slab(root, Rect2(-1600.0, -120.0, 1480.0, 565.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(-1600.0, 705.0, 1480.0, 1575.0), 0.0, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		var west_ramp := _build_ramp_slab(Rect2(-1600.0, 445.0, 1480.0, 260.0), HIGH_Y, 0.0, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86))
+		west_ramp.material_override = splat_mat
+		root.add_child(west_ramp)
+		terrain_meshes.append(west_ramp)
 
-	# East surround (HIGH_Y, split cleanly around Creek exit y=480..580)
-	_add_ground_slab(root, Rect2(3000.0, -120.0, 1480.0, 600.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(3000.0, 480.0, 1480.0, 100.0), HIGH_Y - RIVER_CARVE_DEPTH, 1.1, TEX_PEAT, 0.48, Color(0.56, 0.52, 0.48))
-	_add_ground_slab(root, Rect2(3000.0, 580.0, 1480.0, 1700.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		# East surround (HIGH_Y, split cleanly around Creek exit y=480..580)
+		_add_ground_slab(root, Rect2(3000.0, -120.0, 1480.0, 600.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(3000.0, 480.0, 1480.0, 100.0), HIGH_Y - RIVER_CARVE_DEPTH, 1.1, TEX_PEAT, 0.48, Color(0.56, 0.52, 0.48))
+		_add_ground_slab(root, Rect2(3000.0, 580.0, 1480.0, 1700.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
 
-	# South surround (0.0 west of x=1000 split around Gorge exit x=465..555, stone cliff x=1000..1020, HIGH_Y east of x=1020)
-	_add_ground_slab(root, Rect2(-1600.0, 2280.0, 2065.0, 1480.0), 0.0, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(465.0, 2280.0, 90.0, 1480.0), -RIVER_CARVE_DEPTH, 1.1, TEX_PEAT, 0.48, Color(0.56, 0.52, 0.48))
-	_add_ground_slab(root, Rect2(555.0, 2280.0, 445.0, 1480.0), 0.0, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(1000.0, 2280.0, 24.0, 1480.0), HIGH_Y, 2.0, TEX_STONE, 0.58, Color(0.80, 0.82, 0.86))
-	_add_ground_slab(root, Rect2(1020.0, 2280.0, 3460.0, 1480.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		# South surround (0.0 west of x=1000 split around Gorge exit x=465..555, stone cliff x=1000..1020, HIGH_Y east of x=1020)
+		_add_ground_slab(root, Rect2(-1600.0, 2280.0, 2065.0, 1480.0), 0.0, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(465.0, 2280.0, 90.0, 1480.0), -RIVER_CARVE_DEPTH, 1.1, TEX_PEAT, 0.48, Color(0.56, 0.52, 0.48))
+		_add_ground_slab(root, Rect2(555.0, 2280.0, 445.0, 1480.0), 0.0, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(1000.0, 2280.0, 24.0, 1480.0), HIGH_Y, 2.0, TEX_STONE, 0.58, Color(0.80, 0.82, 0.86))
+		_add_ground_slab(root, Rect2(1020.0, 2280.0, 3460.0, 1480.0), HIGH_Y, 2.2, TEX_PINE_NEEDLES, 0.42, Color(0.88, 0.92, 0.86)).material_override = splat_mat
 
-	# 3D treeline horizon ridges placed at local perimeter height
-	_build_elevated_horizon_treeline(root, 62.0, 58.0, Color(0.08, 0.12, 0.16))
+		# 3D treeline horizon ridges placed at local perimeter height
+		_build_elevated_horizon_treeline(root, 62.0, 58.0, Color(0.08, 0.12, 0.16))
 
 
 static func _emit_quad_smooth(

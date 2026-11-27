@@ -31,12 +31,18 @@ const GhentInteriorsScript := preload("res://scripts/regions/GhentInteriorsRegio
 const SmokeRunnerScript := preload("res://scripts/tools/HeadlessSmokeRunner.gd")
 const VisualAuditRunnerScript := preload("res://scripts/tools/VisualAuditRunner.gd")
 const HatchlingCompanionScript := preload("res://scripts/companions/HatchlingCompanion.gd")
+const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
+const HD2DWorldHostScript := preload("res://scripts/hd2d/HD2DWorldHost.gd")
+const WorldStreamManagerScript := preload("res://scripts/world/WorldStreamManager.gd")
 
 var assets
 var current_region_id: String = "bruges"
 var world_modulate: CanvasModulate
 var world_root: Node2D
 var active_region: Node2D
+var isolated_region: Node2D = null
+var hd2d_world_host = null
+var world_stream_manager = null
 var player: CharacterBody2D
 var companion: Node2D
 var camera: Camera2D
@@ -98,6 +104,16 @@ func _ready() -> void:
 	companion.command_triggered.connect(_on_companion_command_triggered)
 	world_root.add_child(companion)
 
+	hd2d_world_host = HD2DWorldHostScript.new()
+	hd2d_world_host.name = "HD2DWorldHost"
+	add_child(hd2d_world_host)
+	hd2d_world_host.setup(self, assets)
+
+	world_stream_manager = WorldStreamManagerScript.new()
+	world_stream_manager.name = "WorldStreamManager"
+	add_child(world_stream_manager)
+	world_stream_manager.setup(self, assets, hd2d_world_host, world_root)
+
 	load_region("bruges", {"title_bg": true})
 	ui.show_title_screen()
 	_sync_player_can_move()
@@ -110,18 +126,34 @@ func _ready() -> void:
 		_visual_audit.start(self)
 
 
+func is_in_overworld_mode() -> bool:
+	return world_stream_manager != null and world_stream_manager.is_overworld_active() and isolated_region == null
+
+
 func load_region(region_id: String, opts: Dictionary = {}) -> void:
-	if active_region != null:
+	var target_is_overworld: bool = WorldAtlasDataScript.is_overworld_region(region_id) and not bool(opts.get("force_isolated", false))
+
+	# Clean up previous isolated region if any
+	if isolated_region != null:
+		if companion != null and companion.is_mounted():
+			if GameState.post_leuven_flipped and current_region_id != "brabant_fens":
+				companion.flight_helper.harvest_airlift_on_region_exit(isolated_region)
+			companion.flight_helper.force_clear_mount(companion)
+		if GameState.post_leuven_flipped and current_region_id != "brabant_fens" and isolated_region.get("sandbox_physics") != null:
+			isolated_region.sandbox_physics.harvest_towed_loot_on_exit()
+		isolated_region.exit_region()
+		world_root.remove_child(isolated_region)
+		isolated_region.queue_free()
+		isolated_region = null
+		active_region = null
+	elif active_region != null and not target_is_overworld:
+		# Entering a Tier-2 cutaway interior or Tier-3 instance from overworld: harvest towed/airlifted loot & dismount
 		if companion != null and companion.is_mounted():
 			if GameState.post_leuven_flipped and current_region_id != "brabant_fens":
 				companion.flight_helper.harvest_airlift_on_region_exit(active_region)
 			companion.flight_helper.force_clear_mount(companion)
 		if GameState.post_leuven_flipped and current_region_id != "brabant_fens" and active_region.get("sandbox_physics") != null:
 			active_region.sandbox_physics.harvest_towed_loot_on_exit()
-		active_region.exit_region()
-		world_root.remove_child(active_region)
-		active_region.queue_free()
-		active_region = null
 
 	if player != null:
 		player.set_cutscene_pose("")
@@ -134,6 +166,28 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 		player.z_index = 10
 	ui.set_cinematic_mode(false)
 	camera.zoom = Vector2(1.5, 1.5)
+
+	# --- TIER 1 OVERWORLD STREAMED ROUTER ---
+	if target_is_overworld and world_stream_manager != null:
+		var local_spawn: Vector2 = opts.get("spawn", Vector2.INF)
+		active_region = world_stream_manager.teleport_to_region(region_id, local_spawn, opts)
+		current_region_id = region_id
+		if companion != null:
+			companion.region = active_region
+			companion.clear_hint_context()
+			companion.step(0.0)
+		if ui.map_panel != null and ui.map_panel.has_method("set_player_global_location"):
+			ui.map_panel.set_player_global_location(player.position, current_region_id)
+		else:
+			ui.update_world_map_state(current_region_id, active_region.get_player_local_pos() if active_region != null else player.position)
+		camera.reset_smoothing()
+		_sync_ambience_and_lighting(true)
+		_sync_player_can_move()
+		return
+
+	# --- TIER 2 CUTAWAY INTERIORS & TIER 3 SCRIPTED INSTANCES (Overworld paused warm in RAM) ---
+	if world_stream_manager != null:
+		world_stream_manager.set_overworld_active(false)
 
 	match region_id:
 		"bruges":
@@ -180,6 +234,7 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 			push_warning("Unknown region_id '%s', defaulting to Port of Bruges." % region_id)
 			active_region = PortOfBrugesScript.new()
 
+	isolated_region = active_region
 	active_region.initialize_region(self, assets, player, ui)
 	world_root.add_child(active_region)
 	world_root.move_child(active_region, 0)
@@ -231,7 +286,25 @@ func _process(delta: float) -> void:
 			_shake_strength = 0.0
 			camera.offset = Vector2.ZERO
 
-	if active_region != null:
+	if is_in_overworld_mode():
+		if not ui.is_blocking_gameplay() and GameState.world_clock != null and active_region != null:
+			GameState.world_clock.step(delta, active_region)
+		world_stream_manager.step(delta)
+		if companion != null:
+			if ui.is_title_visible():
+				companion.visible = false
+			else:
+				companion.region = active_region
+				companion.step(delta)
+		if hd2d_world_host != null:
+			hd2d_world_host.step(delta, active_region, world_stream_manager.mounted_regions)
+		if ui.map_panel != null and ui.map_panel.visible:
+			if ui.map_panel.has_method("set_player_global_location"):
+				ui.map_panel.set_player_global_location(player.position, current_region_id)
+			elif active_region != null:
+				ui.update_world_map_state(current_region_id, active_region.get_player_local_pos())
+		_sync_ambience_and_lighting(false, delta)
+	elif active_region != null:
 		if not ui.is_blocking_gameplay() and GameState.world_clock != null:
 			GameState.world_clock.step(delta, active_region)
 		if active_region.uses_standard_player_movement():
@@ -460,6 +533,10 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 					return
 
+	if is_in_overworld_mode() and hd2d_world_host != null and hd2d_world_host.handle_input(event):
+		get_viewport().set_input_as_handled()
+		return
+
 	if active_region != null and active_region.handle_region_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -506,7 +583,7 @@ func _sync_ambience_and_lighting(immediate: bool, delta: float = 0.016) -> void:
 		SoundManager.set_ambience(want_amb, 0.38 if combat_swap else 1.4)
 
 	var target_tint: Color = active_region.get_lighting_tint()
-	if ui.lighting_mode == "auto" and GameState.world_clock != null and bool(GameState.world_clock.enabled) and current_region_id in ["meuse_crossroads", "louvain", "bruges_city", "bruges", "outskirts", "sanctuary", "old_heverlee", "wilds"]:
+	if ui.lighting_mode == "auto" and GameState.world_clock != null and bool(GameState.world_clock.enabled) and current_region_id in ["meuse_crossroads", "louvain", "bruges_city", "bruges", "outskirts", "sanctuary", "old_heverlee", "wilds", "ghent_city", "brabant_fens"]:
 		var wc_prof: Dictionary = GameState.world_clock.get_environment_profile()
 		target_tint = target_tint.lerp(Color(wc_prof["tint_2d"]), 0.78)
 	match ui.lighting_mode:
@@ -525,25 +602,30 @@ func _sync_ambience_and_lighting(immediate: bool, delta: float = 0.016) -> void:
 
 func _on_player_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
 	if active_region != null:
-		active_region.on_rope_cast_hit(target_pos, knot_id)
+		var loc_pos: Vector2 = active_region.to_local_2d(target_pos) if active_region.get("open_world_mounted") else target_pos
+		active_region.on_rope_cast_hit(loc_pos, knot_id)
 		if player != null and not player.winch_dash_active and not player.pulled_crate_active:
-			active_region.sandbox_physics.on_rope_cast_hit(active_region, target_pos, knot_id)
+			active_region.sandbox_physics.on_rope_cast_hit(active_region, loc_pos, knot_id)
 
 
 func _on_player_knife_slash(tip_pos: Vector2, dir: Vector2) -> void:
 	if active_region != null:
-		active_region.on_knife_slash(tip_pos, dir)
-		active_region.sandbox_physics.on_knife_slash(active_region, tip_pos, dir)
-		active_region.organic_crime.on_knife_slash(active_region, tip_pos, dir)
+		var loc_tip: Vector2 = active_region.to_local_2d(tip_pos) if active_region.get("open_world_mounted") else tip_pos
+		active_region.on_knife_slash(loc_tip, dir)
+		active_region.sandbox_physics.on_knife_slash(active_region, loc_tip, dir)
+		active_region.organic_crime.on_knife_slash(active_region, loc_tip, dir)
 		if active_region.get("rage_bridge") != null:
-			active_region.rage_bridge.apply_knife_impulse(tip_pos, dir)
+			active_region.rage_bridge.apply_knife_impulse(loc_tip, dir)
 
 
 func _on_companion_command_triggered(action_kind: String, origin: Vector2, target_pos: Vector2, stage: int) -> void:
 	if active_region != null:
-		active_region.sandbox_physics.on_dragon_command(active_region, action_kind, origin, target_pos, stage)
+		var ow: bool = bool(active_region.get("open_world_mounted"))
+		var loc_o: Vector2 = active_region.to_local_2d(origin) if ow else origin
+		var loc_t: Vector2 = active_region.to_local_2d(target_pos) if ow else target_pos
+		active_region.sandbox_physics.on_dragon_command(active_region, action_kind, loc_o, loc_t, stage)
 		if active_region.get("rage_bridge") != null and action_kind in ["ember_puff", "golden_flame", "resonance_lunge"]:
-			active_region.rage_bridge.trigger_shockwave(target_pos, 96.0 + float(stage) * 18.0, 210.0 + float(stage) * 45.0, true)
+			active_region.rage_bridge.trigger_shockwave(loc_t, 96.0 + float(stage) * 18.0, 210.0 + float(stage) * 45.0, true)
 
 
 func _on_lighting_mode_changed(_mode: String) -> void:

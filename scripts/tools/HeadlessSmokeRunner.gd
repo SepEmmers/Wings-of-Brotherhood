@@ -14,6 +14,7 @@ const SmokeRageChecksScript := preload("res://scripts/tools/SmokeRageChecks.gd")
 const SmokePhase3ChecksScript := preload("res://scripts/tools/SmokePhase3Checks.gd")
 const SmokePhase5ChecksScript := preload("res://scripts/tools/SmokePhase5Checks.gd")
 const SmokeGhentChecksScript := preload("res://scripts/tools/SmokeGhentChecks.gd")
+const SmokeOpenWorldChecksScript := preload("res://scripts/tools/SmokeOpenWorldChecks.gd")
 
 const EXPECTED_BOOK1_REGIONS := [
 	"bruges",
@@ -310,7 +311,7 @@ func _verify_book2_systems() -> bool:
 		main.active_region.step_region(0.25)
 		if not bool(main.active_region.get("intro_active")):
 			break
-	main.player.position = Vector2(620, 700)
+	main.active_region.set_player_local_pos(Vector2(620, 700))
 	main.active_region.step_region(0.1)
 	if main.camera.position.distance_to(main.player.position) > 2.0:
 		_fail("BrabantFens camera remained stuck instead of following player.")
@@ -350,9 +351,9 @@ func _verify_book2_systems() -> bool:
 	GameState.hatchling_fed_count = 1
 	GameState.dragon_bond = 22
 	# Verify live companion eating animation runs & finishes cleanly
-	main.player.position = Vector2(930, 700)
+	main.active_region.set_player_local_pos(Vector2(930, 700))
 	main.player.facing = Vector2.RIGHT
-	main.companion.global_position = Vector2(910, 712)
+	main.companion.global_position = main.active_region.to_world_2d(Vector2(910, 712))
 	main.companion.play_eat_animation(main.active_region.CAMPFIRE_POS)
 	for _et in range(18):
 		main.companion.step(0.12)
@@ -360,10 +361,11 @@ func _verify_book2_systems() -> bool:
 		_fail("HatchlingCompanion eating animation did not finish within expected timeline.")
 		return false
 	# Verify live companion moves to unlit Way-Brazier -> spews embers -> ignites it asynchronously!
+	main.active_region.brazier_states[0]["lit"] = false
 	var bz0 := Vector2(main.active_region.brazier_states[0]["pos"])
-	main.player.position = bz0 + Vector2(0, 48)
+	main.active_region.set_player_local_pos(bz0 + Vector2(0, 48))
 	main.player.facing = Vector2.UP
-	main.companion.global_position = bz0 + Vector2(-42, 54)
+	main.companion.global_position = main.active_region.to_world_2d(bz0 + Vector2(-42, 54))
 	main.companion._command_cooldown = 0.0
 	main.companion.trigger_command()
 	if bool(main.active_region.brazier_states[0].get("lit", false)) or String(main.companion.get("_cmd_phase")) != "approach":
@@ -378,7 +380,7 @@ func _verify_book2_systems() -> bool:
 		_fail("BrabantFens Hatchling Ember Puff did not burn fen briars after feeding.")
 		return false
 	main._playtest_jump_to("book2_louvain_abbey")
-	main.player.position = Vector2(1050, 960)
+	main.active_region.set_player_local_pos(Vector2(1050, 960))
 	main.active_region.step_region(0.1)
 	if main.camera.position.distance_to(main.player.position) > 2.0:
 		_fail("LouvainCity camera remained stuck instead of following player.")
@@ -466,7 +468,7 @@ func _verify_book2_systems() -> bool:
 	GameState.louvain_vent_opened = true
 	# Verify segment-based rope ensnaring & checkpoint Retry restoring gate/state
 	main.active_region._spawn_abbey_breakout()
-	main.player.position = Vector2(1276, 860)
+	main.active_region.set_player_local_pos(Vector2(1276, 860))
 	main.active_region.on_rope_cast_hit(Vector2(1276, 700), "bowline")
 	if float(main.active_region.breakout_enemies[0].get("snared_t", 0.0)) <= 0.0:
 		_fail("Louvain Bowline rope cast did not snare enemy along cast segment.")
@@ -488,13 +490,13 @@ func _verify_book2_systems() -> bool:
 	main.ui.hide_all_overlays()
 	main.active_region._on_read_cipher()
 	main.ui.hide_all_overlays()
-	main.player.position = hev_map.ROPE_POST_N + Vector2(0, -18)
+	main.active_region.set_player_local_pos(hev_map.ROPE_POST_N + Vector2(0, -18))
 	main.active_region.on_rope_cast_hit(hev_map.ROPE_POST_S, "bowline")
 	for _wd in range(14):
 		if not main.player.winch_dash_active:
 			break
 		main.player._physics_process(0.1)
-	if main.player.position.y < hev_map.ROPE_POST_S.y or not GameState.heverlee_ambush_inspected or not GameState.inventory.has("Inquisitor Field Cipher"):
+	if main.active_region.get_player_local_pos().y < hev_map.ROPE_POST_S.y or not GameState.heverlee_ambush_inspected or not GameState.inventory.has("Inquisitor Field Cipher"):
 		_fail("OldHeverlee Woods ambush forensics, cipher, or creek rope grapple failed.")
 		return false
 	if not main.active_region.on_dragon_command(hev_map.BRIAR_POS + Vector2(0, 26), hev_map.BRIAR_POS, Vector2.UP, 1) or not GameState.heverlee_briar_burned:
@@ -626,6 +628,8 @@ func _verify_book2_systems() -> bool:
 	if not SmokePhase5ChecksScript.verify(main, Callable(self, "_fail")):
 		return false
 	if not SmokeGhentChecksScript.verify(main, Callable(self, "_fail")):
+		return false
+	if not SmokeOpenWorldChecksScript.verify(main, Callable(self, "_fail")):
 		return false
 	return true
 
@@ -830,7 +834,8 @@ func _verify_phase1_sandbox_systems() -> bool:
 		return false
 
 	# 2. Universal Grab & Parabolic Throw [E]
-	var crate: Dictionary = sb.spawn_prop({"id": "test_crate", "kind": "crate", "name": "Test Crate", "pos": main.player.position + Vector2(20, 0), "weight": 1.2, "flammable": true})
+	var plocal: Vector2 = reg.get_player_local_pos()
+	var crate: Dictionary = sb.spawn_prop({"id": "test_crate", "kind": "crate", "name": "Test Crate", "pos": plocal + Vector2(20, 0), "weight": 1.2, "flammable": true})
 	if not sb.grab_prop(reg, "test_crate") or not sb.is_player_carrying_prop():
 		_fail("SandboxPhysicsHelper failed to grab prop.")
 		return false
@@ -839,7 +844,7 @@ func _verify_phase1_sandbox_systems() -> bool:
 		return false
 	for _i in range(8):
 		sb.step(0.05, reg)
-	if Vector2(crate["pos"]).x <= main.player.position.x + 25.0:
+	if Vector2(crate["pos"]).x <= plocal.x + 25.0:
 		_fail("Thrown prop did not travel along throw trajectory.")
 		return false
 

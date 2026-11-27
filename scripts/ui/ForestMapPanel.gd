@@ -2,6 +2,7 @@ extends PanelContainer
 
 const RealmChartData := preload("res://scripts/data/WorldRealmChartData.gd")
 const RealmChartDraw := preload("res://scripts/ui/WorldRealmChartDraw.gd")
+const WorldAtlas := preload("res://scripts/world/WorldAtlasData.gd")
 
 ## Cartographic Connected World Map, Frontier Survey & Kingdom Realm Chart [M].
 ## Mode 0: Interconnected Coastal Bruges (Port, Walled City, Outskirts, Sanctuary, Pines).
@@ -22,6 +23,8 @@ var view_mode_btns: Array[Button] = []
 var view_mode: int = 0
 var current_region_id: String = "bruges"
 var current_player_pos: Vector2 = Vector2.ZERO
+var current_global_pos: Vector2 = Vector2.ZERO
+var _has_global_pos: bool = false
 var _last_region_mode_check: String = ""
 var hovered_node_id: String = ""
 var selected_node_id: String = ""
@@ -119,6 +122,19 @@ func setup(assets_ref) -> void:
 	m_close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m_close.pressed.connect(func(): emit_signal("close_requested"))
 	footer.add_child(m_close)
+
+
+func set_player_global_location(global_pos: Vector2, active_region_id: String, params: Dictionary = {}) -> void:
+	var eff_rid: String = active_region_id
+	if WorldAtlas.is_interior_region(eff_rid):
+		current_global_pos = WorldAtlas.get_interior_anchor_global(eff_rid, params)
+	else:
+		current_global_pos = global_pos
+		if eff_rid == "":
+			eff_rid = WorldAtlas.get_nearest_overworld_region(current_global_pos)
+	_has_global_pos = true
+	var local_pos: Vector2 = WorldAtlas.global_to_local(eff_rid, current_global_pos) if WorldAtlas.is_overworld_region(eff_rid) else current_player_pos
+	set_player_location(eff_rid, local_pos)
 
 
 func set_player_location(region_id: String, player_pos: Vector2) -> void:
@@ -444,6 +460,22 @@ class ForestMapCanvas extends Control:
 	func _player_pin_world_map() -> Vector2:
 		var rid: String = str(panel_ref.current_region_id) if panel_ref != null else "bruges"
 		var p: Vector2 = panel_ref.current_player_pos if panel_ref != null else Vector2.ZERO
+		if panel_ref != null and bool(panel_ref.get("_has_global_pos")):
+			var gpos: Vector2 = Vector2(panel_ref.get("current_global_pos"))
+			var conn: Dictionary = WorldAtlas.get_connector_at_global_pos(gpos)
+			if not conn.is_empty():
+				var cid: String = str(conn.get("id", ""))
+				if cid == "C1":
+					var t1 := clampf((gpos.y - 2160.0) / 360.0, 0.0, 1.0)
+					return Vector2(256.0, lerpf(200.0, 212.0, t1))
+				elif cid == "C2":
+					var t2 := clampf((gpos.x - 2320.0) / 1440.0, 0.0, 1.0)
+					return Vector2(lerpf(304.0, 363.0, t2), lerpf(212.0, 206.0, t2))
+				elif cid == "C4":
+					var t4 := clampf((gpos.x - 7080.0) / 840.0, 0.0, 1.0)
+					return Vector2(lerpf(578.0, 616.0, t4), 160.0)
+				elif cid in ["C3", "C5", "C6", "C7", "C8", "C9"]:
+					return Vector2(746.0, 212.0)
 		match rid:
 			"bruges":
 				return Vector2(212.0 + clampf(p.x / 1600.0, 0.0, 1.0) * 98.0, 212.0 + clampf(p.y / 1040.0, 0.0, 1.0) * 86.0)

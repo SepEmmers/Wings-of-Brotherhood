@@ -452,7 +452,7 @@ func _sync_enemies_and_fx(t_now: float) -> void:
 func _compute_camera_focus() -> Dictionary:
 	if region != null and float(region.city_cam_focus_t) > 0.0 and region.player != null:
 		var pan_w := sin(clampf(float(region.city_cam_focus_t) / 1.35, 0.0, 1.0) * PI) * 0.62
-		var focus2: Vector2 = region.player.position.lerp(Vector2(region.city_cam_focus_pos), pan_w)
+		var focus2: Vector2 = region.get_player_local_pos().lerp(Vector2(region.city_cam_focus_pos), pan_w)
 		return {"pos2": focus2, "focus_y": _ground_y_at(focus2) + 0.85, "is_dlg": false}
 	return super._compute_camera_focus()
 
@@ -460,7 +460,7 @@ func _compute_camera_focus() -> Dictionary:
 func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:
 	if region == null or region.player == null:
 		return
-	var ppos: Vector2 = region.player.position
+	var ppos: Vector2 = region.get_player_local_pos()
 	for vp in region.walk_portals:
 		if not (vp is Dictionary):
 			continue

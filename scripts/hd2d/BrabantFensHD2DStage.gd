@@ -205,7 +205,7 @@ func _sync_kestrel(t_now: float) -> void:
 
 
 func _compute_camera_focus() -> Dictionary:
-	var ppos: Vector2 = region.player.position
+	var ppos: Vector2 = region.get_player_local_pos()
 	if region.intro_active and region.kestrel_visible:
 		var focus2: Vector2 = Vector2(region.kestrel_pos).lerp(ppos, 0.5)
 		var focus_y := DioramaBuilder.ground_y_at(ppos) + 0.85 + float(region.kestrel_alt) * 0.25 / DioramaBuilder.PX_PER_M
@@ -217,7 +217,7 @@ func _compute_camera_focus() -> Dictionary:
 
 
 func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:
-	var ppos: Vector2 = region.player.position
+	var ppos: Vector2 = region.get_player_local_pos()
 	if GameState.brabant_hatched:
 		var cmd_k := GameState.get_action_key_label("dragon_command")
 		var post_k := GameState.get_action_key_label("dragon_posture")

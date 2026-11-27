@@ -37,17 +37,21 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 
 static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.14, 0.19, 0.28),
-		Color(0.36, 0.40, 0.48),
-		Color(0.24, 0.28, 0.34),
-		0.84,
-		Color(0.94, 0.92, 0.86),
-		0.0028
-	)
+	var is_ow: bool = root.get_meta("open_world_chunk", false)
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.14, 0.19, 0.28),
+			Color(0.36, 0.40, 0.48),
+			Color(0.24, 0.28, 0.34),
+			0.84,
+			Color(0.94, 0.92, 0.86),
+			0.0028
+		)
+	else:
+		handles["env_pack"] = {}
 
-	_build_terrain_and_creek(root)
+	_build_terrain_and_creek(root, is_ow)
 	_build_trails_and_ford(root)
 	_build_landmarks_and_foliage(root, assets_ref, handles)
 	return handles
@@ -120,9 +124,10 @@ static func _build_splat_material() -> ShaderMaterial:
 	})
 
 
-static func _build_terrain_and_creek(root: Node3D) -> void:
+static func _build_terrain_and_creek(root: Node3D, is_ow: bool = false) -> void:
 	# Sunken Zoet Water Creek peat bed + animated water plane
-	_add_ground_slab(root, Rect2(-1600.0, 744.0, 5400.0, 108.0), -1.55, 0.40, TEX_PEAT, 0.48, Color(0.34, 0.38, 0.40))
+	var bed_rect := Rect2(0.0, 744.0, 2200.0, 108.0) if is_ow else Rect2(-1600.0, 744.0, 5400.0, 108.0)
+	_add_ground_slab(root, bed_rect, -1.55, 0.40, TEX_PEAT, 0.48, Color(0.34, 0.38, 0.40))
 	var water := HD2DLib.make_water_plane(
 		Vector2(CREEK_RECT.size.x / PX_PER_M, CREEK_RECT.size.y / PX_PER_M),
 		Color(0.05, 0.14, 0.22),
@@ -132,10 +137,12 @@ static func _build_terrain_and_creek(root: Node3D) -> void:
 	water.position = to_3d(CREEK_RECT.get_center(), WATER_Y)
 	root.add_child(water)
 
-	# Expansive splat-blended woodland terrain + ±1600px outer woodland surround
+	# Expansive splat-blended woodland terrain (clamped cleanly in open-world chunk mode)
 	var splat_mat := _build_splat_material()
-	_add_ground_slab(root, Rect2(-1600.0, -1600.0, 5400.0, 2356.0), 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(-1600.0, 840.0, 5400.0, 2260.0), 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
+	var north_slab := Rect2(0.0, 0.0, 2200.0, 756.0) if is_ow else Rect2(-1600.0, -1600.0, 5400.0, 2356.0)
+	var south_slab := Rect2(0.0, 840.0, 2200.0, 660.0) if is_ow else Rect2(-1600.0, 840.0, 5400.0, 2260.0)
+	_add_ground_slab(root, north_slab, 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
+	_add_ground_slab(root, south_slab, 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
 
 	# 3D treeline perimeter ridges at ±55m (no 2D horizon sprite cards)
 	HD2DLib.build_horizon_treeline_3d(root, 55.0, 55.0, Color(0.09, 0.15, 0.14))

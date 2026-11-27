@@ -11,7 +11,7 @@ const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const ShipBuilder := preload("res://scripts/hd2d/HD2DShipBuilder.gd")
 
-const PX_PER_M := 48.0
+const PX_PER_M := 36.0
 const ORIGIN_2D := Vector2(800.0, 520.0)
 const WATER_Y := -0.78
 const DECK_Y := WATER_Y + 1.04
@@ -47,17 +47,19 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 
 static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.20, 0.34, 0.54),
-		Color(0.56, 0.60, 0.68),
-		Color(0.40, 0.44, 0.50),
-		0.98,
-		Color(1.0, 0.92, 0.80),
-		0.0026
-	)
+	var is_ow: bool = bool(root.get_meta("open_world_chunk", false))
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.20, 0.34, 0.54),
+			Color(0.56, 0.60, 0.68),
+			Color(0.40, 0.44, 0.50),
+			0.98,
+			Color(1.0, 0.92, 0.80),
+			0.0026
+		)
 
-	_build_ground_and_water(root, handles)
+	_build_ground_and_water(root, handles, is_ow)
 	_build_harbor_architecture(root, assets_ref, handles)
 	_build_merchant_cog(root, region_ref, handles)
 	_build_harbor_props_and_foliage(root, region_ref, assets_ref, handles)
@@ -131,19 +133,21 @@ static func _build_splat_material() -> ShaderMaterial:
 	})
 
 
-static func _build_ground_and_water(root: Node3D, _handles: Dictionary) -> void:
-	# Vast Zwin estuary seabed + expansive open sea channel west & north-west
-	_add_ground_slab(root, Rect2(-2400, -1400, 2660, 3840), -1.62, 0.40, TEX_PEAT, 0.45, Color(0.32, 0.40, 0.46))
-	var water := HD2DLib.make_water_plane(Vector2(2660.0 / PX_PER_M, 3840.0 / PX_PER_M), Color(0.04, 0.14, 0.22), Color(0.11, 0.28, 0.40), Color(0.36, 0.62, 0.72))
-	water.position = to_3d(Vector2(-1070.0, 520.0), WATER_Y)
+static func _build_ground_and_water(root: Node3D, _handles: Dictionary, is_ow: bool = false) -> void:
+	# Zwin estuary seabed + sea channel (clamped strictly to [0..1600, 0..1040] in open-world mode)
+	var sea_rect := Rect2(0, 0, 256, 1040) if is_ow else Rect2(-2400, -1400, 2660, 3840)
+	_add_ground_slab(root, sea_rect, -1.62, 0.40, TEX_PEAT, 0.45, Color(0.32, 0.40, 0.46))
+	var water := HD2DLib.make_water_plane(Vector2(sea_rect.size.x / PX_PER_M, sea_rect.size.y / PX_PER_M), Color(0.04, 0.14, 0.22), Color(0.11, 0.28, 0.40), Color(0.36, 0.62, 0.72))
+	water.position = to_3d(sea_rect.get_center(), WATER_Y)
 	root.add_child(water)
 
 	var splat_mat := _build_splat_material()
 
-	# Surrounding coastal Flanders countryside beyond harbor ramparts (flush at y_top = 0.0)
-	_add_ground_slab(root, Rect2(256, -1400, 3400, 1400), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(1600, 0, 2056, 2440), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(256, 1040, 1344, 1400), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
+	# Surrounding coastal Flanders countryside beyond harbor ramparts (standalone only)
+	if not is_ow:
+		_add_ground_slab(root, Rect2(256, -1400, 3400, 1400), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(1600, 0, 2056, 2440), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(256, 1040, 1344, 1400), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
 
 	# Splat-blended harbor plaza + stone quay wall
 	_add_ground_slab(root, Rect2(256, 0, 1344, 1040), 0.0, 1.85, TEX_COBBLES, 0.58).material_override = splat_mat

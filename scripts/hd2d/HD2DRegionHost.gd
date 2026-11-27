@@ -25,6 +25,17 @@ var wide_vista: bool = false
 var _region_active: bool = false
 var _force_mode: int = 0  # 0 = follow GameState.hd2d_mode_enabled, 1 = force HD-2D, -1 = force 2D
 
+# Open-World Chunk Mode state (when mounted inside persistent HD2DWorldHost)
+var world_host: Node = null
+var is_world_chunk: bool = false
+var chunk_region_id: String = ""
+var chunk_root_3d: Node3D = null
+var chunk_world_offset: Vector2 = Vector2.ZERO
+var chunk_px_per_m: float = 36.0
+var chunk_origin_2d: Vector2 = Vector2.ZERO
+var _chunk_pos_3d: Vector3 = Vector3.ZERO
+var _chunk_scale: float = 1.0
+
 var default_yaw_deg: float = 0.0
 var default_pitch_deg: float = 34.5
 var default_dist: float = 15.2
@@ -95,6 +106,17 @@ class _PromptOverlay extends Node2D:
 		stage.draw_projected_prompts(self)
 
 
+func configure_as_world_chunk(host: Node, rid: String, w_offset: Vector2, p_px_per_m: float, p_origin_2d: Vector2, chunk_pos_3d: Vector3, chunk_scale: float = 1.0) -> void:
+	world_host = host
+	is_world_chunk = true
+	chunk_region_id = rid
+	chunk_world_offset = w_offset
+	chunk_px_per_m = p_px_per_m
+	chunk_origin_2d = p_origin_2d
+	_chunk_pos_3d = chunk_pos_3d
+	_chunk_scale = chunk_scale
+
+
 func setup(region_ref, assets_ref) -> void:
 	region = region_ref
 	assets = assets_ref
@@ -105,6 +127,35 @@ func setup(region_ref, assets_ref) -> void:
 	_cam_dist = default_dist
 	_cam_dist_cur = _cam_dist
 	if DisplayServer.get_name() == "headless":
+		return
+
+	if is_world_chunk:
+		chunk_root_3d = Node3D.new()
+		chunk_root_3d.name = "Chunk_%s" % chunk_region_id
+		chunk_root_3d.position = _chunk_pos_3d
+		chunk_root_3d.scale = Vector3.ONE * _chunk_scale
+		chunk_root_3d.set_meta("open_world_chunk", true)
+		chunk_root_3d.set_meta("chunk_region_id", chunk_region_id)
+		if world_host != null and world_host.get("chunks_root") != null:
+			(world_host.get("chunks_root") as Node3D).add_child(chunk_root_3d)
+		world_3d = chunk_root_3d
+		cam_3d = world_host.get("cam_3d") as Camera3D if world_host != null else null
+		_handles = _on_build_diorama()
+		# Remove any per-region WorldEnvironment/DirectionalLight3D created by legacy builders
+		var ep = _handles.get("env_pack")
+		if ep is Dictionary:
+			var env_n = (ep as Dictionary).get("env_node")
+			if env_n is Node and is_instance_valid(env_n):
+				(env_n as Node).queue_free()
+			var sun_n = (ep as Dictionary).get("sun")
+			if sun_n is Node and is_instance_valid(sun_n):
+				(sun_n as Node).queue_free()
+			_handles.erase("env_pack")
+		MeshBatcher.bake_static_diorama_meshes(chunk_root_3d, _handles, 28.0)
+		_on_create_dynamic_actors()
+		var cel_idx := _cel_mode_index(GameState.hd2d_cel_mode)
+		if cel_idx > 0:
+			_apply_cel_3d_materials(cel_idx)
 		return
 
 	canvas_layer = CanvasLayer.new()
@@ -159,10 +210,45 @@ func setup(region_ref, assets_ref) -> void:
 	_sync_visibility()
 
 
+func teardown() -> void:
+	if chunk_root_3d != null and is_instance_valid(chunk_root_3d):
+		chunk_root_3d.queue_free()
+	chunk_root_3d = null
+	if is_world_chunk:
+		world_3d = null
+
+
+func get_chunk_ground_y(local_p2d: Vector2) -> float:
+	return _ground_y_at(local_p2d) * _chunk_scale
+
+
+func get_chunk_lantern_specs_global() -> Array:
+	var out: Array = []
+	if chunk_root_3d == null or not is_instance_valid(chunk_root_3d):
+		return out
+	var lspecs = _handles.get("lantern_specs", [])
+	if not (lspecs is Array):
+		return out
+	var xf: Transform3D = chunk_root_3d.global_transform if chunk_root_3d.is_inside_tree() else chunk_root_3d.transform
+	for spec_v in (lspecs as Array):
+		if not (spec_v is Dictionary):
+			continue
+		var d: Dictionary = (spec_v as Dictionary).duplicate()
+		var local_p: Vector3 = Vector3(d.get("pos", Vector3.ZERO))
+		d["pos"] = xf * local_p
+		out.append(d)
+	return out
+
+
 func _exit_tree() -> void:
 	if GameState.settings_changed.is_connected(_on_settings_changed):
 		GameState.settings_changed.disconnect(_on_settings_changed)
 	_set_arrow_keys_captured(false)
+	if is_world_chunk:
+		teardown()
+	elif subviewport != null and is_instance_valid(subviewport):
+		subviewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		subviewport.size = Vector2i(2, 2)
 
 
 func _on_build_diorama() -> Dictionary:
@@ -358,6 +444,10 @@ func is_hd2d_active() -> bool:
 
 
 func is_stage_visible() -> bool:
+	if is_world_chunk:
+		if world_host == null or chunk_root_3d == null or not is_instance_valid(chunk_root_3d):
+			return false
+		return bool(world_host.call("is_stage_visible")) and chunk_root_3d.visible
 	if not _region_active or not is_hd2d_active() or canvas_layer == null:
 		return false
 	if _should_hide_stage():
@@ -367,6 +457,9 @@ func is_stage_visible() -> bool:
 
 func on_region_enter(opts: Dictionary = {}) -> void:
 	_region_active = true
+	if is_world_chunk:
+		_collect_cutaway_walls()
+		return
 	if bool(opts.get("force_2d", false)):
 		_force_mode = -1
 	elif bool(opts.get("force_hd2d", false)):
@@ -517,6 +610,8 @@ func _sync_render_settings(force: bool = false) -> void:
 
 func on_region_exit() -> void:
 	_region_active = false
+	if is_world_chunk:
+		return
 	_force_mode = 0
 	_mouse_dragging = false
 	_last_synced_vis = -1
@@ -668,6 +763,8 @@ func _sync_mouse_capture() -> void:
 
 
 func handle_input(event: InputEvent) -> bool:
+	if is_world_chunk:
+		return false
 	if not _ensure_setup_valid() or not _region_active:
 		_sync_mouse_capture()
 		return false
@@ -744,6 +841,18 @@ func handle_input(event: InputEvent) -> bool:
 
 
 func step(delta: float, t_now: float) -> void:
+	if is_world_chunk:
+		if chunk_root_3d == null or not is_instance_valid(chunk_root_3d) or not chunk_root_3d.visible:
+			return
+		if world_host != null:
+			var wf: Vector3 = world_host.get("_cam_focus")
+			_cam_focus = chunk_root_3d.to_local(wf) if chunk_root_3d.is_inside_tree() else (wf - chunk_root_3d.position)
+			_cam_yaw_cur = float(world_host.get("_cam_yaw_cur"))
+			wide_vista = bool(world_host.get("wide_vista"))
+			cam_3d = world_host.get("cam_3d") as Camera3D
+		_on_sync_stage(delta, t_now)
+		_update_cutaway_walls(delta)
+		return
 	if not _ensure_setup_valid():
 		return
 	_sync_visibility()
@@ -755,6 +864,7 @@ func step(delta: float, t_now: float) -> void:
 	_on_sync_stage(delta, t_now)
 	_sync_world_clock_environment(t_now)
 	_update_camera(delta)
+	_sync_dynamic_shadow_distance()
 	sync_player_3d()
 	sync_companion_3d(t_now)
 	CombatRopeFX.sync_sandbox_fx(_sandbox_fx_rig, region, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), px_per_m, t_now)
@@ -766,11 +876,25 @@ func step(delta: float, t_now: float) -> void:
 			prompt_overlay.queue_redraw()
 
 
+func _sync_dynamic_shadow_distance() -> void:
+	var env_pack = _handles.get("env_pack")
+	if not (env_pack is Dictionary):
+		return
+	var sun: DirectionalLight3D = (env_pack as Dictionary).get("sun")
+	if sun == null:
+		return
+	var comp = region.director.companion if (region != null and region.director != null) else null
+	var flying: bool = comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted())
+	var tgt_dist: float = 85.0 if (flying or wide_vista) else 40.0
+	if not is_equal_approx(sun.directional_shadow_max_distance, tgt_dist):
+		sun.directional_shadow_max_distance = tgt_dist
+
+
 func _uses_world_clock_lighting() -> bool:
 	if region == null or region.director == null:
 		return false
 	var rid: String = str(region.director.current_region_id)
-	return rid in ["meuse_crossroads", "louvain", "bruges_city", "bruges", "outskirts", "sanctuary", "old_heverlee", "wilds"]
+	return rid in ["meuse_crossroads", "louvain", "bruges_city", "bruges", "outskirts", "sanctuary", "old_heverlee", "wilds", "ghent_city", "brabant_fens"]
 
 
 func _sync_world_clock_environment(t_now: float) -> void:

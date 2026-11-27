@@ -64,6 +64,12 @@ var hd2d_stage = null
 
 func _ready() -> void:
 	static_colliders = BrugesCityMapDataScript.get_static_colliders()
+	if open_world_mounted:
+		var mesh_batcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
+		static_colliders = mesh_batcher.make_disjoint_rects(static_colliders, [
+			Rect2(1386, 2000, 108, 180),
+			Rect2(2760, 1258, 140, 92),
+		])
 	sight_blockers = BrugesCityMapDataScript.get_sight_blockers()
 	colliders = StaticBody2D.new()
 	add_child(colliders)
@@ -94,7 +100,9 @@ func _ready() -> void:
 	]
 	clear_walk_portals()
 	register_walk_portal("city_south_exit", Rect2(1386, 1996, 108, 72), Vector2.DOWN, _on_interact_south_exit, "v Port of Bruges", "PORT OF BRUGES", "North City Gate")
+	walk_portals[-1]["is_open_world_portal"] = true
 	register_walk_portal("city_east_exit", Rect2(2768, 1258, 96, 92), Vector2.RIGHT, _on_enter_east_outskirts, "Toward Bruges Outskirts ->", "BRUGES OUTSKIRTS", "East Causeway")
+	walk_portals[-1]["is_open_world_portal"] = true
 	for ti in range(townsfolk_states.size()):
 		var tf: Dictionary = townsfolk_states[ti]
 		var idx: int = ti
@@ -109,6 +117,22 @@ func _ready() -> void:
 	interactables.append(boat_interactable_item)
 	hd2d_stage = BrugesCityHD2DStageScript.new()
 	add_child(hd2d_stage)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh = director.get("hd2d_world_host")
+		var chunk_pos3: Vector3 = Vector3((world_offset.x + 1440.0 - 9835.0) / 36.0, 0.0, (world_offset.y + 1080.0 - 3906.0) / 36.0)
+		hd2d_stage.configure_as_world_chunk(wh, "bruges_city", world_offset, 36.0, Vector2(1440.0, 1080.0), chunk_pos3, 1.0)
+	hd2d_stage.setup(self, assets)
+
+
+func mount_hd2d_as_world_chunk(world_host: Node, rid: String, offset: Vector2, chunk_pos_3d: Vector3) -> void:
+	open_world_mounted = true
+	world_offset = offset
+	if hd2d_stage != null:
+		hd2d_stage.teardown()
+		hd2d_stage.queue_free()
+	hd2d_stage = BrugesCityHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.configure_as_world_chunk(world_host, rid, offset, 36.0, Vector2(1440.0, 1080.0), chunk_pos_3d, 1.0)
 	hd2d_stage.setup(self, assets)
 
 
@@ -136,16 +160,18 @@ func enter_region(opts: Dictionary = {}) -> void:
 	bell_wave_rings.clear()
 	oven_crackle_cooldown = 0.0
 
-	player.position = opts.get("spawn", SOUTH_GATE_EXIT_POS + Vector2(0, -56))
-	player.facing = opts.get("facing", Vector2.UP)
+	if not bool(opts.get("preserve_player_pos", false)):
+		set_player_local_pos(opts.get("spawn", SOUTH_GATE_EXIT_POS + Vector2(0, -56)))
+		player.facing = opts.get("facing", Vector2.UP)
 	player.visible = true
 	player.can_move = true
 
 	var cam: Camera2D = director.camera
-	cam.limit_left = 0
-	cam.limit_top = 0
-	cam.limit_right = int(BrugesCityMapDataScript.WORLD_SIZE.x)
-	cam.limit_bottom = int(BrugesCityMapDataScript.WORLD_SIZE.y)
+	if not open_world_mounted:
+		cam.limit_left = 0
+		cam.limit_top = 0
+		cam.limit_right = int(BrugesCityMapDataScript.WORLD_SIZE.x)
+		cam.limit_bottom = int(BrugesCityMapDataScript.WORLD_SIZE.y)
 	cam.zoom = Vector2(1.4, 1.4)
 	cam.position = player.position
 
@@ -230,7 +256,7 @@ func step_region(delta: float) -> void:
 	var cam_target: Vector2 = player.position
 	if city_cam_focus_t > 0.0:
 		var pan_w := sin(clampf(city_cam_focus_t / 1.35, 0.0, 1.0) * PI) * 0.62
-		cam_target = player.position.lerp(city_cam_focus_pos, pan_w)
+		cam_target = player.position.lerp(to_world_2d(city_cam_focus_pos), pan_w)
 	director.camera.position = cam_target
 	step_water_layer()
 	_step_sparks(delta)
@@ -256,7 +282,7 @@ func step_region(delta: float) -> void:
 			bell_wave_rings.remove_at(bi)
 	# Warm oven crackle near Grote Markt Bakery Brick Oven
 	oven_crackle_cooldown = maxf(0.0, oven_crackle_cooldown - delta)
-	if oven_crackle_cooldown <= 0.0 and player != null and player.position.distance_to(GROTE_MARKT_OVEN_POS) <= 135.0 and not ui.is_blocking_gameplay():
+	if oven_crackle_cooldown <= 0.0 and player != null and get_player_local_pos().distance_to(GROTE_MARKT_OVEN_POS) <= 135.0 and not ui.is_blocking_gameplay():
 		SoundManager.play_oven_crackle()
 		oven_crackle_cooldown = randf_range(2.6, 4.0)
 	if priest_tail_active and not ui.is_blocking_gameplay():
@@ -286,14 +312,15 @@ func handle_region_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not player.winch_dash_active:
-			var mouse_world: Vector2 = get_global_mouse_position()
+			var mouse_world: Vector2 = to_local_2d(get_global_mouse_position())
+			var p_local: Vector2 = get_player_local_pos()
 			var pairs := BrugesCityMapDataScript.get_winch_pairs()
 			for pi in range(pairs.size()):
 				var pr: Dictionary = pairs[pi]
 				var wpt: Vector2 = Vector2(pr["west"])
 				var ept: Vector2 = Vector2(pr["east"])
-				if (mouse_world.distance_to(wpt) <= 58.0 or mouse_world.distance_to(ept) <= 58.0) and (player.position.distance_to(wpt) <= 220.0 or player.position.distance_to(ept) <= 220.0):
-					_try_winch_pair(pi, player.position.distance_to(wpt) < player.position.distance_to(ept))
+				if (mouse_world.distance_to(wpt) <= 58.0 or mouse_world.distance_to(ept) <= 58.0) and (p_local.distance_to(wpt) <= 220.0 or p_local.distance_to(ept) <= 220.0):
+					_try_winch_pair(pi, p_local.distance_to(wpt) < p_local.distance_to(ept))
 					return true
 	return false
 
@@ -314,13 +341,15 @@ func _try_winch_pair(idx: int, from_west: bool) -> void:
 	if GameState.equipped_knot != "dragon_splice" and GameState.unlocked_knots.has("dragon_splice"):
 		GameState.equipped_knot = "dragon_splice"
 		GameState.emit_signal("state_updated")
-	player.start_winch_dash(dest, anchor)
+	player.start_winch_dash(to_world_2d(dest), to_world_2d(anchor))
 	SoundManager.play_knot_cinch()
 
 
 func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
+	var local_tip: Vector2 = to_local_2d(tip_pos)
+	var p_local: Vector2 = get_player_local_pos()
 	# 1. Tactical Rope Abilities against Church Catchpoles & Arbalesters
-	var res := PlayerCombatHelperScript.resolve_knot_targets(knot_id, player.position, tip_pos, enemies)
+	var res := PlayerCombatHelperScript.resolve_knot_targets(knot_id, p_local, local_tip, enemies)
 	if bool(res.get("hit", false)):
 		for e: Dictionary in enemies:
 			if not bool(e.get("permanently_bound", false)) and float(e.get("snared_t", 0.0)) <= 0.0 and float(e.get("stun", 0.0)) > 10.0:
@@ -347,11 +376,11 @@ func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
 		if zipped is Dictionary and not zipped.is_empty():
 			var z_ref: Dictionary = zipped
 			var zpos := Vector2(z_ref["pos"])
-			var off := (player.position - zpos).normalized()
+			var off := (p_local - zpos).normalized()
 			if off.length_squared() < 0.01:
 				off = Vector2.DOWN
 			var dest_z := zpos + off * 24.0
-			player.start_winch_dash(dest_z, zpos, func():
+			player.start_winch_dash(to_world_2d(dest_z), to_world_2d(zpos), func():
 				if int(z_ref.get("hp", 0)) > 0:
 					z_ref["hp"] = maxi(0, int(z_ref["hp"]) - 2)
 					z_ref["alive"] = int(z_ref["hp"]) > 0
@@ -374,35 +403,37 @@ func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
 			var pr: Dictionary = pairs[pi]
 			var wpt: Vector2 = Vector2(pr["west"])
 			var ept: Vector2 = Vector2(pr["east"])
-			if tip_pos.distance_to(wpt) <= 95.0 or tip_pos.distance_to(ept) <= 95.0 or player.position.distance_to(wpt) <= 85.0 or player.position.distance_to(ept) <= 85.0:
-				_try_winch_pair(pi, player.position.distance_to(wpt) < player.position.distance_to(ept))
+			if local_tip.distance_to(wpt) <= 95.0 or local_tip.distance_to(ept) <= 95.0 or p_local.distance_to(wpt) <= 85.0 or p_local.distance_to(ept) <= 85.0:
+				_try_winch_pair(pi, p_local.distance_to(wpt) < p_local.distance_to(ept))
 				return
 
 
 func on_knife_slash(tip_pos: Vector2, _dir: Vector2) -> void:
 	if enemies.is_empty():
 		return
+	var local_tip: Vector2 = to_local_2d(tip_pos)
+	var p_local: Vector2 = get_player_local_pos()
 	var landed := false
 	for e: Dictionary in enemies:
 		if int(e["hp"]) <= 0:
 			continue
 		var ep: Vector2 = Vector2(e["pos"])
-		var closest := Geometry2D.get_closest_point_to_segment(ep, player.position, tip_pos)
-		if ep.distance_to(closest) > 46.0 and ep.distance_to(tip_pos) > 42.0:
+		var closest := Geometry2D.get_closest_point_to_segment(ep, p_local, local_tip)
+		if ep.distance_to(closest) > 46.0 and ep.distance_to(local_tip) > 42.0:
 			continue
 		var edir: Vector2 = Vector2(e["dir"]).normalized()
-		var atk_from: Vector2 = (player.position - ep).normalized()
+		var atk_from: Vector2 = (p_local - ep).normalized()
 		var blocked_front: bool = String(e["kind"]) == "shield" and float(e["stun"]) <= 0.0 and String(e["state"]) != "recover" and atk_from.dot(edir) > 0.20
 		if blocked_front:
 			SoundManager.play_knot_snag()
 			_spawn_sparks(ep + edir * 14.0, Color(0.96, 0.90, 0.62), 7)
-			var push_s: Vector2 = ep + (ep - player.position).normalized() * 8.0
+			var push_s: Vector2 = ep + (ep - p_local).normalized() * 8.0
 			if not point_hits_colliders(push_s, static_colliders, 10.0):
 				e["pos"] = push_s
 			continue
 		e["hp"] = int(e["hp"]) - 1
 		e["hurt_flash"] = 0.20
-		var knock_p: Vector2 = ep + (ep - player.position).normalized() * 14.0
+		var knock_p: Vector2 = ep + (ep - p_local).normalized() * 14.0
 		if not point_hits_colliders(knock_p, static_colliders, 10.0):
 			e["pos"] = knock_p
 		_spawn_sparks(ep + Vector2(0, -10), Color(0.98, 0.34, 0.28), 9)
@@ -444,17 +475,18 @@ func _step_enemies(delta: float) -> void:
 			continue
 
 		var ep: Vector2 = Vector2(e["pos"])
-		var to_p: Vector2 = player.position - ep
+		var p_local: Vector2 = get_player_local_pos()
+		var to_p: Vector2 = p_local - ep
 		var dist: float = to_p.length()
 		var nd: Vector2 = to_p.normalized() if dist > 1.0 else Vector2.DOWN
 		var kind: String = String(e["kind"])
 		var state: String = String(e["state"])
 
 		if kind == "shield":
-			var los_p: bool = has_clear_line(ep, player.position, static_colliders, 8.0)
+			var los_p: bool = has_clear_line(ep, p_local, static_colliders, 8.0)
 			match state:
 				"chase":
-					var move_d: Vector2 = compute_nav_move_dir(ep, player.position, static_colliders, 10.0)
+					var move_d: Vector2 = compute_nav_move_dir(ep, p_local, static_colliders, 10.0)
 					e["dir"] = nd if (los_p and dist <= 88.0) else move_d
 					if dist <= 62.0 and los_p:
 						e["state"] = "windup"
@@ -473,7 +505,7 @@ func _step_enemies(delta: float) -> void:
 					var next_p: Vector2 = ep + Vector2(e["vel"]) * delta
 					if not point_hits_colliders(next_p, static_colliders, 10.0):
 						e["pos"] = next_p
-					if Vector2(e["pos"]).distance_to(player.position) <= 28.0 and not player.is_invulnerable():
+					if Vector2(e["pos"]).distance_to(p_local) <= 28.0 and not player.is_invulnerable():
 						_damage_player(1)
 					if float(e["timer"]) <= 0.0:
 						e["state"] = "recover"
@@ -484,10 +516,10 @@ func _step_enemies(delta: float) -> void:
 						e["state"] = "chase"
 		else:
 			# Crossbow Arbalester: routes around cover when LOS blocked and keeps distance cleanly
-			var los_a: bool = has_clear_line(ep, player.position, static_colliders, 5.0)
+			var los_a: bool = has_clear_line(ep, p_local, static_colliders, 5.0)
 			match state:
 				"reload":
-					var adv_d: Vector2 = compute_nav_move_dir(ep, player.position, static_colliders, 10.0)
+					var adv_d: Vector2 = compute_nav_move_dir(ep, p_local, static_colliders, 10.0)
 					e["dir"] = nd if los_a else adv_d
 					if not los_a or dist > 265.0:
 						e["pos"] = steer_and_move_actor(ep, adv_d, 86.0, delta, static_colliders, 10.0, enemies, e)
@@ -511,6 +543,7 @@ func _step_enemies(delta: float) -> void:
 
 
 func _step_bolts(delta: float) -> void:
+	var p_local: Vector2 = get_player_local_pos()
 	for i in range(enemy_bolts.size() - 1, -1, -1):
 		var bt: Dictionary = enemy_bolts[i]
 		bt["life"] = float(bt["life"]) - delta
@@ -520,7 +553,7 @@ func _step_bolts(delta: float) -> void:
 			_spawn_sparks(npos, Color(0.86, 0.78, 0.64), 4)
 			enemy_bolts.remove_at(i)
 			continue
-		if npos.distance_to(player.position) <= 16.0 and not player.is_invulnerable():
+		if npos.distance_to(p_local) <= 16.0 and not player.is_invulnerable():
 			enemy_bolts.remove_at(i)
 			_damage_player(1)
 
@@ -551,13 +584,13 @@ func _handle_player_defeat() -> void:
 		GameState.boy_hp = GameState.boy_max_hp
 		ui.refresh_hud()
 		if lost_enc == "watergate":
-			player.position = Vector2(704, 1304)
+			set_player_local_pos(Vector2(704, 1304))
 			_spawn_watergate_ambush()
 		elif lost_enc == "keep":
-			player.position = Vector2(592, 520)
+			set_player_local_pos(Vector2(592, 520))
 			_spawn_keep_ambush()
 		else:
-			player.position = SOUTH_GATE_EXIT_POS + Vector2(0, -45)
+			set_player_local_pos(SOUTH_GATE_EXIT_POS + Vector2(0, -45))
 	)
 
 
@@ -576,7 +609,7 @@ func _on_encounter_victory() -> void:
 		ui.refresh_hud()
 		SoundManager.play_alert_horn()
 		SoundManager.play_ship_bell()
-		_spawn_sparks(player.position + Vector2(0, -10), Color(0.45, 0.96, 0.68), 14)
+		_spawn_sparks(get_player_local_pos() + Vector2(0, -10), Color(0.45, 0.96, 0.68), 14)
 		_spawn_sparks(EAST_OUTSKIRTS_GATE_POS, Color(0.45, 0.96, 0.68), 18)
 	current_encounter = ""
 
@@ -628,7 +661,7 @@ func _on_interact_church_wait() -> void:
 	if priest_tail_active or GameState.city_bounty_overheard or not GameState.city_clue_counting_house:
 		return
 	player.can_move = false
-	player.position = CHURCH_HIDING_POS
+	set_player_local_pos(CHURCH_HIDING_POS)
 	player.facing = Vector2.RIGHT
 	player.set_cutscene_pose("boy_kneel.png")
 	ui.set_cinematic_mode(true)
@@ -667,7 +700,7 @@ func _begin_priest_tail() -> void:
 	priest_base_look_dir = Vector2.LEFT
 	priest_state = "walk"
 	priest_state_timer = 3.8
-	player.position = CHURCH_HIDING_POS
+	set_player_local_pos(CHURCH_HIDING_POS)
 	player.facing = Vector2.DOWN
 	city_cam_focus_pos = priest_pos
 	city_cam_focus_t = 1.35
@@ -675,8 +708,9 @@ func _begin_priest_tail() -> void:
 	SoundManager.play_chime()
 
 func _step_priest_tail(delta: float) -> void:
-	var dist := player.position.distance_to(priest_pos)
-	if dist < 30.0 and has_clear_line(priest_pos, player.position, sight_blockers, 2.0):
+	var p_local: Vector2 = get_player_local_pos()
+	var dist := p_local.distance_to(priest_pos)
+	if dist < 30.0 and has_clear_line(priest_pos, p_local, sight_blockers, 2.0):
 		_fail_priest_tail("Bumped right into Father Anselm's cassock!")
 		return
 	if dist > 560.0:
@@ -700,7 +734,7 @@ func _step_priest_tail(delta: float) -> void:
 			if priest_state_timer <= 0.0:
 				priest_state = "warn"
 				priest_state_timer = 1.15
-				priest_base_look_dir = (player.position - priest_pos).normalized()
+				priest_base_look_dir = (p_local - priest_pos).normalized()
 				priest_look_dir = priest_base_look_dir
 		"warn":
 			priest_state_timer -= delta
@@ -711,7 +745,7 @@ func _step_priest_tail(delta: float) -> void:
 			priest_state_timer -= delta
 			var sweep_t: float = clampf(1.75 - priest_state_timer, 0.0, 1.75)
 			priest_look_dir = priest_base_look_dir.rotated(sin(sweep_t * 3.6) * deg_to_rad(34.0))
-			if not player.is_invulnerable() and can_vision_cone_see(priest_pos + Vector2(0, -8), priest_look_dir, player.position + Vector2(0, -8), 270.0, deg_to_rad(46.0), sight_blockers, 0.0):
+			if not player.is_invulnerable() and can_vision_cone_see(priest_pos + Vector2(0, -8), priest_look_dir, p_local + Vector2(0, -8), 270.0, deg_to_rad(46.0), sight_blockers, 0.0):
 				_fail_priest_tail("Father Anselm caught sight of you creeping across the cobbles!")
 				return
 			if priest_state_timer <= 0.0:
@@ -722,7 +756,7 @@ func _fail_priest_tail(_reason: String) -> void:
 	SoundManager.play_alert_horn()
 	director.trigger_camera_shake(5.5, 0.25)
 	if enemies.size() < 2:
-		enemies.append(_make_enemy("shield", priest_pos + Vector2(-36, 18), (player.position - priest_pos).normalized(), 0.5))
+		enemies.append(_make_enemy("shield", priest_pos + Vector2(-36, 18), (get_player_local_pos() - priest_pos).normalized(), 0.5))
 	priest_state = "walk"
 	priest_state_timer = 3.2
 
@@ -738,18 +772,18 @@ func _trigger_bounty_eavesdrop() -> void:
 		{"speaker": "Church Inquisitor", "portrait": "portrait_inquisitor.png", "text": "That egg was never meant to see the light of day! Seal every canal gate in Bruges before dawn."},
 		{"speaker": "Father Anselm", "portrait": "portrait_priest.png", "text": "At first light, cry a silver bounty on anyone seen carrying a pitch-black egg veined with gold. Coin will make every burgher in Flanders our eyes."}
 	], func():
-		_spawn_sparks(player.position + Vector2(0, 8), Color(0.84, 0.80, 0.72), 14)
+		_spawn_sparks(get_player_local_pos() + Vector2(0, 8), Color(0.84, 0.80, 0.72), 14)
 		SoundManager.play_step(true)
 		SoundManager.play_knot_snag()
 		director.trigger_camera_shake(2.4, 0.18)
-		player.position += Vector2(6, 3)
+		set_player_local_pos(get_player_local_pos() + Vector2(6, 3))
 		eavesdrop_scrape_t = 0.44
 	)
 
 func _finish_bounty_eavesdrop() -> void:
 	ui.show_dialogue([{"speaker": "Church Inquisitor", "portrait": "portrait_inquisitor.png", "text": "There—behind the keep pillar! Catchpoles, shut the yard and bring me that spy alive!"}], func():
 		ui.set_cinematic_mode(false)
-		player.position = Vector2(592, 520)
+		set_player_local_pos(Vector2(592, 520))
 		_spawn_keep_ambush())
 
 func _on_interact_south_exit() -> void:
@@ -844,9 +878,10 @@ func _step_townsfolk(delta: float) -> void:
 			tf["moving"] = false
 			continue
 		var cur_pos: Vector2 = Vector2(tf["pos"])
-		if player != null and player.position.distance_to(cur_pos) < 38.0:
+		var p_local: Vector2 = get_player_local_pos()
+		if player != null and p_local.distance_to(cur_pos) < 38.0:
 			tf["moving"] = false
-			var to_p: Vector2 = player.position - cur_pos
+			var to_p: Vector2 = p_local - cur_pos
 			if to_p.length_squared() > 1.0: tf["dir"] = to_p.normalized()
 			continue
 		var idx: int = int(tf["wp_idx"])
@@ -868,8 +903,9 @@ func _on_interact_townsfolk(idx: int) -> void:
 	var tf: Dictionary = townsfolk_states[idx]
 	var bark: String = String(tf.get("bark", ""))
 	if bark == "": return
-	if player != null and (player.position - Vector2(tf["pos"])).length_squared() > 1.0:
-		tf["dir"] = (player.position - Vector2(tf["pos"])).normalized()
+	var p_local: Vector2 = get_player_local_pos()
+	if player != null and (p_local - Vector2(tf["pos"])).length_squared() > 1.0:
+		tf["dir"] = (p_local - Vector2(tf["pos"])).normalized()
 	ui.show_dialogue([{"speaker": String(tf["name"]), "portrait": String(TOWNSFOLK_PORTRAITS.get(String(tf["tex"]), "portrait_baker.png")), "text": bark}])
 
 func get_active_npc_colliders() -> Array:

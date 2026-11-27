@@ -87,6 +87,12 @@ func _ready() -> void:
 	sight_blockers = MapData.get_sight_blockers()
 
 	colliders = StaticBody2D.new()
+	static_colliders = MapData.get_static_colliders()
+	if open_world_mounted:
+		static_colliders = _subtract_collider_openings(static_colliders, [
+			Rect2(-24.0, 1420.0, 80.0, 200.0),
+			Rect2(5710.0, 1480.0, 80.0, 200.0),
+		])
 	add_child(colliders)
 	for crect: Rect2 in static_colliders:
 		add_box_collider(colliders, crect)
@@ -123,7 +129,45 @@ func _ready() -> void:
 
 	hd2d_stage = GhentCityHD2DStageScript.new()
 	add_child(hd2d_stage)
-	hd2d_stage.setup(self, assets)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh: Node = director.get("hd2d_world_host")
+		var atlas := preload("res://scripts/world/WorldAtlasData.gd")
+		var meta: Dictionary = atlas.get_region_meta("ghent_city")
+		hd2d_stage.configure_as_world_chunk(
+			wh, "ghent_city", world_offset,
+			float(meta.get("px_per_m", 36.0)),
+			Vector2(meta.get("local_origin_2d", Vector2(2880.0, 2160.0))),
+			atlas.get_chunk_root_3d_pos("ghent_city"),
+			1.0
+		)
+		hd2d_stage.setup(self, assets)
+		wh.register_chunk("ghent_city", self, hd2d_stage)
+	else:
+		hd2d_stage.setup(self, assets)
+
+
+func _subtract_collider_openings(rects: Array[Rect2], openings: Array[Rect2]) -> Array[Rect2]:
+	var cur: Array[Rect2] = rects.duplicate()
+	for op: Rect2 in openings:
+		var nxt: Array[Rect2] = []
+		for r: Rect2 in cur:
+			if not r.intersects(op):
+				nxt.append(r)
+				continue
+			var ix0: float = maxf(r.position.x, op.position.x)
+			var ix1: float = minf(r.end.x, op.end.x)
+			var iy0: float = maxf(r.position.y, op.position.y)
+			var iy1: float = minf(r.end.y, op.end.y)
+			if r.position.y < iy0:
+				nxt.append(Rect2(r.position.x, r.position.y, r.size.x, iy0 - r.position.y))
+			if iy1 < r.end.y:
+				nxt.append(Rect2(r.position.x, iy1, r.size.x, r.end.y - iy1))
+			if r.position.x < ix0:
+				nxt.append(Rect2(r.position.x, iy0, ix0 - r.position.x, iy1 - iy0))
+			if ix1 < r.end.x:
+				nxt.append(Rect2(ix1, iy0, r.end.x - ix1, iy1 - iy0))
+		cur = nxt
+	return cur
 
 
 func _index_interior_doorways() -> void:
@@ -268,6 +312,7 @@ func _register_portals() -> void:
 	)
 	if not walk_portals.is_empty():
 		walk_portals[walk_portals.size() - 1]["label"] = "Brabant Fens ->"
+		walk_portals[walk_portals.size() - 1]["is_open_world_portal"] = true
 
 	# Register all 8 "door" entries and 1 "breach" entry into "ghent_interiors" as seamless walk-portals
 	for d: Dictionary in MapData.get_interior_doorways():
@@ -385,7 +430,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 	_build_interactables()
 
 	var spawn: Vector2 = opts.get("spawn", MapData.SPAWN_DEFAULT)
-	player.position = spawn
+	set_player_local_pos(spawn)
 	player.facing = opts.get("facing", Vector2.DOWN)
 	player.visible = true
 	player.cutscene_hidden = false
@@ -395,14 +440,15 @@ func enter_region(opts: Dictionary = {}) -> void:
 	player.set_carry_prop("", "")
 
 	if director != null and director.camera != null:
-		director.camera.limit_left = 0
-		director.camera.limit_top = 0
-		director.camera.limit_right = int(MapData.WORLD_W)
-		director.camera.limit_bottom = int(MapData.WORLD_H)
+		if not open_world_mounted:
+			director.camera.limit_left = 0
+			director.camera.limit_top = 0
+			director.camera.limit_right = int(MapData.WORLD_W)
+			director.camera.limit_bottom = int(MapData.WORLD_H)
 		director.camera.zoom = get_default_camera_zoom()
 		director.camera.position = player.position
 
-	var start_dist: Dictionary = MapData.get_district_at(player.position)
+	var start_dist: Dictionary = MapData.get_district_at(get_player_local_pos())
 	current_district_id = str(start_dist.get("id", ""))
 	current_district_name = str(start_dist.get("name", "Grand Metropolis of Ghent"))
 	_district_banner_cd = 1.5
@@ -410,7 +456,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 	step_water_layer()
 	ui.set_hud_visible(true)
 	ui.set_flight_hud_mode(false)
-	ui.update_world_map_state("ghent_city", player.position)
+	ui.update_world_map_state("ghent_city", get_player_local_pos())
 	ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
 	if hd2d_stage != null:
@@ -547,7 +593,7 @@ func get_ambience_track() -> String:
 
 
 func get_lighting_tint() -> Color:
-	var d: Dictionary = MapData.get_district_at(player.position if player != null else MapData.SPAWN_DEFAULT)
+	var d: Dictionary = MapData.get_district_at(get_player_local_pos() if player != null else MapData.SPAWN_DEFAULT)
 	var base: Color = d.get("ambient_tint", Color(0.95, 0.94, 0.90))
 	var clock = GameState.get("world_clock")
 	if clock != null and clock.has_method("get_ambient_tint"):
@@ -748,7 +794,7 @@ func find_dragon_command_target(_origin: Vector2, _raw_target: Vector2, _aim: Ve
 		]
 		for c: Dictionary in culverts:
 			var cpos: Vector2 = Vector2(c["pos"])
-			if player.position.distance_to(cpos) <= 120.0:
+			if get_player_local_pos().distance_to(cpos) <= 120.0:
 				_active_culvert_id = str(c["id"])
 				_vent_return_pos = cpos + Vector2(0.0, 28.0)
 				return {"target_pos": cpos, "stand_pos": cpos + Vector2(0.0, 22.0), "kind": "vent_crawl"}
@@ -842,7 +888,7 @@ func _step_livestock(delta: float) -> void:
 func _check_district_banner() -> void:
 	if player == null or _district_banner_cd > 0.0:
 		return
-	var d: Dictionary = MapData.get_district_at(player.position)
+	var d: Dictionary = MapData.get_district_at(get_player_local_pos())
 	var did: String = str(d.get("id", ""))
 	if did != "" and did != current_district_id:
 		current_district_id = did
@@ -890,7 +936,7 @@ func damage_player_in_pit(amt: int) -> void:
 		pit_enemies.clear()
 		pit_bolts.clear()
 		GameState.boy_hp = GameState.boy_max_hp
-		player.position = Vector2(1344.0, 3490.0)
+		set_player_local_pos(Vector2(1344.0, 3490.0))
 		if ui != null:
 			ui.refresh_hud()
 			if ui.border_banner != null:

@@ -10,6 +10,17 @@ static var _cyl_mesh_cache: Dictionary = {}
 static var _vcol_matte_mat: StandardMaterial3D = null
 static var _vcol_metal_mat: StandardMaterial3D = null
 
+const MAX_MESH_CACHE_ENTRIES := 512
+
+
+static func _qdim(v: float) -> float:
+	return snappedf(v, 0.05) if absf(v) >= 0.25 else snappedf(v, 0.01)
+
+
+static func _cap_cache(cache: Dictionary) -> void:
+	if cache.size() >= MAX_MESH_CACHE_ENTRIES:
+		cache.clear()
+
 
 static func _get_vcol_material(is_metal: bool) -> StandardMaterial3D:
 	if is_metal:
@@ -105,12 +116,16 @@ static func make_disjoint_rects(rects: Array, clip_against: Array = []) -> Array
 
 
 static func make_uv_box_mesh(size_vec: Vector3, uv_density: float = 0.55) -> ArrayMesh:
-	var key := "%.3f|%.3f|%.3f|%.3f" % [size_vec.x, size_vec.y, size_vec.z, uv_density]
+	var qx := _qdim(size_vec.x)
+	var qy := _qdim(size_vec.y)
+	var qz := _qdim(size_vec.z)
+	var qd := snappedf(uv_density, 0.05)
+	var key := "%.2f|%.2f|%.2f|%.2f" % [qx, qy, qz, qd]
 	if _box_mesh_cache.has(key):
 		return _box_mesh_cache[key]
 
 	var bm := BoxMesh.new()
-	bm.size = size_vec
+	bm.size = Vector3(qx, qy, qz)
 	var arrays: Array = bm.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
@@ -119,15 +134,16 @@ static func make_uv_box_mesh(size_vec: Vector3, uv_density: float = 0.55) -> Arr
 		var n: Vector3 = norms[i]
 		var uv: Vector2 = uvs[i]
 		if absf(n.x) > 0.5:
-			uvs[i] = Vector2(uv.x * size_vec.z, uv.y * size_vec.y) * uv_density
+			uvs[i] = Vector2(uv.x * qz, uv.y * qy) * qd
 		elif absf(n.y) > 0.5:
-			uvs[i] = Vector2(uv.x * size_vec.x, uv.y * size_vec.z) * uv_density
+			uvs[i] = Vector2(uv.x * qx, uv.y * qz) * qd
 		else:
-			uvs[i] = Vector2(uv.x * size_vec.x, uv.y * size_vec.y) * uv_density
+			uvs[i] = Vector2(uv.x * qx, uv.y * qy) * qd
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_cap_cache(_box_mesh_cache)
 	_box_mesh_cache[key] = am
 	return am
 
@@ -139,24 +155,28 @@ static func make_uv_cylinder_mesh(
 	uv_density: float = 0.60,
 	radial_segments: int = 12
 ) -> ArrayMesh:
-	var key := "%.3f|%.3f|%.3f|%.3f|%d" % [radius_top, radius_bot, height, uv_density, radial_segments]
+	var qrt := _qdim(radius_top)
+	var qrb := _qdim(radius_bot)
+	var qh := _qdim(height)
+	var qd := snappedf(uv_density, 0.05)
+	var key := "%.2f|%.2f|%.2f|%.2f|%d" % [qrt, qrb, qh, qd, radial_segments]
 	if _cyl_mesh_cache.has(key):
 		return _cyl_mesh_cache[key]
 
 	var cm := CylinderMesh.new()
-	cm.top_radius = radius_top
-	cm.bottom_radius = radius_bot
-	cm.height = height
+	cm.top_radius = qrt
+	cm.bottom_radius = qrb
+	cm.height = qh
 	cm.radial_segments = radial_segments
 	cm.rings = 1
 	var arrays: Array = cm.get_mesh_arrays()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	var r_max: float = maxf(radius_top, radius_bot)
-	var circum_u: float = maxf(0.4, r_max * TAU * uv_density)
-	var side_v: float = height * uv_density
-	var cap_scale: float = r_max * 2.0 * uv_density
+	var r_max: float = maxf(qrt, qrb)
+	var circum_u: float = maxf(0.4, r_max * TAU * qd)
+	var side_v: float = qh * qd
+	var cap_scale: float = r_max * 2.0 * qd
 	for i in range(verts.size()):
 		var n: Vector3 = norms[i]
 		var uv: Vector2 = uvs[i]
@@ -168,6 +188,7 @@ static func make_uv_cylinder_mesh(
 
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_cap_cache(_cyl_mesh_cache)
 	_cyl_mesh_cache[key] = am
 	return am
 
@@ -272,22 +293,34 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 	if candidates.is_empty():
 		return
 
-	# Group giant backdrop slabs separately from 20m x 20m spatial chunks so
+	# Group giant backdrop slabs separately from 20-28m spatial chunks so
 	# vast meadows/seabeds never inflate architectural chunk AABBs.
+	# Split spatial chunks into Macro (<= 190m) vs Micro-Detail (< 1.8m AABB, <= 52m)
+	# so fine trims/shutters cull cleanly during Vista [O] and Dragon Flight.
 	var chunk_groups: Dictionary = {}
 	for item: Dictionary in candidates:
 		var waabb: AABB = item["waabb"]
 		var sh: int = int(item["shadow"])
 		var ckey := ""
+		var is_backdrop := false
+		var is_micro := false
 		if maxf(waabb.size.x, waabb.size.z) > chunk_size_m * 1.25:
+			is_backdrop = true
 			ckey = "backdrop_%d" % sh
 		else:
+			is_micro = waabb.size.length() < 1.8
 			var ctr := waabb.get_center()
 			var cx: int = int(floor(ctr.x / chunk_size_m))
 			var cz: int = int(floor(ctr.z / chunk_size_m))
-			ckey = "%d_%d_%d" % [cx, cz, sh]
+			ckey = "%d_%d_%d_%d" % [cx, cz, sh, 1 if is_micro else 0]
 		if not chunk_groups.has(ckey):
-			chunk_groups[ckey] = {"shadow": sh, "total": 0, "mats": {}}
+			chunk_groups[ckey] = {
+				"shadow": sh,
+				"is_backdrop": is_backdrop,
+				"is_micro": is_micro,
+				"total": 0,
+				"mats": {},
+			}
 		chunk_groups[ckey]["total"] = int(chunk_groups[ckey]["total"]) + 1
 		var smat: StandardMaterial3D = item["mat"]
 		var is_vcol := (smat.albedo_texture == null and not smat.normal_enabled and not smat.emission_enabled)
@@ -323,16 +356,22 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
 			st.set_material(smat)
+			var all_boxes := true
 			for item: Dictionary in items:
 				var mi: MeshInstance3D = item["mi"]
 				var xf: Transform3D = item["xform"]
+				if all_boxes and not (mi.mesh is BoxMesh):
+					if not (mi.mesh is ArrayMesh and mi.mesh.surface_get_array_len(0) == 24):
+						all_boxes = false
 				if group_vcol:
 					_append_mesh_with_color(st, mi.mesh, xf, item["vcol"])
 				else:
 					st.append_from(mi.mesh, 0, xf)
 				freed_meshes[mi] = true
 				mi.queue_free()
-			st.index()
+			# Pure box surfaces already have hard-edge unique verts; skip O(N log N) st.index()
+			if not all_boxes:
+				st.index()
 			st.commit(chunk_mesh)
 			has_surface = true
 		if has_surface:
@@ -340,6 +379,12 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 			chunk_mi.name = "StaticChunk_%s" % ckey
 			chunk_mi.mesh = chunk_mesh
 			chunk_mi.cast_shadow = int(cdata["shadow"])
+			if bool(cdata.get("is_micro", false)):
+				chunk_mi.visibility_range_end = 52.0
+				chunk_mi.visibility_range_end_margin = 6.0
+			elif not bool(cdata.get("is_backdrop", false)):
+				chunk_mi.visibility_range_end = 190.0
+				chunk_mi.visibility_range_end_margin = 12.0
 			batch_root.add_child(chunk_mi)
 
 	# Remove static Sprite3D 1x1 wrappers whose PropMesh3D children were all baked

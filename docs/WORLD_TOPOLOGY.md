@@ -64,6 +64,40 @@ Charted in View Mode `2` (**Kingdom Charter**) of the `[M]` chart via `WorldReal
 - **Overland & Aerial Links:** Solid ink roads follow Flanders coast -> Brabant Fens -> Louvain -> Old Heverlee -> Hesbaye -> Namur -> Ardennes -> Blood-Citadel; teal dashed corridors mark Virelai wing sorties; silver dotted curves track Kestrel courier dispatches between Captain Anna and the Boy.
 - **Discovery State:** Visiting any region (`ForestMapPanel.set_player_location`) automatically unlocks its `REALM_NODES` pin via `GameState.unlock_realm_node(node_id)`, while later Book II frontier provinces remain faint uncharted mist seals until reached or unlocked in the campaign.
 
+### 1.3 Unified Seamless Open-World Coordinate Atlas (`19,670 × 7,812 px`)
+
+Canonical source of truth: `scripts/world/WorldAtlasData.gd` (see also `docs/OPEN_WORLD_ARCHITECTURE.md`). All **10 Tier-1 Overworld regions** occupy non-overlapping rectangles inside a single global 2D coordinate plane (`OVERWORLD_BOUNDS = Rect2(0, 0, 19670, 7812)`, flight bounds `Rect2(-720, -720, 21110, 9252)`), mapped to the unified persistent `HD2DWorldHost` 3D space at `CANONICAL_PX_PER_M = 36.0` around `GLOBAL_3D_ORIGIN_2D = Vector2(9835, 3906)`.
+
+| Region ID | Display Name | Global Origin `(x, y)` | Size `(w × h)` | Scale (`px/m`) | Local Default Spawn |
+| :--- | :--- | :--- | :--- | ---: | :--- |
+| `bruges_city` | Walled City of Bruges | `(0, 0)` | `2880 × 2160` | `36.0` | `(1440, 1960)` |
+| `bruges` | Port of Bruges | `(720, 2520)` | `1600 × 1040` | `36.0` | `(720, 120)` |
+| `outskirts` | Bruges Coastal Outskirts | `(2880, 744)` | `2400 × 1140` | `36.0` | `(108, 560)` |
+| `sanctuary` | Brotherhood Sanctuary | `(5280, 744)` | `1800 × 1140` | `36.0` | `(235, 515)` |
+| `wilds` | Whispering Pines | `(7920, 0)` | `2880 × 2160` | `36.0` | `(270, 1890)` |
+| `ghent_city` | Grand Metropolis of Ghent | `(5040, 2880)` | `5760 × 4320` | `36.0` | `(2860, 1568)` |
+| `brabant_fens` | Brabant Reed-Fens | `(11520, 3750)` | `2160 × 1440` | `36.0` | `(924, 706)` |
+| `louvain` | Louvain | `(14400, 3420)` | `2100 × 2100` | `36.0` | `(226, 1040)` |
+| `old_heverlee` | Old Heverlee Woods | `(14350, 5880)` | `2200 × 1500` | `36.0` | `(1100, 128)` |
+| `meuse_crossroads` | Meuse Crossroads | `(17270, 6212)` | `2400 × 1600` | `36.0` | `(470, 740)` |
+
+**Borderland Connectors (`C1..C9`, `scripts/world/BorderlandConnectorLayer.gd`):**
+
+| ID | Name | Global `Rect2` | Biome | Connects / Story Gate |
+| :--- | :--- | :--- | :--- | :--- |
+| `C1` | Bruges South Moat Causeway | `(720, 2160, 1600, 360)` | `moat_canal` | `bruges_city` South ↔ `bruges` North |
+| `C2` | Bruges SE Moat Towpath | `(2320, 1884, 1440, 1676)` | `coastal_meadow` | `bruges` NE ↔ `outskirts` SW ↔ `C3` |
+| `C3` | Bruges–Ghent Canal Causeway | `(2320, 3560, 2720, 1440)` | `canal_dike` | `C2` ↔ `ghent_city` West `Brugsepoort` (`book1_ghent_toll_chain` gate) |
+| `C4` | Sanctuary–Pines Gorge Trail | `(7080, 744, 840, 1140)` | `pine_gorge` | `sanctuary` East ↔ `wilds` West |
+| `C5` | North Ghent Forest & Pines Spur | `(5040, 1884, 5760, 996)` | `pine_woods` | `wilds` South ↔ `ghent_city` North |
+| `C6` | Scheldt–Dijle Marsh Causeway | `(10800, 3750, 720, 1440)` | `reed_fens` | `ghent_city` East `Brabantpoort` ↔ `brabant_fens` West |
+| `C7` | Dijle Approach Dike Bridge | `(13680, 3420, 720, 2100)` | `river_dike` | `brabant_fens` East ↔ `louvain` West `Brusselsepoort` |
+| `C8` | Naamsepoort Oak Trailhead | `(14350, 5520, 2200, 360)` | `oak_woods` | `louvain` South `Naamsepoort` ↔ `old_heverlee` North |
+| `C9` | Hesbaye Woodland Highroad | `(16550, 5880, 720, 1932)` | `hesbaye_woods` | `old_heverlee` East ↔ `meuse_crossroads` West |
+
+- **Tier-2 Cutaway Interiors** (`house`, `hearth`, `louvain_catacombs`, `old_heverlee_shrine`, `ghent_interiors`) pause `HD2DWorldHost` (`UPDATE_DISABLED`) on entry and resume it seamlessly on exit without rebuilding mounted overworld chunks.
+- **Tier-3 Special/Scripted Instances** (`flight`, `anna_ch1_sanctuary`, `anna_ch1_raid`, `custom_dungeon`, `rage_proving_grounds`) run in standalone isolated region mode.
+
 ---
 
 ## 2. 1:1 Bidirectional Walk-Portal & Doorway Registry

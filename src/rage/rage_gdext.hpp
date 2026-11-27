@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace rage {
@@ -70,9 +71,22 @@ public:
     DestructionSystem destruction;
     WorldBrain brain;
     std::string current_region_id;
+    std::unordered_map<std::string, ChunkEnvData> mounted_chunks;
+    bool open_world_mode = false;
 
     void reset_world();
     void begin_region(const std::string& region_id, float bounds_w, float bounds_h);
+    void begin_open_world();
+    void mount_region_chunk(
+        const std::string& region_id,
+        float offset_x, float offset_y,
+        const float* static_cols, int static_cols_count,
+        const float* water_zones, int water_zones_count,
+        const float* bridge_zones, int bridge_zones_count
+    );
+    void unmount_region_chunk(const std::string& region_id);
+    void rebuild_env_from_chunks();
+    void sync_grounded_actors_bulk(const float* data, int count_floats);
     void set_static_colliders(const float* data, int count_floats);
     void set_water_zones(const float* data, int count_floats);
     void set_bridge_zones(const float* data, int count_floats);

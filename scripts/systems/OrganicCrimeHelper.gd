@@ -302,10 +302,13 @@ func step(delta: float, region: Node2D) -> void:
 		return
 	var cols: Array[Rect2] = []
 	var cols_loaded := false
-	var ppos: Vector2 = region.get("player").position if region.get("player") != null else Vector2.ZERO
+	var ppos: Vector2 = region.get_player_local_pos() if region.has_method("get_player_local_pos") else (region.get("player").position if region.get("player") != null else Vector2.ZERO)
 	var rid := str(region.get("director").current_region_id) if region.get("director") != null else ""
+	const AGENT_ACTIVE_DIST_SQ := 1100.0 * 1100.0
+	var frame_i := Engine.get_process_frames()
 
-	for ag: Dictionary in agents:
+	for idx in range(agents.size()):
+		var ag: Dictionary = agents[idx]
 		ag["bark_t"] = maxf(0.0, float(ag["bark_t"]) - delta)
 		ag["attack_cd"] = maxf(0.0, float(ag["attack_cd"]) - delta)
 		if bool(ag["in_water"]) or int(ag["hp"]) <= 0:
@@ -322,6 +325,9 @@ func step(delta: float, region: Node2D) -> void:
 			if ag["ref_dict"] is Dictionary and (ag["ref_dict"] as Dictionary).has("pos"):
 				ag["pos"] = Vector2(ag["ref_dict"]["pos"])
 				ag["dir"] = Vector2(ag["ref_dict"].get("dir", ag["dir"]))
+			continue
+		# Throttle distant active witnesses/agents beyond 1100px from player
+		if apos.distance_squared_to(ppos) > AGENT_ACTIVE_DIST_SQ and ((frame_i + idx) % 6 != 0):
 			continue
 		if not cols_loaded:
 			cols = _get_cols(region)

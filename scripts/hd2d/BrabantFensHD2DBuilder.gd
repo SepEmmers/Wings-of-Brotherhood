@@ -9,7 +9,7 @@ const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const BrabantFensDrawScript := preload("res://scripts/regions/BrabantFensDraw.gd")
 
-const PX_PER_M := 32.0
+const PX_PER_M := 36.0
 const TEX_DIR := "res://assets/hd2d/textures/"
 
 
@@ -27,23 +27,27 @@ static func ground_y_at(p2d: Vector2) -> float:
 
 static func build_diorama(root: Node3D, region, assets) -> Dictionary:
 	var lantern_specs: Array[Dictionary] = []
+	var is_ow: bool = root.get_meta("open_world_chunk", false)
 
-	var env_pack: Dictionary = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.11, 0.15, 0.27),
-		Color(0.28, 0.34, 0.48),
-		Color(0.14, 0.19, 0.30),
-		1.15,
-		Color(0.84, 0.90, 1.0),
-		0.0065
-	)
+	var env_pack: Dictionary = {}
+	if not is_ow:
+		env_pack = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.11, 0.15, 0.27),
+			Color(0.28, 0.34, 0.48),
+			Color(0.14, 0.19, 0.30),
+			1.15,
+			Color(0.84, 0.90, 1.0),
+			0.0065
+		)
 
-	_build_terrain_and_water(root, region)
+	_build_terrain_and_water(root, region, is_ow)
 	var mill_handles := _build_watermill_cottage(root, region, lantern_specs)
 	var sluice_handles := _build_sluice_weir(root, region, assets, lantern_specs)
 	_build_bridges_and_gates(root, assets, lantern_specs)
 	var prop_handles := _build_props_and_flora(root, region, assets, lantern_specs)
-	_build_horizon_and_weather(root, assets)
+	if not is_ow:
+		_build_horizon_and_weather(root, assets)
 
 	var out := {
 		"env_pack": env_pack,
@@ -133,25 +137,29 @@ static func _build_splat_material(region) -> ShaderMaterial:
 	})
 
 
-static func _build_terrain_and_water(root: Node3D, region) -> void:
+static func _build_terrain_and_water(root: Node3D, region, is_ow: bool = false) -> void:
 	# Layer 0 (y = -0.34): Shimmering quantized fen marsh & canal water
+	var water_sz := Vector2(2160.0 / PX_PER_M, 1440.0 / PX_PER_M) if is_ow else Vector2(88.0, 56.0)
 	var water := HD2DLib.make_water_plane(
-		Vector2(88.0, 56.0),
+		water_sz,
 		Color(0.05, 0.13, 0.21),
 		Color(0.11, 0.25, 0.34),
 		Color(0.58, 0.72, 0.80)
 	)
-	water.position = Vector3(34.0, -0.34, 21.5)
+	water.position = Vector3(1080.0 / PX_PER_M, -0.34, 720.0 / PX_PER_M) if is_ow else Vector3(34.0, -0.34, 21.5)
 	root.add_child(water)
 
 	# Layer 1 (y_top = -0.08): Dark wet peat riverbank borders around both islands
 	_place_rect_box(root, Rect2(114, 232, 1644, 866), -0.08, 0.34, "tex_fen_peat.png", 0.45, 0.94)
-	_place_rect_box(root, Rect2(1852, 232, 820, 866), -0.08, 0.34, "tex_fen_peat.png", 0.45, 0.94)
+	_place_rect_box(root, Rect2(1852, 232, 308 if is_ow else 820, 866), -0.08, 0.34, "tex_fen_peat.png", 0.45, 0.94)
 
 	# Layer 2 (y_top = 0.00): Main West fenland island & East Louvain bank (splat-blended)
 	var splat_mat := _build_splat_material(region)
 	_place_rect_box(root, Rect2(132, 250, 1608, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94).material_override = splat_mat
-	_place_rect_box(root, Rect2(1868, 250, 780, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94).material_override = splat_mat
+	_place_rect_box(root, Rect2(1868, 250, 292 if is_ow else 780, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94).material_override = splat_mat
+	if is_ow:
+		# Seamless west dike causeway approach to x=0 meeting C6 Scheldt-Dijle Marsh Causeway
+		_place_rect_box(root, Rect2(0, 650, 144, 120), 0.02, 0.40, "tex_fen_dirt.png", 0.50, 0.92)
 
 	# Layer 3 (y_top = 0.065): Mill cobblestone courtyard + low stone curb borders
 	var apron := Rect2(760, 430, 598, 430)

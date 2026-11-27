@@ -93,7 +93,21 @@ func _ready() -> void:
 	add_child(hatching_cutscene)
 	hd2d_stage = BrabantFensHD2DStageScript.new()
 	add_child(hd2d_stage)
-	hd2d_stage.setup(self, assets)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh: Node = director.get("hd2d_world_host")
+		var atlas := preload("res://scripts/world/WorldAtlasData.gd")
+		var meta: Dictionary = atlas.get_region_meta("brabant_fens")
+		hd2d_stage.configure_as_world_chunk(
+			wh, "brabant_fens", world_offset,
+			float(meta.get("px_per_m", 36.0)),
+			Vector2(meta.get("local_origin_2d", Vector2.ZERO)),
+			atlas.get_chunk_root_3d_pos("brabant_fens"),
+			1.0
+		)
+		hd2d_stage.setup(self, assets)
+		wh.register_chunk("brabant_fens", self, hd2d_stage)
+	else:
+		hd2d_stage.setup(self, assets)
 
 	interactables = [
 		{"id": "bf_campfire", "name": "Sheltered Mill Campfire", "pos": CAMPFIRE_POS, "radius": 78.0, "callback": _on_interact_campfire},
@@ -133,6 +147,7 @@ func _ready() -> void:
 		"LOUVAIN — DIJLE CITY",
 		"Birthplace & Locked Archives"
 	)
+	walk_portals[walk_portals.size() - 1]["is_open_world_portal"] = true
 	register_walk_portal(
 		"brabant_west_ghent",
 		Rect2(132.0, 650.0, 56.0, 120.0),
@@ -142,6 +157,7 @@ func _ready() -> void:
 		"THE GRAND METROPOLIS OF GHENT",
 		"Brabantpoort East Gate"
 	)
+	walk_portals[walk_portals.size() - 1]["is_open_world_portal"] = true
 
 
 func _setup_collisions() -> void:
@@ -159,9 +175,38 @@ func _setup_collisions() -> void:
 		base_solids.append(wr)
 	for ws: Rect2 in SLUICE_WALL_SEGMENTS:
 		base_solids.append(ws)
+	if open_world_mounted:
+		base_solids = _subtract_collider_openings(base_solids, [
+			Rect2(-28.0, 650.0, 172.0, 120.0),
+			Rect2(WORLD_SIZE.x - 16.0, 650.0, 48.0, 120.0),
+		])
 	for sr: Rect2 in base_solids:
 		add_box_collider(colliders, sr)
 		solid_colliders.append(sr)
+
+
+func _subtract_collider_openings(rects: Array[Rect2], openings: Array[Rect2]) -> Array[Rect2]:
+	var cur: Array[Rect2] = rects.duplicate()
+	for op: Rect2 in openings:
+		var nxt: Array[Rect2] = []
+		for r: Rect2 in cur:
+			if not r.intersects(op):
+				nxt.append(r)
+				continue
+			var ix0: float = maxf(r.position.x, op.position.x)
+			var ix1: float = minf(r.end.x, op.end.x)
+			var iy0: float = maxf(r.position.y, op.position.y)
+			var iy1: float = minf(r.end.y, op.end.y)
+			if r.position.y < iy0:
+				nxt.append(Rect2(r.position.x, r.position.y, r.size.x, iy0 - r.position.y))
+			if iy1 < r.end.y:
+				nxt.append(Rect2(r.position.x, iy1, r.size.x, r.end.y - iy1))
+			if r.position.x < ix0:
+				nxt.append(Rect2(r.position.x, iy0, ix0 - r.position.x, iy1 - iy0))
+			if ix1 < r.end.x:
+				nxt.append(Rect2(ix1, iy0, r.end.x - ix1, iy1 - iy0))
+		cur = nxt
+	return cur
 
 	gate_body = StaticBody2D.new()
 	add_child(gate_body)
@@ -207,7 +252,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 			GameState.dragon_bond = 10
 
 	var spawn: Vector2 = opts.get("spawn", Vector2(276, 708))
-	player.position = spawn
+	set_player_local_pos(spawn)
 	player.facing = opts.get("facing", Vector2.RIGHT)
 	player.visible = true
 	player.cutscene_hidden = false
@@ -218,10 +263,11 @@ func enter_region(opts: Dictionary = {}) -> void:
 	set_body_collision_enabled(briar_body, not GameState.brabant_briar_burned)
 
 	if director != null and director.camera != null:
-		director.camera.limit_left = 0
-		director.camera.limit_top = 0
-		director.camera.limit_right = int(WORLD_SIZE.x)
-		director.camera.limit_bottom = int(WORLD_SIZE.y)
+		if not open_world_mounted:
+			director.camera.limit_left = 0
+			director.camera.limit_top = 0
+			director.camera.limit_right = int(WORLD_SIZE.x)
+			director.camera.limit_bottom = int(WORLD_SIZE.y)
 		director.camera.position = player.position
 
 	_connect_campfire_signals()
@@ -275,7 +321,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 
 	ui.set_hud_visible(not (intro_active or hatch_anim_active))
 	ui.set_flight_hud_mode(false)
-	ui.update_world_map_state("brabant_fens", player.position)
+	ui.update_world_map_state("brabant_fens", get_player_local_pos())
 	ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
 	step_water_layer()
@@ -404,19 +450,21 @@ func step_region(delta: float) -> void:
 	elif hatch_anim_active:
 		_step_hatching_sequence(delta)
 	elif player != null and player.visible:
+		var p_loc := get_player_local_pos()
 		if director != null and director.camera != null:
-			director.camera.position = player.position.lerp(GATE_RECT.get_center(), 0.38) if vent_crawl_t > 0.0 else player.position
+			var cam_gate: Vector2 = GATE_RECT.get_center() + (world_offset if open_world_mounted else Vector2.ZERO)
+			director.camera.position = player.position.lerp(cam_gate, 0.38) if vent_crawl_t > 0.0 else player.position
 		if not GameState.brabant_hatched:
 			GameState.egg_warmth = maxf(16.0, GameState.egg_warmth - delta * 0.42)
 			_frost_emit_t -= delta
 			if _frost_emit_t <= 0.0:
 				_frost_emit_t = 0.55
-				_spawn_fx(player.position + Vector2(0, -10), Color(0.66, 0.84, 0.98, 0.72), 3)
-		elif GameState.brabant_vent_unlocked and not GameState.brabant_sling_practiced and not GameState.post_leuven_flipped and not _sling_gate_warned and player.position.x >= 1975.0 and not ui.is_blocking_gameplay():
+				_spawn_fx(p_loc + Vector2(0, -10), Color(0.66, 0.84, 0.98, 0.72), 3)
+		elif GameState.brabant_vent_unlocked and not GameState.brabant_sling_practiced and not GameState.post_leuven_flipped and not _sling_gate_warned and p_loc.x >= 1975.0 and not ui.is_blocking_gameplay():
 			_trigger_louvain_sling_threshold()
-		update_nearest_interactable(player.position)
+		update_nearest_interactable(p_loc)
 		if ui != null:
-			ui.update_world_map_state("brabant_fens", player.position)
+			ui.update_world_map_state("brabant_fens", p_loc)
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
 	if not is_hd2d_stage_visible():
@@ -462,7 +510,7 @@ func _start_kestrel_arrival() -> void:
 	kestrel_visible = true
 	kestrel_pos = KESTREL_LANDING_POS
 	kestrel_alt = 190.0
-	player.position = KESTREL_LANDING_POS + Vector2(24, 18)
+	set_player_local_pos(KESTREL_LANDING_POS + Vector2(24, 18))
 	player.cutscene_hidden = true
 	player.can_move = false
 	ui.set_cinematic_mode(true, _skip_kestrel_arrival)
@@ -475,7 +523,7 @@ func _skip_kestrel_arrival() -> void:
 	intro_dlg_done = true
 	kestrel_visible = false
 	player.cutscene_hidden = false
-	player.position = KESTREL_LANDING_POS + Vector2(48, 4)
+	set_player_local_pos(KESTREL_LANDING_POS + Vector2(48, 4))
 	player.facing = Vector2.RIGHT
 	player.set_carry_prop("egg", "cradle")
 	if director != null and director.camera != null:
@@ -505,7 +553,7 @@ func _step_kestrel_arrival(delta: float) -> void:
 			intro_stage = 1
 			intro_t = 0.0
 			player.cutscene_hidden = false
-			player.position = kestrel_pos + Vector2(44, 10)
+			set_player_local_pos(kestrel_pos + Vector2(44, 10))
 			player.facing = Vector2.LEFT
 			player.set_carry_prop("egg", "cradle")
 			SoundManager.play_hatch_chirp()
@@ -584,7 +632,7 @@ func _start_hatching_sequence() -> void:
 	hatch_anim_stage = 0
 	hatch_anim_t = 0.0
 	player.can_move = false
-	player.position = CAMPFIRE_POS + Vector2(-18, 12)
+	set_player_local_pos(CAMPFIRE_POS + Vector2(-18, 12))
 	player.facing = Vector2.RIGHT
 	player.set_carry_prop("", "")
 	player.set_cutscene_pose("boy_kneel.png")
@@ -703,7 +751,9 @@ func _trigger_louvain_sling_threshold() -> void:
 	], func():
 		portal_cooldown = 0.75
 		if player != null:
-			player.position.x = minf(player.position.x, 2068.0)
+			var p_cl := get_player_local_pos()
+			p_cl.x = minf(p_cl.x, 2068.0)
+			set_player_local_pos(p_cl)
 			player.facing = Vector2.LEFT
 		_sync_hint_context()
 	)
@@ -715,7 +765,7 @@ func _on_enter_louvain() -> void:
 			_trigger_louvain_sling_threshold()
 		elif GameState.brabant_vent_unlocked:
 			trigger_story_roadblock(
-				player.position + Vector2(18, -10),
+				get_player_local_pos() + Vector2(18, -10),
 				GameState.gold_dragon_name,
 				GameState.get_hatchling_portrait(),
 				"Crimson Church banners fly right beyond that gatehouse! Tuck me inside your wool cloak-sling first!",
@@ -798,7 +848,7 @@ func get_vent_return_pos() -> Vector2:
 
 
 func find_dragon_command_target(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> Dictionary:
-	var ppos := player.position if player != null else origin
+	var ppos := get_player_local_pos() if player != null else origin
 	if GameState.post_leuven_flipped:
 		var farm_tgt := farm_mgr.find_dragon_farm_target(origin, target_pos, ppos)
 		if not farm_tgt.is_empty():
@@ -931,7 +981,7 @@ func get_lighting_tint() -> Color:
 func update_region_lights(_time_val: float) -> void:
 	if egg_light != null and player != null:
 		egg_light.visible = not GameState.brabant_hatched and not player.cutscene_hidden
-		egg_light.position = player.position + Vector2(0, -8)
+		egg_light.position = get_player_local_pos() + Vector2(0, -8)
 	var lit_only: Array[PointLight2D] = [region_lights[0]]
 	if egg_light != null and egg_light.visible:
 		lit_only.append(egg_light)

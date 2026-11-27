@@ -476,7 +476,7 @@ func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:
 	if region == null or region.player == null:
 		return
 	if GameState.sanctuary_phase == 4 and not bool(region.act4_intro_active) and not GameState.city_bounty_overheard:
-		if region.player.position.distance_to(SanctuaryAct4Script.WEST_GATE_POS) <= 95.0:
+		if region.get_player_local_pos().distance_to(SanctuaryAct4Script.WEST_GATE_POS) <= 95.0:
 			var sp = _project_world_pt(SanctuaryAct4Script.WEST_GATE_POS, 1.85)
 			if sp is Vector2:
 				assets.draw_interact_bubble(canvas, sp, "<- Toward Bruges Outskirts", font)

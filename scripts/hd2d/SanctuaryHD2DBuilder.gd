@@ -49,17 +49,19 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 
 static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.24, 0.38, 0.58),
-		Color(0.60, 0.68, 0.74),
-		Color(0.46, 0.52, 0.58),
-		1.06,
-		Color(1.0, 0.94, 0.84),
-		0.0026
-	)
+	var is_ow: bool = bool(root.get_meta("open_world_chunk", false))
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.24, 0.38, 0.58),
+			Color(0.60, 0.68, 0.74),
+			Color(0.46, 0.52, 0.58),
+			1.06,
+			Color(1.0, 0.94, 0.84),
+			0.0026
+		)
 
-	_build_ground_and_gorge(root)
+	_build_ground_and_gorge(root, is_ow)
 	_build_village_buildings(root)
 	_build_tents_stalls_and_pastures(root, assets_ref, handles)
 	_build_landmarks_and_lights(root, assets_ref, handles)
@@ -154,40 +156,44 @@ static func _build_splat_material() -> ShaderMaterial:
 	})
 
 
-static func _build_ground_and_gorge(root: Node3D) -> void:
-	# Deep gorge chasm seabed
-	_add_slab(root, Rect2(-1600, -1600, 5000, 4340), -1.65, 0.40, TEX_PEAT, 0.45, Color(0.30, 0.36, 0.42))
+static func _build_ground_and_gorge(root: Node3D, is_ow: bool = false) -> void:
+	# Deep gorge chasm seabed (clamped strictly to [0..1800, 0..1140] in open-world)
+	var seabed_rect := Rect2(0, 0, 1800, 1140) if is_ow else Rect2(-1600, -1600, 5000, 4340)
+	_add_slab(root, seabed_rect, -1.65, 0.40, TEX_PEAT, 0.45, Color(0.30, 0.36, 0.42))
 	var splat_mat := _build_splat_material()
 
-	# Broad surrounding highland/coastal cliff meadows (±1600px outside 0..1800, 0..1140)
-	# Flush with camp plateaus (y_top = 0.0) and split cleanly around the central gorge (x = 720..820)
-	var outer_meadows: Array[Rect2] = [
-		Rect2(-1600, -1600, 2320, 1600),
-		Rect2(820, -1600, 2580, 1600),
-		Rect2(-1600, 1140, 2320, 1600),
-		Rect2(820, 1140, 2580, 1600),
-		Rect2(-1600, 0, 1600, 1140),
-		Rect2(1800, 0, 1600, 1140),
-	]
-	for om: Rect2 in outer_meadows:
-		_add_slab(root, om, 0.0, 1.68, TEX_PINE_NEEDLES, 0.44, Color(0.92, 0.96, 0.88)).material_override = splat_mat
+	# Broad surrounding highland/coastal cliff meadows (standalone only)
+	if not is_ow:
+		var outer_meadows: Array[Rect2] = [
+			Rect2(-1600, -1600, 2320, 1600),
+			Rect2(820, -1600, 2580, 1600),
+			Rect2(-1600, 1140, 2320, 1600),
+			Rect2(820, 1140, 2580, 1600),
+			Rect2(-1600, 0, 1600, 1140),
+			Rect2(1800, 0, 1600, 1140),
+		]
+		for om: Rect2 in outer_meadows:
+			_add_slab(root, om, 0.0, 1.68, TEX_PINE_NEEDLES, 0.44, Color(0.92, 0.96, 0.88)).material_override = splat_mat
 
 	# Main Sanctuary camp plateaus split around the central gorge chasm
 	_add_slab(root, Rect2(0, 0, 720, 1140), 0.0, 1.68, TEX_MOSS, 0.48, Color(0.92, 0.97, 0.86)).material_override = splat_mat
 	_add_slab(root, Rect2(820, 0, 980, 1140), 0.0, 1.68, TEX_MOSS, 0.48, Color(0.92, 0.97, 0.86)).material_override = splat_mat
 
 	# Stone cliff rims lining the gorge chasm
-	_add_slab(root, Rect2(712, -1200, 8, 3540), 0.014, 1.70, TEX_STONE, 0.65, Color(0.84, 0.86, 0.90))
-	_add_slab(root, Rect2(820, -1200, 8, 3540), 0.014, 1.70, TEX_STONE, 0.65, Color(0.84, 0.86, 0.90))
+	var g_y0: float = 0.0 if is_ow else -1200.0
+	var g_h: float = 1140.0 if is_ow else 3540.0
+	_add_slab(root, Rect2(712, g_y0, 8, g_h), 0.014, 1.70, TEX_STONE, 0.65, Color(0.84, 0.86, 0.90))
+	_add_slab(root, Rect2(820, g_y0, 8, g_h), 0.014, 1.70, TEX_STONE, 0.65, Color(0.84, 0.86, 0.90))
 
 	# Animated water plane inside the sunken central gorge chasm
+	var gorge_r := Rect2(720, g_y0, 100, g_h)
 	var water := HD2DLib.make_water_plane(
-		Vector2(GORGE_RECT.size.x / PX_PER_M, GORGE_RECT.size.y / PX_PER_M),
+		Vector2(gorge_r.size.x / PX_PER_M, gorge_r.size.y / PX_PER_M),
 		Color(0.04, 0.14, 0.22),
 		Color(0.11, 0.28, 0.38),
 		Color(0.36, 0.62, 0.72)
 	)
-	water.position = to_3d(GORGE_RECT.get_center(), WATER_Y)
+	water.position = to_3d(gorge_r.get_center(), WATER_Y)
 	root.add_child(water)
 
 	# Timber gorge bridge (y = 0.08) + side rails + pilings

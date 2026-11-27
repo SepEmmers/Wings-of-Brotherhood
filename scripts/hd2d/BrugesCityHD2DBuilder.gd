@@ -57,17 +57,19 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 
 static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.24, 0.38, 0.60),
-		Color(0.62, 0.68, 0.76),
-		Color(0.46, 0.50, 0.56),
-		1.04,
-		Color(1.0, 0.94, 0.84),
-		0.0024
-	)
+	var is_ow: bool = bool(root.get_meta("open_world_chunk", false))
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.24, 0.38, 0.60),
+			Color(0.62, 0.68, 0.76),
+			Color(0.46, 0.50, 0.56),
+			1.04,
+			Color(1.0, 0.94, 0.84),
+			0.0024
+		)
 
-	_build_ground_and_canals(root)
+	_build_ground_and_canals(root, is_ow)
 	_build_bridges_and_winches(root, assets_ref)
 	_build_fortifications(root)
 	_build_city_buildings(root)
@@ -151,18 +153,20 @@ static func _build_splat_material(canal_rects: Array) -> ShaderMaterial:
 	})
 
 
-static func _build_ground_and_canals(root: Node3D) -> void:
-	# Deep canal & moat peat seabed extending across surrounding countryside
-	_add_slab(root, Rect2(-1800, -1500, 6480, 5160), -1.65, 0.40, TEX_PEAT, 0.45, Color(0.34, 0.40, 0.44))
+static func _build_ground_and_canals(root: Node3D, is_ow: bool = false) -> void:
+	# Deep canal & moat peat seabed (clamped strictly to [0..2880, 0..2160] in open-world)
+	var seabed_rect := Rect2(0, 0, 2880, 2160) if is_ow else Rect2(-1800, -1500, 6480, 5160)
+	_add_slab(root, seabed_rect, -1.65, 0.40, TEX_PEAT, 0.45, Color(0.34, 0.40, 0.44))
 
 	var canal_rects := BrugesCityMapDataScript.get_canal_rects()
 	var splat_mat := _build_splat_material(canal_rects)
 
-	# Broad Flanders countryside meadows surrounding the outer moat (flush at y_top = 0.0)
-	_add_slab(root, Rect2(-1800, -1500, 6480, 1500), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
-	_add_slab(root, Rect2(-1800, 2160, 6480, 1500), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
-	_add_slab(root, Rect2(-1800, 0, 1800, 2160), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
-	_add_slab(root, Rect2(2880, 0, 1800, 2160), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
+	# Broad Flanders countryside meadows surrounding the outer moat (standalone only)
+	if not is_ow:
+		_add_slab(root, Rect2(-1800, -1500, 6480, 1500), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
+		_add_slab(root, Rect2(-1800, 2160, 6480, 1500), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
+		_add_slab(root, Rect2(-1800, 0, 1800, 2160), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
+		_add_slab(root, Rect2(2880, 0, 1800, 2160), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
 
 	# Paved Flemish cobblestone interior split cleanly around the inner Reien canals
 	var west_quad := Rect2(72, 72, 848, 1976)

@@ -142,9 +142,16 @@ enum WeatherKind : int32_t {
     WEATHER_STORM = 3
 };
 
+struct ChunkEnvData {
+    std::vector<AABB2> static_cols;
+    std::vector<AABB2> water_zones;
+    std::vector<AABB2> bridge_zones;
+};
+
 struct WorldCollisionEnv {
     float bounds_w = 2400.0f;
     float bounds_h = 1600.0f;
+    bool open_world_mode = false;
     std::vector<AABB2> static_cols;
     std::vector<AABB2> water_zones;
     std::vector<AABB2> bridge_zones;
@@ -166,7 +173,7 @@ struct WorldCollisionEnv {
     }
 
     bool is_blocked_circle(float px, float py, float r) const {
-        if (px < r || py < r || px > bounds_w - r || py > bounds_h - r) return true;
+        if (!open_world_mode && (px < r || py < r || px > bounds_w - r || py > bounds_h - r)) return true;
         if (!is_on_bridge(px, py)) {
             for (const auto& w : water_zones) {
                 if (w.overlaps_circle(px, py, r)) return true;
@@ -204,8 +211,10 @@ struct WorldCollisionEnv {
 
     bool resolve_circle_colliders(Vec2& p, Vec2& vel, float radius, float restitution) const {
         bool hit = false;
-        p.x = clampf(p.x, radius, std::max(radius, bounds_w - radius));
-        p.y = clampf(p.y, radius, std::max(radius, bounds_h - radius));
+        if (!open_world_mode) {
+            p.x = clampf(p.x, radius, std::max(radius, bounds_w - radius));
+            p.y = clampf(p.y, radius, std::max(radius, bounds_h - radius));
+        }
         for (const auto& c : static_cols) {
             const float cx = clampf(p.x, c.min_x, c.max_x);
             const float cy = clampf(p.y, c.min_y, c.max_y);
@@ -249,7 +258,7 @@ struct WorldCollisionEnv {
             const float mx = 0.5f * (w.min_x + w.max_x);
             const float my = 0.5f * (w.min_y + w.max_y);
             auto solid_at = [&](float px, float py) {
-                if (px < 8.0f || py < 8.0f || px > bounds_w - 8.0f || py > bounds_h - 8.0f) return true;
+                if (!open_world_mode && (px < 8.0f || py < 8.0f || px > bounds_w - 8.0f || py > bounds_h - 8.0f)) return true;
                 if (is_in_water(px, py)) return true;
                 for (const auto& c : static_cols) {
                     if (c.contains(px, py)) return true;

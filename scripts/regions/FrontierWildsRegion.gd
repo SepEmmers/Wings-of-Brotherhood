@@ -99,6 +99,8 @@ func _ready() -> void:
 	add_child(colliders)
 
 	FrontierWildsMapDataScript.setup_world(self)
+	if open_world_mounted:
+		_carve_open_world_west_trail()
 	FrontierWildsDrawScript.setup_layers(self)
 	fg_canopy_node = ForestForegroundLayer.new()
 	fg_canopy_node.region = self
@@ -107,7 +109,46 @@ func _ready() -> void:
 	_register_interactables()
 	hd2d_stage = FrontierWildsHD2DStageScript.new()
 	add_child(hd2d_stage)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh = director.get("hd2d_world_host")
+		var chunk_pos3: Vector3 = Vector3((world_offset.x + 1440.0 - 9835.0) / 36.0, 0.0, (world_offset.y + 1080.0 - 3906.0) / 36.0)
+		hd2d_stage.configure_as_world_chunk(wh, "wilds", world_offset, 36.0, Vector2(1440.0, 1080.0), chunk_pos3, 1.0)
 	hd2d_stage.setup(self, assets)
+
+
+func mount_hd2d_as_world_chunk(world_host: Node, rid: String, offset: Vector2, chunk_pos_3d: Vector3) -> void:
+	open_world_mounted = true
+	world_offset = offset
+	_carve_open_world_west_trail()
+	if hd2d_stage != null:
+		hd2d_stage.teardown()
+		hd2d_stage.queue_free()
+	hd2d_stage = FrontierWildsHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.configure_as_world_chunk(world_host, rid, offset, 36.0, Vector2(1440.0, 1080.0), chunk_pos_3d, 1.0)
+	hd2d_stage.setup(self, assets)
+
+
+func _carve_open_world_west_trail() -> void:
+	if colliders == null:
+		return
+	var mesh_batcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
+	var opening := Rect2(-40.0, 1204.0, 100.0, 120.0)
+	var to_split: Array[CollisionShape2D] = []
+	for ch in colliders.get_children():
+		if ch is CollisionShape2D:
+			var cs := ch as CollisionShape2D
+			if cs.shape is RectangleShape2D:
+				var rsz: Vector2 = (cs.shape as RectangleShape2D).size
+				var r := Rect2(cs.position - rsz * 0.5, rsz)
+				if r.intersects(opening):
+					to_split.append(cs)
+	for cs: CollisionShape2D in to_split:
+		var rsz: Vector2 = (cs.shape as RectangleShape2D).size
+		var r := Rect2(cs.position - rsz * 0.5, rsz)
+		cs.queue_free()
+		for piece: Rect2 in mesh_batcher.subtract_rect_2d(r, opening):
+			add_box_collider(colliders, piece)
 
 
 func _register_interactables() -> void:
@@ -129,8 +170,9 @@ func enter_region(opts: Dictionary = {}) -> void:
 	var step := int(opts.get("step", GameState.QuestStep.ACT3_WILDS_TRACKING))
 	if not GameState.post_leuven_flipped:
 		GameState.current_step = step
-	player.position = opts.get("spawn", SPAWN_CRASH)
-	player.facing = Vector2.UP
+	if not bool(opts.get("preserve_player_pos", false)):
+		set_player_local_pos(opts.get("spawn", SPAWN_CRASH))
+		player.facing = Vector2.UP
 	player.visible = true
 	player.set_cutscene_pose("")
 	for flag in ["dragon_cutscene_active", "dragon_wait_dlg", "dragon_wing_revealed", "_outpost_fading", "flare_active", "flare_burst_done", "breath_cutscene_active", "breath_gust_done"]:
@@ -146,10 +188,11 @@ func enter_region(opts: Dictionary = {}) -> void:
 	_sync_dynamic_gates()
 	GameState.last_safe_fire_pos = FIRE_0_POS if not GameState.carrying_egg else FIRE_ALPHA_POS
 	var cam: Camera2D = director.camera
-	cam.limit_left = 0
-	cam.limit_top = 0
-	cam.limit_right = int(WORLD_W)
-	cam.limit_bottom = int(WORLD_H)
+	if not open_world_mounted:
+		cam.limit_left = 0
+		cam.limit_top = 0
+		cam.limit_right = int(WORLD_W)
+		cam.limit_bottom = int(WORLD_H)
 	cam.zoom = Vector2(1.5, 1.5)
 	cam.position = player.position
 	ui.set_hud_visible(true)
@@ -169,8 +212,9 @@ func enter_region(opts: Dictionary = {}) -> void:
 		player.set_cutscene_pose("boy_kneel.png")
 		crash_wakeup_timer = 1.15
 		director.trigger_camera_shake(2.6, 0.28)
-		_spawn_wilds_burst(player.position + Vector2(0, 6), 14, Color(0.32, 0.48, 0.24), 22.0, 74.0, 0.85, 25.0)
-		_spawn_wilds_burst(player.position + Vector2(0, -18), 6, Color(0.96, 0.84, 0.42), 16.0, 48.0, 0.90, -14.0)
+		var p_loc := get_player_local_pos()
+		_spawn_wilds_burst(p_loc + Vector2(0, 6), 14, Color(0.32, 0.48, 0.24), 22.0, 74.0, 0.85, 25.0)
+		_spawn_wilds_burst(p_loc + Vector2(0, -18), 6, Color(0.96, 0.84, 0.42), 16.0, 48.0, 0.90, -14.0)
 		SoundManager.play_chime()
 	elif step == GameState.QuestStep.ACT3_EGG_TREK:
 		GameState.has_forest_map = true
@@ -201,7 +245,9 @@ func _sync_dynamic_gates() -> void:
 
 func get_ambience_track() -> String: return "wilds"
 func get_lighting_tint() -> Color: return Color(0.50, 0.57, 0.69) if GameState.carrying_egg else Color(0.62, 0.68, 0.76)
-func get_surface_at(pos: Vector2) -> String: return "cobble" if pos.distance_to(OUTPOST_POS) < 120.0 else "grass"
+func get_surface_at(pos: Vector2) -> String:
+	var lpos := to_local_2d(pos) if open_world_mounted else pos
+	return "cobble" if lpos.distance_to(OUTPOST_POS) < 120.0 else "grass"
 
 func update_region_lights(time_val: float) -> void:
 	sync_light_frustum(wilds_lights, true, 24.0)
@@ -222,8 +268,9 @@ func handle_region_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not player.winch_dash_active:
-			var mouse_world: Vector2 = get_global_mouse_position()
-			var click_canvas: Vector2 = get_canvas_transform().affine_inverse() * mb.position
+			var mouse_world: Vector2 = to_local_2d(get_global_mouse_position())
+			var click_canvas: Vector2 = to_local_2d(get_canvas_transform().affine_inverse() * mb.position)
+			var p_local: Vector2 = get_player_local_pos()
 			for post_info in [[GORGE_WINCH_E, "gorge"], [GORGE_WINCH_W, "gorge"], [CREEK_WINCH_S, "creek"], [CREEK_WINCH_N, "creek"]]:
 				var wp: Vector2 = post_info[0]
 				var wid: String = post_info[1]
@@ -231,7 +278,7 @@ func handle_region_input(event: InputEvent) -> bool:
 				if hovered_winch_pos == wp or mouse_world.distance_to(target_pt) <= 68.0 or click_canvas.distance_to(target_pt) <= 68.0:
 					var near_e := GORGE_WINCH_E if wid == "gorge" else CREEK_WINCH_S
 					var near_w := GORGE_WINCH_W if wid == "gorge" else CREEK_WINCH_N
-					if player.position.distance_to(near_e) <= 360.0 or player.position.distance_to(near_w) <= 360.0:
+					if p_local.distance_to(near_e) <= 360.0 or p_local.distance_to(near_w) <= 360.0:
 						_cross_winch(wid)
 						return true
 					SoundManager.play_knot_snag()
@@ -244,20 +291,21 @@ func handle_region_input(event: InputEvent) -> bool:
 	return false
 
 func _cross_winch(crossing_id: String) -> void:
+	var p_local := get_player_local_pos()
 	var has_grapple := GameState.unlocked_knots.has("dragon_splice") or GameState.unlocked_knots.has("bruges_whipping") or GameState.unlocked_knots.has("bowline")
 	if not has_grapple:
 		SoundManager.play_knot_snag()
 		if GameState.hints_enabled:
 			winch_hint_pos = GORGE_WINCH_E if crossing_id == "gorge" else CREEK_WINCH_S
 			winch_hint_timer = 0.95
-		_spawn_wilds_burst(player.position + Vector2(0, -12), 10, Color(0.86, 0.66, 0.38), 28.0, 78.0, 0.50, 30.0)
+		_spawn_wilds_burst(p_local + Vector2(0, -12), 10, Color(0.86, 0.66, 0.38), 28.0, 78.0, 0.50, 30.0)
 		return
 	if GameState.equipped_knot == "clove_hitch" and GameState.unlocked_knots.has("dragon_splice"):
 		GameState.equipped_knot = "dragon_splice"
 		GameState.emit_signal("state_updated")
 	if crossing_id == "gorge":
-		var go_west := player.position.x >= 490.0
-		player.start_winch_dash(Vector2(342, 815) if go_west else Vector2(665, 845), GORGE_WINCH_W if go_west else GORGE_WINCH_E)
+		var go_west := p_local.x >= 490.0
+		player.start_winch_dash(to_world_2d(Vector2(342, 815) if go_west else Vector2(665, 845)), to_world_2d(GORGE_WINCH_W if go_west else GORGE_WINCH_E))
 	else:
 		if not GameState.black_dragon_found:
 			SoundManager.play_knot_snag()
@@ -266,8 +314,8 @@ func _cross_winch(crossing_id: String) -> void:
 				winch_hint_timer = 1.10
 			_spawn_wilds_burst(CREEK_WINCH_N + Vector2(0, -14), 10, Color(0.72, 0.78, 0.86), 22.0, 64.0, 0.55, 45.0)
 			return
-		var go_north := player.position.y >= 540.0
-		player.start_winch_dash(Vector2(2145, 395) if go_north else Vector2(2155, 680), CREEK_WINCH_N if go_north else CREEK_WINCH_S)
+		var go_north := p_local.y >= 540.0
+		player.start_winch_dash(to_world_2d(Vector2(2145, 395) if go_north else Vector2(2155, 680)), to_world_2d(CREEK_WINCH_N if go_north else CREEK_WINCH_S))
 	SoundManager.play_knot_cinch()
 
 
@@ -283,7 +331,7 @@ func step_region(delta: float) -> void:
 			player.set_cutscene_pose("")
 
 	# Highlight clickable Winch Post on mouse hover
-	var mouse_world := get_global_mouse_position()
+	var mouse_world := to_local_2d(get_global_mouse_position())
 	hovered_winch_pos = Vector2(-9999, -9999)
 	for wp: Vector2 in [GORGE_WINCH_E, GORGE_WINCH_W, CREEK_WINCH_S, CREEK_WINCH_N]:
 		if mouse_world.distance_to(wp + Vector2(0, -12)) <= 64.0:
@@ -291,14 +339,14 @@ func step_region(delta: float) -> void:
 			break
 
 	if breath_cutscene_active:
-		director.camera.position = director.camera.position.lerp(Vector2(382, 288), minf(1.0, delta * 4.2))
+		director.camera.position = director.camera.position.lerp(to_world_2d(Vector2(382, 288)), minf(1.0, delta * 4.2))
 		director.camera.zoom = director.camera.zoom.lerp(Vector2(1.36, 1.36), minf(1.0, delta * 3.5))
 		_process_dragon_breath_cutscene(delta)
 		_redraw_world()
 		return
 
 	if dragon_cutscene_active:
-		director.camera.position = director.camera.position.lerp(Vector2(262, 280), minf(1.0, delta * 3.8))
+		director.camera.position = director.camera.position.lerp(to_world_2d(Vector2(262, 280)), minf(1.0, delta * 3.8))
 		director.camera.zoom = director.camera.zoom.lerp(Vector2(1.68, 1.68), minf(1.0, delta * 3.2))
 		if not dragon_wait_dlg:
 			_process_dragon_reveal_cutscene(delta)
@@ -308,14 +356,15 @@ func step_region(delta: float) -> void:
 	director.camera.zoom = director.camera.zoom.lerp(Vector2(1.5, 1.5), minf(1.0, delta * 4.5))
 	var cam_target: Vector2 = player.position
 	if flare_peek_timer > 0.0:
-		var apex: Vector2 = flare_origin + FLARE_ASCENT_DELTA
+		var apex: Vector2 = to_world_2d(flare_origin + FLARE_ASCENT_DELTA)
 		var peek_w: float = sin(clampf(flare_peek_timer / 2.05, 0.0, 1.0) * PI) * 0.42
 		cam_target = player.position.lerp(apex, peek_w)
 	director.camera.position = cam_target
 
+	var p_local := get_player_local_pos()
 	# Discover landmarks organically upon walking into each forest clearing
 	for lm: Dictionary in landmarks:
-		if player.position.distance_to(lm["pos"]) < 145.0:
+		if p_local.distance_to(lm["pos"]) < 145.0:
 			GameState.record_landmark(lm["id"], lm["title"])
 
 	# Step ambient mist drift
@@ -334,7 +383,7 @@ func step_region(delta: float) -> void:
 	if GameState.carrying_egg and GameState.current_step == GameState.QuestStep.ACT3_EGG_TREK and not ui.is_blocking_gameplay():
 		var near_fire := false
 		for fpos: Vector2 in [FIRE_0_POS, FIRE_ALPHA_POS, FIRE_BETA_POS]:
-			if player.position.distance_to(fpos) < 82.0:
+			if p_local.distance_to(fpos) < 82.0:
 				near_fire = true
 				GameState.last_safe_fire_pos = fpos
 				if GameState.boy_hp < GameState.boy_max_hp:
@@ -349,7 +398,7 @@ func step_region(delta: float) -> void:
 
 		if not near_fire:
 			var base_cool := 0.80 if (GameState.clara_gift_received or GameState.has_mariner_compass) else 1.20
-			if _is_in_cold_zone(player.position):
+			if _is_in_cold_zone(p_local):
 				base_cool *= 2.85
 			var prev_w := int(GameState.egg_warmth)
 			GameState.egg_warmth = maxf(0.0, GameState.egg_warmth - delta * base_cool)
@@ -363,9 +412,10 @@ func step_region(delta: float) -> void:
 				ui.refresh_hud()
 				ui.show_mission_failed_screen("The Black-Scaled Dragon Egg grew fatally cold in the frost! Hurry between sheltered watch-fires.", func():
 					GameState.egg_warmth = 80.0
-					player.position = GameState.last_safe_fire_pos + Vector2(0, 56)
+					var safe_p := GameState.last_safe_fire_pos + Vector2(0, 56)
+					set_player_local_pos(safe_p)
 					SoundManager.play_campfire_warm()
-					_spawn_wilds_burst(player.position + Vector2(0, -8), 18, Color(1.0, 0.72, 0.28), 32.0, 105.0, 0.75, -18.0)
+					_spawn_wilds_burst(safe_p + Vector2(0, -8), 18, Color(1.0, 0.72, 0.28), 32.0, 105.0, 0.75, -18.0)
 					ui.refresh_hud()
 				)
 
@@ -418,7 +468,7 @@ func _process_hunter_patrols(delta: float) -> void:
 		var in_beam := false
 		if alert_cooldown <= 0.0 and not ui.is_blocking_gameplay() and not player.is_invulnerable() and not player.winch_dash_active:
 			var h_eye: Vector2 = Vector2(hp["pos"]) + Vector2(0, -6)
-			var p_eye: Vector2 = player.position + Vector2(0, -6)
+			var p_eye: Vector2 = get_player_local_pos() + Vector2(0, -6)
 			var h_dir: Vector2 = Vector2(hp["dir"]).normalized()
 			if can_vision_cone_see(h_eye, h_dir, p_eye, 136.0, deg_to_rad(32.0), sight_blockers, 24.0):
 				var dist: float = h_eye.distance_to(p_eye)
@@ -443,15 +493,16 @@ func _process_hunter_patrols(delta: float) -> void:
 						ui.show_death_screen("Cornered and taken down by Church Hunter Scouts in the Whispering Pines.", func():
 							GameState.boy_hp = GameState.boy_max_hp
 							GameState.egg_warmth = 80.0
-							player.position = GameState.last_safe_fire_pos + Vector2(0, 52)
+							set_player_local_pos(GameState.last_safe_fire_pos + Vector2(0, 52))
 							GameState.emit_signal("state_updated")
 							ui.refresh_hud()
 						)
 						return
 					ui.show_mission_failed_screen("Spotted by a Church Hunter Scout's vision cone! Stay out of their sightlines in the pines. (%d/%d HP left)" % [GameState.boy_hp, GameState.boy_max_hp], func():
 						GameState.egg_warmth = maxf(GameState.egg_warmth, 62.0)
-						player.position = GameState.last_safe_fire_pos + Vector2(0, 52)
-						_spawn_wilds_burst(player.position, 14, Color(0.88, 0.34, 0.28), 35.0, 110.0, 0.65, 35.0)
+						var safe_p := GameState.last_safe_fire_pos + Vector2(0, 52)
+						set_player_local_pos(safe_p)
+						_spawn_wilds_burst(safe_p, 14, Color(0.88, 0.34, 0.28), 35.0, 110.0, 0.65, 35.0)
 						ui.refresh_hud()
 					)
 					return
@@ -460,10 +511,11 @@ func _process_hunter_patrols(delta: float) -> void:
 
 
 func on_knife_slash(tip_pos: Vector2, _dir: Vector2) -> void:
+	var local_tip := to_local_2d(tip_pos)
 	for b_info in [["bramble_west", BRAMBLE_WEST_POS], ["bramble_shortcut", BRAMBLE_SHORTCUT_POS]]:
 		var bid: String = b_info[0]
 		var bpos: Vector2 = b_info[1]
-		if not GameState.cut_wilds_brambles.has(bid) and tip_pos.distance_to(bpos) <= 84.0:
+		if not GameState.cut_wilds_brambles.has(bid) and local_tip.distance_to(bpos) <= 84.0:
 			GameState.cut_wilds_brambles.append(bid)
 			_sync_dynamic_gates()
 			SoundManager.play_hit()
@@ -475,14 +527,16 @@ func on_knife_slash(tip_pos: Vector2, _dir: Vector2) -> void:
 
 
 func on_rope_cast_hit(tip_pos: Vector2, _knot_id: String) -> void:
+	var local_tip := to_local_2d(tip_pos)
+	var p_local := get_player_local_pos()
 	for gp: Vector2 in [GORGE_WINCH_W, GORGE_WINCH_E]:
-		var seg_cp: Vector2 = Geometry2D.get_closest_point_to_segment(gp, player.position, tip_pos)
-		if tip_pos.distance_to(gp) <= 115.0 or seg_cp.distance_to(gp) <= 58.0:
+		var seg_cp: Vector2 = Geometry2D.get_closest_point_to_segment(gp, p_local, local_tip)
+		if local_tip.distance_to(gp) <= 115.0 or seg_cp.distance_to(gp) <= 58.0:
 			_cross_winch("gorge")
 			return
 	for cp_post: Vector2 in [CREEK_WINCH_N, CREEK_WINCH_S]:
-		var seg_cp2: Vector2 = Geometry2D.get_closest_point_to_segment(cp_post, player.position, tip_pos)
-		if tip_pos.distance_to(cp_post) <= 115.0 or seg_cp2.distance_to(cp_post) <= 58.0:
+		var seg_cp2: Vector2 = Geometry2D.get_closest_point_to_segment(cp_post, p_local, local_tip)
+		if local_tip.distance_to(cp_post) <= 115.0 or seg_cp2.distance_to(cp_post) <= 58.0:
 			_cross_winch("creek")
 			return
 
@@ -564,13 +618,14 @@ func _step_nest_sparks(delta: float) -> void:
 
 func _step_signal_flare(delta: float) -> void:
 	if not flare_active:
-		if GameState.black_dragon_found and GameState.carrying_egg and not GameState.wilds_signal_flare_seen and not ui.is_blocking_gameplay() and player.position.x >= 625.0 and player.position.x <= 1220.0 and player.position.y <= 520.0:
+		var p_local := get_player_local_pos()
+		if GameState.black_dragon_found and GameState.carrying_egg and not GameState.wilds_signal_flare_seen and not ui.is_blocking_gameplay() and p_local.x >= 625.0 and p_local.x <= 1220.0 and p_local.y <= 520.0:
 			GameState.wilds_signal_flare_seen = true
 			flare_active = true
 			flare_t = 0.0
 			flare_burst_done = false
 			flare_sparks.clear()
-			flare_origin = player.position + Vector2(215.0, -48.0)
+			flare_origin = p_local + Vector2(215.0, -48.0)
 			flare_peek_timer = 2.05
 			SoundManager.play_rope()
 		return
@@ -602,7 +657,7 @@ func _process_dragon_reveal_cutscene(delta: float) -> void:
 	match dragon_stage:
 		0:
 			player.facing = Vector2.LEFT
-			player.position = player.position.move_toward(Vector2(304, 290), delta * 62.0)
+			set_player_local_pos(get_player_local_pos().move_toward(Vector2(304, 290), delta * 62.0))
 			if dragon_t >= 1.45:
 				dragon_stage = 1
 				dragon_t = 0.0
@@ -615,7 +670,7 @@ func _process_dragon_reveal_cutscene(delta: float) -> void:
 				SoundManager.play_campfire_warm()
 				_spawn_nest_sparks(EGG_NEST_POS + Vector2(-12, -6), 14)
 			egg_reveal_offset = egg_reveal_offset.lerp(Vector2.ZERO, minf(1.0, delta * 3.0))
-			player.position = player.position.move_toward(Vector2(298, 296), delta * 20.0)
+			set_player_local_pos(get_player_local_pos().move_toward(Vector2(298, 296), delta * 20.0))
 			if dragon_t >= 2.25:
 				dragon_stage = 2
 				dragon_t = 0.0
@@ -637,7 +692,7 @@ func _finish_dragon_reveal_cutscene() -> void:
 	dragon_visual_state = "dead" if gate_blown_clear else "dying"
 	egg_reveal_offset = Vector2.ZERO
 	GameState.black_dragon_found = true
-	player.position = Vector2(304, 294)
+	set_player_local_pos(Vector2(304, 294))
 	player.facing = Vector2.LEFT
 	player.set_cutscene_pose("")
 	ui.set_cinematic_mode(false)
@@ -729,7 +784,7 @@ func _finish_dragon_breath_cutscene() -> void:
 	ui.set_cinematic_mode(false)
 	ui.refresh_hud()
 	ui.pulse_hud_icon("map")
-	_spawn_wilds_burst(player.position + Vector2(0, -10), 12, Color(0.98, 0.80, 0.34), 22.0, 68.0, 0.72, -14.0)
+	_spawn_wilds_burst(get_player_local_pos() + Vector2(0, -10), 12, Color(0.98, 0.80, 0.34), 22.0, 68.0, 0.72, -14.0)
 
 func _skip_dragon_breath_cutscene() -> void:
 	_finish_dragon_breath_cutscene()

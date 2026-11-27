@@ -50,6 +50,11 @@ var hd2d_stage = null
 
 func _ready() -> void:
 	static_colliders = MapData.get_static_colliders()
+	if open_world_mounted:
+		static_colliders = _subtract_collider_openings(static_colliders, [
+			Rect2(-24.0, 976.0, 96.0, 128.0),
+			Rect2(986.0, 2040.0, 128.0, 84.0),
+		])
 	sight_blockers = MapData.get_sight_blockers()
 	colliders = StaticBody2D.new()
 	add_child(colliders)
@@ -74,11 +79,51 @@ func _ready() -> void:
 	_build_interactables()
 	clear_walk_portals()
 	register_walk_portal("louvain_west_fens", Rect2(60, 976, 52, 128), Vector2.LEFT, _on_exit_west, "<- Brabant Fens", "BRABANT REED-FENS", "Mill Ruins & Dikes")
+	walk_portals[walk_portals.size() - 1]["is_open_world_portal"] = true
 	register_walk_portal("louvain_to_catacombs", MapData.CATHEDRAL_DOOR_PORTAL_RECT, Vector2.UP, _on_enter_catacombs, "^ Enter Abbey Cathedral", "ABBEY CATHEDRAL & CATACOMBS", "Nave, Crypt & Hidden Library")
 	register_walk_portal("louvain_south_heverlee", Rect2(986, 1986, 128, 70), Vector2.DOWN, _on_exit_south, "v Old Heverlee Woods", "OLD HEVERLEE TRAIL", "Hunters' Woods South")
+	walk_portals[walk_portals.size() - 1]["is_open_world_portal"] = true
 	hd2d_stage = LouvainCityHD2DStageScript.new()
 	add_child(hd2d_stage)
-	hd2d_stage.setup(self, assets)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh: Node = director.get("hd2d_world_host")
+		var atlas := preload("res://scripts/world/WorldAtlasData.gd")
+		var meta: Dictionary = atlas.get_region_meta("louvain")
+		hd2d_stage.configure_as_world_chunk(
+			wh, "louvain", world_offset,
+			float(meta.get("px_per_m", 36.0)),
+			Vector2(meta.get("local_origin_2d", Vector2(1050.0, 1050.0))),
+			atlas.get_chunk_root_3d_pos("louvain"),
+			1.0
+		)
+		hd2d_stage.setup(self, assets)
+		wh.register_chunk("louvain", self, hd2d_stage)
+	else:
+		hd2d_stage.setup(self, assets)
+
+
+func _subtract_collider_openings(rects: Array[Rect2], openings: Array[Rect2]) -> Array[Rect2]:
+	var cur: Array[Rect2] = rects.duplicate()
+	for op: Rect2 in openings:
+		var nxt: Array[Rect2] = []
+		for r: Rect2 in cur:
+			if not r.intersects(op):
+				nxt.append(r)
+				continue
+			var ix0: float = maxf(r.position.x, op.position.x)
+			var ix1: float = minf(r.end.x, op.end.x)
+			var iy0: float = maxf(r.position.y, op.position.y)
+			var iy1: float = minf(r.end.y, op.end.y)
+			if r.position.y < iy0:
+				nxt.append(Rect2(r.position.x, r.position.y, r.size.x, iy0 - r.position.y))
+			if iy1 < r.end.y:
+				nxt.append(Rect2(r.position.x, iy1, r.size.x, r.end.y - iy1))
+			if r.position.x < ix0:
+				nxt.append(Rect2(r.position.x, iy0, ix0 - r.position.x, iy1 - iy0))
+			if ix1 < r.end.x:
+				nxt.append(Rect2(ix1, iy0, r.end.x - ix1, iy1 - iy0))
+		cur = nxt
+	return cur
 
 
 func _build_interactables() -> void:
@@ -129,7 +174,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 	_init_living_routines()
 
 	var spawn: Vector2 = opts.get("spawn", MapData.WEST_ENTRY_SPAWN)
-	player.position = spawn
+	set_player_local_pos(spawn)
 	player.facing = opts.get("facing", Vector2.RIGHT)
 	if not bool(opts.get("_retry_restore", false)):
 		_snapshot_checkpoint(spawn, player.facing)
@@ -139,19 +184,20 @@ func enter_region(opts: Dictionary = {}) -> void:
 	player.set_carry_prop("", "")
 
 	set_body_collision_enabled(abbey_gate_body, not GameState.louvain_vent_opened)
-	set_body_collision_enabled(south_gate_body, not GameState.louvain_breakout_won)
+	set_body_collision_enabled(south_gate_body, not GameState.louvain_breakout_won and not GameState.post_leuven_flipped)
 
 	if director != null and director.camera != null:
-		director.camera.limit_left = 0
-		director.camera.limit_top = 0
-		director.camera.limit_right = int(MapData.WORLD_SIZE.x)
-		director.camera.limit_bottom = int(MapData.WORLD_SIZE.y)
+		if not open_world_mounted:
+			director.camera.limit_left = 0
+			director.camera.limit_top = 0
+			director.camera.limit_right = int(MapData.WORLD_SIZE.x)
+			director.camera.limit_bottom = int(MapData.WORLD_SIZE.y)
 		director.camera.position = player.position
 
 	_sync_hint_context()
 	ui.set_hud_visible(true)
 	ui.set_flight_hud_mode(false)
-	ui.update_world_map_state("louvain", player.position)
+	ui.update_world_map_state("louvain", get_player_local_pos())
 	ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
 	step_water_layer()
@@ -174,13 +220,14 @@ func handle_region_input(event: InputEvent) -> bool:
 	if hd2d_stage != null and hd2d_stage.handle_input(event):
 		return true
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_1 and heat_helper.drop_resonance_chime(player.position):
-			_spawn_sparks(player.position, Color(0.96, 0.84, 0.40), 16)
+		var p_loc := get_player_local_pos()
+		if event.keycode == KEY_1 and heat_helper.drop_resonance_chime(p_loc):
+			_spawn_sparks(p_loc, Color(0.96, 0.84, 0.40), 16)
 			SoundManager.play_chime()
 			ui.refresh_hud()
 			return true
-		if event.keycode == KEY_2 and heat_helper.trigger_smoke_pellet(player.position):
-			_spawn_sparks(player.position, Color(0.70, 0.72, 0.78), 22)
+		if event.keycode == KEY_2 and heat_helper.trigger_smoke_pellet(p_loc):
+			_spawn_sparks(p_loc, Color(0.70, 0.72, 0.78), 22)
 			SoundManager.play_dodge()
 			ui.refresh_hud()
 			return true
@@ -239,7 +286,7 @@ func step_region(delta: float) -> void:
 			ambient_citizens[i]["dir"] = Vector2(rc["dir"])
 			ambient_citizens[i]["paused"] = not bool(rc.get("moving", false))
 	else:
-		DrawHelper.step_citizens(ambient_citizens, player.position if player != null else Vector2.ZERO, delta)
+		DrawHelper.step_citizens(ambient_citizens, get_player_local_pos() if player != null else Vector2.ZERO, delta)
 	_step_fx(delta)
 	if abbey_vent_crawl_t > 0.0:
 		abbey_vent_crawl_t = maxf(0.0, abbey_vent_crawl_t - delta)
@@ -263,12 +310,14 @@ func step_region(delta: float) -> void:
 		_step_breakout_enemies(delta)
 		_step_bolts(delta)
 
-	if GameState.louvain_archive_read and not GameState.louvain_breakout_won and breakout_enemies.is_empty() and player.position.y > 748.0 and player.position.x > 1248.0 and player.position.x < 1560.0:
+	var p_loc := get_player_local_pos()
+	if GameState.louvain_archive_read and not GameState.louvain_breakout_won and breakout_enemies.is_empty() and p_loc.y > 748.0 and p_loc.x > 1248.0 and p_loc.x < 1560.0:
 		_spawn_abbey_breakout()
 
 	if director != null and director.camera != null and player != null:
 		if abbey_vent_crawl_t > 0.0:
-			director.camera.position = player.position.lerp((MapData.ABBEY_VENT_POS + MapData.ABBEY_GATE_RECT.get_center()) * 0.5, 0.5)
+			var abbey_mid: Vector2 = (MapData.ABBEY_VENT_POS + MapData.ABBEY_GATE_RECT.get_center()) * 0.5 + (world_offset if open_world_mounted else Vector2.ZERO)
+			director.camera.position = player.position.lerp(abbey_mid, 0.5)
 		else:
 			director.camera.position = player.position
 
@@ -281,7 +330,8 @@ func step_region(delta: float) -> void:
 
 func _step_patrols(delta: float) -> bool:
 	var any_spotted := false
-	var smoke_hidden := heat_helper.is_point_concealed_by_smoke(player.position)
+	var p_loc := get_player_local_pos()
+	var smoke_hidden := heat_helper.is_point_concealed_by_smoke(p_loc)
 	var sling_hidden := not heat_helper.is_dragon_exposed_in_town()
 	for pat: Dictionary in patrols:
 		if float(pat.get("stun", 0.0)) > 0.0:
@@ -310,8 +360,8 @@ func _step_patrols(delta: float) -> bool:
 			pat["dir"] = dir
 			pat["pos"] = steer_and_move_actor(gp, dir, 64.0, delta, static_colliders, 10.0)
 
-		if not smoke_hidden and can_vision_cone_see(Vector2(pat["pos"]), Vector2(pat["dir"]), player.position, 185.0, 0.48, sight_blockers, 26.0):
-			if not sling_hidden or player.position.y < 690.0:
+		if not smoke_hidden and can_vision_cone_see(Vector2(pat["pos"]), Vector2(pat["dir"]), p_loc, 185.0, 0.48, sight_blockers, 26.0):
+			if not sling_hidden or p_loc.y < 690.0:
 				any_spotted = true
 	return any_spotted
 
@@ -319,9 +369,10 @@ func _step_patrols(delta: float) -> bool:
 func _trigger_heat_ambush() -> void:
 	_ambush_triggered = true
 	SoundManager.play_alert_horn()
+	var p_loc := get_player_local_pos()
 	breakout_enemies.assign([
-		_make_foe("shield", player.position + Vector2(-96, -42), Vector2.RIGHT),
-		_make_foe("arbalester", player.position + Vector2(110, 48), Vector2.LEFT),
+		_make_foe("shield", p_loc + Vector2(-96, -42), Vector2.RIGHT),
+		_make_foe("arbalester", p_loc + Vector2(110, 48), Vector2.LEFT),
 	])
 
 
@@ -415,11 +466,12 @@ func _step_breakout_enemies(delta: float) -> void:
 		if float(e["stun"]) > 0.0 or float(e.get("snared_t", 0.0)) > 0.0:
 			continue
 		var ep: Vector2 = Vector2(e["pos"])
-		var to_p := player.position - ep
+		var p_loc := get_player_local_pos()
+		var to_p := p_loc - ep
 		var dist := to_p.length()
 		var nd := to_p.normalized() if dist > 1.0 else Vector2.DOWN
 		if String(e["kind"]) == "shield":
-			var mv := compute_nav_move_dir(ep, player.position, static_colliders, 10.0)
+			var mv := compute_nav_move_dir(ep, p_loc, static_colliders, 10.0)
 			e["dir"] = nd if dist < 90.0 else mv
 			if dist > 48.0:
 				e["pos"] = steer_and_move_actor(ep, mv, 96.0, delta, static_colliders, 10.0, breakout_enemies, e)
@@ -429,10 +481,10 @@ func _step_breakout_enemies(delta: float) -> void:
 				if not player.is_invulnerable():
 					_damage_player(1)
 		else:
-			var los := has_clear_line(ep, player.position, static_colliders, 5.0)
+			var los := has_clear_line(ep, p_loc, static_colliders, 5.0)
 			e["dir"] = nd
 			if dist > 260.0 or not los:
-				var amv := compute_nav_move_dir(ep, player.position, static_colliders, 10.0)
+				var amv := compute_nav_move_dir(ep, p_loc, static_colliders, 10.0)
 				e["pos"] = steer_and_move_actor(ep, amv, 82.0, delta, static_colliders, 10.0, breakout_enemies, e)
 			e["timer"] = float(e["timer"]) - delta
 			if los and float(e["timer"]) <= 0.0:
@@ -449,7 +501,7 @@ func _step_bolts(delta: float) -> void:
 		var bp := Vector2(b["pos"])
 		if point_hits_colliders(bp, static_colliders, 4.0) or float(b["life"]) <= 0.0:
 			enemy_bolts.remove_at(i)
-		elif bp.distance_to(player.position) <= 18.0 and not player.is_invulnerable():
+		elif bp.distance_to(get_player_local_pos()) <= 18.0 and not player.is_invulnerable():
 			enemy_bolts.remove_at(i)
 			_damage_player(1)
 
@@ -507,7 +559,7 @@ func on_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
 	if target_pos.distance_to(MapData.HERBALIST_SLUICE_POS) <= 72.0:
 		QuestsHelper.clear_herbalist_sluice(self, MapData)
 		return
-	var res := PlayerCombatHelperScript.resolve_knot_targets(knot_id, player.position, target_pos, breakout_enemies)
+	var res := PlayerCombatHelperScript.resolve_knot_targets(knot_id, get_player_local_pos(), target_pos, breakout_enemies)
 	if bool(res.get("hit", false)):
 		for e: Dictionary in breakout_enemies:
 			if bool(e.get("permanently_bound", false)):
@@ -530,11 +582,11 @@ func on_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
 		if zipped is Dictionary and not zipped.is_empty():
 			var z_ref: Dictionary = zipped
 			var zpos := Vector2(z_ref["pos"])
-			var off := (player.position - zpos).normalized()
+			var off := (get_player_local_pos() - zpos).normalized()
 			if off.length_squared() < 0.01:
 				off = Vector2.DOWN
 			var dest_z := zpos + off * 24.0
-			player.start_winch_dash(dest_z, zpos, func():
+			player.start_winch_dash(to_world_2d(dest_z), to_world_2d(zpos), func():
 				var z_dmg := 3 if float(z_ref.get("snared_t", 0.0)) > 0.0 else 2
 				z_ref["hp"] = maxi(0, int(z_ref["hp"]) - z_dmg)
 				z_ref["alive"] = int(z_ref["hp"]) > 0
@@ -552,7 +604,7 @@ func on_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
 		var snared_any := false
 		for pat: Dictionary in patrols:
 			var gp: Vector2 = Vector2(pat["pos"])
-			var cp := Geometry2D.get_closest_point_to_segment(gp, player.position, target_pos)
+			var cp := Geometry2D.get_closest_point_to_segment(gp, get_player_local_pos(), target_pos)
 			if gp.distance_to(cp) <= hit_r:
 				pat["stun"] = 3.2
 				snared_any = true
@@ -585,12 +637,12 @@ func _check_breakout_clear() -> void:
 		GameState.city_heat = 0.0
 		GameState.add_dragon_bond(15)
 		set_body_collision_enabled(south_gate_body, false)
-		resonance_wave_origin = player.position
+		resonance_wave_origin = get_player_local_pos()
 		resonance_wave_t = 1.1
 		SoundManager.play_dragon_cry()
 		SoundManager.play_chime()
 		director.trigger_camera_shake(6.5, 0.32)
-		_spawn_sparks(player.position, Color(1.0, 0.88, 0.38), 32)
+		_spawn_sparks(get_player_local_pos(), Color(1.0, 0.88, 0.38), 32)
 		if director != null and director.companion != null:
 			director.companion.notify_progress()
 		_sync_hint_context()
@@ -622,7 +674,7 @@ func get_vent_return_pos() -> Vector2:
 
 
 func find_dragon_command_target(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> Dictionary:
-	var ppos := player.position if player != null else origin
+	var ppos := get_player_local_pos() if player != null else origin
 	if not GameState.louvain_vent_opened and (origin.distance_to(MapData.ABBEY_VENT_POS) <= 92.0 or ppos.distance_to(MapData.ABBEY_VENT_POS) <= 92.0 or target_pos.distance_to(MapData.ABBEY_VENT_POS) <= 84.0):
 		return {"kind": "vent_crawl", "target_pos": MapData.ABBEY_VENT_POS, "stand_pos": MapData.ABBEY_VENT_POS + Vector2(0, 22)}
 	if not GameState.louvain_herbalist_done and (origin.distance_to(MapData.HERBALIST_SLUICE_POS) <= 105.0 or ppos.distance_to(MapData.HERBALIST_SLUICE_POS) <= 105.0 or target_pos.distance_to(MapData.HERBALIST_SLUICE_POS) <= 96.0):
@@ -655,7 +707,7 @@ func on_dragon_command(origin: Vector2, target_pos: Vector2, _aim: Vector2, _sta
 func _tear_poster(pid: String) -> void:
 	if heat_helper.tear_poster(pid):
 		_torn_posters[pid] = true
-		_spawn_sparks(player.position + Vector2(0, -10), Color(0.94, 0.84, 0.56), 10)
+		_spawn_sparks(get_player_local_pos() + Vector2(0, -10), Color(0.94, 0.84, 0.56), 10)
 		ui.refresh_hud()
 
 

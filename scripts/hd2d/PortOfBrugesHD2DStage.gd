@@ -489,7 +489,7 @@ func _compute_camera_focus() -> Dictionary:
 func _on_draw_extra_prompts(canvas: Node2D, font: Font, _blocked: bool) -> void:
 	if region.player == null:
 		return
-	var ppos: Vector2 = region.player.position
+	var ppos: Vector2 = region.get_player_local_pos()
 	for vp in region.walk_portals:
 		if not (vp is Dictionary):
 			continue

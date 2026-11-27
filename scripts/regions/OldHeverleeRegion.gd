@@ -32,20 +32,65 @@ func _ready() -> void:
 	_build_interactables()
 	clear_walk_portals()
 	register_walk_portal("hev_to_louvain", MapData.NORTH_PORTAL_RECT, Vector2.UP, _on_exit_north, "^ Louvain South Gate", "LOUVAIN — NAAMSEPOORT", "Walled University City")
+	walk_portals[walk_portals.size() - 1]["is_open_world_portal"] = true
 	register_walk_portal("hev_to_shrine", MapData.SHRINE_DOOR_RECT, Vector2.UP, _on_enter_shrine, "^ Descend to Golden Shrine", "FIRST GOLDEN DRAGON SHRINE", "Subterranean Relic Vault")
 	register_walk_portal("hev_to_meuse", MapData.EAST_MEUSE_PORTAL_RECT, Vector2.RIGHT, _on_exit_east_meuse, "> Meuse Crossroads", "MEUSE TOLL-BRIDGE & CROSSROADS", "The Gilded Boar Inn & Noble Pastures")
+	walk_portals[walk_portals.size() - 1]["is_open_world_portal"] = true
 	hd2d_stage = OldHeverleeHD2DStageScript.new()
 	add_child(hd2d_stage)
-	hd2d_stage.setup(self, assets)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh: Node = director.get("hd2d_world_host")
+		var atlas := preload("res://scripts/world/WorldAtlasData.gd")
+		var meta: Dictionary = atlas.get_region_meta("old_heverlee")
+		hd2d_stage.configure_as_world_chunk(
+			wh, "old_heverlee", world_offset,
+			float(meta.get("px_per_m", 36.0)),
+			Vector2(meta.get("local_origin_2d", Vector2(1100.0, 750.0))),
+			atlas.get_chunk_root_3d_pos("old_heverlee"),
+			1.0
+		)
+		hd2d_stage.setup(self, assets)
+		wh.register_chunk("old_heverlee", self, hd2d_stage)
+	else:
+		hd2d_stage.setup(self, assets)
 
 
 func _rebuild_colliders() -> void:
 	for c in colliders.get_children():
 		c.queue_free()
 	static_colliders = MapData.get_static_colliders(GameState.heverlee_briar_burned)
+	if open_world_mounted:
+		static_colliders = _subtract_collider_openings(static_colliders, [
+			Rect2(1036.0, -24.0, 128.0, 72.0),
+			Rect2(2150.0, 1020.0, 80.0, 128.0),
+		])
 	for crect: Rect2 in static_colliders:
 		add_box_collider(colliders, crect)
 	setup_navigation_grid(Rect2(Vector2.ZERO, MapData.WORLD_SIZE), static_colliders, 10.0, 20.0)
+
+
+func _subtract_collider_openings(rects: Array[Rect2], openings: Array[Rect2]) -> Array[Rect2]:
+	var cur: Array[Rect2] = rects.duplicate()
+	for op: Rect2 in openings:
+		var nxt: Array[Rect2] = []
+		for r: Rect2 in cur:
+			if not r.intersects(op):
+				nxt.append(r)
+				continue
+			var ix0: float = maxf(r.position.x, op.position.x)
+			var ix1: float = minf(r.end.x, op.end.x)
+			var iy0: float = maxf(r.position.y, op.position.y)
+			var iy1: float = minf(r.end.y, op.end.y)
+			if r.position.y < iy0:
+				nxt.append(Rect2(r.position.x, r.position.y, r.size.x, iy0 - r.position.y))
+			if iy1 < r.end.y:
+				nxt.append(Rect2(r.position.x, iy1, r.size.x, r.end.y - iy1))
+			if r.position.x < ix0:
+				nxt.append(Rect2(r.position.x, iy0, ix0 - r.position.x, iy1 - iy0))
+			if ix1 < r.end.x:
+				nxt.append(Rect2(ix1, iy0, r.end.x - ix1, iy1 - iy0))
+		cur = nxt
+	return cur
 
 
 func _build_interactables() -> void:
@@ -76,7 +121,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 	_rebuild_colliders()
 
 	var spawn: Vector2 = opts.get("spawn", MapData.NORTH_ENTRY_SPAWN)
-	player.position = spawn
+	set_player_local_pos(spawn)
 	player.facing = opts.get("facing", Vector2.DOWN)
 	player.visible = true
 	player.cutscene_hidden = false
@@ -84,16 +129,17 @@ func enter_region(opts: Dictionary = {}) -> void:
 	player.set_carry_prop("", "")
 
 	if director != null and director.camera != null:
-		director.camera.limit_left = 0
-		director.camera.limit_top = 0
-		director.camera.limit_right = int(MapData.WORLD_SIZE.x)
-		director.camera.limit_bottom = int(MapData.WORLD_SIZE.y)
+		if not open_world_mounted:
+			director.camera.limit_left = 0
+			director.camera.limit_top = 0
+			director.camera.limit_right = int(MapData.WORLD_SIZE.x)
+			director.camera.limit_bottom = int(MapData.WORLD_SIZE.y)
 		director.camera.position = player.position
 
 	_sync_hint_context()
 	ui.set_hud_visible(true)
 	ui.set_flight_hud_mode(false)
-	ui.update_world_map_state("old_heverlee", player.position)
+	ui.update_world_map_state("old_heverlee", get_player_local_pos())
 	ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
 	if hd2d_stage != null:
@@ -121,7 +167,7 @@ func step_region(delta: float) -> void:
 	if director != null and director.camera != null and player != null:
 		director.camera.position = player.position
 	if player != null and player.visible:
-		update_nearest_interactable(player.position)
+		update_nearest_interactable(get_player_local_pos())
 	if not is_hd2d_stage_visible():
 		queue_redraw()
 		queue_foreground_redraw()
@@ -132,7 +178,7 @@ func step_region(delta: float) -> void:
 func _step_scouts(delta: float) -> void:
 	if scouts.is_empty():
 		return
-	var ppos: Vector2 = player.position if player != null else Vector2.ZERO
+	var ppos: Vector2 = get_player_local_pos() if player != null else Vector2.ZERO
 	var alive_count := 0
 	for s: Dictionary in scouts:
 		if int(s["hp"]) <= 0:
@@ -193,7 +239,7 @@ func _step_bolts(delta: float) -> void:
 				break
 		if hit_wall or float(b["life"]) <= 0.0:
 			enemy_bolts.remove_at(i)
-		elif player != null and player.visible and bp.distance_to(player.position) <= 15.0:
+		elif player != null and player.visible and bp.distance_to(get_player_local_pos()) <= 15.0:
 			enemy_bolts.remove_at(i)
 			_damage_boy(1)
 
@@ -208,7 +254,7 @@ func _damage_boy(amt: int) -> void:
 	ui.refresh_hud()
 	if GameState.boy_hp <= 0:
 		GameState.boy_hp = GameState.boy_max_hp
-		player.position = MapData.NORTH_ENTRY_SPAWN
+		set_player_local_pos(MapData.NORTH_ENTRY_SPAWN)
 		ui.refresh_hud()
 
 
@@ -217,25 +263,26 @@ func get_rope_anchors() -> Array[Vector2]:
 
 
 func on_rope_cast_hit(target_pos: Vector2, knot_id: String) -> void:
-	if target_pos.distance_to(MapData.ROPE_POST_S) <= 68.0 and player.position.y < 765.0:
-		player.start_winch_dash(MapData.ROPE_POST_S + Vector2(0, 26), MapData.ROPE_POST_S)
+	var ppos := get_player_local_pos()
+	if target_pos.distance_to(MapData.ROPE_POST_S) <= 68.0 and ppos.y < 765.0:
+		player.start_winch_dash(to_world_2d(MapData.ROPE_POST_S + Vector2(0, 26)), to_world_2d(MapData.ROPE_POST_S))
 		_spawn_sparks(MapData.ROPE_POST_S, Color(0.96, 0.84, 0.40), 12)
 		return
-	if target_pos.distance_to(MapData.ROPE_POST_N) <= 68.0 and player.position.y > 830.0:
-		player.start_winch_dash(MapData.ROPE_POST_N + Vector2(0, -26), MapData.ROPE_POST_N)
+	if target_pos.distance_to(MapData.ROPE_POST_N) <= 68.0 and ppos.y > 830.0:
+		player.start_winch_dash(to_world_2d(MapData.ROPE_POST_N + Vector2(0, -26)), to_world_2d(MapData.ROPE_POST_N))
 		_spawn_sparks(MapData.ROPE_POST_N, Color(0.96, 0.84, 0.40), 12)
 		return
-	var res := PlayerCombatHelperScript.resolve_knot_targets(knot_id, player.position, target_pos, scouts)
+	var res := PlayerCombatHelperScript.resolve_knot_targets(knot_id, ppos, target_pos, scouts)
 	if bool(res.get("hit", false)):
 		var zipped = res.get("zipped_target", null)
 		if zipped is Dictionary and not zipped.is_empty():
 			var z_ref: Dictionary = zipped
 			var zpos := Vector2(z_ref["pos"])
-			var pull_dir := (zpos - player.position).normalized()
+			var pull_dir := (zpos - ppos).normalized()
 			if pull_dir.length_squared() < 0.01:
 				pull_dir = Vector2.RIGHT
 			var dest := zpos - pull_dir * 26.0
-			player.start_winch_dash(dest, zpos, func():
+			player.start_winch_dash(to_world_2d(dest), to_world_2d(zpos), func():
 				var cur_p := Vector2(z_ref["pos"])
 				z_ref["stun"] = maxf(float(z_ref.get("stun", 0.0)), 0.7)
 				_spawn_sparks(cur_p, Color(1.0, 0.86, 0.36), 16)
@@ -259,7 +306,7 @@ func on_knife_slash(tip_pos: Vector2, aim_dir: Vector2) -> void:
 		if int(s["hp"]) <= 0:
 			continue
 		var sp := Vector2(s["pos"])
-		var diff := sp - player.position
+		var diff := sp - get_player_local_pos()
 		if sp.distance_to(tip_pos) <= 36.0 or (diff.length() <= 46.0 and diff.normalized().dot(aim_dir.normalized()) >= 0.10):
 			if bool(s.get("has_shield", false)) and float(s.get("snared_t", 0.0)) <= 0.0 and float(s.get("stun", 0.0)) <= 0.0:
 				_spawn_sparks(Vector2(s["pos"]), Color(0.75, 0.82, 0.90), 8)
@@ -272,7 +319,7 @@ func on_knife_slash(tip_pos: Vector2, aim_dir: Vector2) -> void:
 
 
 func find_dragon_command_target(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> Dictionary:
-	var ppos := player.position if player != null else origin
+	var ppos := get_player_local_pos() if player != null else origin
 	if not GameState.heverlee_briar_burned and (origin.distance_to(MapData.BRIAR_POS) <= 95.0 or ppos.distance_to(MapData.BRIAR_POS) <= 95.0 or target_pos.distance_to(MapData.BRIAR_POS) <= 85.0):
 		return {"kind": "ember_puff", "target_pos": MapData.BRIAR_POS, "stand_pos": MapData.BRIAR_POS + Vector2(0, 32)}
 	return {}

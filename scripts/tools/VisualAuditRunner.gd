@@ -146,6 +146,7 @@ func start(main_node) -> void:
 	]
 	defs.append_array(load("res://scripts/tools/VisualAuditRageShots.gd").get_shot_defs(self))
 	defs.append_array(load("res://scripts/tools/VisualAuditGhentShots.gd").get_shot_defs(self))
+	defs.append_array(load("res://scripts/tools/VisualAuditOpenWorldShots.gd").get_shot_defs(self))
 	var flt := _get_filter()
 	_shots.clear()
 	for d in defs:
@@ -241,6 +242,13 @@ func _advance_shot() -> void:
 		if main.active_region.get("hd2d_stage") != null:
 			main.active_region.hd2d_stage.step(0.016, Time.get_ticks_msec() * 0.001)
 			main.active_region.hd2d_stage.snap_camera()
+	var wh = main.get("hd2d_world_host")
+	if wh != null and wh.has_method("is_hd2d_active") and wh.is_hd2d_active():
+		var wsm = main.get("world_stream_manager")
+		var mounted: Dictionary = wsm.mounted_regions if wsm != null else {}
+		wh.step(0.016, main.active_region, mounted)
+		if wh.has_method("snap_camera"):
+			wh.snap_camera()
 	_wait_frames = 5
 	_perf_warmup = 10
 	_perf_frames = 0
@@ -1003,3 +1011,7 @@ func _setup_rage_shot(mode: String) -> void:
 
 func _setup_ghent_shot(mode: String) -> void:
 	load("res://scripts/tools/VisualAuditGhentShots.gd").setup_shot(main, mode)
+
+
+func _setup_open_world_shot(mode: String) -> void:
+	load("res://scripts/tools/VisualAuditOpenWorldShots.gd").setup_shot(main, mode)

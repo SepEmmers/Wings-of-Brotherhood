@@ -25,7 +25,8 @@ float ripple_fn(vec2 p, float t) {
 
 void vertex() {
 	vec2 wp = VERTEX.xz;
-	float t = TIME * wave_speed;
+	float safe_t = mod(TIME, 3600.0);
+	float t = safe_t * wave_speed;
 	float a = wp.x * 0.55 + t * 1.2;
 	float b = wp.y * 0.42 - t * 0.85;
 	float c = (wp.x + wp.y) * 0.90 - t * 1.6;
@@ -46,8 +47,9 @@ void vertex() {
 
 void fragment() {
 	vec2 q_xz = floor(v_world_pos.xz * 8.0) / 8.0;
-	float r = ripple_fn(q_xz, TIME * wave_speed);
-	float glint = ripple_fn(q_xz * 2.3 + vec2(5.1, 3.7), TIME * wave_speed * 1.25);
+	float safe_t = mod(TIME, 3600.0);
+	float r = ripple_fn(q_xz, safe_t * wave_speed);
+	float glint = ripple_fn(q_xz * 2.3 + vec2(5.1, 3.7), safe_t * wave_speed * 1.25);
 	float q_band = floor(clamp(r, 0.0, 1.0) * 6.0) / 6.0;
 	vec3 base = mix(deep_color, crest_color, q_band);
 

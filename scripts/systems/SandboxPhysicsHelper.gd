@@ -156,11 +156,12 @@ func grab_prop(region: Node2D, prop_id: String) -> bool:
 	p["thrown_t"] = 0.0
 	p["boarded_boat"] = -1
 	if region != null and region.player != null:
+		var p_loc: Vector2 = region.get_player_local_pos() if region.has_method("get_player_local_pos") else region.player.position
 		var posture := "overhead" if float(p["weight"]) >= 1.0 else "cradle"
 		region.player.set_carry_prop(str(p["tex"]), posture, 1.42)
 		SoundManager.play_crate_pickup()
 		if str(p["owner_faction"]) != "" and region.get("organic_crime") != null:
-			region.organic_crime.report_crime(region, "theft", region.player.position, str(p["owner_id"]), 25.0)
+			region.organic_crime.report_crime(region, "theft", p_loc, str(p["owner_id"]), 25.0)
 	return true
 
 
@@ -173,7 +174,8 @@ func throw_carried_prop(region: Node2D, dir: Vector2) -> bool:
 	carried_prop_id = ""
 	p["carried"] = false
 	if region != null and region.player != null:
-		p["pos"] = region.player.position + throw_dir * 18.0
+		var p_loc: Vector2 = region.get_player_local_pos() if region.has_method("get_player_local_pos") else region.player.position
+		p["pos"] = p_loc + throw_dir * 18.0
 		region.player.set_carry_prop("", "")
 	var spd := 290.0 / maxf(0.8, sqrt(float(p["weight"])))
 	p["vel"] = throw_dir * spd
@@ -189,7 +191,8 @@ func try_interact_or_throw(region: Node2D) -> bool:
 		return false
 	if is_player_carrying_prop():
 		return throw_carried_prop(region, region.player.facing)
-	var np := find_nearest_grabbable_prop(region.player.position, 52.0)
+	var p_loc: Vector2 = region.get_player_local_pos() if region.has_method("get_player_local_pos") else region.player.position
+	var np := find_nearest_grabbable_prop(p_loc, 52.0)
 	if not np.is_empty():
 		return grab_prop(region, str(np["id"]))
 	return false
@@ -425,7 +428,7 @@ func _step_props(delta: float, region: Node2D) -> void:
 		if bool(p["detonated"]):
 			continue
 		if bool(p["carried"]) and region != null and region.player != null:
-			p["pos"] = region.player.position
+			p["pos"] = region.get_player_local_pos() if region.has_method("get_player_local_pos") else region.player.position
 			continue
 
 		var pos := Vector2(p["pos"])
@@ -586,7 +589,9 @@ func _is_endpoint_movable(ep: Dictionary) -> bool:
 func _get_endpoint_pos(region: Node2D, ep: Dictionary) -> Vector2:
 	match str(ep.get("kind", "")):
 		"player":
-			return region.player.position if (region != null and region.player != null) else Vector2.INF
+			if region != null and region.player != null:
+				return region.get_player_local_pos() if region.has_method("get_player_local_pos") else region.player.position
+			return Vector2.INF
 		"prop":
 			var p := find_prop(str(ep.get("id", "")))
 			return Vector2(p["pos"]) if not p.is_empty() else Vector2.INF

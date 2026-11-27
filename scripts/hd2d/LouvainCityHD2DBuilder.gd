@@ -59,17 +59,21 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 
 static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.24, 0.36, 0.58),
-		Color(0.62, 0.66, 0.74),
-		Color(0.46, 0.48, 0.56),
-		1.06,
-		Color(1.0, 0.93, 0.82),
-		0.0025
-	)
+	var is_ow: bool = root.get_meta("open_world_chunk", false)
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.24, 0.36, 0.58),
+			Color(0.62, 0.66, 0.74),
+			Color(0.46, 0.48, 0.56),
+			1.06,
+			Color(1.0, 0.93, 0.82),
+			0.0025
+		)
+	else:
+		handles["env_pack"] = {}
 
-	_build_ground_and_dijle(root)
+	_build_ground_and_dijle(root, is_ow)
 	_build_bridges(root)
 	_build_fortifications(root, handles)
 	_build_city_buildings(root, handles)
@@ -152,9 +156,10 @@ static func _build_splat_material(cobble_rects: Array, water_rects: Array, out_r
 	})
 
 
-static func _build_ground_and_dijle(root: Node3D) -> void:
+static func _build_ground_and_dijle(root: Node3D, is_ow: bool = false) -> void:
 	# Deep Dijle peat seabed extending across surrounding Brabant countryside
-	_add_slab(root, Rect2(-1600, -1600, 5300, 5300), -1.65, 0.40, TEX_PEAT, 0.45, Color(0.32, 0.38, 0.42))
+	var bed_rect := Rect2(0, 0, 2100, 2100) if is_ow else Rect2(-1600, -1600, 5300, 5300)
+	_add_slab(root, bed_rect, -1.65, 0.40, TEX_PEAT, 0.45, Color(0.32, 0.38, 0.42))
 
 	# Broad Brabant countryside surrounding meadows split cleanly around the Dijle river channel (x: 436..560)
 	# and clipped against the intra-muros cobblestone core rectangles so the city isn't drawn twice.
@@ -205,6 +210,12 @@ static func _build_ground_and_dijle(root: Node3D) -> void:
 	moss_blockers.append_array(cobble_rects)
 	moss_blockers.append_array(quay_rim_rects)
 	var raw_moss: Array = [
+		Rect2(0, 0, 436, 2100),
+		Rect2(560, 0, 1540, 2100),
+		Rect2(436, 0, 20, 700), Rect2(540, 0, 20, 700),
+		Rect2(436, 1094, 20, 166), Rect2(540, 1094, 20, 166),
+		Rect2(436, 1348, 20, 752), Rect2(540, 1348, 20, 752),
+	] if is_ow else [
 		Rect2(-1600, -1600, 5300, 1600),
 		Rect2(-1600, 2100, 5300, 1600),
 		Rect2(-1600, 0, 2036, 2100),

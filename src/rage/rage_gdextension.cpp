@@ -118,6 +118,9 @@ void RageEngineCore::reset_world() {
     euphoria.clear();
     vehicles.clear();
     destruction.clear();
+    mounted_chunks.clear();
+    open_world_mode = false;
+    env.open_world_mode = false;
     env.static_cols.clear();
     env.water_zones.clear();
     env.bridge_zones.clear();
@@ -127,6 +130,9 @@ void RageEngineCore::reset_world() {
 }
 
 void RageEngineCore::begin_region(const std::string& region_id, float bounds_w, float bounds_h) {
+    open_world_mode = false;
+    env.open_world_mode = false;
+    mounted_chunks.clear();
     current_region_id = region_id;
     env.bounds_w = std::max(256.0f, bounds_w);
     env.bounds_h = std::max(256.0f, bounds_h);
@@ -137,6 +143,99 @@ void RageEngineCore::begin_region(const std::string& region_id, float bounds_w, 
     euphoria.clear();
     vehicles.clear();
     destruction.clear();
+}
+
+void RageEngineCore::begin_open_world() {
+    open_world_mode = true;
+    env.open_world_mode = true;
+    current_region_id.clear();
+    mounted_chunks.clear();
+    env.bounds_w = 100000.0f;
+    env.bounds_h = 100000.0f;
+    env.static_cols.clear();
+    env.water_zones.clear();
+    env.bridge_zones.clear();
+    env.ledges.clear();
+    euphoria.clear();
+    vehicles.clear();
+    destruction.clear();
+}
+
+static void unpack_offset_rects(const float* data, int count_floats, float ox, float oy, std::vector<AABB2>& out) {
+    out.clear();
+    if (!data || count_floats < 4) return;
+    const int n = count_floats / 4;
+    out.reserve(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        const float x = data[i * 4 + 0] + ox;
+        const float y = data[i * 4 + 1] + oy;
+        const float w = data[i * 4 + 2];
+        const float h = data[i * 4 + 3];
+        if (w > 1.0f && h > 1.0f) {
+            out.push_back({x, y, x + w, y + h});
+        }
+    }
+}
+
+void RageEngineCore::mount_region_chunk(
+    const std::string& region_id,
+    float offset_x, float offset_y,
+    const float* static_cols, int static_cols_count,
+    const float* water_zones, int water_zones_count,
+    const float* bridge_zones, int bridge_zones_count
+) {
+    open_world_mode = true;
+    env.open_world_mode = true;
+    ChunkEnvData chunk;
+    unpack_offset_rects(static_cols, static_cols_count, offset_x, offset_y, chunk.static_cols);
+    unpack_offset_rects(water_zones, water_zones_count, offset_x, offset_y, chunk.water_zones);
+    unpack_offset_rects(bridge_zones, bridge_zones_count, offset_x, offset_y, chunk.bridge_zones);
+    mounted_chunks[region_id] = std::move(chunk);
+    rebuild_env_from_chunks();
+}
+
+void RageEngineCore::unmount_region_chunk(const std::string& region_id) {
+    auto it = mounted_chunks.find(region_id);
+    if (it == mounted_chunks.end()) return;
+    mounted_chunks.erase(it);
+    rebuild_env_from_chunks();
+}
+
+void RageEngineCore::rebuild_env_from_chunks() {
+    size_t total_static = 0;
+    size_t total_water = 0;
+    size_t total_bridge = 0;
+    for (const auto& kv : mounted_chunks) {
+        total_static += kv.second.static_cols.size();
+        total_water += kv.second.water_zones.size();
+        total_bridge += kv.second.bridge_zones.size();
+    }
+    env.static_cols.clear();
+    env.water_zones.clear();
+    env.bridge_zones.clear();
+    env.static_cols.reserve(total_static);
+    env.water_zones.reserve(total_water);
+    env.bridge_zones.reserve(total_bridge);
+    for (const auto& kv : mounted_chunks) {
+        const auto& c = kv.second;
+        env.static_cols.insert(env.static_cols.end(), c.static_cols.begin(), c.static_cols.end());
+        env.water_zones.insert(env.water_zones.end(), c.water_zones.begin(), c.water_zones.end());
+        env.bridge_zones.insert(env.bridge_zones.end(), c.bridge_zones.begin(), c.bridge_zones.end());
+    }
+    env.build_ledges_from_water();
+}
+
+void RageEngineCore::sync_grounded_actors_bulk(const float* data, int count_floats) {
+    if (!data || count_floats < 5) return;
+    const int n = count_floats / 5;
+    for (int i = 0; i < n; ++i) {
+        const int32_t id = static_cast<int32_t>(std::lround(data[i * 5 + 0]));
+        const float x = data[i * 5 + 1];
+        const float y = data[i * 5 + 2];
+        const float vx = data[i * 5 + 3];
+        const float vy = data[i * 5 + 4];
+        euphoria.sync_grounded_actor(id, x, y, vx, vy);
+    }
 }
 
 void RageEngineCore::set_static_colliders(const float* data, int count_floats) {
@@ -211,6 +310,38 @@ static void m_reset_world(void*, GDExtensionClassInstancePtr inst, const GDExten
 static void m_begin_region(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
     if (argc < 3) return;
     RAGE_CORE(inst)->begin_region(arg_to_std_string(args[0]), static_cast<float>(arg_to_float(args[1])), static_cast<float>(arg_to_float(args[2])));
+}
+
+static void m_begin_open_world(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr*, GDExtensionInt, GDExtensionVariantPtr, GDExtensionCallError*) {
+    RAGE_CORE(inst)->begin_open_world();
+}
+
+static void m_mount_region_chunk(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 6) return;
+    std::vector<float> sbuf, wbuf, bbuf;
+    read_pf32_arg(args[3], sbuf);
+    read_pf32_arg(args[4], wbuf);
+    read_pf32_arg(args[5], bbuf);
+    RAGE_CORE(inst)->mount_region_chunk(
+        arg_to_std_string(args[0]),
+        static_cast<float>(arg_to_float(args[1])),
+        static_cast<float>(arg_to_float(args[2])),
+        sbuf.data(), static_cast<int>(sbuf.size()),
+        wbuf.data(), static_cast<int>(wbuf.size()),
+        bbuf.data(), static_cast<int>(bbuf.size())
+    );
+}
+
+static void m_unmount_region_chunk(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 1) return;
+    RAGE_CORE(inst)->unmount_region_chunk(arg_to_std_string(args[0]));
+}
+
+static void m_sync_grounded_actors_bulk(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 1) return;
+    std::vector<float> buf;
+    read_pf32_arg(args[0], buf);
+    RAGE_CORE(inst)->sync_grounded_actors_bulk(buf.data(), static_cast<int>(buf.size()));
 }
 
 static void m_set_static_colliders(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
@@ -600,6 +731,21 @@ static void initialize_rage(void*, GDExtensionInitializationLevel p_level) {
         {"region_id", GDEXTENSION_VARIANT_TYPE_STRING},
         {"bounds_w", GDEXTENSION_VARIANT_TYPE_FLOAT},
         {"bounds_h", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method("begin_open_world", &m_begin_open_world, GDEXTENSION_VARIANT_TYPE_NIL, {});
+    reg_method("mount_region_chunk", &m_mount_region_chunk, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"region_id", GDEXTENSION_VARIANT_TYPE_STRING},
+        {"offset_x", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"offset_y", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"static_cols", GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY},
+        {"water_zones", GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY},
+        {"bridge_zones", GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY}
+    });
+    reg_method("unmount_region_chunk", &m_unmount_region_chunk, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"region_id", GDEXTENSION_VARIANT_TYPE_STRING}
+    });
+    reg_method("sync_grounded_actors_bulk", &m_sync_grounded_actors_bulk, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"buf", GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY}
     });
     reg_method("set_static_colliders", &m_set_static_colliders, GDEXTENSION_VARIANT_TYPE_NIL, {
         {"rects_xywh", GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY}

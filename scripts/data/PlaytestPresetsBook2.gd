@@ -4,6 +4,18 @@ extends RefCounted
 
 const PRESETS: Array = [
 	{
+		"id": "open_world_free_roam",
+		"chapter": "book2",
+		"kind": "scene",
+		"tag": "OPEN",
+		"title": "Seamless Open World — Kingdom Free Roam",
+		"label": "Open World: Seamless Kingdom Free Roam (Bruges -> Meuse)",
+		"region": "ghent_city",
+		"location": "Ghent East Gate / Brabant Causeway (Connected Kingdom)",
+		"summary": "Roam, gallop, or fly nonstop across all 10 connected overworld regions from Port of Bruges & Bruges City through Ghent, Brabant Fens, Louvain, Old Heverlee, and Meuse Crossroads with zero loading screens.",
+		"kit": "Stage 3 Rideable Golden Dragon • All Roads Open • Live Clock",
+	},
+	{
 		"id": "book2_brabant_hd2d",
 		"chapter": "book2",
 		"kind": "scene",
@@ -588,4 +600,17 @@ static func apply_preset(scene_id: String, unlock_post_sanctuary: Callable) -> D
 			GameState.player_coins = 60
 			GameState.hd2d_mode_enabled = true
 			return {"region": "ghent_interiors", "params": {"wing_id": "tavern", "entry_kind": "door", "hatched_state": true, "force_hd2d": true}}
+		"open_world_free_roam":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.free_travel_unlocked = true
+			GameState.add_hoard_value(750, "Kingdom Charter Bullion")
+			GameState.max_companion_stage = 3
+			GameState.active_companion_stage = 3
+			GameState.player_coins = 150
+			GameState.hd2d_mode_enabled = true
+			GameState.world_clock.reset(10.5, 0, true)
+			return {"region": "ghent_city", "params": {"spawn": Vector2(5460.0, 1580.0), "facing": Vector2.RIGHT, "hatched_state": true, "force_hd2d": true}}
 	return {}

@@ -8,6 +8,7 @@ extends RefCounted
 ## - Stage 4 Sweeping Napalm Strafe [R] & On-Demand Size-Shifting VFX [Z]
 
 const FarmLivestockHoardHelperScript := preload("res://scripts/systems/FarmLivestockHoardHelper.gd")
+const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
 
 const ALTITUDE_LEVELS: Array[float] = [0.0, 62.0, 108.0]
 const MAX_ALTITUDE_STAGE3: float = 96.0
@@ -608,19 +609,27 @@ func step_mounted(comp, delta: float) -> void:
 
 	var cur_pos: Vector2 = comp.global_position
 	var next_pos: Vector2 = cur_pos + flight_vel * delta
-	var bounds := _get_region_bounds(reg)
-	next_pos.x = clampf(next_pos.x, 36.0, maxf(128.0, bounds.x - 36.0))
-	next_pos.y = clampf(next_pos.y, 36.0, maxf(128.0, bounds.y - 36.0))
+	var is_ow: bool = bool(reg.get("open_world_mounted"))
+	if is_ow:
+		var fb: Rect2 = WorldAtlasDataScript.OVERWORLD_FLIGHT_BOUNDS
+		next_pos.x = clampf(next_pos.x, fb.position.x + 36.0, fb.end.x - 36.0)
+		next_pos.y = clampf(next_pos.y, fb.position.y + 36.0, fb.end.y - 36.0)
+	else:
+		var bounds := _get_region_bounds(reg)
+		next_pos.x = clampf(next_pos.x, 36.0, maxf(128.0, bounds.x - 36.0))
+		next_pos.y = clampf(next_pos.y, 36.0, maxf(128.0, bounds.y - 36.0))
 
 	if not airborne and reg.has_method("point_hits_colliders"):
 		var cols := _get_typed_colliders(reg)
-		if not cols.is_empty() and reg.point_hits_colliders(next_pos, cols, 12.0):
-			var try_x := Vector2(next_pos.x, cur_pos.y)
-			var try_y := Vector2(cur_pos.x, next_pos.y)
+		var loc_next: Vector2 = reg.to_local_2d(next_pos) if is_ow else next_pos
+		var loc_cur: Vector2 = reg.to_local_2d(cur_pos) if is_ow else cur_pos
+		if not cols.is_empty() and reg.point_hits_colliders(loc_next, cols, 12.0):
+			var try_x := Vector2(loc_next.x, loc_cur.y)
+			var try_y := Vector2(loc_cur.x, loc_next.y)
 			if not reg.point_hits_colliders(try_x, cols, 12.0):
-				next_pos = try_x
+				next_pos = reg.to_world_2d(try_x) if is_ow else try_x
 			elif not reg.point_hits_colliders(try_y, cols, 12.0):
-				next_pos = try_y
+				next_pos = reg.to_world_2d(try_y) if is_ow else try_y
 			else:
 				next_pos = cur_pos
 				flight_vel = Vector2.ZERO
@@ -656,12 +665,14 @@ func step_mounted(comp, delta: float) -> void:
 
 
 func _update_ground_indicators(reg, pos: Vector2) -> void:
+	var is_ow: bool = bool(reg.get("open_world_mounted"))
+	var loc_pos: Vector2 = reg.to_local_2d(pos) if is_ow else pos
 	var cols := _get_typed_colliders(reg)
 	var sb = reg.get("sandbox_physics")
 	var blocked := false
-	if not cols.is_empty() and reg.has_method("point_hits_colliders") and reg.point_hits_colliders(pos, cols, 12.0):
+	if not cols.is_empty() and reg.has_method("point_hits_colliders") and reg.point_hits_colliders(loc_pos, cols, 12.0):
 		blocked = true
-	elif sb != null and sb.is_point_in_water(reg, pos):
+	elif sb != null and sb.is_point_in_water(reg, loc_pos):
 		blocked = true
 	can_land_here = not blocked
 
@@ -670,18 +681,18 @@ func _update_ground_indicators(reg, pos: Vector2) -> void:
 		return
 	if sb != null:
 		for p: Dictionary in sb.props:
-			if not bool(p.get("carried", false)) and not bool(p.get("detonated", false)) and pos.distance_to(Vector2(p["pos"])) <= 115.0:
+			if not bool(p.get("carried", false)) and not bool(p.get("detonated", false)) and loc_pos.distance_to(Vector2(p["pos"])) <= 115.0:
 				hover_grab_ready = true
 				return
 	var oc = reg.get("organic_crime")
 	if oc != null:
 		for ag: Dictionary in oc.agents:
-			if not bool(ag.get("in_water", false)) and pos.distance_to(Vector2(ag["pos"])) <= 115.0:
+			if not bool(ag.get("in_water", false)) and loc_pos.distance_to(Vector2(ag["pos"])) <= 115.0:
 				hover_grab_ready = true
 				return
 	var rb = reg.get("rage_bridge")
 	if GameState.active_companion_stage >= 4 and rb != null and rb.is_native_active():
-		if rb.find_nearest_airliftable_vehicle(pos, 118.0) >= 0:
+		if rb.find_nearest_airliftable_vehicle(loc_pos, 118.0) >= 0:
 			hover_grab_ready = true
 
 
@@ -717,7 +728,9 @@ func _sync_carried_airlift(comp) -> void:
 
 
 func _find_safe_landing_pos(reg, around: Vector2) -> Vector2:
+	var is_ow: bool = bool(reg.get("open_world_mounted"))
 	var bounds := _get_region_bounds(reg)
+	var fb: Rect2 = WorldAtlasDataScript.OVERWORLD_FLIGHT_BOUNDS
 	var cols := _get_typed_colliders(reg)
 	var sb = reg.get("sandbox_physics")
 	for rad: float in [0.0, 28.0, 56.0, 88.0, 124.0]:
@@ -725,13 +738,20 @@ func _find_safe_landing_pos(reg, around: Vector2) -> Vector2:
 		for si in range(steps):
 			var ang := float(si) * (TAU / float(steps))
 			var cand := around + Vector2(cos(ang), sin(ang)) * rad
-			cand.x = clampf(cand.x, 42.0, maxf(128.0, bounds.x - 42.0))
-			cand.y = clampf(cand.y, 42.0, maxf(128.0, bounds.y - 42.0))
-			if not cols.is_empty() and reg.has_method("point_hits_colliders") and reg.point_hits_colliders(cand, cols, 12.0):
+			if is_ow:
+				cand.x = clampf(cand.x, fb.position.x + 42.0, fb.end.x - 42.0)
+				cand.y = clampf(cand.y, fb.position.y + 42.0, fb.end.y - 42.0)
+			else:
+				cand.x = clampf(cand.x, 42.0, maxf(128.0, bounds.x - 42.0))
+				cand.y = clampf(cand.y, 42.0, maxf(128.0, bounds.y - 42.0))
+			var loc_cand: Vector2 = reg.to_local_2d(cand) if is_ow else cand
+			if not cols.is_empty() and reg.has_method("point_hits_colliders") and reg.point_hits_colliders(loc_cand, cols, 12.0):
 				continue
-			if sb != null and sb.is_point_in_water(reg, cand):
+			if sb != null and sb.is_point_in_water(reg, loc_cand):
 				continue
 			return cand
+	if is_ow:
+		return Vector2(clampf(around.x, fb.position.x + 48.0, fb.end.x - 48.0), clampf(around.y, fb.position.y + 48.0, fb.end.y - 48.0))
 	return Vector2(clampf(around.x, 48.0, bounds.x - 48.0), clampf(around.y, 48.0, bounds.y - 48.0))
 
 

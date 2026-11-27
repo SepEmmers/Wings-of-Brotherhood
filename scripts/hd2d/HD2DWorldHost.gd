@@ -1,0 +1,916 @@
+class_name HD2DWorldHost
+extends Node
+
+## Persistent single Open-World HD-2D 3D Host owned by Main.gd.
+## Owns the ONE CanvasLayer(layer=1), SubViewportContainer, SubViewport(own_world_3d=true),
+## world_3d, chunks_root, connectors_root, hlod_root, Camera3D, WorldEnvironment,
+## DirectionalLight3D, 6-slot OmniLight3D pool, PromptOverlay, and ONE shared set of
+## PlayerBoy / DragonRig / CombatRopeFX / RageHD2DRenderer 3D rigs across all streamed regions.
+
+const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const DragonRig := preload("res://scripts/hd2d/HD2DDragonRig.gd")
+const CombatRopeFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
+const RageHD2DRenderer := preload("res://scripts/hd2d/RageHD2DRenderer.gd")
+const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
+const SettingsConfigScript := preload("res://scripts/data/SettingsConfig.gd")
+const RegionHostScript := preload("res://scripts/hd2d/HD2DRegionHost.gd")
+
+const CANONICAL_PX_PER_M: float = 36.0
+const GLOBAL_3D_ORIGIN_2D: Vector2 = Vector2(9835.0, 3906.0)
+const MAX_POOLED_LIGHTS := 6
+
+var director: Node = null
+var assets = null
+var region = null  # Active primary RegionBase (mirrors active_region for RageHD2DRenderer / prompt parity)
+var active_region_id: String = ""
+
+var wide_vista: bool = false
+var _overworld_visible: bool = true
+var _force_mode: int = 0  # 0 = follow GameState.hd2d_mode_enabled, 1 = force HD-2D, -1 = force 2D
+
+var default_yaw_deg: float = 0.0
+var default_pitch_deg: float = 31.0
+var default_dist: float = 21.5
+var default_fov_deg: float = 38.0
+var vista_pitch_deg: float = 36.0
+var vista_dist: float = 42.0
+var vista_fov_deg: float = 42.0
+var min_pitch_deg: float = 8.0
+var max_pitch_deg: float = 74.0
+var min_dist: float = 7.5
+var max_dist: float = 56.0
+var px_per_m: float = CANONICAL_PX_PER_M
+var boy_base_pixel_size: float = 0.048
+
+var canvas_layer: CanvasLayer
+var viewport_container: SubViewportContainer
+var subviewport: SubViewport
+var world_3d: Node3D
+var chunks_root: Node3D
+var connectors_root: Node3D
+var hlod_root: Node3D
+var cam_3d: Camera3D
+var tilt_mat: ShaderMaterial
+var prompt_overlay: _WorldPromptOverlay
+
+var _env_pack: Dictionary = {}
+var _pooled_lights: Array[OmniLight3D] = []
+var _registered_chunks: Dictionary = {}  # region_id -> {"region": Node2D, "host": Node}
+
+var _boy_spr: Sprite3D
+var _boy_carry_spr: Sprite3D
+var _boy_sling_spr: Sprite3D
+var _boy_held_spr: Sprite3D
+var _combat_fx_rig: Dictionary = {}
+var _rope_fx_rig: Dictionary = {}
+var _sandbox_fx_rig: Dictionary = {}
+var _rage_fx_rig: Dictionary = {}
+var _dragon_rig: Dictionary = {}
+var _comp_spr: Sprite3D
+
+var _cam_rig: CameraRig = CameraRig.new()
+var _cam_snapped: bool = false
+var _cam_focus: Vector3 = Vector3.ZERO
+var _cam_yaw: float = 0.0
+var _cam_yaw_cur: float = 0.0
+var _cam_pitch: float = deg_to_rad(31.0)
+var _cam_pitch_cur: float = deg_to_rad(31.0)
+var _cam_dist: float = 21.5
+var _cam_dist_cur: float = 21.5
+var _capture_grace_frames: int = 0
+var _saved_arrow_events: Dictionary = {}
+var _arrows_captured: bool = false
+var _last_blur_strength: float = -1.0
+var _last_focus_band: float = -1.0
+var _last_synced_vis: int = -1
+var _last_aa_mode: String = ""
+var _last_cel_mode: String = ""
+var _pill_text_w: float = -1.0
+var _last_pill_txt: String = ""
+
+# Smooth 1.5s sky/fog/sun mood blending between regions
+var _mood_cur: Dictionary = {
+	"sky_top": Color(0.22, 0.36, 0.58),
+	"sky_horizon": Color(0.60, 0.66, 0.75),
+	"fog_color": Color(0.44, 0.48, 0.56),
+	"sun_energy": 1.06,
+	"sun_color": Color(1.0, 0.94, 0.84),
+	"fog_density": 0.0022,
+	"ambient_energy": 0.48,
+	"sun_rot_deg": Vector3(-44.0, -32.0, 0.0),
+}
+var _mood_target: Dictionary = {}
+
+
+class _WorldPromptOverlay extends Node2D:
+	var host = null
+
+	func _draw() -> void:
+		if host == null or not host.is_stage_visible():
+			return
+		host.draw_projected_prompts(self)
+
+
+func setup(director_ref: Node, assets_ref) -> void:
+	director = director_ref
+	assets = assets_ref
+	_cam_yaw = deg_to_rad(default_yaw_deg)
+	_cam_yaw_cur = _cam_yaw
+	_cam_pitch = deg_to_rad(default_pitch_deg)
+	_cam_pitch_cur = _cam_pitch
+	_cam_dist = default_dist
+	_cam_dist_cur = _cam_dist
+	_mood_target = _mood_cur.duplicate()
+	if DisplayServer.get_name() == "headless":
+		return
+
+	canvas_layer = CanvasLayer.new()
+	canvas_layer.name = "HD2DWorldLayer"
+	canvas_layer.layer = 1
+	canvas_layer.visible = false
+	add_child(canvas_layer)
+
+	viewport_container = SubViewportContainer.new()
+	viewport_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	viewport_container.stretch = true
+	viewport_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tilt_mat = ShaderMaterial.new()
+	tilt_mat.shader = load("res://assets/shaders/hd2d_tilt_shift.gdshader")
+	viewport_container.material = tilt_mat
+	canvas_layer.add_child(viewport_container)
+
+	subviewport = SubViewport.new()
+	subviewport.own_world_3d = true
+	subviewport.size = Vector2i(1280, 720)
+	subviewport.msaa_3d = Viewport.MSAA_2X
+	subviewport.positional_shadow_atlas_size = 0
+	subviewport.handle_input_locally = false
+	subviewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	viewport_container.add_child(subviewport)
+
+	world_3d = Node3D.new()
+	world_3d.name = "OpenWorld3D"
+	subviewport.add_child(world_3d)
+
+	chunks_root = Node3D.new()
+	chunks_root.name = "ChunksRoot"
+	world_3d.add_child(chunks_root)
+
+	connectors_root = Node3D.new()
+	connectors_root.name = "ConnectorsRoot"
+	world_3d.add_child(connectors_root)
+
+	hlod_root = Node3D.new()
+	hlod_root.name = "HLODRoot"
+	world_3d.add_child(hlod_root)
+
+	cam_3d = Camera3D.new()
+	cam_3d.fov = default_fov_deg
+	cam_3d.near = 0.15
+	cam_3d.far = 360.0
+	cam_3d.current = true
+	world_3d.add_child(cam_3d)
+
+	_env_pack = HD2DLib.setup_diorama_environment(
+		world_3d,
+		Color(_mood_cur["sky_top"]),
+		Color(_mood_cur["sky_horizon"]),
+		Color(_mood_cur["fog_color"]),
+		float(_mood_cur["sun_energy"]),
+		Color(_mood_cur["sun_color"]),
+		float(_mood_cur["fog_density"])
+	)
+	_pooled_lights = HD2DLib.create_light_pool(world_3d, MAX_POOLED_LIGHTS)
+	_create_shared_actors()
+	_cam_rig.reset_state(default_dist)
+	_sync_render_settings(true)
+	if not GameState.settings_changed.is_connected(_on_settings_changed):
+		GameState.settings_changed.connect(_on_settings_changed)
+
+	prompt_overlay = _WorldPromptOverlay.new()
+	prompt_overlay.host = self
+	canvas_layer.add_child(prompt_overlay)
+	_last_synced_vis = -1
+	_sync_visibility()
+
+
+func _exit_tree() -> void:
+	if GameState.settings_changed.is_connected(_on_settings_changed):
+		GameState.settings_changed.disconnect(_on_settings_changed)
+	_set_arrow_keys_captured(false)
+	if subviewport != null and is_instance_valid(subviewport):
+		subviewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		subviewport.size = Vector2i(2, 2)
+
+
+func _create_shared_actors() -> void:
+	var init_tex_name := "boy17_down_0.png" if GameState.boy_age >= 17 else "boy_down_0.png"
+	_boy_spr = HD2DLib.make_sprite3d(assets.get_tex(init_tex_name, "boy_down_0.png"), init_tex_name, boy_base_pixel_size, true, 0.0, true, true, 0.36, 0.24)
+	world_3d.add_child(_boy_spr)
+
+	_boy_carry_spr = HD2DLib.make_sprite3d(assets.get_tex("prop_crate.png"), "prop_crate.png", 0.046, false)
+	_boy_carry_spr.visible = false
+	world_3d.add_child(_boy_carry_spr)
+
+	_boy_sling_spr = HD2DLib.make_sprite3d(assets.get_tex("prop_hatchling_sling_down.png", "prop_crate.png"), "prop_hatchling_sling_down.png", 0.046, false)
+	_boy_sling_spr.visible = false
+	world_3d.add_child(_boy_sling_spr)
+
+	_boy_held_spr = HD2DLib.make_sprite3d(assets.get_tex("prop_dragon_egg_held.png"), "prop_dragon_egg_held.png", 0.044, false, 0.25)
+	_boy_held_spr.visible = false
+	world_3d.add_child(_boy_held_spr)
+
+	_combat_fx_rig = CombatRopeFX.build_slash_and_dodge_rig(world_3d)
+	_rope_fx_rig = CombatRopeFX.build_rope_rig(world_3d)
+	_sandbox_fx_rig = CombatRopeFX.build_sandbox_rig(world_3d)
+	_rage_fx_rig = RageHD2DRenderer.build_rig(world_3d, assets)
+	_dragon_rig = DragonRig.build_rig(world_3d, assets)
+	_comp_spr = _dragon_rig["spr"]
+
+
+func register_chunk(rid: String, region_node: Node2D, host_chunk: Node) -> void:
+	_registered_chunks[rid] = {"region": region_node, "host": host_chunk}
+	if host_chunk != null and GameState.hd2d_cel_mode != "off":
+		var cel_idx := _cel_mode_index(GameState.hd2d_cel_mode)
+		if host_chunk.has_method("_apply_cel_3d_materials"):
+			host_chunk.call("_apply_cel_3d_materials", cel_idx)
+
+
+func unregister_chunk(rid: String) -> void:
+	if _registered_chunks.has(rid):
+		var entry: Dictionary = _registered_chunks[rid]
+		var hc = entry.get("host")
+		if hc != null and is_instance_valid(hc) and hc.has_method("teardown"):
+			hc.teardown()
+		_registered_chunks.erase(rid)
+
+
+func set_active_region(rid: String, region_node: Node2D) -> void:
+	active_region_id = rid
+	region = region_node
+	_mood_target = _get_biome_mood(rid)
+
+
+func set_overworld_visible(vis: bool) -> void:
+	_overworld_visible = vis
+	_last_synced_vis = -1
+	_sync_visibility()
+
+
+func is_hd2d_active() -> bool:
+	if _force_mode > 0:
+		return true
+	if _force_mode < 0:
+		return false
+	return GameState.hd2d_mode_enabled
+
+
+func is_stage_visible() -> bool:
+	return _overworld_visible and is_hd2d_active() and canvas_layer != null
+
+
+func get_camera_yaw_rad() -> float:
+	return _cam_yaw_cur
+
+
+func apply_aa_settings() -> void:
+	_sync_render_settings(true)
+
+
+func cycle_cel_mode() -> void:
+	var order: Array[String] = SettingsConfigScript.HD2D_CEL_ORDER
+	var idx := order.find(GameState.hd2d_cel_mode)
+	GameState.hd2d_cel_mode = order[(idx + 1) % order.size()]
+	GameState.apply_and_save_settings()
+	_sync_render_settings(true)
+	if prompt_overlay != null:
+		prompt_overlay.queue_redraw()
+
+
+func toggle_vista() -> void:
+	wide_vista = not wide_vista
+	_cam_yaw = deg_to_rad(default_yaw_deg)
+	_cam_pitch = deg_to_rad(vista_pitch_deg if wide_vista else default_pitch_deg)
+	_cam_dist = vista_dist if wide_vista else default_dist
+	_cam_snapped = false
+	if prompt_overlay != null:
+		prompt_overlay.queue_redraw()
+
+
+func set_hd2d_enabled(enabled: bool, persist: bool = false) -> void:
+	if persist:
+		_force_mode = 0
+		GameState.hd2d_mode_enabled = enabled
+		GameState.apply_and_save_settings()
+	else:
+		_force_mode = 1 if enabled else -1
+	_sync_visibility()
+
+
+func snap_camera() -> void:
+	_cam_yaw_cur = _cam_yaw
+	_cam_pitch_cur = _cam_pitch
+	_cam_dist_cur = _cam_dist
+	_cam_snapped = false
+	_update_camera(1.0)
+
+
+func _ground_y_at(global_p2d: Vector2) -> float:
+	if not active_region_id.is_empty() and _registered_chunks.has(active_region_id):
+		var act_e: Dictionary = _registered_chunks[active_region_id]
+		var reg_n: Node2D = act_e.get("region")
+		var host_n = act_e.get("host")
+		if reg_n != null and is_instance_valid(reg_n) and host_n != null and host_n.has_method("get_chunk_ground_y"):
+			return float(host_n.get_chunk_ground_y(global_p2d - reg_n.world_offset))
+	return 0.0
+
+
+func _to_3d(global_p2d: Vector2, y_val: float = NAN) -> Vector3:
+	var y: float = _ground_y_at(global_p2d) if is_nan(y_val) else y_val
+	return Vector3(
+		(global_p2d.x - GLOBAL_3D_ORIGIN_2D.x) / CANONICAL_PX_PER_M,
+		y,
+		(global_p2d.y - GLOBAL_3D_ORIGIN_2D.y) / CANONICAL_PX_PER_M
+	)
+
+
+func _to_3d_active_local(local_p2d: Vector2, y_val: float = NAN) -> Vector3:
+	var w_off: Vector2 = region.world_offset if (region != null and region.get("world_offset") is Vector2) else Vector2.ZERO
+	return _to_3d(local_p2d + w_off, y_val)
+
+
+func _ground_y_active_local(local_p2d: Vector2) -> float:
+	var w_off: Vector2 = region.world_offset if (region != null and region.get("world_offset") is Vector2) else Vector2.ZERO
+	return _ground_y_at(local_p2d + w_off)
+
+
+func _on_settings_changed() -> void:
+	_sync_render_settings(false)
+
+
+func _cel_mode_index(mode_id: String) -> int:
+	match mode_id:
+		"storybook": return 1
+		"woodcut": return 2
+		"ghibli_warm": return 3
+		_: return 0
+
+
+func _apply_cel_to_subtree(root_n: Node, cel_idx: int) -> void:
+	if root_n == null:
+		return
+	var queue: Array[Node] = [root_n]
+	while not queue.is_empty():
+		var n: Node = queue.pop_back()
+		if n == null or n.is_queued_for_deletion():
+			continue
+		for ch in n.get_children():
+			queue.append(ch)
+		if not (n is MeshInstance3D) or (n is Sprite3D) or n.name == "ContactShadow":
+			continue
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var surf_count := mi.mesh.get_surface_count()
+		if surf_count <= 0:
+			continue
+		if not mi.has_meta("_hd2d_cel_captured"):
+			mi.set_meta("_hd2d_had_override", mi.material_override != null)
+			mi.set_meta("_hd2d_orig_override", mi.material_override)
+			var surf_origs: Array = []
+			for s in range(surf_count):
+				surf_origs.append(mi.get_surface_override_material(s))
+			mi.set_meta("_hd2d_orig_surfs", surf_origs)
+			mi.set_meta("_hd2d_cel_captured", true)
+		var had_ovr := bool(mi.get_meta("_hd2d_had_override", false))
+		var orig_ovr: Variant = mi.get_meta("_hd2d_orig_override", null)
+		var orig_surfs: Array = mi.get_meta("_hd2d_orig_surfs", [])
+		if cel_idx <= 0:
+			mi.material_override = orig_ovr if had_ovr else null
+			for s in range(mini(surf_count, orig_surfs.size())):
+				mi.set_surface_override_material(s, orig_surfs[s])
+		elif had_ovr:
+			if orig_ovr is StandardMaterial3D and _is_cel_eligible_mat(orig_ovr as StandardMaterial3D):
+				mi.material_override = _get_or_make_cel_mat(orig_ovr as StandardMaterial3D, cel_idx)
+		else:
+			for s in range(surf_count):
+				var base_mat: Material = orig_surfs[s] if s < orig_surfs.size() and orig_surfs[s] != null else mi.mesh.surface_get_material(s)
+				if base_mat is StandardMaterial3D and _is_cel_eligible_mat(base_mat as StandardMaterial3D):
+					mi.set_surface_override_material(s, _get_or_make_cel_mat(base_mat as StandardMaterial3D, cel_idx))
+
+
+func _is_cel_eligible_mat(smat: StandardMaterial3D) -> bool:
+	return smat != null and smat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED and smat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and smat.blend_mode == BaseMaterial3D.BLEND_MODE_MIX and smat.billboard_mode == BaseMaterial3D.BILLBOARD_DISABLED
+
+
+func _get_or_make_cel_mat(smat: StandardMaterial3D, cel_idx: int) -> ShaderMaterial:
+	var key := "%d|%d" % [smat.get_instance_id(), cel_idx]
+	if RegionHostScript._cel_mat_cache.has(key):
+		return RegionHostScript._cel_mat_cache[key]
+	var cm := ShaderMaterial.new()
+	cm.shader = RegionHostScript.CEL_SURFACE_SHADER
+	cm.set_shader_parameter("cel_mode", cel_idx)
+	cm.set_shader_parameter("has_albedo_tex", smat.albedo_texture != null)
+	if smat.albedo_texture != null:
+		cm.set_shader_parameter("albedo_tex", smat.albedo_texture)
+	cm.set_shader_parameter("albedo_tint", smat.albedo_color)
+	cm.set_shader_parameter("use_vertex_color", smat.vertex_color_use_as_albedo)
+	cm.set_shader_parameter("vertex_color_is_srgb", smat.vertex_color_is_srgb)
+	cm.set_shader_parameter("use_triplanar", smat.uv1_triplanar)
+	cm.set_shader_parameter("uv1_scale", smat.uv1_scale)
+	cm.set_shader_parameter("roughness_val", smat.roughness)
+	cm.set_shader_parameter("metallic_val", smat.metallic)
+	if smat.emission_enabled:
+		cm.set_shader_parameter("emission_color", Vector3(smat.emission.r, smat.emission.g, smat.emission.b))
+		cm.set_shader_parameter("emission_energy", smat.emission_energy_multiplier)
+	else:
+		cm.set_shader_parameter("emission_energy", 0.0)
+	RegionHostScript._cel_mat_cache[key] = cm
+	return cm
+
+
+func _sync_render_settings(force: bool = false) -> void:
+	if subviewport == null or tilt_mat == null:
+		return
+	var aa_m: String = GameState.hd2d_aa_mode
+	if force or aa_m != _last_aa_mode:
+		_last_aa_mode = aa_m
+		var aa_str := 0.85
+		match aa_m:
+			"off":
+				subviewport.msaa_3d = Viewport.MSAA_DISABLED
+				subviewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+				aa_str = 0.0
+			"msaa2x":
+				subviewport.msaa_3d = Viewport.MSAA_2X
+				subviewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+				aa_str = 0.35
+			"msaa4x":
+				subviewport.msaa_3d = Viewport.MSAA_4X
+				subviewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+				aa_str = 0.45
+			_:
+				subviewport.msaa_3d = Viewport.MSAA_4X
+				subviewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+				aa_str = 0.85
+		tilt_mat.set_shader_parameter("aa_strength", aa_str)
+
+	var cel_m: String = GameState.hd2d_cel_mode
+	if force or cel_m != _last_cel_mode:
+		_last_cel_mode = cel_m
+		var cel_idx := _cel_mode_index(cel_m)
+		tilt_mat.set_shader_parameter("cel_mode", cel_idx)
+		_apply_cel_to_subtree(world_3d, cel_idx)
+		_last_pill_txt = ""
+		_pill_text_w = -1.0
+
+
+func _sync_visibility() -> void:
+	var vis := is_stage_visible()
+	var vis_i := 1 if vis else 0
+	if _last_synced_vis == vis_i:
+		return
+	_last_synced_vis = vis_i
+	if canvas_layer != null:
+		canvas_layer.visible = vis
+	if subviewport != null:
+		subviewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if vis else SubViewport.UPDATE_DISABLED
+	for entry_v in _registered_chunks.values():
+		var reg_n = (entry_v as Dictionary).get("region")
+		if reg_n != null and is_instance_valid(reg_n) and reg_n.has_method("sync_2d_canvas_for_hd2d"):
+			reg_n.sync_2d_canvas_for_hd2d(vis)
+	_set_arrow_keys_captured(vis)
+	_sync_mouse_capture()
+	if not vis and director != null and director.get("player") != null:
+		var p = director.get("player")
+		if p.has_method("set_camera_yaw"):
+			p.set_camera_yaw(0.0)
+		else:
+			p.set("camera_yaw_rad", 0.0)
+
+
+func _set_arrow_keys_captured(capture: bool) -> void:
+	if capture:
+		if _arrows_captured or DisplayServer.get_name() == "headless":
+			return
+		_saved_arrow_events.clear()
+		for action_name: String in ["move_up", "move_down", "move_left", "move_right"]:
+			if not InputMap.has_action(action_name):
+				continue
+			var saved: Array[InputEvent] = []
+			for ev: InputEvent in InputMap.action_get_events(action_name):
+				if ev is InputEventKey:
+					var kev := ev as InputEventKey
+					var kc := kev.keycode if kev.keycode != KEY_NONE else kev.physical_keycode
+					if kc in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
+						saved.append(ev)
+			for ev in saved:
+				InputMap.action_erase_event(action_name, ev)
+			if not saved.is_empty():
+				_saved_arrow_events[action_name] = saved
+		_arrows_captured = true
+	else:
+		if not _arrows_captured:
+			return
+		for action_name: String in _saved_arrow_events.keys():
+			if not InputMap.has_action(action_name):
+				continue
+			var existing := InputMap.action_get_events(action_name)
+			for ev: InputEvent in _saved_arrow_events[action_name]:
+				if not existing.has(ev):
+					InputMap.action_add_event(action_name, ev)
+		_saved_arrow_events.clear()
+		_arrows_captured = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _wants_mouse_look_capture() -> bool:
+	if DisplayServer.get_name() == "headless" or not is_stage_visible() or director == null:
+		return false
+	var ui = director.get("ui")
+	if ui != null and ui.is_blocking_gameplay():
+		return false
+	var sr = director.get("_smoke_runner")
+	if sr != null and bool(sr.get("active")):
+		return false
+	var va = director.get("_visual_audit")
+	if va != null and bool(va.get("active")):
+		return false
+	if not DisplayServer.window_is_focused() or Input.is_key_pressed(KEY_ALT):
+		return false
+	return true
+
+
+func _sync_mouse_capture() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if _wants_mouse_look_capture():
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			_capture_grace_frames = 2
+	elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func handle_input(event: InputEvent) -> bool:
+	if canvas_layer == null or cam_3d == null or not _overworld_visible:
+		return false
+	var ui = director.get("ui") if director != null else null
+	if ui != null and ui.is_blocking_gameplay():
+		_sync_mouse_capture()
+		return false
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kev := event as InputEventKey
+		if kev.keycode == KEY_H:
+			set_hd2d_enabled(not is_hd2d_active(), true)
+			SoundManager.play_ui_click()
+			if prompt_overlay != null:
+				prompt_overlay.queue_redraw()
+			return true
+		if kev.keycode == KEY_O and is_hd2d_active():
+			toggle_vista()
+			SoundManager.play_ui_click()
+			return true
+		if kev.keycode == KEY_G and is_hd2d_active():
+			cycle_cel_mode()
+			SoundManager.play_ui_click()
+			return true
+
+	if not is_stage_visible():
+		_sync_mouse_capture()
+		return false
+
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_cam_dist = clampf(_cam_dist - 1.35, min_dist, max_dist)
+			wide_vista = _cam_dist >= (default_dist + vista_dist) * 0.65
+			return true
+		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_cam_dist = clampf(_cam_dist + 1.35, min_dist, max_dist)
+			wide_vista = _cam_dist >= (default_dist + vista_dist) * 0.65
+			return true
+		if mb.button_index == MOUSE_BUTTON_MIDDLE and mb.pressed:
+			wide_vista = false
+			_cam_yaw = deg_to_rad(default_yaw_deg)
+			_cam_pitch = deg_to_rad(default_pitch_deg)
+			_cam_dist = default_dist
+			SoundManager.play_ui_click()
+			return true
+
+	if event is InputEventMouseMotion:
+		if _capture_grace_frames > 0:
+			_capture_grace_frames -= 1
+			return true
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or (not Input.is_key_pressed(KEY_ALT) and DisplayServer.window_is_focused()):
+			var rel := (event as InputEventMouseMotion).relative
+			if rel.length() > 140.0:
+				rel = rel.normalized() * 140.0
+			_cam_yaw -= rel.x * 0.0042
+			_cam_pitch = clampf(_cam_pitch + rel.y * 0.0036, deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
+			return true
+
+	return false
+
+
+func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> void:
+	if canvas_layer == null or cam_3d == null:
+		return
+	if active_region != null:
+		region = active_region
+	_sync_visibility()
+	_sync_mouse_capture()
+	if not is_stage_visible():
+		return
+
+	var t_now: float = Time.get_ticks_msec() * 0.001
+	_sync_render_settings(false)
+	_update_camera(delta)
+	_sync_environment_and_lights(delta, t_now, mounted_regions)
+	_sync_player_3d()
+	_sync_companion_3d(t_now)
+
+	for rid: String in mounted_regions.keys():
+		var entry = _registered_chunks.get(rid)
+		if entry is Dictionary:
+			var hc = (entry as Dictionary).get("host")
+			if hc != null and is_instance_valid(hc) and hc.has_method("step"):
+				hc.step(delta, t_now)
+
+	if region != null:
+		CombatRopeFX.sync_sandbox_fx(_sandbox_fx_rig, region, Callable(self, "_to_3d_active_local"), Callable(self, "_ground_y_active_local"), CANONICAL_PX_PER_M, t_now)
+		RageHD2DRenderer.sync_rig(_rage_fx_rig, self, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), CANONICAL_PX_PER_M, t_now)
+
+	if prompt_overlay != null:
+		var ui = director.get("ui") if director != null else null
+		var blk: bool = ui != null and ui.is_blocking_gameplay()
+		prompt_overlay.visible = not blk
+		if not blk:
+			prompt_overlay.queue_redraw()
+
+
+func _get_biome_mood(rid: String) -> Dictionary:
+	match rid:
+		"brabant_fens":
+			return {"sky_top": Color(0.11, 0.15, 0.27), "sky_horizon": Color(0.28, 0.34, 0.48), "fog_color": Color(0.14, 0.19, 0.30), "sun_energy": 1.05, "sun_color": Color(0.86, 0.90, 1.0), "fog_density": 0.0042, "ambient_energy": 0.46, "sun_rot_deg": Vector3(-42.0, -32.0, 0.0)}
+		"wilds", "old_heverlee":
+			return {"sky_top": Color(0.16, 0.26, 0.38), "sky_horizon": Color(0.46, 0.56, 0.58), "fog_color": Color(0.32, 0.40, 0.42), "sun_energy": 0.98, "sun_color": Color(0.96, 0.92, 0.80), "fog_density": 0.0032, "ambient_energy": 0.44, "sun_rot_deg": Vector3(-40.0, -28.0, 0.0)}
+		"louvain", "meuse_crossroads":
+			return {"sky_top": Color(0.24, 0.36, 0.58), "sky_horizon": Color(0.62, 0.66, 0.74), "fog_color": Color(0.46, 0.48, 0.56), "sun_energy": 1.06, "sun_color": Color(1.0, 0.93, 0.82), "fog_density": 0.0024, "ambient_energy": 0.48, "sun_rot_deg": Vector3(-44.0, -32.0, 0.0)}
+		_:
+			return {"sky_top": Color(0.22, 0.36, 0.58), "sky_horizon": Color(0.60, 0.66, 0.75), "fog_color": Color(0.44, 0.48, 0.56), "sun_energy": 1.06, "sun_color": Color(1.0, 0.94, 0.84), "fog_density": 0.0020, "ambient_energy": 0.48, "sun_rot_deg": Vector3(-44.0, -32.0, 0.0)}
+
+
+func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: Dictionary) -> void:
+	var tgt: Dictionary = _mood_target if not _mood_target.is_empty() else _mood_cur
+	var lgain: float = 0.55
+	var ui = director.get("ui") if director != null else null
+	var wc = GameState.world_clock
+	if wc != null and bool(wc.enabled) and (ui == null or str(ui.lighting_mode) == "auto"):
+		var prof: Dictionary = wc.get_environment_profile()
+		tgt = {
+			"sky_top": Color(prof["sky_top"]),
+			"sky_horizon": Color(prof["sky_horizon"]),
+			"fog_color": Color(prof["fog_color"]),
+			"sun_energy": float(prof["sun_energy"]),
+			"sun_color": Color(prof["sun_color"]),
+			"fog_density": float(prof["fog_density"]),
+			"ambient_energy": float(prof["ambient_energy"]),
+			"sun_rot_deg": Vector3(prof["sun_rot_deg"]),
+		}
+		lgain = float(prof.get("lantern_gain", 0.55))
+
+	var a := clampf(delta / 1.5, 0.0, 1.0) if delta > 0.0 else 1.0
+	_mood_cur["sky_top"] = Color(_mood_cur["sky_top"]).lerp(Color(tgt["sky_top"]), a)
+	_mood_cur["sky_horizon"] = Color(_mood_cur["sky_horizon"]).lerp(Color(tgt["sky_horizon"]), a)
+	_mood_cur["fog_color"] = Color(_mood_cur["fog_color"]).lerp(Color(tgt["fog_color"]), a)
+	_mood_cur["sun_color"] = Color(_mood_cur["sun_color"]).lerp(Color(tgt["sun_color"]), a)
+	_mood_cur["sun_energy"] = lerpf(float(_mood_cur["sun_energy"]), float(tgt["sun_energy"]), a)
+	_mood_cur["fog_density"] = lerpf(float(_mood_cur["fog_density"]), float(tgt["fog_density"]), a)
+	_mood_cur["ambient_energy"] = lerpf(float(_mood_cur["ambient_energy"]), float(tgt["ambient_energy"]), a)
+	_mood_cur["sun_rot_deg"] = Vector3(_mood_cur["sun_rot_deg"]).lerp(Vector3(tgt["sun_rot_deg"]), a)
+
+	if not _env_pack.is_empty():
+		HD2DLib.apply_environment_mood(
+			_env_pack,
+			Color(_mood_cur["sky_top"]),
+			Color(_mood_cur["sky_horizon"]),
+			Color(_mood_cur["fog_color"]),
+			float(_mood_cur["sun_energy"]),
+			Color(_mood_cur["sun_color"]),
+			Vector3(_mood_cur["sun_rot_deg"]),
+			float(_mood_cur["fog_density"]),
+			float(_mood_cur["ambient_energy"])
+		)
+		var sun: DirectionalLight3D = _env_pack.get("sun")
+		if sun != null:
+			var comp = director.get("companion") if director != null else null
+			var flying: bool = comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted())
+			var want_sd: float = 85.0 if (flying or wide_vista) else 40.0
+			if not is_equal_approx(sun.directional_shadow_max_distance, want_sd):
+				sun.directional_shadow_max_distance = want_sd
+
+	var candidates: Array = []
+	for rid: String in mounted_regions.keys():
+		var entry = _registered_chunks.get(rid)
+		if entry is Dictionary:
+			var hc = (entry as Dictionary).get("host")
+			if hc != null and is_instance_valid(hc) and hc.has_method("get_chunk_lantern_specs_global"):
+				for ld_v in hc.get_chunk_lantern_specs_global():
+					var ld: Dictionary = ld_v
+					var bulb = ld.get("bulb")
+					if bulb is MeshInstance3D:
+						(bulb as MeshInstance3D).visible = lgain > 0.10
+					if lgain > 0.08:
+						ld["energy"] = float(ld.get("energy", 2.0)) * lgain
+						candidates.append(ld)
+	HD2DLib.sync_light_pool(_pooled_lights, candidates, _cam_focus, cam_3d, t_now, 46.0, MAX_POOLED_LIGHTS)
+
+
+func _update_camera(delta: float) -> void:
+	if cam_3d == null or director == null or director.get("player") == null:
+		return
+	var p: CharacterBody2D = director.get("player")
+	var ui = director.get("ui")
+	var comp = director.get("companion")
+	var focus2: Vector2 = p.position
+	var focus_y: float = _ground_y_at(focus2) + 0.85
+	var dist_mult := 1.0
+	var is_dlg: bool = ui != null and ui.dialogue_active and not ui.cutscene_active
+
+	if comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted()):
+		focus_y = _ground_y_at(focus2) + (float(comp.get_altitude_px()) / CANONICAL_PX_PER_M) + 0.95
+		dist_mult = 1.24 if GameState.active_companion_stage == 3 else 1.38
+	elif is_dlg and region != null and region.last_interacted_pos is Vector2:
+		var ipos: Vector2 = region.to_world_2d(region.last_interacted_pos)
+		if ipos.is_finite() and ipos.distance_to(focus2) <= 190.0:
+			focus2 = focus2.lerp(ipos, 0.45)
+
+	var blocked: bool = ui != null and ui.is_blocking_gameplay()
+	if not blocked and (ui == null or not ui.cutscene_active) and delta < 0.95:
+		var yaw_in := (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
+		var pitch_in := (1.0 if Input.is_key_pressed(KEY_UP) else 0.0) - (1.0 if Input.is_key_pressed(KEY_DOWN) else 0.0)
+		if GameState.invert_cam_x_arrows:
+			yaw_in = -yaw_in
+		if GameState.invert_cam_y_arrows:
+			pitch_in = -pitch_in
+		if absf(yaw_in) > 0.01:
+			_cam_yaw += yaw_in * delta * 1.85
+		if absf(pitch_in) > 0.01:
+			_cam_pitch = clampf(_cam_pitch + pitch_in * delta * 1.15, deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
+
+	var target_dist := _cam_dist * (0.68 if is_dlg else dist_mult)
+	var target_fov := minf(default_fov_deg - 2.0, 34.0) if is_dlg else (vista_fov_deg if wide_vista else default_fov_deg)
+	var target_focus := _to_3d(focus2, focus_y)
+
+	var is_snap: bool = (not _cam_snapped or delta >= 0.95)
+	var alpha := 1.0 if is_snap else clampf(delta * 7.5, 0.0, 1.0)
+	var ang_alpha := 1.0 if is_snap else clampf(delta * 10.0, 0.0, 1.0)
+
+	_cam_focus = target_focus if alpha >= 0.99 else _cam_focus.lerp(target_focus, alpha)
+	_cam_yaw_cur = lerp_angle(_cam_yaw_cur, _cam_yaw, ang_alpha)
+	_cam_pitch_cur = lerpf(_cam_pitch_cur, _cam_pitch, ang_alpha)
+	_cam_dist_cur = lerpf(_cam_dist_cur, target_dist, ang_alpha)
+
+	var horiz := cos(_cam_pitch_cur) * _cam_dist_cur
+	var vert := sin(_cam_pitch_cur) * _cam_dist_cur
+	cam_3d.position = _cam_focus + Vector3(sin(_cam_yaw_cur) * horiz, vert, cos(_cam_yaw_cur) * horiz)
+	cam_3d.fov = target_fov if is_snap else lerpf(cam_3d.fov, target_fov, alpha)
+	cam_3d.look_at(_cam_focus + Vector3(0.0, 0.20, 0.0), Vector3.UP)
+	_cam_snapped = true
+
+	if p.has_method("set_camera_yaw"):
+		p.set_camera_yaw(_cam_yaw_cur)
+	else:
+		p.set("camera_yaw_rad", _cam_yaw_cur)
+
+	if tilt_mat != null:
+		var want_blur: float = 0.90 if wide_vista else (1.75 if is_dlg else 1.25)
+		var want_band: float = 0.30 if wide_vista else (0.24 if is_dlg else 0.27)
+		if not is_equal_approx(_last_blur_strength, want_blur):
+			_last_blur_strength = want_blur
+			tilt_mat.set_shader_parameter("blur_strength", want_blur)
+		if not is_equal_approx(_last_focus_band, want_band):
+			_last_focus_band = want_band
+			tilt_mat.set_shader_parameter("focus_band", want_band)
+
+
+func _sync_player_3d() -> void:
+	if director == null or director.get("player") == null or _boy_spr == null:
+		return
+	var p: CharacterBody2D = director.get("player")
+	var show_p: bool = p.visible and not bool(p.get("cutscene_hidden"))
+	_boy_spr.visible = show_p
+	var gy: float = _ground_y_at(p.position)
+	_boy_spr.position = _to_3d(p.position, gy)
+	var is_mounted_dragon: bool = bool(p.get("mounted_on_dragon")) if p.get("mounted_on_dragon") != null else false
+	if not is_mounted_dragon:
+		_boy_spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var b_cs = _boy_spr.get_node_or_null("ContactShadow")
+	if b_cs != null:
+		b_cs.visible = show_p and not is_mounted_dragon
+	var p_spr: Sprite2D = p.get("sprite")
+	if p_spr != null and p_spr.texture != null:
+		var fname := HD2DLib.resolve_tex_name(assets, p_spr.texture)
+		HD2DLib.apply_sprite3d_frame(_boy_spr, p_spr.texture, fname)
+		_boy_spr.flip_h = p_spr.flip_h
+		_boy_spr.modulate = p_spr.modulate
+		_boy_spr.pixel_size = boy_base_pixel_size * (1.07 if GameState.boy_age >= 17 else 1.0)
+
+	var right_xz := Vector3(cos(_cam_yaw_cur), 0.0, -sin(_cam_yaw_cur))
+	var fwd_xz := Vector3(sin(_cam_yaw_cur), 0.0, cos(_cam_yaw_cur))
+
+	var carry_spr: Sprite2D = p.get("carry_prop_sprite")
+	if carry_spr != null and carry_spr.visible and carry_spr.texture != null and show_p:
+		_boy_carry_spr.visible = true
+		var cname := HD2DLib.resolve_tex_name(assets, carry_spr.texture)
+		HD2DLib.apply_sprite3d_frame(_boy_carry_spr, carry_spr.texture, cname)
+		_boy_carry_spr.flip_h = carry_spr.flip_h
+		var off2: Vector2 = carry_spr.position
+		var z_off: float = 0.12 if carry_spr.z_index >= 2 else -0.10
+		_boy_carry_spr.position = _boy_spr.position + right_xz * (off2.x / CANONICAL_PX_PER_M) + Vector3(0.0, maxf(0.12, -off2.y / CANONICAL_PX_PER_M - 0.08), 0.0) + fwd_xz * z_off
+	else:
+		_boy_carry_spr.visible = false
+
+	var sling_spr: Sprite2D = p.get("sling_sprite")
+	if sling_spr != null and sling_spr.visible and sling_spr.texture != null and show_p:
+		_boy_sling_spr.visible = true
+		var sname := HD2DLib.resolve_tex_name(assets, sling_spr.texture)
+		HD2DLib.apply_sprite3d_frame(_boy_sling_spr, sling_spr.texture, sname)
+		_boy_sling_spr.flip_h = sling_spr.flip_h
+		var soff2: Vector2 = sling_spr.position
+		var sz_off: float = 0.08 if sling_spr.z_index >= 2 else -0.08
+		_boy_sling_spr.position = _boy_spr.position + right_xz * (soff2.x / CANONICAL_PX_PER_M) + Vector3(0.0, maxf(0.18, -soff2.y / CANONICAL_PX_PER_M - 0.12), 0.0) + fwd_xz * sz_off
+	else:
+		_boy_sling_spr.visible = false
+
+	var held_t: float = float(p.get("held_item_timer")) if p.get("held_item_timer") != null else 0.0
+	var held_tex = p.get("held_item_tex")
+	if show_p and held_t > 0.0 and held_tex is Texture2D:
+		_boy_held_spr.visible = true
+		var hname := HD2DLib.resolve_tex_name(assets, held_tex)
+		HD2DLib.apply_sprite3d_frame(_boy_held_spr, held_tex, hname, 0.35)
+		_boy_held_spr.position = _boy_spr.position + Vector3(0.0, 1.85, 0.0)
+	else:
+		_boy_held_spr.visible = false
+
+	CombatRopeFX.sync_player_combat_fx(_combat_fx_rig, p, _boy_spr, gy, Callable(self, "_to_3d"), CANONICAL_PX_PER_M, _cam_yaw_cur)
+	CombatRopeFX.sync_rope_fx(_rope_fx_rig, p, _boy_spr, gy, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), CANONICAL_PX_PER_M)
+
+
+func _sync_companion_3d(t_now: float) -> void:
+	if _dragon_rig.is_empty() or director == null:
+		return
+	var comp = director.get("companion")
+	DragonRig.sync_rig(_dragon_rig, region, assets, comp, _boy_spr, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), CANONICAL_PX_PER_M, _cam_yaw_cur, t_now)
+
+
+func _project_world_pt(global_p2d: Vector2, extra_y: float = 1.65) -> Variant:
+	if cam_3d == null or subviewport == null or not cam_3d.is_inside_tree():
+		return null
+	if subviewport.size.x < 4 or subviewport.size.y < 4:
+		return null
+	var w3 := _to_3d(global_p2d, _ground_y_at(global_p2d) + extra_y)
+	if cam_3d.is_position_behind(w3):
+		return null
+	var sp: Vector2 = cam_3d.unproject_position(w3)
+	if sp.x < -80.0 or sp.y < -80.0 or sp.x > float(subviewport.size.x) + 80.0 or sp.y > float(subviewport.size.y) + 80.0:
+		return null
+	return sp
+
+
+func draw_projected_prompts(canvas: Node2D) -> void:
+	if director == null or assets == null or director.get("player") == null:
+		return
+	var ui = director.get("ui")
+	var font: Font = assets.get_ui_font()
+	var blocked: bool = ui != null and ui.is_blocking_gameplay()
+	var p: CharacterBody2D = director.get("player")
+
+	if not blocked and p.visible and region != null:
+		if not region.nearest_interactable.is_empty():
+			var npos: Vector2 = region.to_world_2d(Vector2(region.nearest_interactable["pos"]))
+			var sp = _project_world_pt(npos, 1.85)
+			if sp is Vector2:
+				assets.draw_interact_bubble(canvas, sp, "[E] " + str(region.nearest_interactable["name"]), font)
+
+	if not blocked and (ui == null or not ui.cutscene_active):
+		var vp_h := float(subviewport.size.y) if subviewport != null and subviewport.size.y > 0 else 720.0
+		var cel_lbl: String = SettingsConfigScript.HD2D_CEL_LABELS.get(GameState.hd2d_cel_mode, "Off (PBR)")
+		var mode_tag := "HD-2D OPEN WORLD" if GameState.hd2d_cel_mode == "off" else "HD-2D • %s" % cel_lbl
+		var pill_txt := "%s  •  Mouse: Look  •  Scroll: Zoom  •  MMB: Reset  •  Hold [Alt]: Cursor  •  [O] Vista  •  [G] Cel  •  [H] 2D" % mode_tag
+		if _last_pill_txt != pill_txt or _pill_text_w < 0.0:
+			_last_pill_txt = pill_txt
+			_pill_text_w = font.get_string_size(pill_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		var pill_x := 82.0 if GameState.show_fps else 14.0
+		var box := Rect2(pill_x, vp_h - 38.0, _pill_text_w + 20.0, 24.0)
+		canvas.draw_rect(Rect2(box.position + Vector2(1, 2), box.size), Color(0.02, 0.02, 0.04, 0.55))
+		canvas.draw_rect(box, Color(0.09, 0.08, 0.12, 0.88))
+		canvas.draw_rect(box, Color(0.76, 0.60, 0.30, 0.85), false, 1.4)
+		assets.draw_label_shadowed(canvas, Vector2(box.position.x + 10.0, box.position.y + 16.0), pill_txt, font, 11, Color(0.95, 0.90, 0.74), false)

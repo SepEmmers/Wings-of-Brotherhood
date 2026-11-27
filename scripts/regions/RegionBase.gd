@@ -43,16 +43,60 @@ var organic_crime = OrganicCrimeHelperScript.new()
 var rage_bridge = RageRuntimeBridgeScript.new()
 var _sandbox_layer: RegionForegroundLayer = null
 
+# Open-World coordinate bridge & streaming state
+var world_offset: Vector2 = Vector2.ZERO
+var open_world_mounted: bool = false
+var _colliders_active: bool = true
+var _static_ground_specs: Dictionary = {}
+
+
+func get_player_local_pos() -> Vector2:
+	if player == null:
+		return Vector2.ZERO
+	return player.position - world_offset
+
+
+func set_player_local_pos(local_p: Vector2) -> void:
+	if player != null:
+		player.position = local_p + world_offset
+
+
+func to_world_2d(local_p: Vector2) -> Vector2:
+	return local_p + world_offset
+
+
+func to_local_2d(global_p: Vector2) -> Vector2:
+	return global_p - world_offset
+
+
+func set_colliders_active(active: bool) -> void:
+	_colliders_active = active
+	set_body_collision_enabled(colliders, active)
+	if not active:
+		set_body_collision_enabled(npc_collider_body, false)
+
 
 func is_hd2d_stage_visible() -> bool:
+	if open_world_mounted and director != null:
+		var wh = director.get("hd2d_world_host")
+		if wh != null and wh.has_method("is_stage_visible") and bool(wh.is_stage_visible()):
+			return true
 	var st = get("hd2d_stage")
 	return st != null and st.has_method("is_stage_visible") and bool(st.is_stage_visible())
 
 
 func sync_2d_canvas_for_hd2d(hd2d_vis: bool) -> void:
+	if not hd2d_vis:
+		ensure_static_ground_baked()
 	var chunks := get_node_or_null("StaticGroundChunks") as Node2D
 	if chunks != null:
 		chunks.visible = not hd2d_vis
+	for prefix: String in _static_ground_specs.keys():
+		if prefix == "StaticGround":
+			continue
+		var extra_chunks := get_node_or_null(prefix + "Chunks") as Node2D
+		if extra_chunks != null:
+			extra_chunks.visible = not hd2d_vis
 	var water := get_node_or_null("EnvWaterLayer") as Node2D
 	if water != null:
 		water.visible = not hd2d_vis
@@ -80,6 +124,16 @@ func sync_2d_canvas_for_hd2d(hd2d_vis: bool) -> void:
 			queue_redraw()
 			if _fg_layer != null and is_instance_valid(_fg_layer):
 				_fg_layer.queue_redraw()
+
+
+func _exit_tree() -> void:
+	release_static_ground_chunks()
+	for spec_v in _static_ground_specs.values():
+		if spec_v is Dictionary:
+			var cd = (spec_v as Dictionary).get("custom_drawer", null)
+			if cd is Node and is_instance_valid(cd) and (cd as Node).get_parent() == null:
+				(cd as Node).free()
+	_static_ground_specs.clear()
 
 
 class RegionForegroundLayer extends Node2D:
@@ -131,8 +185,11 @@ func initialize_region(dir_node: Node, assets_ref, player_ref: CharacterBody2D, 
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_DRAW and assets != null:
-		assets.begin_world_text_pass(self)
+	if what == NOTIFICATION_DRAW:
+		if not is_hd2d_stage_visible():
+			ensure_static_ground_baked()
+		if assets != null:
+			assets.begin_world_text_pass(self)
 
 
 func _on_region_draw_finished() -> void:
@@ -167,13 +224,14 @@ func on_knife_slash(_tip_pos: Vector2, _dir: Vector2) -> void:
 func interact_with_nearest() -> bool:
 	if sandbox_physics.is_player_carrying_prop() and player != null:
 		return sandbox_physics.throw_carried_prop(self, player.facing)
+	var p_loc := get_player_local_pos()
 	if player != null:
-		update_nearest_interactable(player.position)
+		update_nearest_interactable(p_loc)
 	if nearest_interactable.is_empty():
 		return false
 	var ipos: Vector2 = nearest_interactable.get("pos", Vector2.INF)
-	if player != null and ipos.is_finite() and ipos.distance_to(player.position) > 2.0:
-		player.facing = (ipos - player.position).normalized()
+	if player != null and ipos.is_finite() and ipos.distance_to(p_loc) > 2.0:
+		player.facing = (ipos - p_loc).normalized()
 	last_interacted_pos = ipos
 	last_interacted_id = str(nearest_interactable.get("id", ""))
 	var cb: Callable = nearest_interactable["callback"]
@@ -267,7 +325,7 @@ func get_npc_yield_pos(key: String, base_pos: Vector2, yield_radius: float = 34.
 	var cur: Vector2 = entry.get("offset", Vector2.ZERO)
 	if int(entry.get("frame", -1)) != frame_now:
 		if player != null and player.visible:
-			var delta_p: Vector2 = base_pos - player.position
+			var delta_p: Vector2 = base_pos - get_player_local_pos()
 			var d: float = delta_p.length()
 			if d < yield_radius:
 				var away: Vector2 = (delta_p / d) if d > 0.01 else Vector2.RIGHT
@@ -319,9 +377,10 @@ func queue_foreground_redraw() -> void:
 func draw_building_roof_overhang(fg: Node2D, rect: Rect2, tex: Texture2D, roof_ratio: float = 0.46) -> void:
 	if player == null or not player.visible or tex == null:
 		return
-	if player.position.x < rect.position.x - 18.0 or player.position.x > rect.end.x + 18.0:
+	var p_loc := get_player_local_pos()
+	if p_loc.x < rect.position.x - 18.0 or p_loc.x > rect.end.x + 18.0:
 		return
-	if player.position.y >= rect.end.y - 8.0 or player.position.y < rect.position.y - 26.0:
+	if p_loc.y >= rect.end.y - 8.0 or p_loc.y < rect.position.y - 26.0:
 		return
 	var tw: float = float(tex.get_width())
 	var th: float = float(tex.get_height())
@@ -339,11 +398,12 @@ func sync_npc_colliders() -> void:
 	var cut_active: bool = ui != null and bool(ui.get("cutscene_active"))
 	var dash_active: bool = player != null and bool(player.get("winch_dash_active"))
 	var move_ok: bool = player != null and player.visible and bool(player.get("can_move"))
-	var enabled: bool = move_ok and not dash_active and not cut_active
+	var enabled: bool = _colliders_active and move_ok and not dash_active and not cut_active
 	set_body_collision_enabled(npc_collider_body, enabled)
 	if not enabled:
 		return
 
+	var p_loc := get_player_local_pos()
 	var specs: Array = get_active_npc_colliders()
 	while _npc_col_shapes.size() < specs.size():
 		var col := CollisionShape2D.new()
@@ -354,6 +414,7 @@ func sync_npc_colliders() -> void:
 		npc_collider_body.add_child(col)
 		_npc_col_shapes.append(col)
 
+	const NPC_COL_ACTIVE_DIST_SQ := 240.0 * 240.0
 	for i in range(_npc_col_shapes.size()):
 		var col: CollisionShape2D = _npc_col_shapes[i]
 		if i >= specs.size():
@@ -373,18 +434,22 @@ func sync_npc_colliders() -> void:
 			var off := Vector2(d.get("offset", Vector2(0.0, 4.0)))
 			center = raw_pos + off
 			rad = float(d.get("radius", 14.0))
+		if center.distance_squared_to(p_loc) > NPC_COL_ACTIVE_DIST_SQ:
+			col.disabled = true
+			continue
 		col.disabled = false
 		col.position = center
 		var shp := col.shape as CircleShape2D
 		if shp != null and not is_equal_approx(shp.radius, rad):
 			shp.radius = rad
 
-		var delta_p: Vector2 = player.position - center
+		var delta_p: Vector2 = p_loc - center
 		var min_dist := rad + 6.0
 		var dlen := delta_p.length()
 		if dlen < min_dist:
 			var push_dir := (delta_p / dlen) if dlen > 0.01 else Vector2.DOWN
-			player.position = center + push_dir * min_dist
+			p_loc = center + push_dir * min_dist
+			set_player_local_pos(p_loc)
 
 
 func get_interactable_pos(item: Dictionary) -> Vector2:
@@ -427,46 +492,49 @@ func step_sandbox_systems(delta: float) -> void:
 
 func update_nearest_interactable(pos: Vector2) -> void:
 	nearest_interactable = {}
+	var local_pos: Vector2 = get_player_local_pos() if (open_world_mounted and player != null and pos.is_equal_approx(player.position)) else pos
 	if director != null and director.companion != null and director.companion.is_mounted():
 		return
 	if is_rage_driving():
-		nearest_interactable = rage_bridge.get_nearest_vehicle_prompt(pos)
+		nearest_interactable = rage_bridge.get_nearest_vehicle_prompt(local_pos)
 		return
 	var best_dist := INF
 	for item in interactables:
 		if not is_interactable_active(item["id"]):
 			continue
 		var ipos := get_interactable_pos(item)
-		var d := pos.distance_to(ipos)
+		var d := local_pos.distance_to(ipos)
 		if d <= float(item["radius"]) and d < best_dist:
 			best_dist = d
 			nearest_interactable = item.duplicate()
 			nearest_interactable["pos"] = ipos
 	if nearest_interactable.is_empty():
 		var comp = director.companion if director != null else null
-		if comp != null and comp.is_companion_enabled() and GameState.active_companion_stage >= 3 and GameState.companion_posture != "sling" and pos.distance_to(comp.global_position) <= 84.0:
-			nearest_interactable = {
-				"id": "dragon_mount",
-				"name": "Ride %s (Stage %d)" % [GameState.gold_dragon_name, GameState.active_companion_stage],
-				"pos": comp.global_position,
-				"radius": 84.0,
-				"callback": func(): comp.toggle_mount(),
-			}
-			return
-		var veh_prompt: Dictionary = rage_bridge.get_nearest_vehicle_prompt(pos) if rage_bridge != null else {}
+		if comp != null and comp.is_companion_enabled() and GameState.active_companion_stage >= 3 and GameState.companion_posture != "sling":
+			var comp_loc := to_local_2d(comp.global_position)
+			if local_pos.distance_to(comp_loc) <= 84.0:
+				nearest_interactable = {
+					"id": "dragon_mount",
+					"name": "Ride %s (Stage %d)" % [GameState.gold_dragon_name, GameState.active_companion_stage],
+					"pos": comp_loc,
+					"radius": 84.0,
+					"callback": func(): comp.toggle_mount(),
+				}
+				return
+		var veh_prompt: Dictionary = rage_bridge.get_nearest_vehicle_prompt(local_pos) if rage_bridge != null else {}
 		if not veh_prompt.is_empty():
 			nearest_interactable = veh_prompt
 		elif sandbox_physics.is_player_carrying_prop():
 			var cp: Dictionary = sandbox_physics.get_carried_prop()
-			nearest_interactable = {"id": "sb_throw", "name": "Throw " + str(cp.get("name", "Prop")), "pos": pos, "radius": 42.0, "callback": func(): sandbox_physics.throw_carried_prop(self, player.facing)}
+			nearest_interactable = {"id": "sb_throw", "name": "Throw " + str(cp.get("name", "Prop")), "pos": local_pos, "radius": 42.0, "callback": func(): sandbox_physics.throw_carried_prop(self, player.facing)}
 		else:
-			var bw: Dictionary = organic_crime.find_nearest_bribeable_witness(pos, 56.0)
+			var bw: Dictionary = organic_crime.find_nearest_bribeable_witness(local_pos, 56.0)
 			if not bw.is_empty():
 				var wid := str(bw["id"])
 				var wlbl := "Silence Witness" if (GameState.active_companion_stage >= 1 and GameState.companion_posture != "sling") else "Bribe Witness (2g)"
 				nearest_interactable = {"id": "sb_bribe", "name": wlbl, "pos": Vector2(bw["pos"]), "radius": 56.0, "callback": func(): organic_crime.bribe_or_intimidate_witness(self, wid)}
 			else:
-				var gp: Dictionary = sandbox_physics.find_nearest_grabbable_prop(pos, 50.0)
+				var gp: Dictionary = sandbox_physics.find_nearest_grabbable_prop(local_pos, 50.0)
 				if not gp.is_empty():
 					var gid := str(gp["id"])
 					nearest_interactable = {"id": "sb_grab_" + gid, "name": "Grab " + str(gp["name"]), "pos": Vector2(gp["pos"]), "radius": 50.0, "callback": func(): sandbox_physics.grab_prop(self, gid)}
@@ -521,10 +589,11 @@ func _draw_portal_hints(canvas: Node2D) -> void:
 func step_walk_portals(delta: float) -> void:
 	if _roadblock_badge_timer > 0.0:
 		_roadblock_badge_timer = maxf(0.0, _roadblock_badge_timer - delta)
+	var ppos: Vector2 = get_player_local_pos()
 	if not is_hd2d_stage_visible() and _portal_hint_layer != null and player != null:
 		var near_any := false
 		for wp: Dictionary in walk_portals:
-			if player.position.distance_to(wp["rect"].get_center()) <= 125.0:
+			if ppos.distance_to(wp["rect"].get_center()) <= 125.0:
 				near_any = true
 				break
 		if near_any or _portal_hint_was_near or _roadblock_badge_timer > 0.0:
@@ -535,11 +604,12 @@ func step_walk_portals(delta: float) -> void:
 		return
 	if player == null or not player.visible or ui == null or ui.is_blocking_gameplay():
 		return
-	var ppos: Vector2 = player.position
 	var pvel: Vector2 = player.velocity
 	for wp: Dictionary in walk_portals:
 		var pid: String = str(wp.get("id", ""))
 		if pid != "" and not is_interactable_active(pid):
+			continue
+		if open_world_mounted and bool(wp.get("is_open_world_portal", false)) and is_portal_unlocked(pid):
 			continue
 		var r: Rect2 = wp["rect"]
 		if not r.has_point(ppos):
@@ -582,7 +652,7 @@ func draw_interact_bubble_if_active(_font: Font) -> void:
 	hl.queue_redraw()
 
 
-## Returns the live camera world rectangle expanded by pad pixels for frustum culling.
+## Returns the live camera rectangle in region-local coordinates expanded by pad pixels for frustum culling.
 func get_camera_rect(pad: float = 160.0) -> Rect2:
 	var vp_size := Vector2(1280.0, 720.0)
 	var center := Vector2(vp_size * 0.5)
@@ -600,16 +670,71 @@ func get_camera_rect(pad: float = 160.0) -> Rect2:
 		if vr.x > 0.0 and vr.y > 0.0:
 			vp_size = vr
 	var half := (vp_size / zoom) * 0.5 + Vector2(pad, pad)
-	return Rect2(center - half, half * 2.0)
+	return Rect2(center - half - world_offset, half * 2.0)
 
 
-## Bakes static world ground/geometry once into a nearest-neighbor SubViewport sliced
-## into chunk_size x chunk_size Sprite2Ds for per-chunk GPU and PointLight2D culling.
+## Registers static world ground/geometry for lazy 2D SubViewport baking.
+## When HD-2D mode is enabled, skips allocating the 2D SubViewport until 2D mode is actually displayed.
 func setup_static_ground_chunks(bounds: Rect2, draw_cb: Callable = Callable(), chunk_size: int = 720, z_ord: int = -3, transparent_bg: bool = false, node_prefix: String = "StaticGround", custom_drawer: Node2D = null) -> SubViewport:
+	_static_ground_specs[node_prefix] = {
+		"bounds": bounds,
+		"draw_cb": draw_cb,
+		"chunk_size": chunk_size,
+		"z_ord": z_ord,
+		"transparent_bg": transparent_bg,
+		"custom_drawer": custom_drawer,
+	}
 	var sv_name := node_prefix + "SV"
 	var existing := get_node_or_null(sv_name) as SubViewport
 	if existing != null:
 		return existing
+	if GameState != null and GameState.hd2d_mode_enabled:
+		return null
+	return _bake_static_ground_from_spec(node_prefix, _static_ground_specs[node_prefix])
+
+
+func ensure_static_ground_baked(node_prefix: String = "") -> void:
+	if node_prefix != "":
+		if _static_ground_specs.has(node_prefix) and get_node_or_null(node_prefix + "SV") == null:
+			_bake_static_ground_from_spec(node_prefix, _static_ground_specs[node_prefix])
+		return
+	for key: String in _static_ground_specs.keys():
+		if get_node_or_null(key + "SV") == null:
+			_bake_static_ground_from_spec(key, _static_ground_specs[key])
+
+
+func release_static_ground_chunks(node_prefix: String = "") -> void:
+	var prefixes: Array[String] = []
+	if node_prefix != "":
+		prefixes.append(node_prefix)
+	else:
+		for key: String in _static_ground_specs.keys():
+			prefixes.append(key)
+		if not prefixes.has("StaticGround"):
+			prefixes.append("StaticGround")
+	for pfx: String in prefixes:
+		var sv := get_node_or_null(pfx + "SV") as SubViewport
+		if sv != null and is_instance_valid(sv):
+			sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			sv.size = Vector2i(2, 2)
+			sv.queue_free()
+		var chunks := get_node_or_null(pfx + "Chunks") as Node2D
+		if chunks != null and is_instance_valid(chunks):
+			chunks.queue_free()
+
+
+func _bake_static_ground_from_spec(node_prefix: String, spec: Dictionary) -> SubViewport:
+	var sv_name := node_prefix + "SV"
+	var existing := get_node_or_null(sv_name) as SubViewport
+	if existing != null:
+		return existing
+
+	var bounds: Rect2 = Rect2(spec["bounds"])
+	var draw_cb: Callable = spec["draw_cb"]
+	var chunk_size: int = int(spec["chunk_size"])
+	var z_ord: int = int(spec["z_ord"])
+	var transparent_bg: bool = bool(spec["transparent_bg"])
+	var custom_drawer: Node2D = spec.get("custom_drawer", null)
 
 	var w := int(ceilf(maxf(1.0, bounds.size.x)))
 	var h := int(ceilf(maxf(1.0, bounds.size.y)))
@@ -623,7 +748,7 @@ func setup_static_ground_chunks(bounds: Rect2, draw_cb: Callable = Callable(), c
 	sv.render_target_update_mode = SubViewport.UPDATE_ONCE
 	sv.render_target_clear_mode = SubViewport.CLEAR_MODE_ONCE
 
-	var drawer: Node2D = custom_drawer
+	var drawer: Node2D = custom_drawer if (custom_drawer != null and is_instance_valid(custom_drawer)) else null
 	if drawer == null:
 		var sc := StaticGroundCanvas.new()
 		sc.draw_cb = draw_cb
@@ -632,6 +757,8 @@ func setup_static_ground_chunks(bounds: Rect2, draw_cb: Callable = Callable(), c
 	drawer.position = -bounds.position
 	drawer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	drawer.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	if drawer.get_parent() != null:
+		drawer.get_parent().remove_child(drawer)
 	sv.add_child(drawer)
 	add_child(sv)
 
@@ -639,6 +766,7 @@ func setup_static_ground_chunks(bounds: Rect2, draw_cb: Callable = Callable(), c
 	chunks_root.name = node_prefix + "Chunks"
 	chunks_root.z_index = z_ord
 	chunks_root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	chunks_root.visible = not is_hd2d_stage_visible()
 	add_child(chunks_root)
 
 	var sv_tex := sv.get_texture()
@@ -663,6 +791,8 @@ func setup_static_ground_chunks(bounds: Rect2, draw_cb: Callable = Callable(), c
 func rebake_static_ground_chunks(node_prefix: String = "StaticGround") -> void:
 	var sv := get_node_or_null(node_prefix + "SV") as SubViewport
 	if sv == null:
+		if not is_hd2d_stage_visible():
+			ensure_static_ground_baked(node_prefix)
 		return
 	var drawer := sv.get_node_or_null(node_prefix + "Drawer") as CanvasItem
 	if drawer != null:

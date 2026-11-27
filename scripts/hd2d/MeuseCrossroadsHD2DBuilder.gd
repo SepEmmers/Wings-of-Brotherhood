@@ -50,17 +50,21 @@ static func to_3d(p2d: Vector2, y_h: float = 0.0) -> Vector3:
 
 static func build_diorama(world_3d: Node3D, _region, _assets) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		world_3d,
-		Color(0.24, 0.38, 0.62),
-		Color(0.68, 0.72, 0.78),
-		Color(0.52, 0.56, 0.62),
-		1.12,
-		Color(1.0, 0.94, 0.82),
-		0.0024
-	)
+	var is_ow: bool = world_3d.get_meta("open_world_chunk", false)
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			world_3d,
+			Color(0.24, 0.38, 0.62),
+			Color(0.68, 0.72, 0.78),
+			Color(0.52, 0.56, 0.62),
+			1.12,
+			Color(1.0, 0.94, 0.82),
+			0.0024
+		)
+	else:
+		handles["env_pack"] = {}
 
-	_build_terrain_and_river(world_3d, handles)
+	_build_terrain_and_river(world_3d, handles, is_ow)
 	_build_stone_toll_bridge(world_3d)
 	_build_buildings(world_3d, handles)
 	_build_pastures_and_props(world_3d)
@@ -130,12 +134,13 @@ static func _build_splat_material() -> ShaderMaterial:
 	})
 
 
-static func _build_terrain_and_river(root: Node3D, handles: Dictionary) -> void:
+static func _build_terrain_and_river(root: Node3D, handles: Dictionary, is_ow: bool = false) -> void:
 	# Sunken Meuse riverbed extending past horizon
-	_add_slab(root, Rect2(1018.0, -1400.0, 304.0, 4400.0), -1.35, 0.40, TEX_PEAT, 0.46, Color(0.32, 0.38, 0.42))
+	var bed_rect := Rect2(1018.0, 0.0, 304.0, 1600.0) if is_ow else Rect2(1018.0, -1400.0, 304.0, 4400.0)
+	_add_slab(root, bed_rect, -1.35, 0.40, TEX_PEAT, 0.46, Color(0.32, 0.38, 0.42))
 
 	# Animated Meuse River plane at y = -0.36 spanning x = 1040..1300
-	var river_rect := Rect2(1038.0, -1350.0, 264.0, 4300.0)
+	var river_rect := Rect2(1038.0, 0.0, 264.0, 1600.0) if is_ow else Rect2(1038.0, -1350.0, 264.0, 4300.0)
 	var water := HD2DLib.make_water_plane(
 		Vector2(river_rect.size.x / PX_PER_M, river_rect.size.y / PX_PER_M),
 		Color(0.06, 0.18, 0.28),
@@ -146,11 +151,13 @@ static func _build_terrain_and_river(root: Node3D, handles: Dictionary) -> void:
 	root.add_child(water)
 	handles["water_mesh"] = water
 
-	# Splat-blended West & East meadow banks with ±1300px outer horizon surround
+	# Splat-blended West & East meadow banks (clamped in open-world chunk mode)
 	var splat_mat := _build_splat_material()
-	var west_bank := _add_slab(root, Rect2(-1300.0, -1300.0, 2340.0, 4200.0), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.92, 0.98, 0.86))
+	var west_rect := Rect2(0.0, 0.0, 1040.0, 1600.0) if is_ow else Rect2(-1300.0, -1300.0, 2340.0, 4200.0)
+	var east_rect := Rect2(1300.0, 0.0, 1100.0, 1600.0) if is_ow else Rect2(1300.0, -1300.0, 2400.0, 4200.0)
+	var west_bank := _add_slab(root, west_rect, 0.0, 1.65, TEX_MOSS, 0.48, Color(0.92, 0.98, 0.86))
 	west_bank.material_override = splat_mat
-	var east_bank := _add_slab(root, Rect2(1300.0, -1300.0, 2400.0, 4200.0), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.92, 0.98, 0.86))
+	var east_bank := _add_slab(root, east_rect, 0.0, 1.65, TEX_MOSS, 0.48, Color(0.92, 0.98, 0.86))
 	east_bank.material_override = splat_mat
 
 	# Dressed-stone embankment quay walls flanking the river at bridge shoulders

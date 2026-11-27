@@ -40,6 +40,14 @@ var _actor_states: Dictionary = {}
 var _last_water_splashed: Dictionary = {}
 var _last_hoof_beat: int = -1
 var _bridge_rects: Array[Rect2] = []
+var open_world_mode: bool = false
+var _mounted_regions: Dictionary = {}
+var _actor_region_map: Dictionary = {}
+var _curated_spawned_regions: Dictionary = {}
+var _bulk_sync_buf: PackedFloat32Array = PackedFloat32Array()
+
+const OPEN_WORLD_ACTOR_SYNC_DIST := 1400.0
+const OPEN_WORLD_ACTOR_SYNC_DIST_SQ := 1400.0 * 1400.0
 
 
 static func ensure_core() -> RefCounted:
@@ -64,6 +72,10 @@ func get_native_version() -> String:
 
 
 func setup_for_region(reg: Node2D, rid: String) -> void:
+	open_world_mode = false
+	_mounted_regions.clear()
+	_actor_region_map.clear()
+	_curated_spawned_regions.clear()
 	region = reg
 	region_id = rid
 	actor_id_to_agent.clear()
@@ -89,6 +101,123 @@ func setup_for_region(reg: Node2D, rid: String) -> void:
 	_spawn_curated_vehicles_and_props(core, rid)
 	_consume_border_transfers(core, reg)
 	step(0.0)
+
+
+func setup_open_world() -> void:
+	open_world_mode = true
+	region = null
+	region_id = ""
+	_mounted_regions.clear()
+	_actor_region_map.clear()
+	_curated_spawned_regions.clear()
+	actor_id_to_agent.clear()
+	agent_id_to_actor.clear()
+	actor_tex_map.clear()
+	vehicles_meta.clear()
+	destructibles_meta.clear()
+	_actor_states.clear()
+	_last_water_splashed.clear()
+	_bridge_rects.clear()
+	driving_vehicle_id = -1
+	_next_actor_id = 100
+	_next_veh_id = 1
+	_next_prop_id = 1
+
+	var core := ensure_core()
+	if core != null and core.has_method("begin_open_world"):
+		core.call("begin_open_world")
+
+
+func set_active_open_world_region(reg: Node2D, rid: String) -> void:
+	region = reg
+	region_id = rid
+
+
+func _pack_rects(rects: Array) -> PackedFloat32Array:
+	var buf := PackedFloat32Array()
+	buf.resize(rects.size() * 4)
+	var out_idx := 0
+	for r in rects:
+		if r is Rect2 and r.size.x > 1.0 and r.size.y > 1.0:
+			buf[out_idx] = r.position.x
+			buf[out_idx + 1] = r.position.y
+			buf[out_idx + 2] = r.size.x
+			buf[out_idx + 3] = r.size.y
+			out_idx += 4
+	if out_idx < buf.size():
+		buf.resize(out_idx)
+	return buf
+
+
+func _rebuild_bridge_rects_from_chunks() -> void:
+	_bridge_rects.clear()
+	for entry in _mounted_regions.values():
+		var off: Vector2 = entry.get("offset", Vector2.ZERO)
+		var bzones: Array = entry.get("bridge_zones", [])
+		for br in bzones:
+			if br is Rect2:
+				_bridge_rects.append(Rect2(br.position + off, br.size))
+
+
+func mount_region_chunk(rid: String, world_offset: Vector2, static_cols: Array, water_zones: Array, bridge_zones: Array, reg: Node2D = null) -> void:
+	open_world_mode = true
+	var prev_reg: Node2D = reg
+	if prev_reg == null and _mounted_regions.has(rid):
+		prev_reg = _mounted_regions[rid].get("region", null)
+	_mounted_regions[rid] = {
+		"region": prev_reg,
+		"offset": world_offset,
+		"static_cols": static_cols,
+		"water_zones": water_zones,
+		"bridge_zones": bridge_zones,
+	}
+	_rebuild_bridge_rects_from_chunks()
+
+	var core := ensure_core()
+	if core == null:
+		return
+	var cbuf := _pack_rects(static_cols)
+	var wbuf := _pack_rects(water_zones)
+	var bbuf := _pack_rects(bridge_zones)
+	if core.has_method("mount_region_chunk"):
+		core.call("mount_region_chunk", rid, world_offset.x, world_offset.y, cbuf, wbuf, bbuf)
+	if prev_reg != null:
+		var oc = prev_reg.get("organic_crime")
+		if oc != null:
+			for ag: Dictionary in oc.agents:
+				register_agent_dict(ag, world_offset, rid)
+	if not _curated_spawned_regions.has(rid):
+		_curated_spawned_regions[rid] = true
+		_spawn_curated_vehicles_and_props(core, rid, world_offset)
+
+
+func register_open_world_region_node(rid: String, reg: Node2D, world_offset: Vector2 = Vector2.ZERO) -> void:
+	if _mounted_regions.has(rid):
+		_mounted_regions[rid]["region"] = reg
+		if world_offset != Vector2.ZERO or _mounted_regions[rid].get("offset", Vector2.ZERO) == Vector2.ZERO:
+			_mounted_regions[rid]["offset"] = world_offset
+	else:
+		_mounted_regions[rid] = {
+			"region": reg,
+			"offset": world_offset,
+			"static_cols": [],
+			"water_zones": [],
+			"bridge_zones": [],
+		}
+	if reg != null:
+		var oc = reg.get("organic_crime")
+		if oc != null:
+			var off: Vector2 = _mounted_regions[rid]["offset"]
+			for ag: Dictionary in oc.agents:
+				register_agent_dict(ag, off, rid)
+
+
+func unmount_region_chunk(rid: String) -> void:
+	_mounted_regions.erase(rid)
+	_rebuild_bridge_rects_from_chunks()
+	var core := ensure_core()
+	if core != null and core.has_method("unmount_region_chunk"):
+		core.call("unmount_region_chunk", rid)
 
 
 func _get_region_bounds(reg: Node2D) -> Vector2:
@@ -198,19 +327,22 @@ func _register_existing_agents(core: RefCounted, reg: Node2D) -> void:
 		register_agent_dict(ag)
 
 
-func register_agent_dict(ag: Dictionary) -> int:
+func register_agent_dict(ag: Dictionary, world_offset: Vector2 = Vector2.ZERO, owner_rid: String = "") -> int:
 	var core := ensure_core()
 	if core == null:
 		return -1
 	var ag_id := str(ag.get("id", ""))
 	if ag_id.is_empty():
 		return -1
-	if agent_id_to_actor.has(ag_id):
-		return int(agent_id_to_actor[ag_id])
+	var key := ("%s:%s" % [owner_rid, ag_id]) if (open_world_mode and not owner_rid.is_empty()) else ag_id
+	if agent_id_to_actor.has(key):
+		return int(agent_id_to_actor[key])
 	var rid := _next_actor_id
 	_next_actor_id += 1
 	actor_id_to_agent[rid] = ag_id
-	agent_id_to_actor[ag_id] = rid
+	agent_id_to_actor[key] = rid
+	if not owner_rid.is_empty():
+		_actor_region_map[rid] = owner_rid
 	var rd = ag.get("ref_dict", null)
 	var tex_name := "npc_guard_0.png"
 	if rd is Dictionary and not str(rd.get("tex", "")).is_empty():
@@ -220,30 +352,30 @@ func register_agent_dict(ag: Dictionary) -> int:
 	elif str(ag.get("faction", "")) == "civilian":
 		tex_name = "npc_city_burgher_0.png"
 	actor_tex_map[rid] = tex_name
-	var pos := Vector2(ag.get("pos", Vector2.ZERO))
+	var pos := Vector2(ag.get("pos", Vector2.ZERO)) + world_offset
 	var fac := int(FACTION_MAP.get(str(ag.get("faction", "civilian")), 0))
 	core.call("spawn_actor", rid, pos.x, pos.y, fac, float(ag.get("courage", 0.5)), 1.0, int(ag.get("hp", 3)))
 	return rid
 
 
-func _spawn_curated_vehicles_and_props(core: RefCounted, rid: String) -> void:
+func _spawn_curated_vehicles_and_props(core: RefCounted, rid: String, world_offset: Vector2 = Vector2.ZERO) -> void:
 	match rid:
 		"bruges_city":
-			spawn_vehicle(3, Vector2(1415, 1810), -PI * 0.5, "merchant")
-			spawn_vehicle(3, Vector2(1015, 1320), 0.0, "merchant")
-			spawn_vehicle(0, Vector2(1465, 1715), -PI * 0.5, "merchant")
-			spawn_destructible(0, Vector2(1484, 1274), 120.0, false)
-			spawn_destructible(0, Vector2(1564, 1274), 120.0, false)
+			spawn_vehicle(3, Vector2(1415, 1810) + world_offset, -PI * 0.5, "merchant")
+			spawn_vehicle(3, Vector2(1015, 1320) + world_offset, 0.0, "merchant")
+			spawn_vehicle(0, Vector2(1465, 1715) + world_offset, -PI * 0.5, "merchant")
+			spawn_destructible(0, Vector2(1484, 1274) + world_offset, 120.0, false)
+			spawn_destructible(0, Vector2(1564, 1274) + world_offset, 120.0, false)
 		"louvain":
-			spawn_vehicle(3, Vector2(880, 960), 0.0, "merchant")
-			spawn_destructible(0, Vector2(944, 916), 120.0, false)
-			spawn_destructible(2, Vector2(1010, 916), 85.0, false)
+			spawn_vehicle(3, Vector2(880, 960) + world_offset, 0.0, "merchant")
+			spawn_destructible(0, Vector2(944, 916) + world_offset, 120.0, false)
+			spawn_destructible(2, Vector2(1010, 916) + world_offset, 85.0, false)
 		"outskirts":
-			spawn_vehicle(3, Vector2(740, 488), 0.0, "merchant")
-			spawn_destructible(2, Vector2(685, 456), 85.0, false)
+			spawn_vehicle(3, Vector2(740, 488) + world_offset, 0.0, "merchant")
+			spawn_destructible(2, Vector2(685, 456) + world_offset, 85.0, false)
 		"brabant_fens":
-			spawn_vehicle(3, Vector2(960, 680), 0.0, "")
-			spawn_destructible(1, Vector2(1044, 650), 90.0, false)
+			spawn_vehicle(3, Vector2(960, 680) + world_offset, 0.0, "")
+			spawn_destructible(1, Vector2(1044, 650) + world_offset, 90.0, false)
 
 
 func _consume_border_transfers(core: RefCounted, reg: Node2D) -> void:
@@ -320,7 +452,46 @@ func _is_on_bridge_rect(cand: Vector2) -> bool:
 	return false
 
 
+func _player_global_pos() -> Vector2:
+	if region == null or region.player == null:
+		return Vector2.ZERO
+	if open_world_mode:
+		return region.player.global_position
+	return region.player.position
+
+
+func _to_local_player_pos(global_pos: Vector2) -> Vector2:
+	if open_world_mode and region != null:
+		return region.to_local(global_pos)
+	return global_pos
+
+
+func _lookup_actor_id(agent_id: String, owner_rid: String = "") -> int:
+	if open_world_mode:
+		var rid_to_try := owner_rid if not owner_rid.is_empty() else region_id
+		if not rid_to_try.is_empty():
+			var ns_key := "%s:%s" % [rid_to_try, agent_id]
+			if agent_id_to_actor.has(ns_key):
+				return int(agent_id_to_actor[ns_key])
+	if agent_id_to_actor.has(agent_id):
+		return int(agent_id_to_actor[agent_id])
+	return -1
+
+
 func _is_clear_dismount_pos(cand: Vector2) -> bool:
+	if open_world_mode and not _mounted_regions.is_empty():
+		var on_bridge := _is_on_bridge_rect(cand)
+		for entry in _mounted_regions.values():
+			var off: Vector2 = entry.get("offset", Vector2.ZERO)
+			var local_c := cand - off
+			if not on_bridge:
+				for wr in entry.get("water_zones", []):
+					if wr is Rect2 and wr.has_point(local_c):
+						return false
+			for c in entry.get("static_cols", []):
+				if c is Rect2 and c.grow(14.0).has_point(local_c):
+					return false
+		return true
 	if region == null:
 		return true
 	if not _is_on_bridge_rect(cand):
@@ -364,10 +535,11 @@ func toggle_drive_nearest() -> bool:
 				break
 		core.call("set_vehicle_controls", driving_vehicle_id, -1, 0.0, 0.0, false)
 		driving_vehicle_id = -1
-		region.player.position = exit_pos
+		region.player.position = _to_local_player_pos(exit_pos)
 		SoundManager.play_step(false)
 		return true
-	var vid := int(core.call("get_nearest_vehicle", region.player.position.x, region.player.position.y, 96.0))
+	var pglobal := _player_global_pos()
+	var vid := int(core.call("get_nearest_vehicle", pglobal.x, pglobal.y, 96.0))
 	if vid < 0:
 		return false
 	driving_vehicle_id = vid
@@ -534,11 +706,12 @@ func set_actor_carried(agent_id: String, active: bool, pos: Vector2, z_px: float
 	var core := ensure_core()
 	if core == null or region == null:
 		return false
-	var rid := int(agent_id_to_actor.get(agent_id, -1))
+	var rid := _lookup_actor_id(agent_id)
 	if rid < 0 and active and region.get("organic_crime") != null:
 		var ag: Dictionary = region.organic_crime.find_agent(agent_id)
 		if not ag.is_empty():
-			rid = register_agent_dict(ag)
+			var off: Vector2 = _mounted_regions.get(region_id, {}).get("offset", Vector2.ZERO) if open_world_mode else Vector2.ZERO
+			rid = register_agent_dict(ag, off, region_id if open_world_mode else "")
 	if rid < 0:
 		return false
 	core.call("set_actor_carried", rid, active, pos.x, pos.y, z_px, vel.x, vel.y, vz)
@@ -578,42 +751,101 @@ func prepare_portal_handoff(to_region: String, spawn_pos: Vector2, dir_hint: Vec
 
 
 func is_actor_ragdolling(agent_id: String) -> bool:
-	if not agent_id_to_actor.has(agent_id):
+	var rid := _lookup_actor_id(agent_id)
+	if rid < 0:
 		return false
-	var rid := int(agent_id_to_actor[agent_id])
 	return int(_actor_states.get(rid, 0)) != 0
 
 
-func step(delta: float) -> void:
-	var core := ensure_core()
-	if core == null or region == null:
+func _flush_grounded_actors_bulk(core: RefCounted) -> void:
+	if _bulk_sync_buf.is_empty():
 		return
-	var oc = region.get("organic_crime")
-	if oc != null:
+	if core.has_method("sync_grounded_actors_bulk"):
+		core.call("sync_grounded_actors_bulk", _bulk_sync_buf)
+	else:
+		var n := _bulk_sync_buf.size() / 5
+		for i in range(n):
+			var b := i * 5
+			core.call("sync_grounded_actor", int(_bulk_sync_buf[b]), _bulk_sync_buf[b + 1], _bulk_sync_buf[b + 2], _bulk_sync_buf[b + 3], _bulk_sync_buf[b + 4])
+
+
+func step(delta: float, mounted_regions_override: Dictionary = {}) -> void:
+	var core := ensure_core()
+	if core == null:
+		return
+	if not open_world_mode and region == null:
+		return
+
+	var ppos: Vector2 = _player_global_pos()
+	var pvel: Vector2 = region.player.velocity if (region != null and region.player != null) else Vector2.ZERO
+
+	_bulk_sync_buf.clear()
+	var oc = region.get("organic_crime") if region != null else null
+	if open_world_mode:
+		var active_map: Dictionary = mounted_regions_override if not mounted_regions_override.is_empty() else _mounted_regions
+		for chunk_rid in active_map.keys():
+			var entry = active_map[chunk_rid]
+			var reg_node: Node2D = null
+			var off := Vector2.ZERO
+			if entry is Dictionary:
+				reg_node = entry.get("region", null)
+				off = entry.get("offset", Vector2.ZERO)
+			elif entry is Node2D:
+				reg_node = entry
+				off = _mounted_regions.get(chunk_rid, {}).get("offset", reg_node.position)
+			if reg_node == null or not is_instance_valid(reg_node):
+				continue
+			var chunk_oc = reg_node.get("organic_crime")
+			if chunk_oc == null:
+				continue
+			for ag: Dictionary in chunk_oc.agents:
+				var gpos := Vector2(ag["pos"]) + off
+				if gpos.distance_squared_to(ppos) > OPEN_WORLD_ACTOR_SYNC_DIST_SQ:
+					continue
+				var rid := register_agent_dict(ag, off, str(chunk_rid))
+				if rid >= 0 and int(_actor_states.get(rid, 0)) == 0:
+					_bulk_sync_buf.append(float(rid))
+					_bulk_sync_buf.append(gpos.x)
+					_bulk_sync_buf.append(gpos.y)
+					_bulk_sync_buf.append(0.0)
+					_bulk_sync_buf.append(0.0)
+	elif oc != null:
 		for ag: Dictionary in oc.agents:
 			var rid := register_agent_dict(ag)
 			if rid >= 0 and int(_actor_states.get(rid, 0)) == 0:
 				var apos := Vector2(ag["pos"])
-				core.call("sync_grounded_actor", rid, apos.x, apos.y, 0.0, 0.0)
+				_bulk_sync_buf.append(float(rid))
+				_bulk_sync_buf.append(apos.x)
+				_bulk_sync_buf.append(apos.y)
+				_bulk_sync_buf.append(0.0)
+				_bulk_sync_buf.append(0.0)
+	_flush_grounded_actors_bulk(core)
 
 	# Forward SandboxPhysicsHelper rope tethers involving NPCs & vehicles
-	var sb = region.get("sandbox_physics")
+	var sb = region.get("sandbox_physics") if region != null else null
 	if sb != null:
+		var active_off: Vector2 = _mounted_regions.get(region_id, {}).get("offset", Vector2.ZERO) if open_world_mode else Vector2.ZERO
 		for t: Dictionary in sb.tethers:
 			var ea: Dictionary = t["a"]
 			var eb: Dictionary = t["b"]
 			var max_l := float(t.get("max_len", 84.0))
-			if str(ea.get("kind", "")) == "npc" and agent_id_to_actor.has(str(ea.get("id", ""))):
-				var pb := Vector2(sb._get_endpoint_pos(region, eb))
-				if pb.is_finite():
-					core.call("apply_rope_tether_force", int(agent_id_to_actor[str(ea["id"])]), pb.x, pb.y, max_l, 340.0)
-			elif str(eb.get("kind", "")) == "npc" and agent_id_to_actor.has(str(eb.get("id", ""))):
-				var pa := Vector2(sb._get_endpoint_pos(region, ea))
-				if pa.is_finite():
-					core.call("apply_rope_tether_force", int(agent_id_to_actor[str(eb["id"])]), pa.x, pa.y, max_l, 340.0)
+			if str(ea.get("kind", "")) == "npc":
+				var aid := _lookup_actor_id(str(ea.get("id", "")))
+				if aid >= 0:
+					var pb := Vector2(sb._get_endpoint_pos(region, eb))
+					if pb.is_finite():
+						pb += active_off
+						core.call("apply_rope_tether_force", aid, pb.x, pb.y, max_l, 340.0)
+			elif str(eb.get("kind", "")) == "npc":
+				var bid := _lookup_actor_id(str(eb.get("id", "")))
+				if bid >= 0:
+					var pa := Vector2(sb._get_endpoint_pos(region, ea))
+					if pa.is_finite():
+						pa += active_off
+						core.call("apply_rope_tether_force", bid, pa.x, pa.y, max_l, 340.0)
 
 	# Drive vehicle if mounted
-	if driving_vehicle_id >= 0 and region.player != null:
+	if driving_vehicle_id >= 0 and region != null and region.player != null:
 		var blocked: bool = region.ui != null and region.ui.is_blocking_gameplay()
 		var thr := 0.0
 		var st := 0.0
@@ -640,8 +872,6 @@ func step(delta: float) -> void:
 			hb = Input.is_action_pressed("dodge")
 		core.call("set_vehicle_controls", driving_vehicle_id, -2, thr, st, hb)
 
-	var ppos: Vector2 = region.player.position if region.player != null else Vector2.ZERO
-	var pvel: Vector2 = region.player.velocity if region.player != null else Vector2.ZERO
 	core.call("step_simulation", delta, ppos.x, ppos.y, pvel.x, pvel.y)
 
 	_actors_snap = core.call("get_actors_snapshot")
@@ -658,28 +888,47 @@ func step(delta: float) -> void:
 			SoundManager.play_ballista()
 		else:
 			SoundManager.play_hit()
-		if region.get("director") != null:
+		if region != null and region.get("director") != null:
 			region.director.trigger_camera_shake(clampf(imp * 0.05, 3.0, 10.0), 0.24)
 
-	_sync_back_to_region(oc)
+	_sync_back_to_region(oc, mounted_regions_override)
 
 
-func _sync_back_to_region(oc) -> void:
+func _sync_back_to_region(oc, mounted_regions_override: Dictionary = {}) -> void:
 	_actor_states.clear()
 	var a_stride := 24
 	var a_count := _actors_snap.size() / a_stride
+	var active_map: Dictionary = mounted_regions_override if not mounted_regions_override.is_empty() else _mounted_regions
 	for i in range(a_count):
 		var b := i * a_stride
 		var rid := int(_actors_snap[b])
 		var st := int(_actors_snap[b + 1])
 		_actor_states[rid] = st
-		if st == 0 or oc == null or not actor_id_to_agent.has(rid):
+		if st == 0 or not actor_id_to_agent.has(rid):
 			continue
-		var ag: Dictionary = oc.find_agent(str(actor_id_to_agent[rid]))
+		var target_reg: Node2D = region
+		var target_oc = oc
+		var off := Vector2.ZERO
+		if open_world_mode and _actor_region_map.has(rid):
+			var owner_rid := str(_actor_region_map[rid])
+			if active_map.has(owner_rid):
+				var entry = active_map[owner_rid]
+				if entry is Dictionary:
+					target_reg = entry.get("region", null)
+					off = entry.get("offset", Vector2.ZERO)
+				elif entry is Node2D:
+					target_reg = entry
+					off = _mounted_regions.get(owner_rid, {}).get("offset", target_reg.position)
+				target_oc = target_reg.get("organic_crime") if (target_reg != null and is_instance_valid(target_reg)) else null
+			else:
+				continue
+		if target_oc == null:
+			continue
+		var ag: Dictionary = target_oc.find_agent(str(actor_id_to_agent[rid]))
 		if ag.is_empty():
 			continue
-		var nx := _actors_snap[b + 2]
-		var ny := _actors_snap[b + 3]
+		var nx := _actors_snap[b + 2] - off.x
+		var ny := _actors_snap[b + 3] - off.y
 		ag["pos"] = Vector2(nx, ny)
 		if st == 5:  # IN_WATER
 			if not bool(_last_water_splashed.get(rid, false)):
@@ -693,7 +942,7 @@ func _sync_back_to_region(oc) -> void:
 		elif st == 7:
 			ag["hp"] = 0
 			ag["state"] = "downed"
-		oc._sync_to_ref(ag, region)
+		target_oc._sync_to_ref(ag, target_reg)
 
 	if driving_vehicle_id >= 0 and region != null and region.player != null:
 		var v_stride := 20
@@ -713,7 +962,7 @@ func _sync_back_to_region(oc) -> void:
 					SoundManager.play_step(absf(float(g_lv)) >= 3.0)
 				var seat_off := 0.0 if vkind == 3 else (-28.0 if vkind == 2 else 24.0)
 				var seat2 := Vector2(vx, vy) + Vector2.from_angle(hdg) * seat_off
-				region.player.position = seat2
+				region.player.position = _to_local_player_pos(seat2)
 				region.player.facing = Vector2.from_angle(hdg)
 				if region.player.has_method("_update_sprite"):
 					region.player.call("_update_sprite")

@@ -88,22 +88,35 @@ func is_concealed_in_sling() -> bool:
 	return is_companion_enabled() and GameState.companion_posture == "sling"
 
 
+func _to_region_local(world_pos: Vector2) -> Vector2:
+	if region != null and bool(region.get("open_world_mounted")) and region.has_method("to_local_2d"):
+		return region.to_local_2d(world_pos)
+	return world_pos
+
+
+func _to_region_world(local_pos: Vector2) -> Vector2:
+	if region != null and bool(region.get("open_world_mounted")) and region.has_method("to_world_2d"):
+		return region.to_world_2d(local_pos)
+	return local_pos
+
+
 func set_hint_context(context_id: String, lines: Array, focus_pos: Vector2 = Vector2.ZERO, threshold_sec: float = 28.0) -> void:
+	var w_focus: Vector2 = _to_region_world(focus_pos) if focus_pos != Vector2.ZERO else Vector2.ZERO
 	if _hint_context_id == context_id:
 		_hint_lines = lines
-		_hint_world_pos = focus_pos
+		_hint_world_pos = w_focus
 		_hint_threshold = maxf(8.0, threshold_sec)
 		return
 	_hint_context_id = context_id
 	_hint_lines = lines
-	_hint_world_pos = focus_pos
+	_hint_world_pos = w_focus
 	_hint_threshold = maxf(8.0, threshold_sec)
 	_hint_stall_t = 0.0
 	_hint_tier_shown = 0
 	_hint_cooldown = 4.0
 
 
-func clear_hint_context() -> void:
+func clear_hint_context(preserve_mount: bool = false) -> void:
 	_hint_context_id = ""
 	_hint_lines = []
 	_hint_stall_t = 0.0
@@ -115,7 +128,8 @@ func clear_hint_context() -> void:
 	_eat_active = false
 	_eat_done_cb = Callable()
 	_ember_motes.clear()
-	if flight_helper != null:
+	var keep_mount: bool = preserve_mount or (region != null and bool(region.get("open_world_mounted")))
+	if not keep_mount and flight_helper != null:
 		flight_helper.force_clear_mount(self)
 
 
@@ -239,16 +253,16 @@ func trigger_command() -> void:
 	var raw_target: Vector2 = player.global_position + aim * reach
 	var tinfo: Dictionary = {}
 	if region != null and region.has_method("find_dragon_command_target"):
-		tinfo = region.find_dragon_command_target(origin, raw_target, aim, stage)
+		tinfo = region.find_dragon_command_target(_to_region_local(origin), _to_region_local(raw_target), aim, stage)
 
 	_cmd_fired = false
 	_spew_emit_acc = 0.0
 	if not tinfo.is_empty():
 		_cmd_has_region_target = true
-		_cmd_target_pos = Vector2(tinfo["target_pos"])
+		_cmd_target_pos = _to_region_world(Vector2(tinfo["target_pos"]))
 		_cmd_kind = String(tinfo.get("kind", default_kind))
 		var default_stand: Vector2 = _cmd_target_pos - (_cmd_target_pos - origin).normalized() * 24.0
-		_cmd_stand_pos = Vector2(tinfo.get("stand_pos", default_stand))
+		_cmd_stand_pos = _to_region_world(Vector2(tinfo["stand_pos"])) if tinfo.has("stand_pos") else default_stand
 		var ta := _cmd_target_pos - _cmd_stand_pos
 		_cmd_aim = ta.normalized() if ta.length_squared() > 0.01 else aim
 	else:
@@ -281,10 +295,11 @@ func _begin_command_action() -> void:
 	if _cmd_kind == "vent_crawl":
 		_cmd_phase = ""
 		if region != null and region.has_method("on_dragon_command"):
-			region.on_dragon_command(_cmd_stand_pos, _cmd_target_pos, _cmd_aim, stage)
+			region.on_dragon_command(_to_region_local(_cmd_stand_pos), _to_region_local(_cmd_target_pos), _cmd_aim, stage)
 			notify_progress()
 		_vent_crawl_t = float(region.get_vent_crawl_duration()) if (region != null and region.has_method("get_vent_crawl_duration")) else 1.25
-		_vent_return_pos = Vector2(region.get_vent_return_pos()) if (region != null and region.has_method("get_vent_return_pos")) else Vector2.ZERO
+		var raw_ret: Vector2 = Vector2(region.get_vent_return_pos()) if (region != null and region.has_method("get_vent_return_pos")) else Vector2.ZERO
+		_vent_return_pos = _to_region_world(raw_ret) if raw_ret != Vector2.ZERO else Vector2.ZERO
 		_active_pulse_t = 0.0
 		_ember_motes.clear()
 		_command_cooldown = _vent_crawl_t + 0.12
@@ -363,7 +378,7 @@ func play_eat_animation(fire_pos: Vector2 = Vector2.ZERO, on_done: Callable = Ca
 	_eat_stage = 0
 	var to_fire: Vector2 = p_face
 	if fire_pos != Vector2.ZERO:
-		to_fire = fire_pos - player.global_position
+		to_fire = _to_region_world(fire_pos) - player.global_position
 	var side_sign := 1.0 if (to_fire.x >= -4.0) else -1.0
 	if absf(to_fire.x) < 6.0 and global_position.x > player.global_position.x:
 		side_sign = 1.0
@@ -492,7 +507,7 @@ func _step_command_sequence(delta: float) -> void:
 		if not _cmd_fired and _cmd_timer <= 0.22:
 			_cmd_fired = true
 			if _cmd_has_region_target and region != null and region.has_method("on_dragon_command"):
-				var handled := bool(region.on_dragon_command(_cmd_stand_pos, _cmd_target_pos, _cmd_aim, GameState.active_companion_stage))
+				var handled := bool(region.on_dragon_command(_to_region_local(_cmd_stand_pos), _to_region_local(_cmd_target_pos), _cmd_aim, GameState.active_companion_stage))
 				if handled:
 					notify_progress()
 				emit_signal("command_triggered", _cmd_kind, _pulse_origin, _cmd_target_pos, GameState.active_companion_stage)
@@ -605,14 +620,17 @@ func _update_follow_movement(delta: float) -> void:
 func _step_gold_sense() -> void:
 	if region == null or not region.has_method("get_gold_sense_targets"):
 		return
+	var is_ow: bool = bool(region.get("open_world_mounted"))
 	var targets: Array = region.get_gold_sense_targets()
 	for tp in targets:
-		if tp is Vector2 and global_position.distance_to(tp) < 210.0:
-			_gold_sense_glow = maxf(_gold_sense_glow, 0.55)
-			if _gold_sense_cd <= 0.0:
-				_gold_sense_cd = 4.5
-				SoundManager.play_blip(1.65)
-			break
+		if tp is Vector2:
+			var world_tp: Vector2 = region.to_world_2d(tp) if is_ow else tp
+			if global_position.distance_to(world_tp) < 210.0:
+				_gold_sense_glow = maxf(_gold_sense_glow, 0.55)
+				if _gold_sense_cd <= 0.0:
+					_gold_sense_cd = 4.5
+					SoundManager.play_blip(1.65)
+				break
 
 
 func _step_automatic_hint(delta: float) -> void:

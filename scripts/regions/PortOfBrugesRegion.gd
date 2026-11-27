@@ -21,6 +21,7 @@ var ship_pos: Vector2 = Vector2(150, -90)
 var ship_target_pos: Vector2 = Vector2(150, 460)
 var gangplank_deployed: bool = false
 var gangplank_gate: StaticBody2D
+var customs_gate_barrier: StaticBody2D
 var ship_intro_active: bool = false
 var ambush_triggered_auto: bool = false
 
@@ -61,19 +62,50 @@ func _ready() -> void:
 	add_child(gangplank_gate)
 	add_box_collider(gangplank_gate, Rect2(200, 444, 56, 68))
 
+	customs_gate_barrier = StaticBody2D.new()
+	customs_gate_barrier.name = "CustomsGateBarrier"
+	add_child(customs_gate_barrier)
+	add_box_collider(customs_gate_barrier, Rect2(676, 0, 88, 28))
+	add_box_collider(customs_gate_barrier, Rect2(1482, 0, 88, 28))
+	_sync_customs_gate_barrier()
+
 	_setup_lights()
 	PortOfBrugesAmbushScript.setup_watchmen(self)
 	PortOfBrugesDrawScript.setup_layers(self)
 	_register_interactables()
 	hd2d_stage = PortOfBrugesHD2DStageScript.new()
 	add_child(hd2d_stage)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh = director.get("hd2d_world_host")
+		var chunk_pos3: Vector3 = Vector3((world_offset.x + 800.0 - 9835.0) / 36.0, 0.0, (world_offset.y + 520.0 - 3906.0) / 36.0)
+		hd2d_stage.configure_as_world_chunk(wh, "bruges", world_offset, 36.0, Vector2(800.0, 520.0), chunk_pos3, 1.0)
 	hd2d_stage.setup(self, assets)
+
+
+func mount_hd2d_as_world_chunk(world_host: Node, rid: String, offset: Vector2, chunk_pos_3d: Vector3) -> void:
+	open_world_mounted = true
+	world_offset = offset
+	if hd2d_stage != null:
+		hd2d_stage.teardown()
+		hd2d_stage.queue_free()
+	hd2d_stage = PortOfBrugesHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.configure_as_world_chunk(world_host, rid, offset, 36.0, Vector2(800.0, 520.0), chunk_pos_3d, 1.0)
+	hd2d_stage.setup(self, assets)
+
+
+func _sync_customs_gate_barrier() -> void:
+	if customs_gate_barrier == null:
+		return
+	var locked: bool = open_world_mounted and not is_portal_unlocked("north_city_gate")
+	set_body_collision_enabled(customs_gate_barrier, locked)
 
 
 func _setup_collisions() -> void:
 	add_box_collider(colliders, Rect2(204, -140, 50, 588))
 	add_box_collider(colliders, Rect2(204, 510, 50, 530))
-	add_box_collider(colliders, Rect2(0, -18, 1600, 18))
+	if not open_world_mounted:
+		add_box_collider(colliders, Rect2(0, -18, 1600, 18))
 	add_box_collider(colliders, Rect2(0, 0, 668, 28))
 	add_box_collider(colliders, Rect2(772, 0, 696, 28))
 	add_box_collider(colliders, Rect2(0, 1012, 1600, 28))
@@ -134,27 +166,28 @@ func enter_region(opts: Dictionary = {}) -> void:
 		GameState.ship_moored = false
 		gangplank_deployed = false
 		set_body_collision_enabled(gangplank_gate, true)
-		cam.limit_left = 0
-		cam.limit_top = -140
-		cam.limit_right = 1600
-		cam.limit_bottom = 1040
+		if not open_world_mounted:
+			cam.limit_left = 0
+			cam.limit_top = -140
+			cam.limit_right = 1600
+			cam.limit_bottom = 1040
 		if title_bg_mode:
 			ship_pos = Vector2(210, 145)
 			player.visible = false
 			player.can_move = false
 			player.on_ship = false
-			cam.position = Vector2(500, 210)
+			cam.position = to_world_2d(Vector2(500, 210))
 			step_water_layer()
 			_sync_hd2d_on_enter(opts)
 			return
 		GameState.current_step = GameState.QuestStep.ON_THE_SHIP
-		player.position = ship_pos + Vector2(0, 26)
+		set_player_local_pos(ship_pos + Vector2(0, 26))
 		player.facing = Vector2.DOWN
 		player.visible = true
 		player.can_move = false
 		player.on_ship = true
 		ship_intro_active = true
-		cam.position = ship_pos + Vector2(120, 60)
+		cam.position = to_world_2d(ship_pos + Vector2(120, 60))
 		step_water_layer()
 		ui.set_flight_hud_mode(false)
 		ui.set_cinematic_mode(true, _skip_ship_intro)
@@ -169,7 +202,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 		gangplank_deployed = false
 		set_body_collision_enabled(gangplank_gate, true)
 		GameState.current_step = GameState.QuestStep.ON_THE_SHIP
-		player.position = ship_pos + Vector2(0, 26)
+		set_player_local_pos(ship_pos + Vector2(0, 26))
 		player.facing = Vector2.DOWN
 		player.on_ship = true
 	else:
@@ -178,15 +211,18 @@ func enter_region(opts: Dictionary = {}) -> void:
 		GameState.ship_moored = true
 		gangplank_deployed = true
 		set_body_collision_enabled(gangplank_gate, false)
-		player.position = opts.get("spawn", Vector2(300, 480))
-		player.facing = opts.get("facing", Vector2.DOWN)
+		if not bool(opts.get("preserve_player_pos", false)):
+			set_player_local_pos(opts.get("spawn", Vector2(300, 480)))
+			player.facing = opts.get("facing", Vector2.DOWN)
 		player.on_ship = false
 
-	cam.limit_left = 0
-	cam.limit_top = 0
-	cam.limit_right = 1600
-	cam.limit_bottom = 1040
-	cam.position = Vector2(960, 620) if dawn_peek_timer > 0.0 else player.position
+	_sync_customs_gate_barrier()
+	if not open_world_mounted:
+		cam.limit_left = 0
+		cam.limit_top = 0
+		cam.limit_right = 1600
+		cam.limit_bottom = 1040
+	cam.position = to_world_2d(Vector2(960, 620)) if dawn_peek_timer > 0.0 else player.position
 	step_water_layer()
 	player.visible = true
 	player.can_move = not ui.is_blocking_gameplay()
@@ -221,10 +257,11 @@ func _skip_ship_intro() -> void:
 		return
 	ship_intro_active = false
 	ship_pos = ship_target_pos
-	player.position = ship_pos + Vector2(0, 26)
+	set_player_local_pos(ship_pos + Vector2(0, 26))
 	player.can_move = true
 	GameState.ship_docked = true
-	director.camera.limit_top = 0
+	if not open_world_mounted:
+		director.camera.limit_top = 0
 	director.camera.position = player.position
 	ui.hide_time_stamp()
 	ui.set_cinematic_mode(false)
@@ -247,9 +284,10 @@ func get_lighting_tint() -> Color:
 
 
 func get_surface_at(pos: Vector2) -> String:
-	if pos.x < 258.0:
+	var lpos: Vector2 = to_local_2d(pos) if open_world_mounted else pos
+	if lpos.x < 258.0:
 		return "wood"
-	if (pos.x >= 928.0 and pos.y <= 352.0) or (pos.x >= 1088.0 and pos.y >= 608.0):
+	if (lpos.x >= 928.0 and lpos.y <= 352.0) or (lpos.x >= 1088.0 and lpos.y >= 608.0):
 		return "grass"
 	return "cobble"
 
@@ -289,11 +327,13 @@ func step_region(delta: float) -> void:
 		_redraw_world()
 		return
 
+	_sync_customs_gate_barrier()
 	twine_glint_timer = maxf(0.0, twine_glint_timer - delta)
 	rigging_ripple_timer = maxf(0.0, rigging_ripple_timer - delta)
 	errand_hint_timer = maxf(0.0, errand_hint_timer - delta)
 	oven_crackle_cooldown = maxf(0.0, oven_crackle_cooldown - delta)
-	if oven_crackle_cooldown <= 0.0 and player != null and player.position.distance_to(Vector2(904, 573)) <= 135.0 and not ui.is_blocking_gameplay():
+	var ppos: Vector2 = get_player_local_pos()
+	if oven_crackle_cooldown <= 0.0 and player != null and ppos.distance_to(Vector2(904, 573)) <= 135.0 and not ui.is_blocking_gameplay():
 		SoundManager.play_oven_crackle()
 		oven_crackle_cooldown = randf_range(2.6, 4.0)
 	for i in range(fx_particles.size() - 1, -1, -1):
@@ -313,7 +353,7 @@ func step_region(delta: float) -> void:
 				amb_dust_puffs.remove_at(i)
 		if not ambush_wait_dlg:
 			PortOfBrugesAmbushScript.process_abduction(self, delta)
-		director.camera.position = amb_anchor
+		director.camera.position = to_world_2d(amb_anchor)
 		_redraw_world()
 		if hd2d_stage != null:
 			hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
@@ -324,12 +364,12 @@ func step_region(delta: float) -> void:
 	PortOfBrugesAmbushScript.update_watchmen(self, delta)
 	if ship_intro_active:
 		var prog := clampf((ship_pos.y + 90.0) / 550.0, 0.0, 1.0)
-		director.camera.position = (ship_pos + Vector2(130, 60)).lerp(player.position, prog)
+		director.camera.position = to_world_2d(ship_pos + Vector2(130, 60)).lerp(player.position, prog)
 	elif dawn_peek_timer > 0.0:
 		dawn_peek_timer = maxf(0.0, dawn_peek_timer - delta)
 		var dp_t := 1.0 - clampf(dawn_peek_timer / 0.95, 0.0, 1.0)
 		var smooth_p := dp_t * dp_t * (3.0 - 2.0 * dp_t)
-		director.camera.position = Vector2(960, 620).lerp(player.position, smooth_p)
+		director.camera.position = to_world_2d(Vector2(960, 620)).lerp(player.position, smooth_p)
 	else:
 		director.camera.position = player.position
 
@@ -337,7 +377,7 @@ func step_region(delta: float) -> void:
 		GameState.current_step == GameState.QuestStep.SNITCH_TO_CHURCH
 		and not ambush_triggered_auto
 		and not ui.is_blocking_gameplay()
-		and player.position.distance_to(AMBUSH_CENTER) < 130.0
+		and get_player_local_pos().distance_to(AMBUSH_CENTER) < 130.0
 	):
 		ambush_triggered_auto = true
 		_trigger_brotherhood_ambush()
@@ -360,13 +400,15 @@ func _process_ship_arrival(delta: float) -> void:
 	var spd := 285.0 if ship_intro_active else 135.0
 	ship_pos = ship_pos.move_toward(ship_target_pos, delta * spd)
 	var dy := ship_pos.y - prev_y
-	if player.position.x < 224.0:
-		player.position.y += dy
+	var ppos: Vector2 = get_player_local_pos()
+	if ppos.x < 224.0:
+		set_player_local_pos(Vector2(ppos.x, ppos.y + dy))
 	if ship_pos.distance_to(ship_target_pos) < 1.5:
 		ship_pos = ship_target_pos
 		GameState.ship_docked = true
 		SoundManager.play_ship_bell()
-		director.camera.limit_top = 0
+		if not open_world_mounted:
+			director.camera.limit_top = 0
 		if ship_intro_active:
 			ship_intro_active = false
 			player.can_move = true
@@ -378,15 +420,16 @@ func _process_ship_arrival(delta: float) -> void:
 
 
 func _constrain_on_ship_if_needed() -> void:
-	if player.position.x < 214.0:
+	var ppos: Vector2 = get_player_local_pos()
+	if ppos.x < 214.0 and ppos.x > -200.0 and ppos.y >= -180.0 and ppos.y <= 1100.0:
 		player.on_ship = true
-		var in_gangplank_y := player.position.y >= 452.0 and player.position.y <= 504.0 and gangplank_deployed
-		if not in_gangplank_y:
-			player.position.x = clampf(player.position.x, ship_pos.x - 42.0, ship_pos.x + 42.0)
-		player.position.y = clampf(player.position.y, ship_pos.y - 68.0, ship_pos.y + 72.0)
+		var in_gangplank_y := ppos.y >= 452.0 and ppos.y <= 504.0 and gangplank_deployed
+		var nx := ppos.x if in_gangplank_y else clampf(ppos.x, ship_pos.x - 42.0, ship_pos.x + 42.0)
+		var ny := clampf(ppos.y, ship_pos.y - 68.0, ship_pos.y + 72.0)
+		set_player_local_pos(Vector2(nx, ny))
 	else:
 		player.on_ship = false
-		if GameState.current_step == GameState.QuestStep.ON_THE_SHIP and player.position.x >= 245.0:
+		if GameState.current_step == GameState.QuestStep.ON_THE_SHIP and ppos.x >= 245.0:
 			GameState.current_step = GameState.QuestStep.EXPLORE_BRUGES
 			GameState.emit_signal("state_updated")
 
@@ -394,20 +437,22 @@ func _constrain_on_ship_if_needed() -> void:
 
 
 func on_knife_slash(tip_pos: Vector2, _dir: Vector2) -> void:
-	if not GameState.bruges_twine_cache_cut and tip_pos.distance_to(TWINE_CACHE_POS) <= 68.0:
+	var local_tip: Vector2 = to_local_2d(tip_pos)
+	if not GameState.bruges_twine_cache_cut and local_tip.distance_to(TWINE_CACHE_POS) <= 68.0:
 		_open_twine_cache(true)
 		return
 
 	if GameState.current_step == GameState.QuestStep.SNITCH_TO_CHURCH:
 		for wp in watchman_patrols:
-			if tip_pos.distance_to(wp["pos"]) <= 58.0:
+			if local_tip.distance_to(wp["pos"]) <= 58.0:
 				wp["pause"] = 1.4
 				wp["suspicion"] = 0.0
 				SoundManager.play_hit()
 
 
 func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
-	if not GameState.drifted_crate_recovered and tip_pos.distance_to(DRIFTED_CRATE_POS) <= 95.0:
+	var local_tip: Vector2 = to_local_2d(tip_pos)
+	if not GameState.drifted_crate_recovered and local_tip.distance_to(DRIFTED_CRATE_POS) <= 95.0:
 		if knot_id in ["bruges_whipping", "dragon_splice"]:
 			GameState.drifted_crate_recovered = true
 			player.pulled_crate_active = true
@@ -423,7 +468,7 @@ func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
 			spawn_fx_burst(DRIFTED_CRATE_POS, 6, Color(0.68, 0.90, 0.98), 26.0, 64.0, 0.42, 2.4)
 		return
 
-	if not GameState.shuttle_pouch_recovered and tip_pos.distance_to(BOBBING_POUCH_POS) <= 135.0:
+	if not GameState.shuttle_pouch_recovered and local_tip.distance_to(BOBBING_POUCH_POS) <= 135.0:
 		if knot_id == "bowline":
 			GameState.shuttle_pouch_recovered = true
 			SoundManager.play_splash()
@@ -439,8 +484,8 @@ func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
 
 	if knot_id == "dragon_splice":
 		for bpos in WHARF_BOLLARDS:
-			if tip_pos.distance_to(bpos) <= 95.0:
-				player.start_winch_dash(bpos + Vector2(24, 0), bpos)
+			if local_tip.distance_to(bpos) <= 95.0:
+				player.start_winch_dash(to_world_2d(bpos + Vector2(24, 0)), to_world_2d(bpos))
 				return
 
 
@@ -467,7 +512,9 @@ func _register_interactables() -> void:
 	clear_walk_portals()
 	register_walk_portal("house_door", Rect2(1282, 842, 60, 36), Vector2.UP, _on_enter_house_door, "^ Uncle Willem's Cottage", "WILLEM'S COTTAGE", "Portside Hearth")
 	register_walk_portal("north_city_gate", Rect2(676, 0, 88, 38), Vector2.UP, _on_enter_north_city_gate, "^ Walled City of Bruges", "WALLED CITY OF BRUGES", "South Gate — Steenstraat")
+	walk_portals[-1]["is_open_world_portal"] = true
 	register_walk_portal("ne_outskirts_gate", Rect2(1482, 0, 88, 38), Vector2.UP, _on_enter_ne_outskirts_gate, "^ Coastal Outskirts", "BRUGES OUTSKIRTS", "Southern Port Towpath")
+	walk_portals[-1]["is_open_world_portal"] = true
 
 
 func get_interact_bubble_offset(id: String) -> Vector2:
@@ -687,7 +734,7 @@ func _on_interact_herald() -> void:
 		{"speaker": "Church Inquisitor", "portrait": "portrait_inquisitor.png", "text": "And keep watch over your neighbors—rumors speak of traitors in the borderlands, riders in leather harness who shelter the beasts in secret! Any soul who turns them in earns the magistrate's silver!"}
 	], func():
 		SoundManager.play_hit()
-		spawn_fx_burst(player.position + Vector2(0, -14), 8, Color(0.96, 0.36, 0.24), 24.0, 58.0, 0.42, 2.4)
+		spawn_fx_burst(get_player_local_pos() + Vector2(0, -14), 8, Color(0.96, 0.36, 0.24), 24.0, 58.0, 0.42, 2.4)
 	)
 
 
@@ -716,7 +763,8 @@ func _on_enter_house_door() -> void:
 	if not GameState.all_evening_errands_done():
 		SoundManager.play_door()
 		portal_cooldown = 1.0
-		player.position.y = maxf(player.position.y, 892.0)
+		var lp := get_player_local_pos()
+		set_player_local_pos(Vector2(lp.x, maxf(lp.y, 892.0)))
 		if GameState.hints_enabled:
 			errand_hint_timer = 2.6
 			ui.pulse_hud_icon("bag")

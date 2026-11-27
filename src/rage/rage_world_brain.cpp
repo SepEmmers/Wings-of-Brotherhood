@@ -17,17 +17,19 @@ void WorldBrain::reset() {
     region_origins_ = {
         {"rage_proving_grounds", {-2200.0f, 900.0f}},
         {"bruges_city", {0.0f, 0.0f}},
-        {"bruges", {764.0f, 2060.0f}},
+        {"bruges", {720.0f, 2520.0f}},
         {"house", {2040.0f, 2900.0f}},
-        {"outskirts", {2880.0f, 754.0f}},
-        {"sanctuary", {5280.0f, 754.0f}},
-        {"wilds", {5280.0f, 2000.0f}},
+        {"outskirts", {2880.0f, 744.0f}},
+        {"sanctuary", {5280.0f, 744.0f}},
+        {"wilds", {7920.0f, 0.0f}},
+        {"ghent_city", {5040.0f, 2880.0f}},
         {"hearth", {7900.0f, 2255.0f}},
-        {"brabant_fens", {8200.0f, 900.0f}},
-        {"louvain", {10360.0f, 560.0f}},
-        {"louvain_catacombs", {11740.0f, 200.0f}},
-        {"old_heverlee", {10310.0f, 2660.0f}},
-        {"old_heverlee_shrine", {11400.0f, 3600.0f}}
+        {"brabant_fens", {11520.0f, 3750.0f}},
+        {"louvain", {14400.0f, 3420.0f}},
+        {"louvain_catacombs", {15780.0f, 3060.0f}},
+        {"old_heverlee", {14350.0f, 5880.0f}},
+        {"old_heverlee_shrine", {15440.0f, 6820.0f}},
+        {"meuse_crossroads", {17270.0f, 6212.0f}}
     };
 }
 

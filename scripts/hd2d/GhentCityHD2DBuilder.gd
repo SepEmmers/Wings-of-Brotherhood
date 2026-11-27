@@ -56,17 +56,21 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 
 static func build_diorama(root: Node3D, _region_ref, _assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.22, 0.36, 0.58),
-		Color(0.60, 0.66, 0.75),
-		Color(0.44, 0.48, 0.56),
-		1.06,
-		Color(1.0, 0.94, 0.84),
-		0.0020
-	)
+	var is_ow: bool = root.get_meta("open_world_chunk", false)
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.22, 0.36, 0.58),
+			Color(0.60, 0.66, 0.75),
+			Color(0.44, 0.48, 0.56),
+			1.06,
+			Color(1.0, 0.94, 0.84),
+			0.0020
+		)
+	else:
+		handles["env_pack"] = {}
 
-	_build_ground_and_waterways(root)
+	_build_ground_and_waterways(root, is_ow)
 	_build_bridges_and_drawbridge(root, handles)
 	_build_fortifications(root, handles)
 	_build_city_buildings_and_landmarks(root, handles)
@@ -152,7 +156,7 @@ static func _build_splat_material(water_rects: Array[Rect2]) -> ShaderMaterial:
 	})
 
 
-static func _build_ground_and_waterways(root: Node3D) -> void:
+static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> void:
 	var water_rects: Array[Rect2] = GhentMapData.get_water_rects()
 	var bridge_rects: Array = []
 	for br: Dictionary in GhentMapData.get_bridges():
@@ -162,12 +166,18 @@ static func _build_ground_and_waterways(root: Node3D) -> void:
 	water_and_bridges.append_array(bridge_rects)
 
 	# Deep Leie & Scheldt riverbed under the entire Flanders valley
-	_add_slab(root, Rect2(-2400.0, -2000.0, 10560.0, 8320.0), -1.65, 0.40, TEX_PEAT, 0.42, Color(0.30, 0.36, 0.40))
+	var bed_rect := Rect2(0.0, 0.0, 5760.0, 4320.0) if is_ow else Rect2(-2400.0, -2000.0, 10560.0, 8320.0)
+	_add_slab(root, bed_rect, -1.65, 0.40, TEX_PEAT, 0.42, Color(0.30, 0.36, 0.40))
 
 	var splat_mat: ShaderMaterial = _build_splat_material(water_rects)
 
 	# Surrounding Flanders countryside meadows (flush at y_top = 0.0, splat-blended)
 	var outer_meadows: Array = [
+		Rect2(0.0, 0.0, 5760.0, 80.0),
+		Rect2(0.0, 4240.0, 5760.0, 80.0),
+		Rect2(0.0, 80.0, 80.0, 4160.0),
+		Rect2(5680.0, 80.0, 80.0, 4160.0),
+	] if is_ow else [
 		Rect2(-2400.0, -2000.0, 10560.0, 2080.0),
 		Rect2(-2400.0, 4240.0, 10560.0, 2080.0),
 		Rect2(-2400.0, 80.0, 2480.0, 4160.0),

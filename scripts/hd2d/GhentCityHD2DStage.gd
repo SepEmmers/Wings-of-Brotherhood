@@ -8,12 +8,14 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 ##   - Animated setpieces: Gravensteen drawbridge, Kraanlei crane jib, Belfry 3D bronze bell swing,
 ##     Vault breach wall visibility, 3 Leie river barges, 4 bobbing ferry skiffs, moored Scheldt Cog,
 ##     Kestrel perched sprite, Vrijdagmarkt livestock, Tax-Wagon + guards, Guild-Pit enemies & FX,
-##     TOTK SandboxPhysicsHelper props/tethers/fire/blasts, and projected doorway/portal prompts.
+##     and projected doorway/portal prompts (TOTK sandbox props/ropes/fire rendered by host).
 
 const DioramaBuilder := preload("res://scripts/hd2d/GhentCityHD2DBuilder.gd")
 const GhentMapData := preload("res://scripts/regions/GhentCityMapData.gd")
 
 const CITIZEN_POOL_SIZE := 28
+const CIT_SHADOW_DIST_SQ := 28.0 * 28.0
+const CIT_MAX_DIST_SQ := 50.0 * 50.0
 
 var _townsfolk_sprs: Array[Sprite3D] = []
 var _lantern_orbs: Array[MeshInstance3D] = []
@@ -22,13 +24,13 @@ var _chicken_nodes: Array[Node3D] = []
 var _kestrel_spr: Sprite3D
 var _pit_enemy_sprs: Array[Sprite3D] = []
 var _wagon_guard_sprs: Array[Sprite3D] = []
-var _sandbox_prop_sprs: Array[Sprite3D] = []
-var _sandbox_burn_halos: Array[MeshInstance3D] = []
-var _tether_meshes: Array[MeshInstance3D] = []
-var _fire_halos: Array[MeshInstance3D] = []
-var _blast_rings: Array[MeshInstance3D] = []
 var _bell_ring_meshes: Array[MeshInstance3D] = []
 var _spark_meshes: Array[MeshInstance3D] = []
+
+var _cit_sort_idx: Array[int] = []
+var _cit_sort_dsq: PackedFloat32Array = PackedFloat32Array()
+var _cit_nearest_buf: Array[Dictionary] = []
+var _cit_frame_counter: int = 0
 
 
 func _on_build_diorama() -> Dictionary:
@@ -167,38 +169,7 @@ func _on_create_dynamic_actors() -> void:
 		world_3d.add_child(wspr)
 		_wagon_guard_sprs.append(wspr)
 
-	# 5. SandboxPhysicsHelper dynamic props, burn halos, rope tethers, fire patches & blast shockwaves
-	_sandbox_prop_sprs.clear()
-	_sandbox_burn_halos.clear()
-	for _pi in range(28):
-		var pspr := HD2DLib.make_sprite3d(assets.get_tex("prop_crate.png"), "prop_crate.png", 0.046, true)
-		pspr.visible = false
-		world_3d.add_child(pspr)
-		_sandbox_prop_sprs.append(pspr)
-		var bh := HD2DLib.make_soft_glow_halo(Vector3.ZERO, 0.72, Color(1.0, 0.50, 0.14), 0.58)
-		bh.visible = false
-		world_3d.add_child(bh)
-		_sandbox_burn_halos.append(bh)
-
-	_tether_meshes.clear()
-	for _ti in range(10):
-		var tm := HD2DLib.make_color_box(Vector3(0.07, 0.07, 1.0), Color(0.86, 0.72, 0.40), 0.72)
-		tm.visible = false
-		world_3d.add_child(tm)
-		_tether_meshes.append(tm)
-
-	_fire_halos.clear()
-	for _fi in range(16):
-		var fh := HD2DLib.make_soft_glow_halo(Vector3.ZERO, 1.45, Color(1.0, 0.46, 0.12), 0.62)
-		fh.visible = false
-		world_3d.add_child(fh)
-		_fire_halos.append(fh)
-
-	_blast_rings.clear()
-	for _bi in range(6):
-		_blast_rings.append(_make_torus_ring(Color(1.0, 0.60, 0.20, 0.80)))
-
-	# 6. Great Bell Roland acoustic waves & combat sparks
+	# 5. Great Bell Roland acoustic waves & combat sparks
 	_bell_ring_meshes.clear()
 	for _ri in range(4):
 		_bell_ring_meshes.append(_make_torus_ring(Color(1.0, 0.88, 0.44, 0.68)))
@@ -233,43 +204,62 @@ func _on_sync_stage(_delta: float, t_now: float) -> void:
 	_sync_barges_skiffs_and_cog(t_now)
 	_sync_tax_wagon(t_now)
 	_sync_pit_enemies_and_fx(t_now)
-	_sync_sandbox_physics(t_now)
+
+
+func _compare_cit_idx(a: int, b: int) -> bool:
+	return _cit_sort_dsq[a] < _cit_sort_dsq[b]
 
 
 func _sync_citizens_and_livestock(t_now: float) -> void:
-	var max_d: float = 58.0 if wide_vista else 36.0
-	var max_d_sq: float = max_d * max_d
+	_cit_frame_counter += 1
+	var max_d_sq: float = CIT_MAX_DIST_SQ
 
 	# 1. Nearest-28 LivingWorldRoutineHelper citizens synced via sync_hd2d(...)
+	# Zero per-frame Dictionary allocations; distance-tiered shadows (<=28m ON, 28-50m OFF, >50m pooled).
 	var lr = region.get("living_routines")
 	if lr != null and lr.has_method("sync_hd2d"):
 		var all_cits: Array = lr.citizens
-		if all_cits.size() <= CITIZEN_POOL_SIZE:
-			lr.sync_hd2d(_townsfolk_sprs, _lantern_orbs, self, assets, t_now)
-		else:
-			var scored: Array = []
-			for ci in range(all_cits.size()):
-				var c: Dictionary = all_cits[ci]
-				var cpos: Vector2 = Vector2(c.get("pos", Vector2.ZERO))
-				var p3: Vector3 = DioramaBuilder.to_3d(cpos, DioramaBuilder.ground_y_at(cpos))
-				var dsq: float = p3.distance_squared_to(_cam_focus)
-				if dsq <= max_d_sq:
-					scored.append({"dsq": dsq, "cit": c})
-			scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dsq"]) < float(b["dsq"]))
-			var nearest: Array[Dictionary] = []
-			var cap: int = mini(CITIZEN_POOL_SIZE, scored.size())
-			for si in range(cap):
-				nearest.append(scored[si]["cit"])
-			var saved: Array[Dictionary] = lr.citizens
-			lr.citizens = nearest
-			lr.sync_hd2d(_townsfolk_sprs, _lantern_orbs, self, assets, t_now)
-			lr.citizens = saved
+		var total_c: int = all_cits.size()
+		if _cit_sort_dsq.size() < total_c:
+			_cit_sort_dsq.resize(total_c)
+		_cit_sort_idx.clear()
+		for ci in range(total_c):
+			var c: Dictionary = all_cits[ci]
+			var cpos: Vector2 = Vector2(c.get("pos", Vector2.ZERO))
+			var p3: Vector3 = DioramaBuilder.to_3d(cpos, DioramaBuilder.ground_y_at(cpos))
+			var dsq: float = p3.distance_squared_to(_cam_focus)
+			_cit_sort_dsq[ci] = dsq
+			if dsq <= max_d_sq:
+				_cit_sort_idx.append(ci)
+		if _cit_sort_idx.size() > 1:
+			_cit_sort_idx.sort_custom(_compare_cit_idx)
+		_cit_nearest_buf.clear()
+		var cap: int = mini(CITIZEN_POOL_SIZE, _cit_sort_idx.size())
+		for si in range(cap):
+			_cit_nearest_buf.append(all_cits[_cit_sort_idx[si]])
+		var saved: Array[Dictionary] = lr.citizens
+		lr.citizens = _cit_nearest_buf
+		lr.sync_hd2d(_townsfolk_sprs, _lantern_orbs, self, assets, t_now)
+		lr.citizens = saved
+		for si in range(CITIZEN_POOL_SIZE):
+			var spr: Sprite3D = _townsfolk_sprs[si]
+			if si < cap:
+				var dsq_s: float = _cit_sort_dsq[_cit_sort_idx[si]]
+				spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if dsq_s <= CIT_SHADOW_DIST_SQ else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				spr.visible = false
+				_lantern_orbs[si].visible = false
 	else:
 		# Fallback when region uses townsfolk_states directly: pick 28 nearest citizens
 		var states = region.get("townsfolk_states")
-		var scored_tf: Array = []
+		_cit_sort_idx.clear()
 		if states is Array:
-			for tf_v in states:
+			var arr_st: Array = states
+			var total_s: int = arr_st.size()
+			if _cit_sort_dsq.size() < total_s:
+				_cit_sort_dsq.resize(total_s)
+			for si in range(total_s):
+				var tf_v = arr_st[si]
 				if not (tf_v is Dictionary):
 					continue
 				var tf: Dictionary = tf_v
@@ -278,42 +268,56 @@ func _sync_citizens_and_livestock(t_now: float) -> void:
 				var tpos: Vector2 = Vector2(tf.get("pos", Vector2.ZERO))
 				var p3: Vector3 = DioramaBuilder.to_3d(tpos, DioramaBuilder.ground_y_at(tpos))
 				var dsq: float = p3.distance_squared_to(_cam_focus)
+				_cit_sort_dsq[si] = dsq
 				if dsq <= max_d_sq:
-					scored_tf.append({"dsq": dsq, "tf": tf, "p3": p3})
-		scored_tf.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dsq"]) < float(b["dsq"]))
-		var gain: float = _get_lantern_gain()
-		var right_xz := Vector3(cos(_cam_yaw_cur), 0.0, -sin(_cam_yaw_cur))
-		var cap_tf: int = mini(CITIZEN_POOL_SIZE, scored_tf.size())
-		for i in range(CITIZEN_POOL_SIZE):
-			var spr: Sprite3D = _townsfolk_sprs[i]
-			var orb: MeshInstance3D = _lantern_orbs[i]
-			if i >= cap_tf:
-				spr.visible = false
-				orb.visible = false
-				continue
-			var entry: Dictionary = scored_tf[i]
-			var tf: Dictionary = entry["tf"]
-			var p3: Vector3 = Vector3(entry["p3"])
-			var moving: bool = bool(tf.get("moving", false))
-			var phase: float = float(tf.get("phase", 0.0))
-			var anim_f: int = (int(t_now * 6.0) % 2) if moving else (int(t_now * 2.1 + phase) % 2)
-			var dir2: Vector2 = Vector2(tf.get("dir", Vector2.DOWN))
-			var view_face: Vector2 = dir2.rotated(_cam_yaw_cur)
-			var flip_x: bool = view_face.x < -0.1
-			var tbase: String = String(tf.get("tex", "npc_city_burgher")).replace(".png", "")
-			var tname: String = "%s_%d.png" % [tbase, anim_f]
-			spr.visible = true
-			spr.flip_h = flip_x
-			spr.position = p3
-			var stun_t: float = float(tf.get("stun_t", 0.0))
-			spr.modulate = Color(0.84, 0.82, 0.96) if stun_t > 0.0 else Color.WHITE
-			HD2DLib.apply_sprite3d_frame(spr, assets.get_tex(tname, "%s.png" % tbase), tname)
+					_cit_sort_idx.append(si)
+			if _cit_sort_idx.size() > 1:
+				_cit_sort_idx.sort_custom(_compare_cit_idx)
+			var gain: float = _get_lantern_gain()
+			var right_xz := Vector3(cos(_cam_yaw_cur), 0.0, -sin(_cam_yaw_cur))
+			var cap_tf: int = mini(CITIZEN_POOL_SIZE, _cit_sort_idx.size())
+			for i in range(CITIZEN_POOL_SIZE):
+				var spr: Sprite3D = _townsfolk_sprs[i]
+				var orb: MeshInstance3D = _lantern_orbs[i]
+				if i >= cap_tf:
+					spr.visible = false
+					orb.visible = false
+					continue
+				var src_i: int = _cit_sort_idx[i]
+				var dsq_i: float = _cit_sort_dsq[src_i]
+				var tf: Dictionary = arr_st[src_i]
+				var tpos: Vector2 = Vector2(tf.get("pos", Vector2.ZERO))
+				var p3: Vector3 = DioramaBuilder.to_3d(tpos, DioramaBuilder.ground_y_at(tpos))
+				var is_near: bool = dsq_i <= CIT_SHADOW_DIST_SQ
+				var was_hidden: bool = not spr.visible
+				spr.visible = true
+				spr.position = p3
+				spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var do_anim: bool = is_near or was_hidden or ((i + _cit_frame_counter) & 3) == 0
+				var flip_x: bool = spr.flip_h
+				var moving: bool = bool(tf.get("moving", false))
+				var phase: float = float(tf.get("phase", 0.0))
+				if do_anim:
+					var anim_f: int = (int(t_now * 6.0) % 2) if moving else (int(t_now * 2.1 + phase) % 2)
+					var dir2: Vector2 = Vector2(tf.get("dir", Vector2.DOWN))
+					var view_face: Vector2 = dir2.rotated(_cam_yaw_cur)
+					flip_x = view_face.x < -0.1
+					var tbase: String = String(tf.get("tex", "npc_city_burgher")).replace(".png", "")
+					var tname: String = "%s_%d.png" % [tbase, anim_f]
+					spr.flip_h = flip_x
+					var stun_t: float = float(tf.get("stun_t", 0.0))
+					spr.modulate = Color(0.84, 0.82, 0.96) if stun_t > 0.0 else Color.WHITE
+					HD2DLib.apply_sprite3d_frame(spr, assets.get_tex(tname, "%s.png" % tbase), tname)
 
-			var carry_l: bool = gain > 0.45 and (moving or String(tf.get("faction", "")) in ["watch", "inquisitor"])
-			orb.visible = carry_l
-			if carry_l:
-				var side: float = -0.28 if flip_x else 0.28
-				orb.position = p3 + right_xz * side + Vector3(0.0, 0.72 + sin(t_now * 5.2 + phase) * 0.035, 0.0)
+				var carry_l: bool = gain > 0.45 and (moving or String(tf.get("faction", "")) in ["watch", "inquisitor"])
+				orb.visible = carry_l
+				if carry_l:
+					var side: float = -0.28 if flip_x else 0.28
+					orb.position = p3 + right_xz * side + Vector3(0.0, 0.72 + sin(t_now * 5.2 + phase) * 0.035, 0.0)
+		else:
+			for i in range(CITIZEN_POOL_SIZE):
+				_townsfolk_sprs[i].visible = false
+				_lantern_orbs[i].visible = false
 
 	# 2. Vrijdagmarkt Livestock (cows/sheep/pigs Sprite3D + procedural 3D chickens)
 	var animals = region.get("livestock")
@@ -614,108 +618,10 @@ func _sync_pit_enemies_and_fx(t_now: float) -> void:
 		_bell_ring_meshes[rem_r].visible = false
 
 
-func _sync_sandbox_physics(t_now: float) -> void:
-	var sp = region.get("sandbox_physics")
-	if sp == null:
-		return
-	var max_d: float = 58.0 if wide_vista else 38.0
-	var max_d_sq: float = max_d * max_d
-
-	var pi: int = 0
-	for p: Dictionary in sp.props:
-		if pi >= _sandbox_prop_sprs.size():
-			break
-		if bool(p.get("carried", false)) or bool(p.get("detonated", false)):
-			continue
-		var ppos: Vector2 = Vector2(p.get("pos", Vector2.ZERO))
-		var zh: float = float(p.get("z_height", 0.0)) / px_per_m
-		var gy: float = DioramaBuilder.ground_y_at(ppos)
-		if bool(p.get("in_water", false)):
-			gy = DioramaBuilder.WATER_Y + 0.06 + sin(t_now * 3.5 + ppos.x) * 0.03
-		var p3: Vector3 = DioramaBuilder.to_3d(ppos, gy + zh)
-		if p3.distance_squared_to(_cam_focus) > max_d_sq:
-			continue
-		var pspr: Sprite3D = _sandbox_prop_sprs[pi]
-		var bhalo: MeshInstance3D = _sandbox_burn_halos[pi]
-		pi += 1
-		var ptex: String = String(p.get("tex", "prop_crate.png"))
-		pspr.visible = true
-		pspr.position = p3
-		HD2DLib.apply_sprite3d_frame(pspr, assets.get_tex(ptex, "prop_crate.png"), ptex)
-		var burning: bool = float(p.get("burning_t", 0.0)) > 0.0
-		bhalo.visible = burning
-		if burning:
-			var sc: float = 0.85 + 0.25 * sin(t_now * 16.0 + ppos.y)
-			bhalo.position = p3 + Vector3(0.0, 0.55, 0.0)
-			bhalo.scale = Vector3(sc, sc, sc)
-	for rem_p in range(pi, _sandbox_prop_sprs.size()):
-		_sandbox_prop_sprs[rem_p].visible = false
-		_sandbox_burn_halos[rem_p].visible = false
-
-	var ti: int = 0
-	for t: Dictionary in sp.tethers:
-		if ti >= _tether_meshes.size():
-			break
-		var pa: Vector2 = sp._get_endpoint_pos(region, t["a"])
-		var pb: Vector2 = sp._get_endpoint_pos(region, t["b"])
-		if not pa.is_finite() or not pb.is_finite():
-			continue
-		var a3: Vector3 = DioramaBuilder.to_3d(pa, DioramaBuilder.ground_y_at(pa) + 0.45)
-		var b3: Vector3 = DioramaBuilder.to_3d(pb, DioramaBuilder.ground_y_at(pb) + 0.45)
-		var span: Vector3 = b3 - a3
-		var dlen: float = span.length()
-		if dlen < 0.08:
-			continue
-		var tm: MeshInstance3D = _tether_meshes[ti]
-		ti += 1
-		tm.visible = true
-		tm.position = (a3 + b3) * 0.5
-		var tdir: Vector3 = span / dlen
-		var tup: Vector3 = Vector3.FORWARD if absf(tdir.dot(Vector3.UP)) > 0.98 else Vector3.UP
-		tm.basis = Basis.looking_at(tdir, tup).scaled(Vector3(1.0, 1.0, dlen))
-	for rem_t in range(ti, _tether_meshes.size()):
-		_tether_meshes[rem_t].visible = false
-
-	var fi: int = 0
-	for fp: Dictionary in sp.fire_patches:
-		if fi >= _fire_halos.size():
-			break
-		var fpos: Vector2 = Vector2(fp.get("pos", Vector2.ZERO))
-		var p3: Vector3 = DioramaBuilder.to_3d(fpos, DioramaBuilder.ground_y_at(fpos) + 0.42)
-		if p3.distance_squared_to(_cam_focus) > max_d_sq:
-			continue
-		var fh: MeshInstance3D = _fire_halos[fi]
-		fi += 1
-		var frac: float = clampf(float(fp.get("t", 1.0)) / maxf(0.1, float(fp.get("max_t", 4.0))), 0.0, 1.0)
-		var rad: float = (float(fp.get("radius", 36.0)) / px_per_m) * (0.85 + 0.20 * sin(t_now * 14.0 + fpos.x)) * (0.5 + 0.5 * frac)
-		fh.visible = true
-		fh.position = p3
-		fh.scale = Vector3(rad, rad, rad)
-	for rem_f in range(fi, _fire_halos.size()):
-		_fire_halos[rem_f].visible = false
-
-	var bi: int = 0
-	for bf: Dictionary in sp.blast_fx:
-		if bi >= _blast_rings.size():
-			break
-		var prog: float = 1.0 - clampf(float(bf.get("t", 0.0)) / maxf(0.05, float(bf.get("max_t", 0.45))), 0.0, 1.0)
-		var bpos: Vector2 = Vector2(bf.get("pos", Vector2.ZERO))
-		var rmi: MeshInstance3D = _blast_rings[bi]
-		bi += 1
-		rmi.visible = true
-		rmi.position = DioramaBuilder.to_3d(bpos, DioramaBuilder.ground_y_at(bpos) + 0.35)
-		var rad_m: float = maxf(0.25, (float(bf.get("radius", 120.0)) * prog) / px_per_m)
-		rmi.scale = Vector3(rad_m, 0.30, rad_m)
-		if rmi.material_override is StandardMaterial3D:
-			(rmi.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.58, 0.18, (1.0 - prog) * 0.85)
-	for rem_b in range(bi, _blast_rings.size()):
-		_blast_rings[rem_b].visible = false
-
-
 func _on_draw_extra_prompts(canvas: Node2D, font: Font, blocked: bool) -> void:
 	if blocked or region == null or region.player == null or assets == null:
 		return
-	var ppos: Vector2 = region.player.position
+	var ppos: Vector2 = region.get_player_local_pos()
 
 	# Walk portals (city gatehouses)
 	for vp in region.walk_portals:

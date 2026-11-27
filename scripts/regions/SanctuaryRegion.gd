@@ -115,8 +115,15 @@ func _ready() -> void:
 	add_child(colliders)
 	add_box_collider(colliders, Rect2(0, 0, 1800, 30))
 	add_box_collider(colliders, Rect2(0, 1110, 1800, 30))
-	add_box_collider(colliders, Rect2(0, 0, 30, 1140))
-	add_box_collider(colliders, Rect2(1770, 0, 30, 1140))
+	if open_world_mounted:
+		# West gate opening (y=416..624) & East Cliff Pass opening (y=460..580)
+		add_box_collider(colliders, Rect2(0, 0, 30, 416))
+		add_box_collider(colliders, Rect2(0, 624, 30, 516))
+		add_box_collider(colliders, Rect2(1770, 0, 30, 460))
+		add_box_collider(colliders, Rect2(1770, 580, 30, 560))
+	else:
+		add_box_collider(colliders, Rect2(0, 0, 30, 1140))
+		add_box_collider(colliders, Rect2(1770, 0, 30, 1140))
 	add_box_collider(colliders, Rect2(720, 30, 100, 665))
 	add_box_collider(colliders, Rect2(720, 785, 100, 325))
 	add_box_collider(colliders, Rect2(315, 360, 105, 80))
@@ -178,8 +185,25 @@ func _ready() -> void:
 	]
 	clear_walk_portals()
 	register_walk_portal("act4_west_gate", Rect2(0, 416, 108, 208), Vector2.LEFT, func(): SanctuaryAct4Script.interact_to_bruges_city(self), "<- Toward Bruges Outskirts", "BRUGES OUTSKIRTS", "Eastern Coastal Trail")
+	walk_portals[-1]["is_open_world_portal"] = true
 	hd2d_stage = SanctuaryHD2DStageScript.new()
 	add_child(hd2d_stage)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh = director.get("hd2d_world_host")
+		var chunk_pos3: Vector3 = Vector3((world_offset.x + 900.0 - 9835.0) / 36.0, 0.0, (world_offset.y + 570.0 - 3906.0) / 36.0)
+		hd2d_stage.configure_as_world_chunk(wh, "sanctuary", world_offset, 36.0, Vector2(900.0, 570.0), chunk_pos3, 1.0)
+	hd2d_stage.setup(self, assets)
+
+
+func mount_hd2d_as_world_chunk(world_host: Node, rid: String, offset: Vector2, chunk_pos_3d: Vector3) -> void:
+	open_world_mounted = true
+	world_offset = offset
+	if hd2d_stage != null:
+		hd2d_stage.teardown()
+		hd2d_stage.queue_free()
+	hd2d_stage = SanctuaryHD2DStageScript.new()
+	add_child(hd2d_stage)
+	hd2d_stage.configure_as_world_chunk(world_host, rid, offset, 36.0, Vector2(900.0, 570.0), chunk_pos_3d, 1.0)
 	hd2d_stage.setup(self, assets)
 
 
@@ -188,16 +212,18 @@ func enter_region(opts: Dictionary = {}) -> void:
 		GameState.current_step = GameState.QuestStep.ACT2_SANCTUARY
 	GameState.boy_hp = GameState.boy_max_hp
 	GameState.sanctuary_carrying_item = ""
-	player.position = opts.get("spawn", Vector2(215, 515))
-	player.facing = Vector2.RIGHT
+	if not bool(opts.get("preserve_player_pos", false)):
+		set_player_local_pos(opts.get("spawn", Vector2(215, 515)))
+		player.facing = Vector2.RIGHT
 	player.visible = true
 	player.can_move = not ui.is_blocking_gameplay()
 
 	var cam: Camera2D = director.camera
-	cam.limit_left = 0
-	cam.limit_top = 0
-	cam.limit_right = 1800
-	cam.limit_bottom = 1140
+	if not open_world_mounted:
+		cam.limit_left = 0
+		cam.limit_top = 0
+		cam.limit_right = 1800
+		cam.limit_bottom = 1140
 	cam.zoom = Vector2(1.5, 1.5)
 	cam.position = player.position
 
@@ -372,10 +398,12 @@ func step_region(delta: float) -> void:
 			greyling_offset = greyling_offset.lerp(Vector2(38, -14), minf(1.0, delta * 5.0))
 		elif sp < 0.72:
 			salve_shiver_amp = lerpf(2.6, 0.4, (sp - 0.35) / 0.37)
-			player.position.x = minf(player.position.x + delta * 18.0, ACT2_CAGE_POS.x - 42.0)
+			var lp_salve := get_player_local_pos()
+			lp_salve.x = minf(lp_salve.x + delta * 18.0, ACT2_CAGE_POS.x - 42.0)
+			set_player_local_pos(lp_salve)
 			if int(prev_st * 4.5) > int(salve_anim_timer * 4.5):
 				sage_vapor.append({
-					"pos": Vector2(player.position.x + 18.0, ACT2_CAGE_POS.y - 12.0 + randf_range(-8, 6)),
+					"pos": Vector2(lp_salve.x + 18.0, ACT2_CAGE_POS.y - 12.0 + randf_range(-8, 6)),
 					"vel": Vector2(randf_range(12, 26), randf_range(-28, -14)),
 					"t": 0.95,
 					"max_t": 0.95,
@@ -423,9 +451,11 @@ func step_region(delta: float) -> void:
 		if not virelai_tail_nudged and virelai_eat_timer <= 0.95:
 			virelai_tail_nudged = true
 			spawn_fx_burst(Vector2(442, 416), 8, Color(0.76, 0.74, 0.68), 32.0, 78.0, 0.45, 3.2)
-			if player.position.distance_to(Vector2(430, 425)) < 165.0:
-				player.position.x = maxf(player.position.x - 10.0, 140.0)
-				spawn_fx_burst(player.position + Vector2(0, 4), 5, Color(0.78, 0.76, 0.70), 20.0, 48.0, 0.35, 2.4)
+			var lp_tail := get_player_local_pos()
+			if lp_tail.distance_to(Vector2(430, 425)) < 165.0:
+				lp_tail.x = maxf(lp_tail.x - 10.0, 140.0)
+				set_player_local_pos(lp_tail)
+				spawn_fx_burst(lp_tail + Vector2(0, 4), 5, Color(0.78, 0.76, 0.70), 20.0, 48.0, 0.35, 2.4)
 		if virelai_eat_timer <= 0.0:
 			virelai_tail_nudged = false
 			player.can_move = true
@@ -468,11 +498,12 @@ func _exit_tree() -> void:
 func _update_spatial_audio() -> void:
 	if player == null:
 		return
+	var p_local := get_player_local_pos()
 	var pasture_dist := 9999.0
 	for p_center in [Vector2(1478, 610), Vector2(1460, 930), Vector2(1040, 1005)]:
-		pasture_dist = minf(pasture_dist, player.position.distance_to(p_center))
+		pasture_dist = minf(pasture_dist, p_local.distance_to(p_center))
 	var pasture_w := clampf(1.0 - (pasture_dist - 150.0) / 360.0, 0.0, 1.0)
-	var mess_dist := player.position.distance_to(Vector2(505, 860))
+	var mess_dist := p_local.distance_to(Vector2(505, 860))
 	var mess_w := clampf(1.0 - (mess_dist - 120.0) / 310.0, 0.0, 1.0)
 	if ui != null and ui.is_blocking_gameplay():
 		pasture_w *= 0.45
@@ -486,11 +517,12 @@ func handle_region_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed and not player.winch_dash_active:
-			var mouse_world: Vector2 = get_global_mouse_position()
-			var click_canvas: Vector2 = get_canvas_transform().affine_inverse() * mb.position
+			var mouse_world: Vector2 = to_local_2d(get_global_mouse_position())
+			var click_canvas: Vector2 = to_local_2d(get_canvas_transform().affine_inverse() * mb.position)
+			var p_local: Vector2 = get_player_local_pos()
 			for gpost in ACT2_GORGE_POSTS:
 				var target_pt: Vector2 = gpost + Vector2(0, -12)
-				if (mouse_world.distance_to(target_pt) <= 68.0 or click_canvas.distance_to(target_pt) <= 68.0) and (player.position.distance_to(ACT2_GORGE_POSTS[0]) <= 340.0 or player.position.distance_to(ACT2_GORGE_POSTS[1]) <= 340.0):
+				if (mouse_world.distance_to(target_pt) <= 68.0 or click_canvas.distance_to(target_pt) <= 68.0) and (p_local.distance_to(ACT2_GORGE_POSTS[0]) <= 340.0 or p_local.distance_to(ACT2_GORGE_POSTS[1]) <= 340.0):
 					_try_sanctuary_winch(true)
 					return true
 	return false
@@ -550,7 +582,7 @@ func get_interact_bubble_offset(id: String) -> Vector2:
 func _on_pickup_leather_bale() -> void:
 	if GameState.sanctuary_carrying_item == "water":
 		SoundManager.play_splash()
-		spawn_fx_burst(player.position + Vector2(0, -14), 7, Color(0.48, 0.84, 0.98), 28.0, 62.0, 0.42, 2.6)
+		spawn_fx_burst(get_player_local_pos() + Vector2(0, -14), 7, Color(0.48, 0.84, 0.98), 28.0, 62.0, 0.42, 2.6)
 		npc_wave_target = "maren"
 		npc_wave_timer = 1.6
 		return
@@ -565,7 +597,7 @@ func _on_pickup_leather_bale() -> void:
 func _on_draw_spring_water() -> void:
 	if GameState.sanctuary_carrying_item == "leather":
 		SoundManager.play_crate_pickup()
-		spawn_fx_burst(player.position + Vector2(0, -14), 6, Color(0.68, 0.48, 0.28), 24.0, 52.0, 0.40, 2.4)
+		spawn_fx_burst(get_player_local_pos() + Vector2(0, -14), 6, Color(0.68, 0.48, 0.28), 24.0, 52.0, 0.40, 2.4)
 		npc_wave_target = "hendrick"
 		npc_wave_timer = 1.6
 		return
@@ -661,25 +693,28 @@ func _on_board_virelai_sortie() -> void:
 
 
 func _try_sanctuary_winch(auto_equip: bool = true) -> void:
+	var p_local := get_player_local_pos()
 	if not GameState.unlocked_knots.has("dragon_splice"):
 		SoundManager.play_knot_snag()
-		var nearest_post: Vector2 = ACT2_GORGE_POSTS[0] if player.position.distance_to(ACT2_GORGE_POSTS[0]) <= player.position.distance_to(ACT2_GORGE_POSTS[1]) else ACT2_GORGE_POSTS[1]
+		var nearest_post: Vector2 = ACT2_GORGE_POSTS[0] if p_local.distance_to(ACT2_GORGE_POSTS[0]) <= p_local.distance_to(ACT2_GORGE_POSTS[1]) else ACT2_GORGE_POSTS[1]
 		spawn_fx_burst(nearest_post + Vector2(0, -14), 10, Color(0.98, 0.70, 0.28), 44.0, 108.0, 0.45, 2.8)
 		return
 	if auto_equip and GameState.equipped_knot != "dragon_splice":
 		GameState.equipped_knot = "dragon_splice"
 		GameState.emit_signal("state_updated")
-	var go_east := player.position.x < 770.0
+	var go_east := p_local.x < 770.0
 	var dest := Vector2(905, 386) if go_east else Vector2(635, 386)
 	var anchor := ACT2_GORGE_POSTS[1] if go_east else ACT2_GORGE_POSTS[0]
-	player.start_winch_dash(dest, anchor)
+	player.start_winch_dash(to_world_2d(dest), to_world_2d(anchor))
 	SoundManager.play_knot_cinch()
 
 
 func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
-	if SanctuaryAct4Script.handle_rope_cast(self, tip_pos):
+	var local_tip := to_local_2d(tip_pos)
+	var p_local := get_player_local_pos()
+	if SanctuaryAct4Script.handle_rope_cast(self, local_tip):
 		return
-	if not GameState.greyling_cage_broken and tip_pos.distance_to(ACT2_CAGE_POS) <= 105.0:
+	if not GameState.greyling_cage_broken and local_tip.distance_to(ACT2_CAGE_POS) <= 105.0:
 		if knot_id in ["bruges_whipping", "dragon_splice"]:
 			GameState.greyling_cage_broken = true
 			SoundManager.play_cage_break()
@@ -698,13 +733,13 @@ func on_rope_cast_hit(tip_pos: Vector2, knot_id: String) -> void:
 		return
 	if knot_id == "dragon_splice" or GameState.unlocked_knots.has("dragon_splice"):
 		for gpost in ACT2_GORGE_POSTS:
-			if tip_pos.distance_to(gpost) <= 120.0 or player.position.distance_to(gpost) <= 95.0:
+			if local_tip.distance_to(gpost) <= 120.0 or p_local.distance_to(gpost) <= 95.0:
 				_try_sanctuary_winch(true)
 				return
 
 
 func on_knife_slash(tip_pos: Vector2, _dir: Vector2) -> void:
-	SanctuaryAct4Script.handle_knife_slash(self, tip_pos)
+	SanctuaryAct4Script.handle_knife_slash(self, to_local_2d(tip_pos))
 
 
 func _on_interact_greyling() -> void:
@@ -713,11 +748,12 @@ func _on_interact_greyling() -> void:
 	if SanctuaryAct4Script.interact_kestrel_escape(self):
 		return
 	if GameState.sanctuary_phase == 2 and GameState.sanctuary_carrying_item == "fish" and not GameState.sanctuary_kestrel_fed:
+		var p_local := get_player_local_pos()
 		GameState.sanctuary_carrying_item = ""
-		kestrel_fish_start = player.position + Vector2(6, -16)
+		kestrel_fish_start = p_local + Vector2(6, -16)
 		kestrel_feed_timer = 1.45
 		kestrel_leap_offset = Vector2.ZERO
-		player.facing = (ACT2_CAGE_POS - player.position).normalized()
+		player.facing = (ACT2_CAGE_POS - p_local).normalized()
 		player.can_move = false
 		SoundManager.play_wing_beat()
 		spawn_fx_burst(ACT2_CAGE_POS + greyling_offset + Vector2(-8, -12), 8, Color(0.84, 0.92, 0.98), 28.0, 74.0, 0.55, 2.5)

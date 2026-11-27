@@ -16,6 +16,10 @@ static var _contact_mesh_cache: Dictionary = {}
 static var _contact_mat_cache: Dictionary = {}
 static var _halo_mesh_cache: Dictionary = {}
 static var _halo_mat_cache: Dictionary = {}
+static var _bulb_mesh_cache: Dictionary = {}
+static var _bulb_mat_cache: Dictionary = {}
+static var _god_ray_mesh_cache: Dictionary = {}
+static var _god_ray_mat_cache: Dictionary = {}
 static var _water_shader: Shader = null
 static var _water_mat_cache: Dictionary = {}
 static var _particle_quad_cache: Dictionary = {}
@@ -27,6 +31,35 @@ static var _contact_shadow_tex: Texture2D = null
 static var _empty_1x1_tex: Texture2D = null
 
 const LIGHT_POOL_SLOTS := 6
+const MAX_CACHE_ENTRIES := 512
+
+
+class _ShaderWarmupRig extends Node3D:
+	var _frames_left: int = 2
+
+	func _process(_delta: float) -> void:
+		_frames_left -= 1
+		if _frames_left <= 0:
+			visible = false
+			set_process(false)
+
+
+static func _cap_cache(cache: Dictionary, limit: int = MAX_CACHE_ENTRIES) -> void:
+	if cache.size() >= limit:
+		cache.clear()
+
+
+static func _qdim(v: float) -> float:
+	return snappedf(v, 0.05) if absf(v) >= 0.25 else snappedf(v, 0.01)
+
+
+static func _qcol(c: Color) -> String:
+	return "%d_%d_%d_%d" % [
+		int(roundf(clampf(c.r, 0.0, 1.0) * 20.0)),
+		int(roundf(clampf(c.g, 0.0, 1.0) * 20.0)),
+		int(roundf(clampf(c.b, 0.0, 1.0) * 20.0)),
+		int(roundf(clampf(c.a, 0.0, 1.0) * 20.0)),
+	]
 
 
 static func _get_empty_1x1_tex() -> Texture2D:
@@ -179,6 +212,7 @@ static func make_sprite_material(tex: Texture2D, tex_name: String, emissive_boos
 		mat.emission = Color(1.0, 0.78, 0.38)
 		mat.emission_energy_multiplier = emissive_boost
 
+	_cap_cache(_sprite_mat_cache)
 	_sprite_mat_cache[cache_key] = mat
 	return mat
 
@@ -339,6 +373,7 @@ static func make_surface_material(tex_path: String, uv_density: float = 0.55, ro
 
 	mat.roughness = rough
 	mat.metallic = 0.04
+	_cap_cache(_surface_mat_cache)
 	_surface_mat_cache[cache_key] = mat
 	return mat
 
@@ -454,21 +489,29 @@ static func make_textured_cylinder(radius_top: float, radius_bot: float, height:
 
 static func make_color_box(size_vec: Vector3, albedo: Color, rough: float = 0.78, emissive: Color = Color.BLACK, emit_energy: float = 0.0, metallic: float = 0.08) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bkey := "%.3f|%.3f|%.3f" % [size_vec.x, size_vec.y, size_vec.z]
+	var qx := _qdim(size_vec.x)
+	var qy := _qdim(size_vec.y)
+	var qz := _qdim(size_vec.z)
+	var bkey := "%.2f|%.2f|%.2f" % [qx, qy, qz]
 	var bm: BoxMesh = _plain_box_cache.get(bkey)
 	if bm == null:
+		_cap_cache(_plain_box_cache)
 		bm = BoxMesh.new()
-		bm.size = size_vec
+		bm.size = Vector3(qx, qy, qz)
 		_plain_box_cache[bkey] = bm
 	mi.mesh = bm
 
-	var mkey := "%s|%.2f|%s|%.2f|%.2f" % [albedo.to_html(), rough, emissive.to_html(), emit_energy, metallic]
+	var q_rough := snappedf(rough, 0.05)
+	var q_emit := snappedf(emit_energy, 0.1)
+	var q_met := snappedf(metallic, 0.05)
+	var mkey := "%s|%.2f|%s|%.1f|%.2f" % [_qcol(albedo), q_rough, _qcol(emissive), q_emit, q_met]
 	var mat: StandardMaterial3D = _color_mat_cache.get(mkey)
 	if mat == null:
+		_cap_cache(_color_mat_cache)
 		mat = StandardMaterial3D.new()
 		mat.albedo_color = albedo
-		mat.roughness = rough
-		mat.metallic = metallic
+		mat.roughness = q_rough
+		mat.metallic = q_met
 		if emit_energy > 0.0:
 			mat.emission_enabled = true
 			mat.emission = emissive
@@ -488,9 +531,10 @@ static func make_water_plane(size_vec: Vector2, deep: Color, crest: Color, foam:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if _water_shader == null:
 		_water_shader = load("res://assets/shaders/hd2d_fen_water.gdshader")
-	var wkey := "%s|%s|%s" % [deep.to_html(), crest.to_html(), foam.to_html()]
+	var wkey := "%s|%s|%s" % [_qcol(deep), _qcol(crest), _qcol(foam)]
 	var mat: ShaderMaterial = _water_mat_cache.get(wkey)
 	if mat == null:
+		_cap_cache(_water_mat_cache)
 		mat = ShaderMaterial.new()
 		mat.shader = _water_shader
 		mat.set_shader_parameter("deep_color", deep)
@@ -503,15 +547,30 @@ static func make_water_plane(size_vec: Vector2, deep: Color, crest: Color, foam:
 
 static func make_glow_bulb(pos: Vector3, radius: float = 0.14, col: Color = Color(1.0, 0.82, 0.42), energy: float = 2.6) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = radius
-	sm.height = radius * 2.0
+	var qr := _qdim(radius)
+	var skey := "%.2f" % qr
+	var sm: SphereMesh = _bulb_mesh_cache.get(skey)
+	if sm == null:
+		_cap_cache(_bulb_mesh_cache)
+		sm = SphereMesh.new()
+		sm.radius = qr
+		sm.height = qr * 2.0
+		sm.radial_segments = 10
+		sm.rings = 6
+		_bulb_mesh_cache[skey] = sm
 	mi.mesh = sm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col.lightened(0.25)
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = energy
+
+	var qe := snappedf(energy, 0.1)
+	var mkey := "%s|%.1f" % [_qcol(col), qe]
+	var mat: StandardMaterial3D = _bulb_mat_cache.get(mkey)
+	if mat == null:
+		_cap_cache(_bulb_mat_cache)
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = col.lightened(0.25)
+		mat.emission_enabled = true
+		mat.emission = col
+		mat.emission_energy_multiplier = qe
+		_bulb_mat_cache[mkey] = mat
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos
@@ -520,24 +579,28 @@ static func make_glow_bulb(pos: Vector3, radius: float = 0.14, col: Color = Colo
 
 static func make_soft_glow_halo(pos: Vector3, size: float = 0.44, col: Color = Color(1.0, 0.76, 0.32), alpha: float = 0.26) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var qkey := "%.3f" % size
+	var qs := _qdim(size)
+	var qkey := "%.2f" % qs
 	var qm: QuadMesh = _halo_mesh_cache.get(qkey)
 	if qm == null:
+		_cap_cache(_halo_mesh_cache)
 		qm = QuadMesh.new()
-		qm.size = Vector2(size, size)
+		qm.size = Vector2(qs, qs)
 		_halo_mesh_cache[qkey] = qm
 	mi.mesh = qm
 
-	var mkey := "%s|%.3f" % [col.to_html(), alpha]
+	var qa := snappedf(alpha, 0.05)
+	var mkey := "%s|%.2f" % [_qcol(col), qa]
 	var mat: StandardMaterial3D = _halo_mat_cache.get(mkey)
 	if mat == null:
+		_cap_cache(_halo_mat_cache)
 		mat = StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		mat.albedo_texture = _get_soft_radial_tex()
-		mat.albedo_color = Color(col.r, col.g, col.b, alpha)
+		mat.albedo_color = Color(col.r, col.g, col.b, qa)
 		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		_halo_mat_cache[mkey] = mat
 	mi.material_override = mat
@@ -679,18 +742,32 @@ static func _get_god_ray_tex() -> Texture2D:
 
 static func make_god_ray_beam(pos: Vector3, length: float = 3.4, width: float = 0.95, col: Color = Color(1.0, 0.92, 0.68, 0.22), rot_deg: Vector3 = Vector3(-34.0, -22.0, 0.0)) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(width * 1.35, length)
+	var qw := _qdim(width * 1.35)
+	var ql := _qdim(length)
+	var qkey := "%.2f|%.2f" % [qw, ql]
+	var qm: QuadMesh = _god_ray_mesh_cache.get(qkey)
+	if qm == null:
+		_cap_cache(_god_ray_mesh_cache)
+		qm = QuadMesh.new()
+		qm.size = Vector2(qw, ql)
+		_god_ray_mesh_cache[qkey] = qm
 	mi.mesh = qm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-	mat.albedo_texture = _get_god_ray_tex()
-	mat.albedo_color = Color(col.r, col.g, col.b, clampf(col.a * 2.1, 0.14, 0.36))
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var qa := snappedf(clampf(col.a * 2.1, 0.14, 0.36), 0.02)
+	var mkey := "%s|%.2f" % [_qcol(col), qa]
+	var mat: StandardMaterial3D = _god_ray_mat_cache.get(mkey)
+	if mat == null:
+		_cap_cache(_god_ray_mat_cache)
+		mat = StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+		mat.albedo_texture = _get_god_ray_tex()
+		mat.albedo_color = Color(col.r, col.g, col.b, qa)
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_god_ray_mat_cache[mkey] = mat
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos
@@ -754,42 +831,44 @@ static func add_landmark_turrets_and_buttresses(
 static func build_horizon_treeline_3d(root: Node3D, rx: float, rz: float, col: Color = Color(0.11, 0.17, 0.16)) -> void:
 	if root == null:
 		return
+	if bool(root.get_meta("open_world_chunk", false)):
+		return
+	var parent_n := root.get_parent()
+	if parent_n != null and bool(parent_n.get_meta("open_world_chunk", false)):
+		return
+
 	var ridge_mat := make_surface_material("res://assets/hd2d/textures/tex_leaf_canopy.png", 0.32, 0.94, col.darkened(0.08), false)
-	var bough_mat := make_surface_material("res://assets/hd2d/textures/tex_conifer_boughs.png", 0.42, 0.90, col.lightened(0.32), false)
-	var bough_back_mat := make_surface_material("res://assets/hd2d/textures/tex_conifer_boughs.png", 0.42, 0.92, col.lightened(0.14), false)
+	var bough_mat := make_surface_material("res://assets/hd2d/textures/tex_conifer_boughs.png", 0.42, 0.90, Color.WHITE, false)
+	if not bough_mat.vertex_color_use_as_albedo:
+		bough_mat = bough_mat.duplicate() as StandardMaterial3D
+		bough_mat.vertex_color_use_as_albedo = true
+		bough_mat.vertex_color_is_srgb = true
 
 	var mound_m := MeshBatcher.make_uv_cylinder_mesh(1.15, 3.6, 2.8, 0.32, 8)
 	var pine_m := MeshBatcher.make_uv_cylinder_mesh(0.04, 2.1, 4.8, 0.42, 7)
 
+	var front_col: Color = col.lightened(0.32)
+	var back_col: Color = col.lightened(0.14)
+	var mound_xforms: Array[Transform3D] = []
+	var pine_xforms: Array[Transform3D] = []
+	var pine_colors: Array[Color] = []
+
 	var _place_perimeter := func(p_vec: Vector3, seed_v: float, dir_out: Vector3) -> void:
 		var m_sc := 0.85 + 0.35 * absf(sin(seed_v * 0.53))
-		var mound := MeshInstance3D.new()
-		mound.mesh = mound_m
-		mound.material_override = ridge_mat
-		mound.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mound.scale = Vector3(1.28, m_sc, 1.28)
-		mound.position = p_vec + dir_out * 2.1 + Vector3(0.0, 1.25 * m_sc, 0.0)
-		root.add_child(mound)
+		var m_pos := p_vec + dir_out * 2.1 + Vector3(0.0, 1.25 * m_sc, 0.0)
+		mound_xforms.append(Transform3D(Basis.from_scale(Vector3(1.28, m_sc, 1.28)), m_pos))
 
 		var h_sc := 0.82 + 0.52 * absf(sin(seed_v * 0.37))
 		var w_sc := 0.92 + 0.28 * absf(cos(seed_v * 0.61))
 		var jitter := sin(seed_v * 1.13) * 0.85
-		var tree := MeshInstance3D.new()
-		tree.mesh = pine_m
-		tree.material_override = bough_mat
-		tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tree.scale = Vector3(w_sc, h_sc, w_sc)
-		tree.position = p_vec + dir_out * (0.4 + absf(jitter) * 0.6) + Vector3(0.0, 2.15 * h_sc, 0.0)
-		root.add_child(tree)
+		var t_pos := p_vec + dir_out * (0.4 + absf(jitter) * 0.6) + Vector3(0.0, 2.15 * h_sc, 0.0)
+		pine_xforms.append(Transform3D(Basis.from_scale(Vector3(w_sc, h_sc, w_sc)), t_pos))
+		pine_colors.append(front_col)
 
 		var b_sc := 0.95 + 0.48 * absf(cos(seed_v * 0.43))
-		var back_tree := MeshInstance3D.new()
-		back_tree.mesh = pine_m
-		back_tree.material_override = bough_back_mat
-		back_tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		back_tree.scale = Vector3(w_sc * 1.12, b_sc, w_sc * 1.12)
-		back_tree.position = p_vec + dir_out * 2.5 + Vector3(jitter * 0.9, 2.15 * b_sc, jitter * 0.9)
-		root.add_child(back_tree)
+		var b_pos := p_vec + dir_out * 2.5 + Vector3(jitter * 0.9, 2.15 * b_sc, jitter * 0.9)
+		pine_xforms.append(Transform3D(Basis.from_scale(Vector3(w_sc * 1.12, b_sc, w_sc * 1.12)), b_pos))
+		pine_colors.append(back_col)
 
 	var step := 4.2
 	var x := -rx
@@ -802,6 +881,86 @@ static func build_horizon_treeline_3d(root: Node3D, rx: float, rz: float, col: C
 		_place_perimeter.call(Vector3(-rx, 0.0, z), z + 7.1, Vector3(-1.0, 0.0, 0.0))
 		_place_perimeter.call(Vector3(rx, 0.0, z), z + 31.7, Vector3(1.0, 0.0, 0.0))
 		z += step
+
+	if not mound_xforms.is_empty():
+		var mm_mound := MultiMesh.new()
+		mm_mound.transform_format = MultiMesh.TRANSFORM_3D
+		mm_mound.mesh = mound_m
+		mm_mound.instance_count = mound_xforms.size()
+		for i in range(mound_xforms.size()):
+			mm_mound.set_instance_transform(i, mound_xforms[i])
+		var mmi_mound := MultiMeshInstance3D.new()
+		mmi_mound.name = "HorizonMoundsMM"
+		mmi_mound.multimesh = mm_mound
+		mmi_mound.material_override = ridge_mat
+		mmi_mound.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mmi_mound)
+
+	if not pine_xforms.is_empty():
+		var mm_pine := MultiMesh.new()
+		mm_pine.transform_format = MultiMesh.TRANSFORM_3D
+		mm_pine.use_colors = true
+		mm_pine.mesh = pine_m
+		mm_pine.instance_count = pine_xforms.size()
+		for i in range(pine_xforms.size()):
+			mm_pine.set_instance_transform(i, pine_xforms[i])
+			mm_pine.set_instance_color(i, pine_colors[i])
+		var mmi_pine := MultiMeshInstance3D.new()
+		mmi_pine.name = "HorizonPinesMM"
+		mmi_pine.multimesh = mm_pine
+		mmi_pine.material_override = bough_mat
+		mmi_pine.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mmi_pine)
+
+
+static func build_shader_warmup_rig(parent: Node3D) -> Node3D:
+	if parent == null:
+		return null
+	var existing := parent.get_node_or_null("ShaderWarmupRig") as Node3D
+	if existing != null:
+		return existing
+
+	var rig := _ShaderWarmupRig.new()
+	rig.name = "ShaderWarmupRig"
+	rig.position = Vector3(0.0, -40.0, 0.0)
+
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.02, 0.02)
+
+	var mats: Array[Material] = []
+	mats.append(make_surface_material("res://assets/hd2d/textures/tex_flemish_cobble.png", 0.55, 0.88, Color.WHITE, false))
+	mats.append(MeshBatcher._get_vcol_material(false))
+	mats.append(MeshBatcher._get_vcol_material(true))
+	mats.append(make_sprite_material(_get_contact_shadow_tex(), "", 0.0, true))
+
+	if _water_shader == null:
+		_water_shader = load("res://assets/shaders/hd2d_fen_water.gdshader")
+	if _water_shader != null:
+		var wmat := ShaderMaterial.new()
+		wmat.shader = _water_shader
+		mats.append(wmat)
+
+	var cel_shader := load("res://assets/shaders/hd2d_cel_surface.gdshader") as Shader
+	if cel_shader != null:
+		var cmat := ShaderMaterial.new()
+		cmat.shader = cel_shader
+		mats.append(cmat)
+
+	for i in range(mats.size()):
+		var mat: Material = mats[i]
+		if mat == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = "WarmupQuad_%d" % i
+		mi.mesh = qm
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 1000.0
+		mi.position = Vector3(float(i) * 0.04, 0.0, 0.0)
+		rig.add_child(mi)
+
+	parent.add_child(rig)
+	return rig
 
 
 static func tag_cutaway_wall(node: Node3D, side_dir: Vector2) -> Node3D:

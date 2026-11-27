@@ -23,6 +23,8 @@ func _ready() -> void:
 	colliders = StaticBody2D.new()
 	add_child(colliders)
 	static_colliders = MapData.get_static_colliders()
+	if open_world_mounted:
+		static_colliders = _subtract_collider_openings(static_colliders, [Rect2(-24.0, 680.0, 80.0, 144.0)])
 	for crect: Rect2 in static_colliders:
 		add_box_collider(colliders, crect)
 	setup_navigation_grid(Rect2(Vector2.ZERO, WORLD_SIZE), static_colliders, 10.0, 20.0)
@@ -40,11 +42,51 @@ func _ready() -> void:
 		"OLD HEVERLEE",
 		"Woodland Road to Louvain"
 	)
+	if not walk_portals.is_empty():
+		walk_portals[walk_portals.size() - 1]["is_open_world_portal"] = true
 
 	_build_interactables()
 	hd2d_stage = StageScript.new()
 	add_child(hd2d_stage)
-	hd2d_stage.setup(self, assets)
+	if open_world_mounted and director != null and director.get("hd2d_world_host") != null:
+		var wh: Node = director.get("hd2d_world_host")
+		var atlas := preload("res://scripts/world/WorldAtlasData.gd")
+		var meta: Dictionary = atlas.get_region_meta("meuse_crossroads")
+		hd2d_stage.configure_as_world_chunk(
+			wh, "meuse_crossroads", world_offset,
+			float(meta.get("px_per_m", 36.0)),
+			Vector2(meta.get("local_origin_2d", Vector2(1200.0, 800.0))),
+			atlas.get_chunk_root_3d_pos("meuse_crossroads"),
+			1.0
+		)
+		hd2d_stage.setup(self, assets)
+		wh.register_chunk("meuse_crossroads", self, hd2d_stage)
+	else:
+		hd2d_stage.setup(self, assets)
+
+
+func _subtract_collider_openings(rects: Array[Rect2], openings: Array[Rect2]) -> Array[Rect2]:
+	var cur: Array[Rect2] = rects.duplicate()
+	for op: Rect2 in openings:
+		var nxt: Array[Rect2] = []
+		for r: Rect2 in cur:
+			if not r.intersects(op):
+				nxt.append(r)
+				continue
+			var ix0: float = maxf(r.position.x, op.position.x)
+			var ix1: float = minf(r.end.x, op.end.x)
+			var iy0: float = maxf(r.position.y, op.position.y)
+			var iy1: float = minf(r.end.y, op.end.y)
+			if r.position.y < iy0:
+				nxt.append(Rect2(r.position.x, r.position.y, r.size.x, iy0 - r.position.y))
+			if iy1 < r.end.y:
+				nxt.append(Rect2(r.position.x, iy1, r.size.x, r.end.y - iy1))
+			if r.position.x < ix0:
+				nxt.append(Rect2(r.position.x, iy0, ix0 - r.position.x, iy1 - iy0))
+			if ix1 < r.end.x:
+				nxt.append(Rect2(ix1, iy0, r.end.x - ix1, iy1 - iy0))
+		cur = nxt
+	return cur
 
 
 func _build_interactables() -> void:
@@ -73,7 +115,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 		GameState.unlock_realm_node("meuse_crossroads")
 
 	var spawn: Vector2 = opts.get("spawn", MapData.WEST_ARRIVAL_SPAWN)
-	player.position = spawn
+	set_player_local_pos(spawn)
 	player.facing = opts.get("facing", Vector2.RIGHT)
 	player.visible = true
 	player.cutscene_hidden = false
@@ -81,10 +123,11 @@ func enter_region(opts: Dictionary = {}) -> void:
 	player.set_carry_prop("", "")
 
 	if director != null and director.camera != null:
-		director.camera.limit_left = 0
-		director.camera.limit_top = 0
-		director.camera.limit_right = int(WORLD_SIZE.x)
-		director.camera.limit_bottom = int(WORLD_SIZE.y)
+		if not open_world_mounted:
+			director.camera.limit_left = 0
+			director.camera.limit_top = 0
+			director.camera.limit_right = int(WORLD_SIZE.x)
+			director.camera.limit_bottom = int(WORLD_SIZE.y)
 		director.camera.position = player.position
 
 	living_routines = LivingWorldRoutineHelperScript.new()
@@ -93,7 +136,7 @@ func enter_region(opts: Dictionary = {}) -> void:
 	if ui != null:
 		ui.set_hud_visible(true)
 		ui.set_flight_hud_mode(false)
-		ui.update_world_map_state("meuse_crossroads", player.position)
+		ui.update_world_map_state("meuse_crossroads", get_player_local_pos())
 		ui.refresh_hud()
 	SoundManager.set_ambience(get_ambience_track())
 	if hd2d_stage != null:

@@ -10,7 +10,7 @@ const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
 const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 
-const PX_PER_M := 48.0
+const PX_PER_M := 36.0
 const ORIGIN_2D := Vector2(1200.0, 570.0)
 const WATER_Y := -0.78
 
@@ -54,17 +54,19 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 
 static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
-		root,
-		Color(0.09, 0.14, 0.28),
-		Color(0.32, 0.35, 0.46),
-		Color(0.20, 0.24, 0.34),
-		0.76,
-		Color(0.86, 0.88, 0.98),
-		0.0032
-	)
+	var is_ow: bool = bool(root.get_meta("open_world_chunk", false))
+	if not is_ow:
+		handles["env_pack"] = HD2DLib.setup_diorama_environment(
+			root,
+			Color(0.09, 0.14, 0.28),
+			Color(0.32, 0.35, 0.46),
+			Color(0.20, 0.24, 0.34),
+			0.76,
+			Color(0.86, 0.88, 0.98),
+			0.0032
+		)
 
-	_build_terrain_and_canal(root, region_ref)
+	_build_terrain_and_canal(root, region_ref, is_ow)
 	_build_bridge_and_roads(root)
 	_build_tollhouse_and_shrine(root, assets_ref, handles)
 	_build_props_and_foliage(root, region_ref, assets_ref, handles)
@@ -146,29 +148,35 @@ static func _build_splat_material(region_ref) -> ShaderMaterial:
 	})
 
 
-static func _build_terrain_and_canal(root: Node3D, region_ref) -> void:
-	# Vast sunken Zwin feeder canal peat bed + expansive water channel
-	_add_ground_slab(root, Rect2(1140, -1100, 120, 3400), -1.55, 0.40, TEX_PEAT, 0.48, Color(0.36, 0.40, 0.44))
+static func _build_terrain_and_canal(root: Node3D, region_ref, is_ow: bool = false) -> void:
+	# Sunken Zwin feeder canal peat bed + water channel (clamped strictly to [0..2400, 0..1140] in open-world)
+	var canal_y0: float = 0.0 if is_ow else -1100.0
+	var canal_h: float = 1140.0 if is_ow else 3400.0
+	_add_ground_slab(root, Rect2(1140, canal_y0, 120, canal_h), -1.55, 0.40, TEX_PEAT, 0.48, Color(0.36, 0.40, 0.44))
 	var water := HD2DLib.make_water_plane(
-		Vector2(112.0 / PX_PER_M, 3400.0 / PX_PER_M),
+		Vector2(112.0 / PX_PER_M, canal_h / PX_PER_M),
 		Color(0.04, 0.12, 0.20),
 		Color(0.12, 0.26, 0.38),
 		Color(0.34, 0.56, 0.66)
 	)
-	water.position = to_3d(Vector2(1200.0, 600.0), WATER_Y)
+	water.position = to_3d(Vector2(1200.0, canal_y0 + canal_h * 0.5), WATER_Y)
 	root.add_child(water)
 
-	# Expansive splat-blended Flanders coastal fenland turf extending far beyond camera horizon
+	# Splat-blended Flanders coastal fenland turf (clamped to [0..2400, 0..1140] when open_world_chunk)
 	var splat_mat := _build_splat_material(region_ref)
-	_add_ground_slab(root, Rect2(-1400, -1100, 2552, 3400), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84)).material_override = splat_mat
-	_add_ground_slab(root, Rect2(1248, -1100, 2552, 3400), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84)).material_override = splat_mat
+	if is_ow:
+		_add_ground_slab(root, Rect2(0, 0, 1152, 1140), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(1248, 0, 1152, 1140), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84)).material_override = splat_mat
+	else:
+		_add_ground_slab(root, Rect2(-1400, -1100, 2552, 3400), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84)).material_override = splat_mat
+		_add_ground_slab(root, Rect2(1248, -1100, 2552, 3400), 0.0, 1.85, TEX_MOSS, 0.50, Color(0.88, 0.94, 0.84)).material_override = splat_mat
 
 	# Stone canal quay curbs along West (x=1152) & East (x=1248) banks
 	for curb_x: float in [1146.0, 1242.0]:
-		_add_ground_slab(root, Rect2(curb_x, -1100, 14, 1596), 0.016, 1.70, TEX_STONE, 0.72, Color(0.82, 0.84, 0.88))
-		_add_ground_slab(root, Rect2(curb_x, 592, 14, 1708), 0.016, 1.70, TEX_STONE, 0.72, Color(0.82, 0.84, 0.88))
+		_add_ground_slab(root, Rect2(curb_x, canal_y0, 14, 496.0 - canal_y0), 0.016, 1.70, TEX_STONE, 0.72, Color(0.82, 0.84, 0.88))
+		_add_ground_slab(root, Rect2(curb_x, 592, 14, (canal_y0 + canal_h) - 592.0), 0.016, 1.70, TEX_STONE, 0.72, Color(0.82, 0.84, 0.88))
 
-	# 3D treeline perimeter ridges (no 2D horizon sprite cards)
+	# 3D treeline perimeter ridges (auto-skipped when open_world_chunk)
 	HD2DLib.build_horizon_treeline_3d(root, 38.0, 34.0, Color(0.11, 0.16, 0.18))
 
 

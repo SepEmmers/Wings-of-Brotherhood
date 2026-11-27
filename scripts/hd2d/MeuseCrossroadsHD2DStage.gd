@@ -139,7 +139,7 @@ func _sync_forge_and_lanterns(t_now: float) -> void:
 func _on_draw_extra_prompts(canvas: Node2D, font: Font, blocked: bool) -> void:
 	if blocked or region == null or region.player == null or assets == null:
 		return
-	var ppos: Vector2 = region.player.position
+	var ppos: Vector2 = region.get_player_local_pos()
 	var west_ctr: Vector2 = MapData.WEST_PORTAL_RECT.get_center()
 	if ppos.distance_to(west_ctr) <= 165.0:
 		var sp_w = _project_world_pt(west_ctr, 1.85)
