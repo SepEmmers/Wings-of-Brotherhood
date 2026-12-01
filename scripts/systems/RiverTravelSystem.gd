@@ -36,19 +36,19 @@ const PIERS: Array[Dictionary] = [
 		"dock_local": Vector2(148.0, 720.0),
 		"depart_dir": Vector2(0.0, -1.0),
 		"facing": Vector2.RIGHT,
-		"water_y_offset": -0.32,
+		"water_y_offset": -0.78,
 		"book1_accessible": true,
 	},
 	{
 		"idx": 1,
 		"rid": "bruges_city",
-		"name": "Bruges — South Moat Wharf",
+		"name": "Bruges — Spiegelrei East Quay",
 		"short_name": "Bruges City",
-		"pier_local": Vector2(1260.0, 2016.0),
-		"dock_local": Vector2(1260.0, 2104.0),
+		"pier_local": Vector2(2480.0, 792.0),
+		"dock_local": Vector2(2480.0, 868.0),
 		"depart_dir": Vector2(1.0, 0.0),
 		"facing": Vector2.UP,
-		"water_y_offset": -0.34,
+		"water_y_offset": -0.82,
 		"book1_accessible": true,
 	},
 	{
@@ -60,7 +60,7 @@ const PIERS: Array[Dictionary] = [
 		"dock_local": Vector2(2680.0, 1940.0),
 		"depart_dir": Vector2(0.0, 1.0),
 		"facing": Vector2.LEFT,
-		"water_y_offset": -0.30,
+		"water_y_offset": -0.82,
 		"book1_accessible": false,
 	},
 	{
@@ -72,7 +72,7 @@ const PIERS: Array[Dictionary] = [
 		"dock_local": Vector2(88.0, 708.0),
 		"depart_dir": Vector2(0.0, 1.0),
 		"facing": Vector2.RIGHT,
-		"water_y_offset": -0.32,
+		"water_y_offset": -0.78,
 		"book1_accessible": false,
 	},
 	{
@@ -84,7 +84,7 @@ const PIERS: Array[Dictionary] = [
 		"dock_local": Vector2(512.0, 856.0),
 		"depart_dir": Vector2(0.0, 1.0),
 		"facing": Vector2.RIGHT,
-		"water_y_offset": -0.28,
+		"water_y_offset": -0.80,
 		"book1_accessible": false,
 	},
 	{
@@ -96,7 +96,7 @@ const PIERS: Array[Dictionary] = [
 		"dock_local": Vector2(1124.0, 980.0),
 		"depart_dir": Vector2(0.0, 1.0),
 		"facing": Vector2.LEFT,
-		"water_y_offset": -0.34,
+		"water_y_offset": -0.82,
 		"book1_accessible": false,
 	},
 ]
@@ -104,17 +104,19 @@ const PIERS: Array[Dictionary] = [
 # Continuous interconnected open-world river legs (global 2D coordinates)
 # Leg k connects PIERS[k] -> PIERS[k + 1] along real canals, moats, fens & borderland rivers.
 const RIVER_LEGS: Array[Array] = [
-	# Leg 0: Port of Bruges (868, 3240) -> Bruges South Moat Wharf (1260, 2104)
+	# Leg 0: Port of Bruges (868, 3240) -> C1 South Moat -> East Moat -> Spiegelrei East Quay (2480, 868)
 	[
 		Vector2(868.0, 3240.0),
 		Vector2(868.0, 2320.0),
-		Vector2(1260.0, 2320.0),
-		Vector2(1260.0, 2104.0),
+		Vector2(2840.0, 2320.0),
+		Vector2(2840.0, 868.0),
+		Vector2(2480.0, 868.0),
 	],
-	# Leg 1: Bruges South Moat Wharf (1260, 2104) -> Ghent Korenlei (7720, 4820)
+	# Leg 1: Bruges Spiegelrei East Quay (2480, 868) -> East Moat -> C2/C3 Canal -> Ghent Korenlei (7720, 4820)
 	[
-		Vector2(1260.0, 2104.0),
-		Vector2(1260.0, 2320.0),
+		Vector2(2480.0, 868.0),
+		Vector2(2840.0, 868.0),
+		Vector2(2840.0, 2320.0),
 		Vector2(3010.0, 2320.0),
 		Vector2(3010.0, 4610.0),
 		Vector2(5040.0, 4610.0),

@@ -140,21 +140,21 @@ static func _build_fish_node(parent: Node3D) -> Node3D:
 
 
 static func _get_waterfowl_specs() -> Array[Dictionary]:
-	# Local coords converted to global 2D via Atlas.get_region_offset(rid)
+	# Local coords converted to global 2D via Atlas.get_region_offset(rid); water_y matches each region's WATER_Y
 	var specs: Array[Dictionary] = [
 		# Bruges City — Reien N-S Canal & Spiegelrei E-W Canal
-		{"rid": "bruges_city", "a": Vector2(968, 560),  "b": Vector2(968, 1180), "swan": true,  "water_y": -0.34},
-		{"rid": "bruges_city", "a": Vector2(954, 1340), "b": Vector2(954, 1880), "swan": true,  "water_y": -0.34},
-		{"rid": "bruges_city", "a": Vector2(1200, 864), "b": Vector2(1860, 864), "swan": true,  "water_y": -0.34},
-		{"rid": "bruges_city", "a": Vector2(1980, 872), "b": Vector2(2620, 872), "swan": false, "water_y": -0.34},
-		{"rid": "bruges_city", "a": Vector2(1460, 858), "b": Vector2(1740, 858), "swan": false, "water_y": -0.34},
+		{"rid": "bruges_city", "a": Vector2(968, 560),  "b": Vector2(968, 1180), "swan": true,  "water_y": -0.82},
+		{"rid": "bruges_city", "a": Vector2(954, 1380), "b": Vector2(954, 1880), "swan": true,  "water_y": -0.82},
+		{"rid": "bruges_city", "a": Vector2(1200, 864), "b": Vector2(1580, 864), "swan": true,  "water_y": -0.82},
+		{"rid": "bruges_city", "a": Vector2(1740, 872), "b": Vector2(2180, 872), "swan": false, "water_y": -0.82},
+		{"rid": "bruges_city", "a": Vector2(1380, 858), "b": Vector2(1560, 858), "swan": false, "water_y": -0.82},
 		# Ghent City — Korenlei / River Leie & Vrijdagmarkt Canal
-		{"rid": "ghent_city",  "a": Vector2(2680, 1460), "b": Vector2(2680, 2180), "swan": true,  "water_y": -0.30},
-		{"rid": "ghent_city",  "a": Vector2(2716, 1740), "b": Vector2(2716, 2420), "swan": false, "water_y": -0.30},
-		{"rid": "ghent_city",  "a": Vector2(1420, 1348), "b": Vector2(2360, 1348), "swan": true,  "water_y": -0.30},
-		{"rid": "ghent_city",  "a": Vector2(3180, 1352), "b": Vector2(4060, 1352), "swan": false, "water_y": -0.30},
+		{"rid": "ghent_city",  "a": Vector2(2680, 1650), "b": Vector2(2680, 2140), "swan": true,  "water_y": -0.82},
+		{"rid": "ghent_city",  "a": Vector2(2716, 2320), "b": Vector2(2716, 2720), "swan": false, "water_y": -0.82},
+		{"rid": "ghent_city",  "a": Vector2(1420, 1348), "b": Vector2(1700, 1348), "swan": true,  "water_y": -0.82},
+		{"rid": "ghent_city",  "a": Vector2(3180, 1352), "b": Vector2(4060, 1352), "swan": false, "water_y": -0.82},
 		# Port of Bruges — Zwin Harbor Basin
-		{"rid": "bruges",      "a": Vector2(118, 260),  "b": Vector2(118, 760),  "swan": false, "water_y": -0.32},
+		{"rid": "bruges",      "a": Vector2(118, 220),  "b": Vector2(118, 360),  "swan": false, "water_y": -0.78},
 	]
 	return specs
 
@@ -162,15 +162,15 @@ static func _get_waterfowl_specs() -> Array[Dictionary]:
 static func _get_fish_zones() -> Array[Dictionary]:
 	# Water zones for jumping silver fish in Brabant Fens, Louvain Dijle & Meuse River
 	return [
-		{"rid": "brabant_fens",     "rect": Rect2(180, 72, 1720, 140),  "water_y": -0.32},
-		{"rid": "brabant_fens",     "rect": Rect2(180, 1130, 1720, 210),"water_y": -0.32},
-		{"rid": "brabant_fens",     "rect": Rect2(1756, 300, 96, 330),  "water_y": -0.32},
-		{"rid": "brabant_fens",     "rect": Rect2(1756, 800, 96, 240),  "water_y": -0.32},
-		{"rid": "louvain",          "rect": Rect2(448, 800, 100, 172),  "water_y": -0.28},
-		{"rid": "louvain",          "rect": Rect2(468, 160, 62, 500),   "water_y": -0.28},
-		{"rid": "louvain",          "rect": Rect2(468, 1390, 62, 520),  "water_y": -0.28},
-		{"rid": "meuse_crossroads", "rect": Rect2(1070, 140, 190, 480), "water_y": -0.34},
-		{"rid": "meuse_crossroads", "rect": Rect2(1070, 870, 190, 620), "water_y": -0.34},
+		{"rid": "brabant_fens",     "rect": Rect2(180, 72, 1720, 140),  "water_y": -0.78},
+		{"rid": "brabant_fens",     "rect": Rect2(180, 1130, 1720, 210),"water_y": -0.78},
+		{"rid": "brabant_fens",     "rect": Rect2(1756, 300, 96, 330),  "water_y": -0.78},
+		{"rid": "brabant_fens",     "rect": Rect2(1756, 800, 96, 240),  "water_y": -0.78},
+		{"rid": "louvain",          "rect": Rect2(448, 800, 100, 172),  "water_y": -0.80},
+		{"rid": "louvain",          "rect": Rect2(468, 160, 62, 500),   "water_y": -0.80},
+		{"rid": "louvain",          "rect": Rect2(468, 1390, 62, 520),  "water_y": -0.80},
+		{"rid": "meuse_crossroads", "rect": Rect2(1070, 140, 190, 480), "water_y": -0.82},
+		{"rid": "meuse_crossroads", "rect": Rect2(1070, 870, 190, 620), "water_y": -0.82},
 	]
 
 

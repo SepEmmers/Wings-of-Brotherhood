@@ -142,24 +142,12 @@ static func _build_bell_post(parent: Node3D, pos3: Vector3) -> Node3D:
 
 
 static func _build_borderland_river_channels(parent: Node3D) -> void:
-	# Continuous animated river ribbons connecting borderland stretches between regions
-	# so real-time voyages visibly sail over real flowing water across the entire open world!
+	# Only add borderland river ribbons where BorderlandConnectorLayer has no existing water
+	# (C1, C2, C3, C6, C7 already have real sunken water planes), kept cleanly at water depth!
 	var border_strips: Array[Dictionary] = [
-		# C1/C2 Bruges Port -> South Moat -> East Moat Canal
-		{"a": Vector2(868.0, 2520.0),  "b": Vector2(868.0, 2280.0),  "w": 116.0, "y": -0.32},
-		{"a": Vector2(868.0, 2320.0),  "b": Vector2(3040.0, 2320.0), "w": 116.0, "y": -0.32},
-		# C2/C3 Bruges-Ghent Canal North-South & East-West
-		{"a": Vector2(3010.0, 2320.0), "b": Vector2(3010.0, 4640.0), "w": 140.0, "y": -0.30},
-		{"a": Vector2(3010.0, 4610.0), "b": Vector2(5060.0, 4610.0), "w": 160.0, "y": -0.30},
-		# C6 Scheldt-Dijle Marsh Channel
-		{"a": Vector2(10780.0, 4250.0),"b": Vector2(10820.0, 4950.0),"w": 140.0, "y": -0.30},
-		{"a": Vector2(10780.0, 4920.0),"b": Vector2(11620.0, 4920.0),"w": 148.0, "y": -0.30},
-		# C7 Brabant South Fens -> Dijle Approach
-		{"a": Vector2(13660.0, 4920.0),"b": Vector2(14060.0, 4920.0),"w": 148.0, "y": -0.28},
-		{"a": Vector2(14040.0, 4950.0),"b": Vector2(14040.0, 4240.0),"w": 140.0, "y": -0.28},
 		# C8/C9 Dijle-Meuse Borderland River Channel (Louvain South -> Meuse River)
-		{"a": Vector2(14896.0, 5500.0),"b": Vector2(14896.0, 7220.0),"w": 160.0, "y": -0.32},
-		{"a": Vector2(14860.0, 7192.0),"b": Vector2(18360.0, 7192.0),"w": 176.0, "y": -0.32},
+		{"a": Vector2(14896.0, 5540.0),"b": Vector2(14896.0, 7220.0),"w": 152.0, "y": -0.82},
+		{"a": Vector2(14860.0, 7192.0),"b": Vector2(18310.0, 7192.0),"w": 168.0, "y": -0.82},
 	]
 	var wmat := StandardMaterial3D.new()
 	wmat.albedo_color = Color(0.16, 0.38, 0.52, 0.88)

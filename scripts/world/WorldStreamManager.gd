@@ -232,12 +232,14 @@ func mount_region(rid: String, opts: Dictionary = {}, is_primary: bool = false) 
 		var saved_post_leuven: bool = GameState.post_leuven_flipped
 		var saved_book2: bool = GameState.book2_started
 		var saved_step: int = GameState.current_step
+		var saved_comp_stage: int = GameState.active_companion_stage
 		reg.enter_region({"skip_intro": true, "hatched_state": GameState.brabant_hatched, "preserve_player_pos": true})
 		_cancel_region_cutscenes(reg)
 		GameState.brabant_hatched = saved_brabant_hatched
 		GameState.post_leuven_flipped = saved_post_leuven
 		GameState.book2_started = saved_book2
 		GameState.current_step = saved_step
+		GameState.active_companion_stage = saved_comp_stage
 		if p != null:
 			p.position = saved_ppos
 			p.facing = saved_pfacing
