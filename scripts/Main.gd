@@ -30,6 +30,7 @@ const GhentCityScript := preload("res://scripts/regions/GhentCityRegion.gd")
 const GhentInteriorsScript := preload("res://scripts/regions/GhentInteriorsRegion.gd")
 const SmokeRunnerScript := preload("res://scripts/tools/HeadlessSmokeRunner.gd")
 const VisualAuditRunnerScript := preload("res://scripts/tools/VisualAuditRunner.gd")
+const CanalAuditRunnerScript := preload("res://scripts/tools/CanalNetworkAudit.gd")
 const HatchlingCompanionScript := preload("res://scripts/companions/HatchlingCompanion.gd")
 const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
 const HD2DWorldHostScript := preload("res://scripts/hd2d/HD2DWorldHost.gd")
@@ -53,6 +54,7 @@ var _shake_timer: float = 0.0
 var _shake_strength: float = 0.0
 var _smoke_runner = null
 var _visual_audit = null
+var _canal_audit = null
 var _default_cam_zoom: Vector2 = Vector2(1.5, 1.5)
 
 
@@ -121,6 +123,9 @@ func _ready() -> void:
 	if SmokeRunnerScript.should_run():
 		_smoke_runner = SmokeRunnerScript.new()
 		_smoke_runner.start(self)
+	elif CanalAuditRunnerScript.should_run():
+		_canal_audit = CanalAuditRunnerScript.new()
+		_canal_audit.start(self)
 	elif VisualAuditRunnerScript.should_run():
 		_visual_audit = VisualAuditRunnerScript.new()
 		_visual_audit.start(self)
@@ -287,6 +292,8 @@ func _process(delta: float) -> void:
 
 	if _smoke_runner != null and _smoke_runner.active:
 		_smoke_runner.step(delta)
+	elif _canal_audit != null and _canal_audit.active:
+		_canal_audit.step(delta)
 	elif _visual_audit != null and _visual_audit.active:
 		_visual_audit.step(delta)
 
@@ -706,6 +713,9 @@ func _on_replay_requested() -> void:
 	if SmokeRunnerScript.should_run():
 		_smoke_runner = SmokeRunnerScript.new()
 		_smoke_runner.start(self)
+	elif CanalAuditRunnerScript.should_run():
+		_canal_audit = CanalAuditRunnerScript.new()
+		_canal_audit.start(self)
 	elif VisualAuditRunnerScript.should_run():
 		_visual_audit = VisualAuditRunnerScript.new()
 		_visual_audit.start(self)
