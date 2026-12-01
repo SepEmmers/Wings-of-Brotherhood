@@ -86,6 +86,7 @@ static var voyage: Dictionary = {
 	"active": false,
 	"phase": 0, # 0 = departing origin pier, 1 = arriving at dest pier
 	"t": 0.0,
+	"elapsed": 0.0,
 	"origin_rid": "",
 	"dest_rid": "",
 	"from_global_2d": Vector2.ZERO,
@@ -95,6 +96,7 @@ static var voyage: Dictionary = {
 	"water_y": -0.32,
 	"director": null,
 }
+static var _internal_transition: bool = false
 
 
 static func get_pier_for_region(rid: String) -> Dictionary:
@@ -106,6 +108,26 @@ static func get_pier_for_region(rid: String) -> Dictionary:
 
 static func is_voyage_active() -> bool:
 	return bool(voyage.get("active", false))
+
+
+static func is_internal_transition() -> bool:
+	return _internal_transition
+
+
+static func cancel_voyage(director_override: Node = null) -> void:
+	var was_active: bool = bool(voyage.get("active", false))
+	var dir_ref = director_override if director_override != null else voyage.get("director")
+	voyage["active"] = false
+	voyage["phase"] = 0
+	voyage["t"] = 0.0
+	voyage["elapsed"] = 0.0
+	voyage["director"] = null
+	if was_active and dir_ref != null and is_instance_valid(dir_ref):
+		var p = dir_ref.get("player")
+		if p != null and is_instance_valid(p):
+			p.cutscene_hidden = false
+			p.visible = true
+			p.can_move = true
 
 
 static func ensure_pier_registered(region_node: Node2D, rid: String) -> void:
@@ -190,6 +212,7 @@ static func start_voyage(director: Node, origin_rid: String, dest_rid: String) -
 		"active": true,
 		"phase": 0,
 		"t": 0.0,
+		"elapsed": 0.0,
 		"origin_rid": origin_rid,
 		"dest_rid": dest_rid,
 		"from_global_2d": orig_dock,
@@ -200,11 +223,12 @@ static func start_voyage(director: Node, origin_rid: String, dest_rid: String) -
 		"director": director,
 	}
 
-	if director != null:
+	if director != null and is_instance_valid(director):
 		var p = director.get("player")
 		if p != null and is_instance_valid(p):
 			p.can_move = false
-			p.visible = false
+			p.cutscene_hidden = true
+			p.visible = true
 
 	if SoundManager != null:
 		if SoundManager.has_method("play_distant_bell"):
@@ -216,6 +240,21 @@ static func start_voyage(director: Node, origin_rid: String, dest_rid: String) -
 static func step_voyage(delta: float) -> void:
 	if not bool(voyage.get("active", false)):
 		return
+	var elapsed: float = float(voyage.get("elapsed", 0.0)) + delta
+	voyage["elapsed"] = elapsed
+	# Hard failsafe: never allow camera/player to stay locked > 4.5s
+	if elapsed > 4.5:
+		cancel_voyage()
+		return
+
+	# Keep Boy safely aboard during active voyage (overrides post-dialogue _sync_player_can_move)
+	var dir_now = voyage.get("director")
+	if dir_now != null and is_instance_valid(dir_now):
+		var p_now = dir_now.get("player")
+		if p_now != null and is_instance_valid(p_now):
+			p_now.can_move = false
+			p_now.cutscene_hidden = true
+
 	var phase: int = int(voyage.get("phase", 0))
 	var dur: float = 1.05 if phase == 0 else 0.90
 	var nt: float = minf(1.0, float(voyage.get("t", 0.0)) + delta / dur)
@@ -229,25 +268,15 @@ static func step_voyage(delta: float) -> void:
 		var director = voyage.get("director")
 		var dest_rid: String = String(voyage.get("dest_rid", ""))
 		var dest := get_pier_for_region(dest_rid)
+		if dest.is_empty() or director == null or not is_instance_valid(director):
+			cancel_voyage()
+			return
 		if phase == 0:
-			# Transition to destination region and begin scenic arrival glide into quay
+			# Update voyage to destination arrival glide BEFORE load_region so snap_camera lands on destination barge!
 			var dest_off: Vector2 = Atlas.get_region_offset(dest_rid)
 			var dest_dock: Vector2 = dest_off + Vector2(dest["dock_local"])
 			var arrive_from: Vector2 = dest_dock + Vector2(dest["depart_dir"]).normalized() * 190.0
 			var dest_base_y: float = float(Atlas.get_region_meta(dest_rid).get("base_elevation_m", 0.0))
-
-			if director != null and is_instance_valid(director) and director.has_method("load_region"):
-				director.load_region(dest_rid, {
-					"spawn": Vector2(dest["pier_local"]),
-					"facing": Vector2(dest["facing"]),
-					"hatched_state": GameState.egg_hatched,
-				})
-			# Keep player hidden & aboard barge during arrival glide
-			if director != null and is_instance_valid(director):
-				var p = director.get("player")
-				if p != null and is_instance_valid(p):
-					p.can_move = false
-					p.visible = false
 
 			voyage["phase"] = 1
 			voyage["t"] = 0.0
@@ -256,15 +285,27 @@ static func step_voyage(delta: float) -> void:
 			voyage["cur_global_2d"] = arrive_from
 			voyage["dir_2d"] = (dest_dock - arrive_from).normalized()
 			voyage["water_y"] = dest_base_y + float(dest["water_y_offset"])
+
+			_internal_transition = true
+			if director.has_method("load_region"):
+				director.load_region(dest_rid, {
+					"mode": "free",
+					"spawn": Vector2(dest["pier_local"]),
+					"facing": Vector2(dest["facing"]),
+					"hatched_state": GameState.egg_hatched,
+				})
+			_internal_transition = false
+
+			# Keep player hidden & aboard barge during arrival glide
+			var p = director.get("player")
+			if p != null and is_instance_valid(p):
+				p.can_move = false
+				p.cutscene_hidden = true
+				p.visible = true
 			if SoundManager != null and SoundManager.has_method("play_splash"):
 				SoundManager.play_splash()
 		else:
 			# Docked! Step Boy cleanly onto the destination pier
-			voyage["active"] = false
-			if director != null and is_instance_valid(director):
-				var p = director.get("player")
-				if p != null and is_instance_valid(p):
-					p.visible = true
-					p.can_move = true
+			cancel_voyage(director)
 			if SoundManager != null and SoundManager.has_method("play_distant_bell"):
 				SoundManager.play_distant_bell(-9.0)

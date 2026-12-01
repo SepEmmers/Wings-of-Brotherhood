@@ -271,12 +271,16 @@ func unregister_chunk(rid: String) -> void:
 
 
 func set_active_region(rid: String, region_node: Node2D) -> void:
+	if not RiverTravel.is_internal_transition() and RiverTravel.is_voyage_active():
+		RiverTravel.cancel_voyage(director)
 	active_region_id = rid
 	region = region_node
 	_mood_target = _get_biome_mood(rid)
 
 
 func set_overworld_visible(vis: bool) -> void:
+	if not vis and RiverTravel.is_voyage_active():
+		RiverTravel.cancel_voyage(director)
 	_overworld_visible = vis
 	_last_synced_vis = -1
 	_sync_visibility()
@@ -333,6 +337,8 @@ func set_hd2d_enabled(enabled: bool, persist: bool = false) -> void:
 
 
 func snap_camera() -> void:
+	if not RiverTravel.is_internal_transition() and RiverTravel.is_voyage_active():
+		RiverTravel.cancel_voyage(director)
 	_cam_yaw_cur = _cam_yaw
 	_cam_pitch_cur = _cam_pitch
 	_cam_dist_cur = _cam_dist
@@ -756,7 +762,7 @@ func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> v
 					rope_tip_3d = _to_3d(rtip as Vector2)
 				else:
 					rope_tip_3d = boy_p3
-	WaterWildlife.sync_rig(_water_wildlife_rig, delta, t_now, _cam_focus, boy_p3, boy_vis, rope_active, rope_tip_3d)
+	WaterWildlife.sync_rig(_water_wildlife_rig, delta, t_now, _cam_focus, boy_p3, boy_vis, rope_active, rope_tip_3d, mounted_regions)
 	WeatherArch.sync_rig(_weather_arch_rig, delta, t_now, _cam_focus, get_tree())
 	RiverBarge3D.sync_rig(_river_barge_rig, delta, t_now, _cam_focus)
 

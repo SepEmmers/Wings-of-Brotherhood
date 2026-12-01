@@ -12,6 +12,7 @@ extends RefCounted
 ##      when the Boy wades near the bank or casts his rope.
 
 const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
+const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
 
 const CULL_DIST_M := 52.0
 const CULL_DIST_SQ := CULL_DIST_M * CULL_DIST_M
@@ -294,6 +295,39 @@ static func _play_splash_throttled(_vol_db: float = -8.0) -> void:
 		SoundManager.play_splash()
 
 
+static func _collect_boat_obstacles_3d(mounted_regions: Dictionary) -> Array[Dictionary]:
+	var obs: Array[Dictionary] = []
+	# 1. Patrolling canal barges in Bruges, Ghent, etc. (local Rect2 -> global 2D -> 3D XZ AABB)
+	for rid_var in mounted_regions.keys():
+		var rid: String = String(rid_var)
+		var reg = mounted_regions[rid_var]
+		if reg == null or not is_instance_valid(reg):
+			continue
+		if not reg.has_meta("canal_boats_dyn"):
+			continue
+		var boats = reg.get_meta("canal_boats_dyn")
+		if not (boats is Array):
+			continue
+		var off: Vector2 = Atlas.get_region_offset(rid)
+		for b in boats:
+			if not (b is Dictionary) or not (b as Dictionary).has("rect"):
+				continue
+			var r: Rect2 = Rect2((b as Dictionary)["rect"])
+			var c2: Vector2 = off + r.get_center()
+			var c3: Vector3 = _global_2d_to_3d(c2, 0.0)
+			var hx: float = (r.size.x * 0.5) / Atlas.CANONICAL_PX_PER_M + 0.85
+			var hz: float = (r.size.y * 0.5) / Atlas.CANONICAL_PX_PER_M + 0.85
+			obs.append({"cx": c3.x, "cz": c3.z, "hx": hx, "hz": hz})
+
+	# 2. Moored inter-regional river barges at the 6 RiverTravelSystem piers
+	for p: Dictionary in RiverTravel.PIERS:
+		var prid: String = String(p["rid"])
+		var poff: Vector2 = Atlas.get_region_offset(prid)
+		var dc3: Vector3 = _global_2d_to_3d(poff + Vector2(p["dock_local"]), 0.0)
+		obs.append({"cx": dc3.x, "cz": dc3.z, "hx": 1.35, "hz": 2.15})
+	return obs
+
+
 static func sync_rig(
 	rig: Dictionary,
 	delta: float,
@@ -302,13 +336,16 @@ static func sync_rig(
 	boy_pos_3d: Vector3,
 	boy_vis: bool,
 	rope_active: bool,
-	rope_tip_3d: Vector3
+	rope_tip_3d: Vector3,
+	mounted_regions: Dictionary = {}
 ) -> void:
 	if rig.is_empty():
 		return
 	var root: Node3D = rig.get("root") as Node3D
 	if root == null or not is_instance_valid(root):
 		return
+
+	var boat_obs := _collect_boat_obstacles_3d(mounted_regions)
 
 	# 1. Step Gliding Swans & Mallard Ducks
 	for b: Dictionary in rig.get("birds", []):
@@ -356,6 +393,22 @@ static func sync_rig(
 		elif next_t <= 0.0:
 			next_t = 0.0
 			b["dir"] = 1.0
+
+		# Avoid clipping through patrolling canal barges & moored river barges
+		if near_cam and not boat_obs.is_empty():
+			var cand_p: Vector3 = pa.lerp(pb, next_t)
+			var axis := (pb - pa).normalized()
+			for ob: Dictionary in boat_obs:
+				var dx: float = cand_p.x - float(ob["cx"])
+				var dz: float = cand_p.z - float(ob["cz"])
+				if absf(dx) < float(ob["hx"]) and absf(dz) < float(ob["hz"]):
+					# Push gracefully away from the boat along the canal axis and reverse
+					var away_dot: float = dx * axis.x + dz * axis.z
+					var push_dir: float = 1.0 if away_dot >= 0.0 else -1.0
+					b["dir"] = push_dir
+					next_t = clampf(float(b["t"]) + push_dir * (maxf(spd * 2.4, 2.2) / span_len) * delta, 0.0, 1.0)
+					break
+
 		b["t"] = next_t
 
 		if not near_cam:
