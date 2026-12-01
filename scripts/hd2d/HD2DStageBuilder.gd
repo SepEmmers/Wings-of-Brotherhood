@@ -36,6 +36,7 @@ static var _tiered_oak_trunk_mesh: ArrayMesh = null
 static var _cliff_boulder_mesh: ArrayMesh = null
 static var _foliage_sway_shader: Shader = null
 static var _foliage_mat_cache: Dictionary = {}
+static var _last_wind_sync_t: float = -10.0
 
 const FOLIAGE_ATLAS_PATH := "res://assets/hd2d/textures/tex_foliage_cards_atlas.png"
 const FOLIAGE_SWAY_SHADER_PATH := "res://assets/shaders/hd2d_foliage_sway.gdshader"
@@ -1240,6 +1241,8 @@ static func make_foliage_sway_material(
 		smat.set_shader_parameter("sway_amp", sway_amp)
 		smat.set_shader_parameter("sway_speed", sway_speed)
 		smat.set_shader_parameter("base_ao", base_ao)
+		smat.set_meta("base_sway_amp", sway_amp)
+		smat.set_meta("base_sway_speed", sway_speed)
 		mat = smat
 	else:
 		var fallback := StandardMaterial3D.new()
@@ -1260,3 +1263,20 @@ static func make_foliage_sway_material(
 	_cap_cache(_foliage_mat_cache)
 	_foliage_mat_cache[key] = mat
 	return mat
+
+
+static func update_foliage_wind(t_now: float, wind_strength: float) -> void:
+	if _foliage_mat_cache.is_empty():
+		return
+	if absf(t_now - _last_wind_sync_t) < 0.10:
+		return
+	_last_wind_sync_t = t_now
+	var amp_mul := clampf(wind_strength, 0.55, 2.75)
+	var spd_mul := clampf(0.75 + (wind_strength - 0.85) * 0.45, 0.72, 1.85)
+	for mat_v in _foliage_mat_cache.values():
+		if mat_v is ShaderMaterial:
+			var smat := mat_v as ShaderMaterial
+			var b_amp := float(smat.get_meta("base_sway_amp", 0.08))
+			var b_spd := float(smat.get_meta("base_sway_speed", 1.6))
+			smat.set_shader_parameter("sway_amp", minf(0.45, b_amp * amp_mul))
+			smat.set_shader_parameter("sway_speed", minf(5.5, b_spd * spd_mul))

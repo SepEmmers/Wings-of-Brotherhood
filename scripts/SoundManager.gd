@@ -25,6 +25,7 @@ const AMB_TARGET_DB: float = -12.0
 const MOTIF_TARGET_DB: float = -7.0
 
 var step_cooldown: float = 0.0
+var bird_startle_cooldown: float = 0.0
 var current_surface: String = "cobble"
 
 const AMBIENCE_FILES: Array[String] = [
@@ -141,6 +142,8 @@ func _exit_tree() -> void:
 func _process(delta: float) -> void:
 	if step_cooldown > 0.0:
 		step_cooldown -= delta
+	if bird_startle_cooldown > 0.0:
+		bird_startle_cooldown -= delta
 
 	var motif_active := is_instance_valid(motif_player) and motif_player.playing
 	if _motif_fading and motif_active:
@@ -455,6 +458,24 @@ func play_dragon_chomp() -> void:
 
 func play_church_bell() -> void:
 	_play_sfx("sfx_church_bell.wav", -1.5, 0.98, 1.02)
+
+
+func play_distant_bell(is_harbor: bool = false) -> void:
+	if is_harbor:
+		_play_sfx("sfx_ship_bell.wav", -13.5, 0.94, 1.02)
+	else:
+		_play_sfx("sfx_church_bell.wav", -12.5, 0.94, 1.01)
+
+
+func play_distant_thunder() -> void:
+	_play_sfx("sfx_hatch_rumble.wav", -11.5, 0.56, 0.72)
+
+
+func play_bird_startle() -> void:
+	if bird_startle_cooldown > 0.0:
+		return
+	bird_startle_cooldown = 0.55
+	_play_sfx("sfx_wing_beat.wav", -14.0, 1.55, 1.85)
 
 
 func _ensure_audio_buses() -> void:

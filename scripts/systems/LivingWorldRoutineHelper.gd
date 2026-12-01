@@ -32,6 +32,11 @@ const DEFAULT_BARKS: Dictionary = {
 		"Under the eaves, quick now!",
 		"Rain like this turns the lane to mud.",
 	],
+	"storm": [
+		"Did you see that flash over the belfry?!",
+		"Inside, inside—this squall's tearing shutters loose!",
+		"Heaven keep the barges on the canal tonight!",
+	],
 	"dragon": [
 		"Merciful heaven—look at the wings on that beast!",
 		"A black-and-gold dragon, right overhead!",
@@ -103,6 +108,7 @@ func setup(region, specs: Array[Dictionary]) -> void:
 			"pause_t": randf_range(0.6, 2.6),
 			"bark": "",
 			"bark_t": 0.0,
+			"hop_t": 0.0,
 			"carrying_lantern": false,
 			"slot_tag": "day",
 		}
@@ -144,13 +150,18 @@ func step(region, delta: float, clock) -> void:
 
 	var slot: String = clock.get_schedule_slot() if clock != null else "day"
 	var raining: bool = clock != null and bool(clock.is_raining())
+	var is_storm: bool = clock != null and int(clock.get("weather_kind")) >= 3
 	var is_night_time: bool = clock != null and float(clock.get_lantern_gain()) >= 0.45
 
 	var oc = region.get("organic_crime")
 	var cols: Array[Rect2] = _read_region_colliders(region)
 	var bounds: Vector2 = _read_region_bounds(region)
+	var ow_mounted: bool = bool(region.get("open_world_mounted"))
 	var pnode = region.get("player")
-	var player_pos: Vector2 = Vector2(pnode.position) if pnode != null else Vector2.INF
+	var player_pos: Vector2 = Vector2.INF
+	if pnode != null:
+		var raw_p := Vector2(pnode.position)
+		player_pos = region.to_local_2d(raw_p) if (ow_mounted and region.has_method("to_local_2d")) else raw_p
 
 	var dragon_pos: Vector2 = Vector2.INF
 	var dragon_flyover: bool = false
@@ -163,11 +174,13 @@ func step(region, delta: float, clock) -> void:
 			var alt_px: float = float(fh.get("altitude_px")) if (fh != null and fh.get("altitude_px") != null) else 0.0
 			if is_mounted or alt_px > 6.0:
 				dragon_flyover = true
-				dragon_pos = Vector2(comp.global_position)
+				var raw_d := Vector2(comp.global_position)
+				dragon_pos = region.to_local_2d(raw_d) if (ow_mounted and region.has_method("to_local_2d")) else raw_d
 
 	for i in range(citizens.size()):
 		var c: Dictionary = citizens[i]
 		c["bark_t"] = maxf(0.0, float(c.get("bark_t", 0.0)) - dt)
+		c["hop_t"] = maxf(0.0, float(c.get("hop_t", 0.0)) - dt)
 		if float(c["bark_t"]) <= 0.0:
 			c["bark"] = ""
 		c["slot_tag"] = slot
@@ -303,21 +316,25 @@ func step(region, delta: float, clock) -> void:
 			ag["dir"] = Vector2(c["dir"])
 
 		var live_pos: Vector2 = Vector2(c["pos"])
-		if dragon_flyover and dragon_pos.is_finite() and _dragon_react_cd <= 0.0 and live_pos.distance_to(dragon_pos) <= 240.0:
+		if dragon_flyover and dragon_pos.is_finite() and _dragon_react_cd <= 0.0 and live_pos.distance_to(dragon_pos) <= 260.0:
 			var d_line: String = _pick_bark(c, "dragon")
 			if not d_line.is_empty():
 				c["bark"] = d_line
 				c["bark_t"] = 3.0
+				c["hop_t"] = 0.36
 				if live_pos.distance_to(dragon_pos) > 4.0:
 					c["dir"] = (dragon_pos - live_pos).normalized()
 				_dragon_react_cd = randf_range(7.5, 12.0)
-		elif player_pos.is_finite() and _chatter_cd <= 0.0 and float(c["bark_t"]) <= 0.0 and live_pos.distance_to(player_pos) <= 210.0:
-			var b_key: String = "rain" if raining else slot
+		elif player_pos.is_finite() and _chatter_cd <= 0.0 and float(c["bark_t"]) <= 0.0 and live_pos.distance_to(player_pos) <= 220.0:
+			var b_key: String = "storm" if is_storm else ("rain" if raining else slot)
 			var a_line: String = _pick_bark(c, b_key)
 			if not a_line.is_empty():
 				c["bark"] = a_line
 				c["bark_t"] = 2.8
-				_chatter_cd = randf_range(6.5, 11.5)
+				c["hop_t"] = 0.24
+				if not bool(c.get("moving", false)) and live_pos.distance_to(player_pos) <= 120.0:
+					c["dir"] = (player_pos - live_pos).normalized()
+				_chatter_cd = randf_range(6.0, 10.5)
 
 		if not ag.is_empty() and float(c["bark_t"]) > 0.0 and float(ag.get("bark_t", 0.0)) <= 0.0:
 			ag["bark"] = str(c["bark"])
@@ -379,9 +396,12 @@ func sync_hd2d(pool_sprs: Array[Sprite3D], lantern_orbs: Array[MeshInstance3D], 
 		var flip_x: bool = view_face.x < -0.1
 
 		if spr != null:
+			var stride_bob := absf(sin(phase * 1.45)) * 0.055 if moving else (sin(t_now * 2.8 + phase) * 0.014 if str(c.get("activity", "")) in ["gossip", "tavern"] else 0.0)
+			var hop_t := float(c.get("hop_t", 0.0))
+			var hop_y := sin(clampf(hop_t / 0.36, 0.0, 1.0) * PI) * 0.16 if hop_t > 0.0 else 0.0
 			spr.visible = true
 			spr.flip_h = flip_x
-			spr.position = p3
+			spr.position = p3 + Vector3(0.0, stride_bob + hop_y, 0.0)
 			HD2DLib.apply_sprite3d_frame(spr, tex_res, resolved_name)
 
 		if orb != null:

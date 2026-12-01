@@ -10,24 +10,24 @@
 - `Main.gd` (754L) — Modular Scene Director for Wings of the Brotherhood (Book I — Opening Ch
 - `PixelAssets.gd` (745L) — Shared palette-locked pixel-art texture cache, 9-slice medieval UI style
 - `PlayerBoy.gd` (773L) — `PlayerBoy` — 2D Top-Down Zelda-like protagonist controller with 4-directional sprites
-- `SoundManager.gd` (519L) — Autoload audio manager that loads 44.1 kHz 16-bit PCM .wav files directl
+- `SoundManager.gd` (540L) — Autoload audio manager that loads 44.1 kHz 16-bit PCM .wav files directl
 
 ## `scripts/companions/` (1)
 - `HatchlingCompanion.gd` (899L) — `HatchlingCompanion` — Growing Golden Dragon companion controller across Stages 1-4 (Book II+)
 
 ## `scripts/data/` (10)
-- `BurnoutDialogueData.gd` (259L) — `BurnoutDialogueData` — Satirical "Burnout / Intrusive Thought" dialogue choices (Book I -> Leuv
+- `BurnoutDialogueData.gd` (273L) — `BurnoutDialogueData` — Satirical "Burnout / Intrusive Thought" dialogue choices (Book I -> Leuv
 - `DialogueOverrides.gd` (90L) — `DialogueOverrides` — Runtime dialogue override loader for edits made in the In-Browser Dialog
 - `FarmCatalog.gd` (198L) — `FarmCatalog` — Canonical Milestone F1 definitions for Brabant Farmstead hub stations
 - `ItemCatalog.gd` (191L) — `ItemCatalog` — Canonical metadata catalog (16x16 pixel icon, category badge, lore & eff
 - `JournalLoreData.gd` (269L) — `JournalLoreData` — Narrative formatting helpers for the Boy's Diary, Field Bestiary, and Kn
 - `KnotCatalog.gd` (70L) — `KnotCatalog` — Canonical knot progression order, gameplay parameters, and pegboard geom
-- `PlaytestPresets.gd` (791L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Chapter/Cutscene Jump Menu
-- `PlaytestPresetsBook2.gd` (616L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
+- `PlaytestPresets.gd` (815L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Chapter/Cutscene Jump Menu
+- `PlaytestPresetsBook2.gd` (607L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
 - `SettingsConfig.gd` (333L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
 
-## `scripts/hd2d/` (59)
+## `scripts/hd2d/` (60)
 - `AnnaSanctuaryCh1HD2DBuilder.gd` (161L) — Procedural 3D diorama builder for Captain Anna's Sanctuary Council Hall
 - `AnnaSanctuaryCh1HD2DStage.gd` (130L) — Runtime HD-2D controller for Captain Anna's Sanctuary Council Hall (`ann
 - `BrabantFarmHD2DLayer.gd` (741L) — HD-2D 3D diorama builder & runtime sync for Brabant Mill Farmstead (Mile
@@ -51,15 +51,16 @@
 - `HD2DCombatRopeFX.gd` (829L) — 3D Combat, Rope Throw, Grapple-Winch, Enemy Telegraph & Sandbox Physics
 - `HD2DDragonRig.gd` (787L) — `HD2DDragonRig` — Dedicated HD-2D visual rig for the Golden Dragon companion across Stages
 - `HD2DFoliageScatter.gd` (1052L) — `HD2DFoliageScatter` — Octopath-Style HD-2D Foliage, Layered Pixel-Art Trees & Rustic Diorama S
+- `HD2DLivingAtmosphere.gd` (1039L) — `HD2DLivingAtmosphere` — Universal HD-2D Living World Atmosphere, Wildlife & Weather Rig
 - `HD2DMeshBatcher.gd` (404L) — Static HD-2D mesh optimization toolkit
 - `HD2DPropCatalog.gd` (361L) — Extended Faithful 3D Prop Catalog for HD-2D Dioramas
 - `HD2DPropFactory.gd` (629L) — 3D Prop Factory for Octopath-Style HD-2D Dioramas
-- `HD2DRegionHost.gd` (1210L) — Shared runtime host for Octopath-style HD-2D 3D dioramas
+- `HD2DRegionHost.gd` (1221L) — Shared runtime host for Octopath-style HD-2D 3D dioramas
 - `HD2DShipBuilder.gd` (653L) — Sculpted 3D Medieval Hanseatic Merchant Cog (*De Zwaan*) builder for Por
-- `HD2DStageBuilder.gd` (1262L) — Reusable Octopath-style HD-2D 3D diorama toolkit for Godot 4.3 (GL Compa
+- `HD2DStageBuilder.gd` (1282L) — Reusable Octopath-style HD-2D 3D diorama toolkit for Godot 4.3 (GL Compa
 - `HD2DTerraceMeshBuilder.gd` (926L) — `HD2DTerraceMeshBuilder` — Reusable Octopath-style HD-2D 3D Stepped Terrace & Diorama Geometry Buil
 - `HD2DTerrainSplat.gd` (467L) — World-space RGBA terrain splatmap rasterizer & ShaderMaterial factory fo
-- `HD2DWorldHost.gd` (996L) — `HD2DWorldHost` — Persistent single Open-World HD-2D 3D Host owned by Main.gd
+- `HD2DWorldHost.gd` (1054L) — `HD2DWorldHost` — Persistent single Open-World HD-2D 3D Host owned by Main.gd
 - `LouvainCatacombsHD2DBuilder.gd` (421L) — Procedural 3D diorama builder for Louvain Abbey Cathedral & Catacombs (`
 - `LouvainCatacombsHD2DStage.gd` (246L) — Runtime HD-2D controller for Louvain Abbey Cathedral & Catacombs (`louva
 - `LouvainCityHD2DBuilder.gd` (762L) — Procedural 3D diorama builder for Circular Louvain ("De Kuip", `louvain`
@@ -91,7 +92,7 @@
 ## `scripts/regions/` (62)
 - `AnnaSanctuaryCh1Region.gd` (359L) — Book II Anna Chapter 1 Part 1 — Sanctuary Council Deception (1280x820)
 - `BrabantFensDraw.gd` (471L) — Static ground baking, animated reed-fen water batching, fog wisps, and Y
-- `BrabantFensRegion.gd` (1000L) — Book II Act I Leg 1 — Brabant Reed-Fens (2160x1440)
+- `BrabantFensRegion.gd` (1011L) — Book II Act I Leg 1 — Brabant Reed-Fens (2160x1440)
 - `BrabantHatchingCutscene.gd` (481L) — `BrabantHatchingCutscene` — Hand-drawn & multi-frame animated dramatic Egg Hatching Cutscene layer
 - `BrugesCityBoats.gd` (354L) — Moving Canal Barges ("Praams") & River-Hopping Mechanic for Bruges City
 - `BrugesCityDraw.gd` (667L) — Rendering layer for Bruges City: paved medieval cobblestone & enclosed
@@ -125,7 +126,7 @@
 - `MeuseCrossroadsRegion.gd` (375L) — Phase 5 Expanded Borderland Region: Meuse Toll-Bridge & Noble Crossroads
 - `OldHeverleeDraw.gd` (167L) — Static forest chunk baker + Zoet Water Creek repeating layer + Y-sorted
 - `OldHeverleeMapData.gd` (116L) — Haunted Old Heverlee Woods & Zoet Water Creek Overland Map (2200x1500)
-- `OldHeverleeRegion.gd` (509L) — Book II Act I Part 2 — Haunted Old Heverlee Woods (2200x1500)
+- `OldHeverleeRegion.gd` (516L) — Book II Act I Part 2 — Haunted Old Heverlee Woods (2200x1500)
 - `OldHeverleeShrineDraw.gd` (175L) — Subterranean basalt & golden sandstone chamber drawer for OldHeverleeShr
 - `OldHeverleeShrineMapData.gd` (65L) — Isolated 3-Chamber Subterranean First Golden Dragon Shrine (1600x960)
 - `OldHeverleeShrineRegion.gd` (353L) — Isolated Subterranean First Golden Dragon Shrine (1600x960)
@@ -157,12 +158,12 @@
 - `DragonFlightAirliftHelper.gd` (828L) — `DragonFlightAirliftHelper` — Phase 3 Golden Dragon controller helper (Stages 2-4)
 - `FarmHomesteadManager.gd` (430L) — `FarmHomesteadManager` — Milestone F1 Brabant Farmstead manager: handles persistent crop plot lif
 - `FarmLivestockHoardHelper.gd` (300L) — `FarmLivestockHoardHelper` — Milestone F2 Brabant Farmstead manager: handles fenced livestock pens
-- `LivingWorldRoutineHelper.gd` (474L) — `LivingWorldRoutineHelper` — Universal Phase 5 scheduled NPC routine, gossip, rain-shelter, lantern-c
+- `LivingWorldRoutineHelper.gd` (494L) — `LivingWorldRoutineHelper` — Universal Phase 5 scheduled NPC routine, gossip, rain-shelter, lantern-c
 - `OrganicCrimeHelper.gd` (538L) — `OrganicCrimeHelper` — GTA-style organic sight/earshot witness, personal grudge, faction infigh
 - `PlayerCombatHelper.gd` (175L) — `PlayerCombatHelper` — Modular combat state & tactical knot effect resolver for PlayerBoy (Book
 - `RageRuntimeBridge.gd` (978L) — GDScript bridge between Godot 4.3 regions/systems and the native C++20
 - `SandboxPhysicsHelper.gd` (721L) — `SandboxPhysicsHelper` — TOTK-style universal physics, 2-point rope tethering [F], carry/paraboli
-- `WorldClockWeather.gd` (376L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
+- `WorldClockWeather.gd` (399L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
 ## `scripts/tools/` (10)
 - `HeadlessSmokeRunner.gd` (917L) — `HeadlessSmokeRunner` — Automated multi-preset & multi-region headless smoke verifier (--smoke-r
@@ -192,7 +193,7 @@
 - `MasonCraneMinigamePanel.gd` (378L) — `MasonCraneMinigamePanel` — Interactive Sint-Pieterskerk Timber Crane Block-Stacking Minigame
 - `ParchmentNotePanel.gd` (139L) — `ParchmentNotePanel` — Aged-vellum diegetic document modal for physical notes, harbor boards, w
 - `PauseMenuPanel.gd` (149L) — fns: `setup_panel, apply_post_theme_fixes, open_pause`
-- `PlaytestMenuPanel.gd` (614L) — [F1] Chapter-Split Playtest & Debug Menu driven by PlaytestPresets
+- `PlaytestMenuPanel.gd` (647L) — [F1] Chapter-Split Playtest & Debug Menu driven by PlaytestPresets
 - `SettingsPanel.gd` (895L) — fns: `setup_panel, open_settings, close_settings`
 - `TimeSkipPanel.gd` (126L) — Non-blocking floating era stamp overlay for animated time-skip montage s
 - `TitleScreenPanel.gd` (505L) — fns: `setup_panel, apply_post_theme_fixes, show_main_menu`

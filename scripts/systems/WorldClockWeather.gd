@@ -93,6 +93,7 @@ var weather_timer: float = 110.0
 var wetness: float = 0.0
 
 var _sync_cd: float = 0.0
+var _last_bell_slot: int = -1
 
 
 func reset(start_hour: float = 10.5, start_weather: int = Weather.CLEAR, is_enabled: bool = false) -> void:
@@ -103,16 +104,19 @@ func reset(start_hour: float = 10.5, start_weather: int = Weather.CLEAR, is_enab
 	weather_timer = randf_range(95.0, 165.0)
 	wetness = _target_wetness(weather_kind)
 	_sync_cd = 0.0
+	_last_bell_slot = int(floor(hour / 6.0)) % 4
 
 
 func step(delta: float, active_region = null) -> void:
 	if not enabled:
 		return
 	var dt: float = maxf(0.0, delta)
+	var prev_hour := hour
 	hour += dt * time_scale
 	while hour >= 24.0:
 		hour -= 24.0
 		day += 1
+	_check_hourly_bell(prev_hour, hour, active_region)
 
 	var target_w: float = _target_wetness(weather_kind)
 	var wet_rate: float = 0.14 if target_w > wetness else 0.06
@@ -148,7 +152,26 @@ func advance_hours(hours_delta: float, active_region = null) -> void:
 		hour += 24.0
 		day = maxi(1, day - 1)
 	_sync_cd = SYNC_INTERVAL_SEC
+	_last_bell_slot = int(floor(hour / 6.0)) % 4
 	sync_rage_bridge(active_region)
+
+
+func _check_hourly_bell(_prev_h: float, cur_h: float, active_region) -> void:
+	var bell_slot: int = int(floor(cur_h / 6.0)) % 4
+	if _last_bell_slot < 0:
+		_last_bell_slot = bell_slot
+		return
+	if bell_slot == _last_bell_slot:
+		return
+	_last_bell_slot = bell_slot
+	if SoundManager == null or active_region == null:
+		return
+	var dir_node = active_region.get("director")
+	var rid: String = str(dir_node.get("current_region_id")) if dir_node != null else ""
+	if rid in ["ghent_city", "louvain", "bruges_city"]:
+		SoundManager.play_distant_bell(false)
+	elif rid == "bruges":
+		SoundManager.play_distant_bell(true)
 
 
 func cycle_weather(active_region = null) -> int:

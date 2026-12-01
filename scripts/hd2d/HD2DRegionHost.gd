@@ -11,6 +11,7 @@ const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const DragonRig := preload("res://scripts/hd2d/HD2DDragonRig.gd")
 const CombatRopeFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
 const RageHD2DRenderer := preload("res://scripts/hd2d/RageHD2DRenderer.gd")
+const LivingAtmos := preload("res://scripts/hd2d/HD2DLivingAtmosphere.gd")
 const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
@@ -72,6 +73,7 @@ var _sandbox_fx_rig: Dictionary = {}
 var _rage_fx_rig: Dictionary = {}
 var _comp_spr: Sprite3D
 var _dragon_rig: Dictionary = {}
+var _living_atmos_rig: Dictionary = {}
 var _pooled_lights: Array[OmniLight3D] = []
 var _cutaway_walls: Array[Node3D] = []
 
@@ -153,7 +155,10 @@ func setup(region_ref, assets_ref) -> void:
 			if sun_n is Node and is_instance_valid(sun_n):
 				(sun_n as Node).queue_free()
 			_handles.erase("env_pack")
+		rebuild_camera_occluders()
 		MeshBatcher.bake_static_diorama_meshes(chunk_root_3d, _handles, 28.0)
+		if _cam_rig != null:
+			_cam_rig.mark_queued_free_as_static_baked()
 		TerrainSplat.apply_chunk_transform(chunk_root_3d, chunk_root_3d.position, _chunk_scale)
 		_last_splat_chunk_pos = chunk_root_3d.position
 		_on_create_dynamic_actors()
@@ -302,6 +307,19 @@ func rebuild_camera_occluders() -> void:
 		_cam_rig.rebuild_occluders(world_3d)
 
 
+func sample_building_roof_y(p2d: Vector2, radius_m: float = 0.85) -> float:
+	if _cam_rig == null:
+		return -999.0
+	var p3: Vector3 = _to_3d(p2d, 0.0)
+	if is_world_chunk and chunk_root_3d != null and is_instance_valid(chunk_root_3d):
+		var loc3 := chunk_root_3d.transform.affine_inverse() * p3
+		var loc_top: float = _cam_rig.sample_obstacle_top_y(Vector2(loc3.x, loc3.z), radius_m / maxf(0.01, _chunk_scale))
+		if loc_top <= -900.0:
+			return -999.0
+		return chunk_root_3d.position.y + loc_top * _chunk_scale
+	return _cam_rig.sample_obstacle_top_y(Vector2(p3.x, p3.z), radius_m)
+
+
 func _get_boy_carry_fallback_tex() -> String:
 	return "prop_dragon_egg_held.png"
 
@@ -314,8 +332,10 @@ func _compute_camera_focus() -> Dictionary:
 	var is_dlg: bool = region != null and region.ui != null and region.ui.dialogue_active and not region.ui.cutscene_active
 	var comp = region.director.companion if (region != null and region.director != null) else null
 	if comp != null and comp.has_method("is_mounted") and comp.is_mounted():
-		focus_y = _ground_y_at(ppos) + (float(comp.get_altitude_px()) / px_per_m) + 0.95
-		dist_mult = 1.24 if GameState.active_companion_stage == 3 else 1.38
+		var alt_m: float = float(comp.get_altitude_px()) / px_per_m
+		focus_y = _ground_y_at(ppos) + alt_m + 0.95
+		var base_mult: float = 1.22 if GameState.active_companion_stage == 3 else 1.34
+		dist_mult = base_mult + clampf(alt_m * 0.028, 0.0, 0.42)
 		return {"pos2": focus2, "focus_y": focus_y, "is_dlg": false, "dist_mult": dist_mult}
 	if is_dlg and region.last_interacted_pos is Vector2:
 		var ipos: Vector2 = region.last_interacted_pos
@@ -445,6 +465,7 @@ func _create_boy_3d_actors() -> void:
 
 	_dragon_rig = DragonRig.build_rig(world_3d, assets)
 	_comp_spr = _dragon_rig["spr"]
+	_living_atmos_rig = LivingAtmos.create_rig(world_3d, assets)
 
 
 func is_hd2d_active() -> bool:
@@ -882,6 +903,14 @@ func step(delta: float, t_now: float) -> void:
 	_sync_dynamic_shadow_distance()
 	sync_player_3d()
 	sync_companion_3d(t_now)
+	var rid_now: String = str(region.director.current_region_id) if (region != null and region.director != null) else ""
+	var ep_v = _handles.get("env_pack")
+	var ep_dict: Dictionary = ep_v if ep_v is Dictionary else {}
+	var boy_p3 := _boy_spr.position if _boy_spr != null else Vector3.INF
+	var boy_vis := _boy_spr != null and _boy_spr.visible
+	var drg_p3 := _comp_spr.position if _comp_spr != null else Vector3.INF
+	var drg_vis := _comp_spr != null and _comp_spr.visible
+	LivingAtmos.sync_rig(_living_atmos_rig, delta, t_now, rid_now, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, Callable(self, "_ground_y_at_3d"), assets, ep_dict)
 	CombatRopeFX.sync_sandbox_fx(_sandbox_fx_rig, region, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), px_per_m, t_now)
 	RageHD2DRenderer.sync_rig(_rage_fx_rig, self, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), px_per_m, t_now)
 	if prompt_overlay != null:

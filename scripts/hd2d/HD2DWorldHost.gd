@@ -11,6 +11,7 @@ const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const DragonRig := preload("res://scripts/hd2d/HD2DDragonRig.gd")
 const CombatRopeFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
 const RageHD2DRenderer := preload("res://scripts/hd2d/RageHD2DRenderer.gd")
+const LivingAtmos := preload("res://scripts/hd2d/HD2DLivingAtmosphere.gd")
 const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
 const SettingsConfigScript := preload("res://scripts/data/SettingsConfig.gd")
 const RegionHostScript := preload("res://scripts/hd2d/HD2DRegionHost.gd")
@@ -69,6 +70,7 @@ var _rope_fx_rig: Dictionary = {}
 var _sandbox_fx_rig: Dictionary = {}
 var _rage_fx_rig: Dictionary = {}
 var _dragon_rig: Dictionary = {}
+var _living_atmos_rig: Dictionary = {}
 var _comp_spr: Sprite3D
 
 var _cam_rig: CameraRig = CameraRig.new()
@@ -234,6 +236,7 @@ func _create_shared_actors() -> void:
 	_rage_fx_rig = RageHD2DRenderer.build_rig(world_3d, assets)
 	_dragon_rig = DragonRig.build_rig(world_3d, assets)
 	_comp_spr = _dragon_rig["spr"]
+	_living_atmos_rig = LivingAtmos.create_rig(world_3d, assets)
 
 
 func register_chunk(rid: String, region_node: Node2D, host_chunk: Node) -> void:
@@ -380,6 +383,30 @@ func _ground_y_at(global_p2d: Vector2) -> float:
 	return _sample_overworld_terrain_height(global_p2d)
 
 
+func sample_building_roof_y(global_p2d: Vector2, radius_m: float = 0.85) -> float:
+	var best_y: float = -999.0
+	var g3: Vector3 = _to_3d(global_p2d, 0.0)
+	for rid: String in _registered_chunks.keys():
+		var r_rect: Rect2 = WorldAtlasDataScript.get_region_rect(rid).grow(96.0)
+		if not r_rect.has_point(global_p2d):
+			continue
+		var entry: Dictionary = _registered_chunks[rid]
+		var hc = entry.get("host")
+		if hc == null or not is_instance_valid(hc):
+			continue
+		var cr = hc.get("chunk_root_3d")
+		var crig = hc.get("_cam_rig")
+		if cr is Node3D and is_instance_valid(cr) and crig != null and crig.has_method("sample_obstacle_top_y"):
+			var c_scale: float = maxf(0.01, float(hc.get("_chunk_scale")))
+			var loc3: Vector3 = (cr as Node3D).transform.affine_inverse() * g3
+			var loc_top: float = float(crig.sample_obstacle_top_y(Vector2(loc3.x, loc3.z), radius_m / c_scale))
+			if loc_top > -900.0:
+				var world_top: float = (cr as Node3D).position.y + loc_top * c_scale
+				if world_top > best_y:
+					best_y = world_top
+	return best_y
+
+
 func _to_3d(global_p2d: Vector2, y_val: float = NAN) -> Vector3:
 	var y: float = _ground_y_at(global_p2d) if is_nan(y_val) else y_val
 	return Vector3(
@@ -397,6 +424,11 @@ func _to_3d_active_local(local_p2d: Vector2, y_val: float = NAN) -> Vector3:
 func _ground_y_active_local(local_p2d: Vector2) -> float:
 	var w_off: Vector2 = region.world_offset if (region != null and region.get("world_offset") is Vector2) else Vector2.ZERO
 	return _ground_y_at(local_p2d + w_off)
+
+
+func _ground_y_at_3d(pos3: Vector3) -> float:
+	var gp2d := Vector2(pos3.x * CANONICAL_PX_PER_M + GLOBAL_3D_ORIGIN_2D.x, pos3.z * CANONICAL_PX_PER_M + GLOBAL_3D_ORIGIN_2D.y)
+	return _ground_y_at(gp2d)
 
 
 func _on_settings_changed() -> void:
@@ -690,6 +722,11 @@ func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> v
 	_sync_environment_and_lights(delta, t_now, mounted_regions)
 	_sync_player_3d()
 	_sync_companion_3d(t_now)
+	var boy_p3 := _boy_spr.position if _boy_spr != null else Vector3.INF
+	var boy_vis := _boy_spr != null and _boy_spr.visible
+	var drg_p3 := _comp_spr.position if _comp_spr != null else Vector3.INF
+	var drg_vis := _comp_spr != null and _comp_spr.visible
+	LivingAtmos.sync_rig(_living_atmos_rig, delta, t_now, active_region_id, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, Callable(self, "_ground_y_at_3d"), assets, _env_pack)
 
 	for rid: String in mounted_regions.keys():
 		var entry = _registered_chunks.get(rid)
@@ -823,8 +860,14 @@ func _update_camera(delta: float) -> void:
 	var is_dlg: bool = ui != null and ui.dialogue_active and not ui.cutscene_active
 
 	if comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted()):
-		focus_y = _ground_y_at(focus2) + (float(comp.get_altitude_px()) / CANONICAL_PX_PER_M) + 0.95
-		dist_mult = 1.24 if GameState.active_companion_stage == 3 else 1.38
+		var fh = comp.get("flight_helper")
+		var alt_m: float = float(comp.get_altitude_px()) / CANONICAL_PX_PER_M
+		if fh != null and fh.get("world_altitude_m") != null and bool(fh.get("has_world_altitude")):
+			focus_y = float(fh.world_altitude_m) + 0.95
+		else:
+			focus_y = _ground_y_at(focus2) + alt_m + 0.95
+		var base_mult: float = 1.22 if GameState.active_companion_stage == 3 else 1.34
+		dist_mult = base_mult + clampf(alt_m * 0.028, 0.0, 0.48)
 	elif is_dlg and region != null and region.last_interacted_pos is Vector2:
 		var ipos: Vector2 = region.to_world_2d(region.last_interacted_pos)
 		if ipos.is_finite() and ipos.distance_to(focus2) <= 190.0:
@@ -979,9 +1022,21 @@ func draw_projected_prompts(canvas: Node2D) -> void:
 			var sp = _project_world_pt(npos, 1.85)
 			if sp is Vector2:
 				assets.draw_interact_bubble(canvas, sp, "[E] " + str(region.nearest_interactable["name"]), font)
+		_draw_projected_barks(canvas, font)
 
 	if not blocked and (ui == null or not ui.cutscene_active):
 		var vp_h := float(subviewport.size.y) if subviewport != null and subviewport.size.y > 0 else 720.0
+		var vp_w := float(subviewport.size.x) if subviewport != null and subviewport.size.x > 0 else 1280.0
+		var comp_m = director.get("companion") if director != null else null
+		if comp_m != null and comp_m.has_method("is_mounted") and comp_m.is_mounted():
+			var cargo_s := ("  •  Carrying: %s" % str(comp_m.flight_helper.airlift_label)) if not str(comp_m.flight_helper.airlift_label).is_empty() else ""
+			var f_txt := "[WASD/ZQSD] Move • [A/Q] Up • [E] Down • [Shift] Boost • [F/RMB] Claw • [R] Flame • [V/LMB] Gust • [U/Space] Land%s" % cargo_s
+			var fw := font.get_string_size(f_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			var fbox := Rect2(vp_w * 0.5 - (fw + 22.0) * 0.5, vp_h - 70.0, fw + 22.0, 24.0)
+			canvas.draw_rect(Rect2(fbox.position + Vector2(1, 2), fbox.size), Color(0.02, 0.02, 0.04, 0.58))
+			canvas.draw_rect(fbox, Color(0.11, 0.08, 0.13, 0.90))
+			canvas.draw_rect(fbox, Color(0.94, 0.78, 0.34, 0.90), false, 1.4)
+			assets.draw_label_shadowed(canvas, Vector2(fbox.position.x + 11.0, fbox.position.y + 16.0), f_txt, font, 11, Color(1.0, 0.92, 0.68), false)
 		var cel_lbl: String = SettingsConfigScript.HD2D_CEL_LABELS.get(GameState.hd2d_cel_mode, "Off (PBR)")
 		var mode_tag := "HD-2D OPEN WORLD" if GameState.hd2d_cel_mode == "off" else "HD-2D • %s" % cel_lbl
 		var pill_txt := "%s  •  Mouse: Look  •  Scroll: Zoom  •  MMB: Reset  •  Hold [Alt]: Cursor  •  [O] Vista  •  [G] Cel  •  [H] 2D" % mode_tag
@@ -994,3 +1049,36 @@ func draw_projected_prompts(canvas: Node2D) -> void:
 		canvas.draw_rect(box, Color(0.09, 0.08, 0.12, 0.88))
 		canvas.draw_rect(box, Color(0.76, 0.60, 0.30, 0.85), false, 1.4)
 		assets.draw_label_shadowed(canvas, Vector2(box.position.x + 10.0, box.position.y + 16.0), pill_txt, font, 11, Color(0.95, 0.90, 0.74), false)
+
+
+func _draw_projected_barks(canvas: Node2D, font: Font) -> void:
+	if region == null or director == null or director.get("player") == null or assets == null:
+		return
+	var ppos: Vector2 = (director.get("player") as CharacterBody2D).position
+	var shown := 0
+	var oc = region.get("organic_crime")
+	if oc != null:
+		for ag in oc.agents:
+			if shown >= 3:
+				break
+			if not (ag is Dictionary):
+				continue
+			var bt := float(ag.get("bark_t", 0.0))
+			var btxt := str(ag.get("bark", ""))
+			if bt <= 0.0 or btxt.is_empty():
+				continue
+			var apos_loc := Vector2(ag.get("pos", Vector2.ZERO))
+			var apos: Vector2 = region.to_world_2d(apos_loc) if region.has_method("to_world_2d") else apos_loc
+			if ppos.distance_to(apos) > 290.0:
+				continue
+			var sp = _project_world_pt(apos, 2.25)
+			if not (sp is Vector2):
+				continue
+			var sv := Vector2(sp)
+			var tw := font.get_string_size(btxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+			var rect := Rect2(sv.x - (tw + 16.0) * 0.5, sv.y - 24.0, tw + 16.0, 22.0)
+			canvas.draw_rect(Rect2(rect.position + Vector2(1, 2), rect.size), Color(0.02, 0.02, 0.04, 0.50))
+			canvas.draw_rect(rect, Color(0.96, 0.92, 0.80, 0.94))
+			canvas.draw_rect(rect, Color(0.46, 0.34, 0.18, 0.92), false, 1.3)
+			canvas.draw_string(font, Vector2(rect.position.x + 8.0, rect.position.y + 15.0), btxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.16, 0.12, 0.08))
+			shown += 1
