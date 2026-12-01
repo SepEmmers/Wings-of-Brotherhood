@@ -510,6 +510,8 @@ static func get_active_preset_id() -> String:
 
 
 static func _unlock_post_sanctuary(include_reaper: bool, include_longwing: bool) -> void:
+	GameState.ship_docked = true
+	GameState.ship_moored = true
 	GameState.unlock_all_knots()
 	GameState.sanctuary_leather_chore_done = true
 	GameState.sanctuary_water_drawn = true

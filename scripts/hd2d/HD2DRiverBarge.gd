@@ -1,11 +1,12 @@
 class_name HD2DRiverBarge
 extends RefCounted
 
-## 3D HD-2D River Barge Piers, Moored Barges & Scenic Voyage Renderer.
-## Places a moored 3D timber river-barge (with striped river-guild pennant,
-## cargo crates, and warm bow lantern) plus a brass quay bell-post at each
-## of the 6 RiverTravelSystem waterway landings, and animates the active
-## sailing barge with trailing foam wakes during a river voyage.
+## 3D HD-2D River Barge Piers, Continuous Borderland River Channels & Real-Time Sailing Barge.
+## - Places moored 3D timber river-barges & brass quay bell-posts at all 6 bridge-free piers.
+## - Builds continuous 3D water channels along the borderland stretches of RiverTravelSystem.RIVER_LEGS
+##   so the barge always visibly sails across real flowing water between cities & countryside.
+## - Renders the active sailing barge with Bargemaster Willem & foam wakes while the REAL Boy
+##   physically hops onto and stands on the deck in real time!
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
@@ -14,9 +15,9 @@ const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
 
-const CULL_DIST_M := 62.0
+const CULL_DIST_M := 66.0
 const CULL_DIST_SQ := CULL_DIST_M * CULL_DIST_M
-const WAKE_POOL_COUNT := 12
+const WAKE_POOL_COUNT := 14
 
 static var _wake_tex: Texture2D = null
 
@@ -46,42 +47,42 @@ static func _global_2d_to_3d(p2d: Vector2, y_val: float) -> Vector3:
 	)
 
 
-static func _build_barge_mesh(parent: Node3D, assets, include_passengers: bool = false) -> Dictionary:
+static func _build_barge_mesh(parent: Node3D, assets) -> Dictionary:
 	var root := Node3D.new()
 	parent.add_child(root)
 
-	# Oak hull & gunwales
-	var hull := HD2DLib.make_textured_box(Vector3(1.42, 0.44, 3.15), TEX_OAK, 0.80, 0.88, Color(0.76, 0.58, 0.40))
+	# Compact oak river-barge hull sized cleanly for canals & rivers (1.36m x 2.85m)
+	var hull := HD2DLib.make_textured_box(Vector3(1.36, 0.42, 2.85), TEX_OAK, 0.80, 0.88, Color(0.76, 0.58, 0.40))
 	hull.position = Vector3(0.0, 0.16, 0.0)
 	root.add_child(hull)
 
-	for sx: float in [-0.66, 0.66]:
-		var gunwale := HD2DLib.make_textured_box(Vector3(0.11, 0.24, 3.12), TEX_TIMBER, 0.85, 0.88)
-		gunwale.position = Vector3(sx, 0.46, 0.0)
+	for sx: float in [-0.63, 0.63]:
+		var gunwale := HD2DLib.make_textured_box(Vector3(0.10, 0.22, 2.82), TEX_TIMBER, 0.85, 0.88)
+		gunwale.position = Vector3(sx, 0.44, 0.0)
 		root.add_child(gunwale)
-	var prow := HD2DLib.make_textured_box(Vector3(0.92, 0.36, 0.54), TEX_TIMBER, 0.85, 0.88)
-	prow.position = Vector3(0.0, 0.26, 1.66)
+	var prow := HD2DLib.make_textured_box(Vector3(0.88, 0.34, 0.48), TEX_TIMBER, 0.85, 0.88)
+	prow.position = Vector3(0.0, 0.25, 1.50)
 	root.add_child(prow)
-	var stern := HD2DLib.make_textured_box(Vector3(1.26, 0.34, 0.32), TEX_TIMBER, 0.85, 0.88)
-	stern.position = Vector3(0.0, 0.34, -1.52)
+	var stern := HD2DLib.make_textured_box(Vector3(1.20, 0.32, 0.30), TEX_TIMBER, 0.85, 0.88)
+	stern.position = Vector3(0.0, 0.32, -1.36)
 	root.add_child(stern)
 
-	# River-guild mast & blue-and-gold pennant
-	var mast := HD2DLib.make_textured_box(Vector3(0.10, 2.05, 0.10), TEX_TIMBER, 0.88, 0.86)
-	mast.position = Vector3(0.0, 1.24, 0.38)
+	# River-guild pennant mast (short enough to clear stone bridge arches gracefully)
+	var mast := HD2DLib.make_textured_box(Vector3(0.09, 1.68, 0.09), TEX_TIMBER, 0.88, 0.86)
+	mast.position = Vector3(-0.36, 1.06, 0.52)
 	root.add_child(mast)
-	var pennant := HD2DLib.make_color_box(Vector3(0.04, 0.32, 0.72), Color(0.20, 0.42, 0.72), 0.78)
+	var pennant := HD2DLib.make_color_box(Vector3(0.04, 0.28, 0.64), Color(0.20, 0.42, 0.72), 0.78)
 	pennant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pennant.position = Vector3(0.0, 2.05, 0.02)
+	pennant.position = Vector3(-0.36, 1.72, 0.20)
 	root.add_child(pennant)
-	var trim := HD2DLib.make_color_box(Vector3(0.05, 0.08, 0.72), Color(0.92, 0.74, 0.26), 0.48)
+	var trim := HD2DLib.make_color_box(Vector3(0.05, 0.07, 0.64), Color(0.92, 0.74, 0.26), 0.48)
 	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	trim.position = Vector3(0.0, 2.05, 0.02)
+	trim.position = Vector3(-0.36, 1.72, 0.20)
 	root.add_child(trim)
 
-	# Cargo cask & seated bench
-	var cask := HD2DLib.make_textured_box(Vector3(0.58, 0.44, 0.56), TEX_OAK, 0.86, 0.86, Color(0.70, 0.52, 0.34))
-	cask.position = Vector3(-0.22, 0.54, -0.78)
+	# Cargo cask at aft-left
+	var cask := HD2DLib.make_textured_box(Vector3(0.50, 0.40, 0.48), TEX_OAK, 0.86, 0.86, Color(0.70, 0.52, 0.34))
+	cask.position = Vector3(-0.28, 0.52, -0.78)
 	root.add_child(cask)
 
 	# Warm brass bow lantern
@@ -93,43 +94,29 @@ static func _build_barge_mesh(parent: Node3D, assets, include_passengers: bool =
 	lmat.emission_energy_multiplier = 0.65
 	var lant := MeshInstance3D.new()
 	var lb := BoxMesh.new()
-	lb.size = Vector3(0.16, 0.22, 0.16)
+	lb.size = Vector3(0.15, 0.20, 0.15)
 	lant.mesh = lb
 	lant.material_override = lmat
 	lant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	lant.position = Vector3(0.0, 0.72, 1.72)
+	lant.position = Vector3(0.0, 0.68, 1.56)
 	root.add_child(lant)
 
-	# Bargemaster sprite at stern
+	# Bargemaster Willem at the stern rudder
 	var skipper := Sprite3D.new()
 	skipper.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	skipper.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	skipper.shaded = true
 	skipper.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	skipper.pixel_size = 0.044
-	skipper.position = Vector3(0.24, 1.06, -1.08)
+	skipper.position = Vector3(0.24, 1.04, -0.96)
 	if assets != null:
 		skipper.texture = assets.get_tex("npc_shipmaster.png", "npc_city_sailor.png")
 	root.add_child(skipper)
-
-	var boy_spr: Sprite3D = null
-	if include_passengers:
-		boy_spr = Sprite3D.new()
-		boy_spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		boy_spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		boy_spr.shaded = true
-		boy_spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-		boy_spr.pixel_size = 0.044
-		boy_spr.position = Vector3(0.0, 1.06, 0.12)
-		if assets != null:
-			boy_spr.texture = assets.get_tex("boy_idle_s.png", "boy.png")
-		root.add_child(boy_spr)
 
 	return {
 		"root": root,
 		"lantern_mat": lmat,
 		"pennant": pennant,
-		"boy_spr": boy_spr,
 	}
 
 
@@ -154,10 +141,58 @@ static func _build_bell_post(parent: Node3D, pos3: Vector3) -> Node3D:
 	return post
 
 
+static func _build_borderland_river_channels(parent: Node3D) -> void:
+	# Continuous animated river ribbons connecting borderland stretches between regions
+	# so real-time voyages visibly sail over real flowing water across the entire open world!
+	var border_strips: Array[Dictionary] = [
+		# C1/C2 Bruges Port -> South Moat -> East Moat Canal
+		{"a": Vector2(868.0, 2520.0),  "b": Vector2(868.0, 2280.0),  "w": 116.0, "y": -0.32},
+		{"a": Vector2(868.0, 2320.0),  "b": Vector2(3040.0, 2320.0), "w": 116.0, "y": -0.32},
+		# C2/C3 Bruges-Ghent Canal North-South & East-West
+		{"a": Vector2(3010.0, 2320.0), "b": Vector2(3010.0, 4640.0), "w": 140.0, "y": -0.30},
+		{"a": Vector2(3010.0, 4610.0), "b": Vector2(5060.0, 4610.0), "w": 160.0, "y": -0.30},
+		# C6 Scheldt-Dijle Marsh Channel
+		{"a": Vector2(10780.0, 4250.0),"b": Vector2(10820.0, 4950.0),"w": 140.0, "y": -0.30},
+		{"a": Vector2(10780.0, 4920.0),"b": Vector2(11620.0, 4920.0),"w": 148.0, "y": -0.30},
+		# C7 Brabant South Fens -> Dijle Approach
+		{"a": Vector2(13660.0, 4920.0),"b": Vector2(14060.0, 4920.0),"w": 148.0, "y": -0.28},
+		{"a": Vector2(14040.0, 4950.0),"b": Vector2(14040.0, 4240.0),"w": 140.0, "y": -0.28},
+		# C8/C9 Dijle-Meuse Borderland River Channel (Louvain South -> Meuse River)
+		{"a": Vector2(14896.0, 5500.0),"b": Vector2(14896.0, 7220.0),"w": 160.0, "y": -0.32},
+		{"a": Vector2(14860.0, 7192.0),"b": Vector2(18360.0, 7192.0),"w": 176.0, "y": -0.32},
+	]
+	var wmat := StandardMaterial3D.new()
+	wmat.albedo_color = Color(0.16, 0.38, 0.52, 0.88)
+	wmat.roughness = 0.22
+	wmat.metallic = 0.14
+	wmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	for st: Dictionary in border_strips:
+		var a2: Vector2 = st["a"]
+		var b2: Vector2 = st["b"]
+		var mid2: Vector2 = (a2 + b2) * 0.5
+		var span_px: float = a2.distance_to(b2)
+		var w_m: float = float(st["w"]) / Atlas.CANONICAL_PX_PER_M
+		var l_m: float = span_px / Atlas.CANONICAL_PX_PER_M
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(w_m, l_m)
+		var mi := MeshInstance3D.new()
+		mi.mesh = pm
+		mi.material_override = wmat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = _global_2d_to_3d(mid2, float(st["y"]))
+		var dir2: Vector2 = (b2 - a2).normalized()
+		mi.rotation.y = atan2(dir2.x, dir2.y)
+		parent.add_child(mi)
+
+
 static func create_rig(parent: Node3D, assets) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "HD2DRiverBarges"
 	parent.add_child(root)
+
+	_build_borderland_river_channels(root)
 
 	var moored: Array[Dictionary] = []
 	for i in range(RiverTravel.PIERS.size()):
@@ -168,7 +203,7 @@ static func create_rig(parent: Node3D, assets) -> Dictionary:
 		var wy: float = base_y + float(p["water_y_offset"])
 		var dock_p3 := _global_2d_to_3d(off + Vector2(p["dock_local"]), wy)
 		var pier_p3 := _global_2d_to_3d(off + Vector2(p["pier_local"]), base_y)
-		var barge := _build_barge_mesh(root, assets, false)
+		var barge := _build_barge_mesh(root, assets)
 		var broot: Node3D = barge["root"]
 		broot.position = dock_p3
 		var ddir: Vector2 = Vector2(p["depart_dir"])
@@ -184,8 +219,8 @@ static func create_rig(parent: Node3D, assets) -> Dictionary:
 			"phase": float(i) * 1.43,
 		})
 
-	# Active sailing voyage barge (visible only while RiverTravelSystem.is_voyage_active())
-	var voyage_barge := _build_barge_mesh(root, assets, true)
+	# Active real-time sailing voyage barge (Boy stands visibly on its deck!)
+	var voyage_barge := _build_barge_mesh(root, assets)
 	(voyage_barge["root"] as Node3D).visible = false
 
 	# Pooled foam wake sprites
@@ -195,7 +230,7 @@ static func create_rig(parent: Node3D, assets) -> Dictionary:
 		var spr := Sprite3D.new()
 		spr.texture = wtex
 		spr.axis = Vector3.AXIS_Y
-		spr.pixel_size = 0.042
+		spr.pixel_size = 0.044
 		spr.shaded = false
 		spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		spr.visible = false
@@ -210,6 +245,17 @@ static func create_rig(parent: Node3D, assets) -> Dictionary:
 		"wake_cursor": 0,
 		"wake_acc": 0.0,
 	}
+
+
+static func get_voyage_boy_pos_3d(t_now: float) -> Vector3:
+	if not RiverTravel.is_voyage_active():
+		return Vector3.INF
+	var b2d: Vector2 = Vector2(RiverTravel.voyage["boy_global_2d"])
+	var wy: float = float(RiverTravel.voyage["water_y"])
+	var hop_h: float = float(RiverTravel.voyage.get("hop_height_m", 0.0))
+	var phase: int = int(RiverTravel.voyage.get("phase", 0))
+	var deck_h: float = 0.44 + sin(t_now * 4.0) * 0.055 if phase == RiverTravel.PHASE_SAILING else 0.44
+	return _global_2d_to_3d(b2d, wy + deck_h + hop_h)
 
 
 static func get_voyage_focus_3d() -> Vector3:
@@ -251,7 +297,6 @@ static func sync_rig(
 		var broot: Node3D = b["root"]
 		var bpost: Node3D = m["bell_post"]
 		bpost.visible = near_cam
-		# Hide the moored barge at the origin/dest pier while the voyage barge is actively sailing it
 		var hide_for_voyage: bool = sailing and (String(m["rid"]) == orig_rid or String(m["rid"]) == dest_rid)
 		broot.visible = near_cam and not hide_for_voyage
 		if not broot.visible:
@@ -271,29 +316,30 @@ static func sync_rig(
 			var g2d: Vector2 = Vector2(RiverTravel.voyage["cur_global_2d"])
 			var dir2: Vector2 = Vector2(RiverTravel.voyage["dir_2d"])
 			var wy: float = float(RiverTravel.voyage["water_y"])
-			var vp3 := _global_2d_to_3d(g2d, wy + sin(t_now * 4.2) * 0.06)
+			var vp3 := _global_2d_to_3d(g2d, wy + sin(t_now * 4.0) * 0.055)
 			vroot.position = vp3
 			vroot.rotation.y = atan2(dir2.x, dir2.y)
-			vroot.rotation.z = sin(t_now * 3.4) * 0.045
+			vroot.rotation.z = sin(t_now * 3.2) * 0.042
 			(vb["lantern_mat"] as StandardMaterial3D).emission_energy_multiplier = lglow
 			(vb["pennant"] as Node3D).rotation.y = sin(t_now * 6.5) * 0.28
 
-			var wacc: float = float(rig.get("wake_acc", 0.0)) + delta
-			if wacc >= 0.12:
-				wacc = 0.0
-				var wakes: Array = rig.get("wakes", [])
-				var wi: int = int(rig.get("wake_cursor", 0)) % wakes.size()
-				rig["wake_cursor"] = (wi + 1) % wakes.size()
-				var wk: Dictionary = wakes[wi]
-				wk["active"] = true
-				wk["age"] = 0.0
-				var stern_off := Vector3(-dir2.x, 0.0, -dir2.y).normalized() * 1.65
-				var wspr: Sprite3D = wk["spr"]
-				wspr.position = Vector3(vp3.x + stern_off.x, wy + 0.04, vp3.z + stern_off.z)
-				wspr.scale = Vector3.ONE * 0.55
-				wspr.modulate = Color(0.92, 0.98, 1.0, 0.78)
-				wspr.visible = true
-			rig["wake_acc"] = wacc
+			if int(RiverTravel.voyage.get("phase", 0)) == RiverTravel.PHASE_SAILING:
+				var wacc: float = float(rig.get("wake_acc", 0.0)) + delta
+				if wacc >= 0.09:
+					wacc = 0.0
+					var wakes: Array = rig.get("wakes", [])
+					var wi: int = int(rig.get("wake_cursor", 0)) % wakes.size()
+					rig["wake_cursor"] = (wi + 1) % wakes.size()
+					var wk: Dictionary = wakes[wi]
+					wk["active"] = true
+					wk["age"] = 0.0
+					var stern_off := Vector3(-dir2.x, 0.0, -dir2.y).normalized() * 1.52
+					var wspr: Sprite3D = wk["spr"]
+					wspr.position = Vector3(vp3.x + stern_off.x, wy + 0.04, vp3.z + stern_off.z)
+					wspr.scale = Vector3.ONE * 0.58
+					wspr.modulate = Color(0.92, 0.98, 1.0, 0.78)
+					wspr.visible = true
+				rig["wake_acc"] = wacc
 
 	# 3. Step trailing wake foam
 	for wk: Dictionary in rig.get("wakes", []):
@@ -308,6 +354,6 @@ static func sync_rig(
 		else:
 			wk["age"] = age
 			var frac: float = age / max_age
-			var sc := 0.55 + frac * 1.45
+			var sc := 0.58 + frac * 1.55
 			spr.scale = Vector3(sc, sc, sc)
 			spr.modulate.a = (1.0 - frac) * 0.75

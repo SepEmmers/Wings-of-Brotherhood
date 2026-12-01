@@ -398,6 +398,11 @@ func handle_region_input(event: InputEvent) -> bool:
 func _process_ship_arrival(delta: float) -> void:
 	if GameState.ship_docked:
 		return
+	# Never run Act 1 harbor arrival or hijack dialogue from a background-mounted open-world neighbor
+	if GameState.current_step > GameState.QuestStep.ON_THE_SHIP or (director != null and director.get("current_region_id") != "bruges"):
+		ship_pos = ship_target_pos
+		GameState.ship_docked = true
+		return
 	var prev_y := ship_pos.y
 	var spd := 285.0 if ship_intro_active else 135.0
 	ship_pos = ship_pos.move_toward(ship_target_pos, delta * spd)

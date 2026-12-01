@@ -271,8 +271,7 @@ func unregister_chunk(rid: String) -> void:
 
 
 func set_active_region(rid: String, region_node: Node2D) -> void:
-	if not RiverTravel.is_internal_transition() and RiverTravel.is_voyage_active():
-		RiverTravel.cancel_voyage(director)
+	# Allow seamless open-world region streaming during real-time river voyages!
 	active_region_id = rid
 	region = region_node
 	_mood_target = _get_biome_mood(rid)
@@ -978,7 +977,11 @@ func _sync_player_3d() -> void:
 	var show_p: bool = p.visible and not bool(p.get("cutscene_hidden")) and not chunk_hides_p
 	_boy_spr.visible = show_p
 	var gy: float = _ground_y_at(p.position)
-	_boy_spr.position = _to_3d(p.position, gy)
+	if RiverTravel.is_voyage_active():
+		var vb_p3 := RiverBarge3D.get_voyage_boy_pos_3d(Time.get_ticks_msec() * 0.001)
+		_boy_spr.position = vb_p3 if vb_p3.is_finite() else _to_3d(p.position, gy)
+	else:
+		_boy_spr.position = _to_3d(p.position, gy)
 	var is_mounted_dragon: bool = bool(p.get("mounted_on_dragon")) if p.get("mounted_on_dragon") != null else false
 	if not is_mounted_dragon:
 		_boy_spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
