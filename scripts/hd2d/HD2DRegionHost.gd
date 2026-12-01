@@ -88,6 +88,8 @@ var _cam_pitch: float = deg_to_rad(34.5)
 var _cam_pitch_cur: float = deg_to_rad(34.5)
 var _cam_dist: float = 15.2
 var _cam_dist_cur: float = 15.2
+var disable_fog_override: bool = false
+var aerial_camera_override: Dictionary = {}
 var _mouse_dragging: bool = false
 var _drag_button: int = 0
 var _drag_total_px: float = 0.0
@@ -960,6 +962,7 @@ func _sync_world_clock_environment(t_now: float) -> void:
 	if not (env_pack is Dictionary) or (env_pack as Dictionary).is_empty():
 		return
 	var prof: Dictionary = wc.get_environment_profile()
+	var eff_fog_density: float = 0.0 if disable_fog_override else float(prof["fog_density"])
 	HD2DLib.apply_environment_mood(
 		env_pack,
 		Color(prof["sky_top"]),
@@ -968,9 +971,15 @@ func _sync_world_clock_environment(t_now: float) -> void:
 		float(prof["sun_energy"]),
 		Color(prof["sun_color"]),
 		Vector3(prof["sun_rot_deg"]),
-		float(prof["fog_density"]),
+		eff_fog_density,
 		float(prof["ambient_energy"])
 	)
+	var env_node_res: Environment = env_pack.get("env")
+	if env_node_res != null:
+		env_node_res.fog_enabled = not disable_fog_override
+		if disable_fog_override:
+			env_node_res.fog_density = 0.0
+			env_node_res.volumetric_fog_enabled = false
 	var lgain: float = float(prof.get("lantern_gain", 0.0))
 	var lspecs = _handles.get("lantern_specs")
 	if lspecs is Array and not (lspecs as Array).is_empty() and lgain >= 0.35:
@@ -1062,8 +1071,57 @@ func sync_companion_3d(t_now: float) -> void:
 	DragonRig.sync_rig(_dragon_rig, region, assets, comp, _boy_spr, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), px_per_m, _cam_yaw_cur, t_now)
 
 
+func set_fog_disabled(disabled: bool) -> void:
+	disable_fog_override = disabled
+	var env_pack = _handles.get("env_pack")
+	if env_pack is Dictionary:
+		var env: Environment = (env_pack as Dictionary).get("env")
+		if env != null:
+			env.fog_enabled = not disabled
+			if disabled:
+				env.fog_density = 0.0
+				env.volumetric_fog_enabled = false
+		var sun: DirectionalLight3D = (env_pack as Dictionary).get("sun")
+		if sun != null and bool(aerial_camera_override.get("active", false)):
+			sun.directional_shadow_max_distance = 240.0
+
+
+func set_aerial_camera_override(opts: Dictionary) -> void:
+	aerial_camera_override = opts.duplicate()
+	if cam_3d != null:
+		if bool(aerial_camera_override.get("active", false)):
+			cam_3d.far = maxf(280.0, float(aerial_camera_override.get("far", 700.0)))
+		else:
+			cam_3d.far = 280.0
+
+
 func _update_camera(delta: float) -> void:
 	if cam_3d == null or region == null or region.player == null:
+		return
+	if bool(aerial_camera_override.get("active", false)):
+		var focus2_a: Vector2 = Vector2(aerial_camera_override.get("focus_2d", region.player.position))
+		var focus_y_a: float = _ground_y_at(focus2_a) + float(aerial_camera_override.get("focus_offset_y", 0.5))
+		_cam_focus = _to_3d(focus2_a, focus_y_a)
+		var pitch_rad: float = deg_to_rad(clampf(float(aerial_camera_override.get("pitch_deg", 66.0)), 15.0, 86.0))
+		var yaw_rad: float = deg_to_rad(float(aerial_camera_override.get("yaw_deg", 0.0)))
+		var dist_m: float = maxf(12.0, float(aerial_camera_override.get("dist", 85.0)))
+		var fov_deg: float = clampf(float(aerial_camera_override.get("fov", 42.0)), 20.0, 75.0)
+		_cam_yaw = yaw_rad
+		_cam_yaw_cur = yaw_rad
+		_cam_pitch = pitch_rad
+		_cam_pitch_cur = pitch_rad
+		_cam_dist = dist_m
+		_cam_dist_cur = dist_m
+		var horiz_a := cos(pitch_rad) * dist_m
+		var vert_a := sin(pitch_rad) * dist_m
+		cam_3d.far = maxf(280.0, float(aerial_camera_override.get("far", 700.0)))
+		cam_3d.position = _cam_focus + Vector3(sin(yaw_rad) * horiz_a, vert_a, cos(yaw_rad) * horiz_a)
+		cam_3d.fov = fov_deg
+		cam_3d.look_at(_cam_focus, Vector3.UP)
+		_cam_snapped = true
+		if tilt_mat != null:
+			_last_blur_strength = 0.0
+			tilt_mat.set_shader_parameter("blur_strength", 0.0)
 		return
 	var focus_pack: Dictionary = _compute_camera_focus()
 	var focus2: Vector2 = Vector2(focus_pack.get("pos2", region.player.position))

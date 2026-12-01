@@ -4,7 +4,7 @@
 > **Token-saving rule:** Search this map or `Select-String` first to find the exact file, then read only the needed line range (`StartLine`/`EndLine`). Deep subsystem specs remain in `docs/ARCHITECTURE.md`.
 
 ## `scripts/` (7)
-- `GameState.gd` (839L) — Global story, non-linear quest flags, knot progression, and bestiary sta
+- `GameState.gd` (843L) — Global story, non-linear quest flags, knot progression, and bestiary sta
 - `GameUI.gd` (900L) — Centralized medieval parchment UI coordinator owning HUD, Title Prompt
 - `KnotMinigame.gd` (482L) — `KnotMinigame` — Interactive 2-stage Mouse-Only Medieval Knotting Minigame
 - `Main.gd` (761L) — Modular Scene Director for Wings of the Brotherhood (Book I — Opening Ch
@@ -19,10 +19,10 @@
 - `BurnoutDialogueData.gd` (273L) — `BurnoutDialogueData` — Satirical "Burnout / Intrusive Thought" dialogue choices (Book I -> Leuv
 - `DialogueOverrides.gd` (90L) — `DialogueOverrides` — Runtime dialogue override loader for edits made in the In-Browser Dialog
 - `FarmCatalog.gd` (198L) — `FarmCatalog` — Canonical Milestone F1 definitions for Brabant Farmstead hub stations
-- `ItemCatalog.gd` (191L) — `ItemCatalog` — Canonical metadata catalog (16x16 pixel icon, category badge, lore & eff
+- `ItemCatalog.gd` (197L) — `ItemCatalog` — Canonical metadata catalog (16x16 pixel icon, category badge, lore & eff
 - `JournalLoreData.gd` (269L) — `JournalLoreData` — Narrative formatting helpers for the Boy's Diary, Field Bestiary, and Kn
 - `KnotCatalog.gd` (70L) — `KnotCatalog` — Canonical knot progression order, gameplay parameters, and pegboard geom
-- `PlaytestPresets.gd` (815L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Chapter/Cutscene Jump Menu
+- `PlaytestPresets.gd` (817L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Chapter/Cutscene Jump Menu
 - `PlaytestPresetsBook2.gd` (607L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
 - `SettingsConfig.gd` (333L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
@@ -55,16 +55,16 @@
 - `HD2DMeshBatcher.gd` (404L) — Static HD-2D mesh optimization toolkit
 - `HD2DPropCatalog.gd` (361L) — Extended Faithful 3D Prop Catalog for HD-2D Dioramas
 - `HD2DPropFactory.gd` (629L) — 3D Prop Factory for Octopath-Style HD-2D Dioramas
-- `HD2DRegionHost.gd` (1246L) — Shared runtime host for Octopath-style HD-2D 3D dioramas
-- `HD2DRiverBarge.gd` (313L) — `HD2DRiverBarge` — 3D HD-2D River Barge Piers, Moored Barges & Scenic Voyage Renderer
+- `HD2DRegionHost.gd` (1304L) — Shared runtime host for Octopath-style HD-2D 3D dioramas
+- `HD2DRiverBarge.gd` (356L) — `HD2DRiverBarge` — 3D HD-2D River Barge Piers, Continuous Borderland River Channels & Real-
 - `HD2DRoadConvoys.gd` (518L) — `HD2DRoadConvoys` — Ambient Wandering Road Travelers & Horse-Drawn Merchant Cart Convoys
 - `HD2DShipBuilder.gd` (653L) — Sculpted 3D Medieval Hanseatic Merchant Cog (*De Zwaan*) builder for Por
 - `HD2DStageBuilder.gd` (1282L) — Reusable Octopath-style HD-2D 3D diorama toolkit for Godot 4.3 (GL Compa
 - `HD2DTerraceMeshBuilder.gd` (926L) — `HD2DTerraceMeshBuilder` — Reusable Octopath-style HD-2D 3D Stepped Terrace & Diorama Geometry Buil
 - `HD2DTerrainSplat.gd` (467L) — World-space RGBA terrain splatmap rasterizer & ShaderMaterial factory fo
-- `HD2DWaterWildlife.gd` (480L) — `HD2DWaterWildlife` — Interactive Canal & River Wildlife for HD-2D Open World
+- `HD2DWaterWildlife.gd` (533L) — `HD2DWaterWildlife` — Interactive Canal & River Wildlife for HD-2D Open World
 - `HD2DWeatherArchitecture.gd` (248L) — `HD2DWeatherArchitecture` — Diegetic Weather-Aware Shop Awnings, Market Shutters, Hearth Embers & Ch
-- `HD2DWorldHost.gd` (1125L) — `HD2DWorldHost` — Persistent single Open-World HD-2D 3D Host owned by Main.gd
+- `HD2DWorldHost.gd` (1190L) — `HD2DWorldHost` — Persistent single Open-World HD-2D 3D Host owned by Main.gd
 - `LouvainCatacombsHD2DBuilder.gd` (421L) — Procedural 3D diorama builder for Louvain Abbey Cathedral & Catacombs (`
 - `LouvainCatacombsHD2DStage.gd` (246L) — Runtime HD-2D controller for Louvain Abbey Cathedral & Catacombs (`louva
 - `LouvainCityHD2DBuilder.gd` (762L) — Procedural 3D diorama builder for Circular Louvain ("De Kuip", `louvain`
@@ -73,8 +73,8 @@
 - `MeuseCrossroadsHD2DStage.gd` (153L) — Runtime HD-2D stage controller for Meuse Toll-Bridge & Noble Crossroads
 - `OldHeverleeHD2DBuilder.gd` (487L) — Procedural 3D diorama builder for Haunted Old Heverlee Woods (`old_hever
 - `OldHeverleeHD2DStage.gd` (232L) — Runtime HD-2D controller for Haunted Old Heverlee Woods (`old_heverlee`)
-- `OldHeverleeShrineHD2DBuilder.gd` (217L) — Procedural 3D diorama builder for First Golden Dragon Shrine (`old_hever
-- `OldHeverleeShrineHD2DStage.gd` (231L) — Runtime HD-2D controller for First Golden Dragon Shrine (`old_heverlee_s
+- `OldHeverleeShrineHD2DBuilder.gd` (505L) — Procedural 3D diorama builder for First Golden Dragon Shrine (`old_hever
+- `OldHeverleeShrineHD2DStage.gd` (380L) — Runtime HD-2D controller for First Golden Dragon Shrine (`old_heverlee_s
 - `PortOfBrugesHD2DBuilder.gd` (442L) — Procedural 3D diorama builder for Port of Bruges (`bruges`)
 - `PortOfBrugesHD2DStage.gd` (542L) — Runtime HD-2D controller for Port of Bruges (`bruges`)
 - `RageCartBuilder3D.gd` (410L) — Sculpted 3D multi-part compact Flemish Horse-Cart (textured oak/timber)
@@ -131,12 +131,12 @@
 - `OldHeverleeDraw.gd` (167L) — Static forest chunk baker + Zoet Water Creek repeating layer + Y-sorted
 - `OldHeverleeMapData.gd` (116L) — Haunted Old Heverlee Woods & Zoet Water Creek Overland Map (2200x1500)
 - `OldHeverleeRegion.gd` (516L) — Book II Act I Part 2 — Haunted Old Heverlee Woods (2200x1500)
-- `OldHeverleeShrineDraw.gd` (175L) — Subterranean basalt & golden sandstone chamber drawer for OldHeverleeShr
-- `OldHeverleeShrineMapData.gd` (65L) — Isolated 3-Chamber Subterranean First Golden Dragon Shrine (1600x960)
-- `OldHeverleeShrineRegion.gd` (353L) — Isolated Subterranean First Golden Dragon Shrine (1600x960)
+- `OldHeverleeShrineDraw.gd` (218L) — Lightweight 2D fallback renderer for OldHeverleeShrineRegion
+- `OldHeverleeShrineMapData.gd` (161L) — Isolated 3-Chamber Subterranean First Golden Dragon Shrine (1600x960)
+- `OldHeverleeShrineRegion.gd` (520L) — Isolated Subterranean First Golden Dragon Shrine (1600x960)
 - `PortOfBrugesAmbush.gd` (261L) — `PortOfBrugesAmbush` — Dawn watchman patrol AI and the Brotherhood ambush/abduction cutscene fo
 - `PortOfBrugesDraw.gd` (363L) — `PortOfBrugesDraw` — Custom 2D canvas drawing helper for PortOfBrugesRegion.gd
-- `PortOfBrugesRegion.gd` (840L) — Port of Bruges & Merchant Cog 'De Zwaan' (Book I — Chapter 1)
+- `PortOfBrugesRegion.gd` (845L) — Port of Bruges & Merchant Cog 'De Zwaan' (Book I — Chapter 1)
 - `RageProvingGroundsRegion.gd` (228L) — Dedicated HD-2D Showcase Sandbox for the `wotb_rage` C++20 GDExtension E
 - `RegionBase.gd` (874L) — Shared base class for all modular world regions and flight sorties
 - `RegionNavHelper.gd` (259L) — `RegionNavHelper` — Obstacle-aware AStarGrid2D pathfinding, circular collider sliding, and
@@ -166,21 +166,22 @@
 - `OrganicCrimeHelper.gd` (538L) — `OrganicCrimeHelper` — GTA-style organic sight/earshot witness, personal grudge, faction infigh
 - `PlayerCombatHelper.gd` (175L) — `PlayerCombatHelper` — Modular combat state & tactical knot effect resolver for PlayerBoy (Book
 - `RageRuntimeBridge.gd` (978L) — GDScript bridge between Godot 4.3 regions/systems and the native C++20
-- `RiverTravelSystem.gd` (270L) — `RiverTravelSystem` — Diegetic Flemish, Brabant & Meuse River/Canal Barge Travel System
+- `RiverTravelSystem.gd` (469L) — `RiverTravelSystem` — Real-Time Physical & Visual River Barge Travel Across the Unified Open W
 - `SandboxPhysicsHelper.gd` (721L) — `SandboxPhysicsHelper` — TOTK-style universal physics, 2-point rope tethering [F], carry/paraboli
 - `WorldClockWeather.gd` (399L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
-## `scripts/tools/` (10)
-- `HeadlessSmokeRunner.gd` (917L) — `HeadlessSmokeRunner` — Automated multi-preset & multi-region headless smoke verifier (--smoke-r
+## `scripts/tools/` (11)
+- `HeadlessSmokeRunner.gd` (935L) — `HeadlessSmokeRunner` — Automated multi-preset & multi-region headless smoke verifier (--smoke-r
 - `SmokeGhentChecks.gd` (98L) — `SmokeGhentChecks` — Headless verification for The Grand Metropolis of Ghent (`ghent_city`, 5
 - `SmokeOpenWorldChecks.gd` (421L) — `SmokeOpenWorldChecks` — Headless verification for the Seamless Connected Open World
 - `SmokePhase3Checks.gd` (228L) — `SmokePhase3Checks` — Headless verification for Phase 3 Golden Dragon Stages 2-4, Wing-Gust
 - `SmokePhase5Checks.gd` (117L) — `SmokePhase5Checks` — Headless verification for Phase 5 (The Living World, NPC Daily Routines
 - `SmokeRageChecks.gd` (299L) — Headless verification checks for the C++20 `RageEngineCore` GDExtension
+- `VisualAuditAerialShots.gd` (136L) — Fog-free aerial overview photo capture helper for VisualAuditRunner (--a
 - `VisualAuditGhentShots.gd` (93L) — Helper for HD-2D Ghent Metropolis (`ghent_city`) and Cutaway Interiors (
 - `VisualAuditOpenWorldShots.gd` (152L) — Helper for HD-2D Seamless Open-World visual audit screenshots in VisualA
 - `VisualAuditRageShots.gd` (304L) — Helper for HD-2D RAGE engine visual audit screenshots & quantitative inv
-- `VisualAuditRunner.gd` (1017L) — Offscreen / quick-windowed PNG viewport capture runner (--visual-audit)
+- `VisualAuditRunner.gd` (1095L) — Offscreen / quick-windowed PNG viewport capture runner (--visual-audit)
 
 ## `scripts/ui/` (20)
 - `BorderBannerPanel.gd` (100L) — Non-blocking carved oak & brass archway signboard shown briefly after cr
@@ -205,8 +206,8 @@
 - `WorldRealmChartDraw.gd` (188L) — `WorldRealmChartDraw` — Renders the interactive Kingdom of Flanders, Brabant & Meuse Realm Chart
 
 ## `scripts/world/` (5)
-- `BorderlandConnectorLayer.gd` (832L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas
-- `WorldAtlasData.gd` (535L) — `WorldAtlasData` — Canonical Unified Open-World Spatial Atlas for Wings of the Brotherhood
-- `WorldStreamManager.gd` (519L) — `WorldStreamManager` — Seamless 3-Ring Open-World Streaming Manager for Wings of the Brotherhoo
-- `WorldTerraceField.gd` (438L) — `WorldTerraceField` — Octopath-Style Stepped Geological Terrace Relief Field for Medieval Flan
+- `BorderlandConnectorLayer.gd` (847L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas
+- `WorldAtlasData.gd` (541L) — `WorldAtlasData` — Canonical Unified Open-World Spatial Atlas for Wings of the Brotherhood
+- `WorldStreamManager.gd` (521L) — `WorldStreamManager` — Seamless 3-Ring Open-World Streaming Manager for Wings of the Brotherhoo
+- `WorldTerraceField.gd` (437L) — `WorldTerraceField` — Octopath-Style Stepped Geological Terrace Relief Field for Medieval Flan
 - `WorldTerrainHeight.gd` (49L) — `WorldTerrainHeight` — 3D Open-World Elevation & Relief Facade for Medieval Flanders, Brabant &

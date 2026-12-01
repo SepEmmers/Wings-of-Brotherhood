@@ -5,10 +5,14 @@ extends RefCounted
 ## to tools/audit_shots/*.png so agents inspect real rendered frames before reporting done.
 
 const SHOT_OUT_DIR := "tools/audit_shots"
+const AERIAL_OUT_DIR := "tools/audit_shots/aerial"
 
 var main = null
 var active: bool = false
 var _perf_mode: bool = false
+var _aerial_mode: bool = false
+var _no_fog_mode: bool = false
+var _aerial_opts: Dictionary = {}
 var _perf_frames: int = 0
 var _perf_warmup: int = 0
 var _perf_accum_usec: int = 0
@@ -26,9 +30,26 @@ static func should_run() -> bool:
 	var all_args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	for arg in all_args:
 		var s := str(arg)
-		if s == "--visual-audit" or s == "--perf-bench" or s.begins_with("--audit-filter"):
+		if s == "--visual-audit" or s == "--perf-bench" or s == "--audit-aerial" or s == "--audit-no-fog" or s.begins_with("--audit-filter"):
 			return true
 	return false
+
+
+static func _has_flag(flag_name: String) -> bool:
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if str(arg) == flag_name:
+			return true
+	return false
+
+
+static func _get_float_arg(prefix: String, default_val: float) -> float:
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		var s := str(arg)
+		if s.begins_with(prefix):
+			var raw := s.substr(prefix.length()).strip_edges()
+			if raw.is_valid_float():
+				return float(raw)
+	return default_val
 
 
 static func _is_perf_bench() -> bool:
@@ -67,7 +88,17 @@ func start(main_node) -> void:
 		_shot_idx = -1
 		_advance_shot()
 		return
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://" + SHOT_OUT_DIR))
+	_aerial_mode = _has_flag("--audit-aerial")
+	_no_fog_mode = _aerial_mode or _has_flag("--audit-no-fog")
+	_aerial_opts = {
+		"pitch_deg": _get_float_arg("--aerial-pitch=", 66.0),
+		"dist": _get_float_arg("--aerial-dist=", 0.0),
+		"yaw_deg": _get_float_arg("--aerial-yaw=", 0.0),
+		"fov": _get_float_arg("--aerial-fov=", 42.0),
+		"far": 700.0,
+	}
+	var out_dir := AERIAL_OUT_DIR if _aerial_mode else SHOT_OUT_DIR
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://" + out_dir))
 	var defs: Array[Dictionary] = [
 		{"id": "heist_cliff_leap", "preset": "cutscene_kestrel_escape", "setup": Callable(self, "_setup_heist_cliff_leap")},
 		{"id": "heist_sky_glide", "preset": "cutscene_kestrel_escape", "setup": Callable(self, "_setup_heist_sky_glide")},
@@ -149,11 +180,24 @@ func start(main_node) -> void:
 	defs.append_array(load("res://scripts/tools/VisualAuditRageShots.gd").get_shot_defs(self))
 	defs.append_array(load("res://scripts/tools/VisualAuditGhentShots.gd").get_shot_defs(self))
 	defs.append_array(load("res://scripts/tools/VisualAuditOpenWorldShots.gd").get_shot_defs(self))
+	var aerial_defs: Array[Dictionary] = load("res://scripts/tools/VisualAuditAerialShots.gd").get_shot_defs(self)
 	var flt := _get_filter()
 	_shots.clear()
-	for d in defs:
-		if flt.is_empty() or flt.has(str(d["id"])) or flt.has(str(d["preset"])):
-			_shots.append(d)
+	if _aerial_mode and flt.is_empty():
+		_shots.append_array(aerial_defs)
+	else:
+		var all_defs: Array[Dictionary] = []
+		all_defs.append_array(aerial_defs)
+		all_defs.append_array(defs)
+		for d in all_defs:
+			var sid := str(d["id"])
+			var preset := str(d["preset"])
+			var rid := str(d.get("region_id", ""))
+			if flt.is_empty():
+				if not bool(d.get("is_aerial_overview", false)):
+					_shots.append(d)
+			elif flt.has(sid) or flt.has(preset) or (not rid.is_empty() and flt.has(rid)):
+				_shots.append(d)
 	if _shots.is_empty():
 		print("AUDIT_SKIP no matching shots")
 		main.get_tree().quit(0)
@@ -251,6 +295,8 @@ func _advance_shot() -> void:
 		wh.step(0.016, main.active_region, mounted)
 		if wh.has_method("snap_camera"):
 			wh.snap_camera()
+	if (_aerial_mode or _no_fog_mode) and not bool(spec.get("is_aerial_overview", false)):
+		load("res://scripts/tools/VisualAuditAerialShots.gd").apply_aerial_and_fog_overrides(main, _aerial_mode, _no_fog_mode, _aerial_opts)
 	_wait_frames = 5
 	_perf_warmup = 10
 	_perf_frames = 0
@@ -334,9 +380,12 @@ func _capture_current() -> void:
 	if img == null or img.is_empty():
 		push_error("AUDIT_FAIL empty image on " + str(spec["id"]))
 		return
-	var save_path := ProjectSettings.globalize_path("res://%s/%s.png" % [SHOT_OUT_DIR, str(spec["id"])])
+	var shot_id := str(spec["id"])
+	var out_dir := AERIAL_OUT_DIR if _aerial_mode else SHOT_OUT_DIR
+	var file_stem := shot_id if (not _aerial_mode or shot_id.begins_with("aerial_")) else ("aerial_" + shot_id)
+	var save_path := ProjectSettings.globalize_path("res://%s/%s.png" % [out_dir, file_stem])
 	var err := img.save_png(save_path)
-	print("AUDIT_SHOT id=%s err=%d path=%s" % [str(spec["id"]), err, save_path])
+	print("AUDIT_SHOT id=%s err=%d path=%s" % [file_stem, err, save_path])
 
 
 func _setup_brabant_left() -> void:
@@ -1040,3 +1089,7 @@ func _setup_ghent_shot(mode: String) -> void:
 
 func _setup_open_world_shot(mode: String) -> void:
 	load("res://scripts/tools/VisualAuditOpenWorldShots.gd").setup_shot(main, mode)
+
+
+func _setup_aerial_region_shot(region_id: String, default_dist: float) -> void:
+	load("res://scripts/tools/VisualAuditAerialShots.gd").setup_region_shot(main, region_id, default_dist, _aerial_opts)

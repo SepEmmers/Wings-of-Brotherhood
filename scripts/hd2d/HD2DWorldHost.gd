@@ -91,6 +91,8 @@ var _cam_pitch: float = deg_to_rad(31.0)
 var _cam_pitch_cur: float = deg_to_rad(31.0)
 var _cam_dist: float = 21.5
 var _cam_dist_cur: float = 21.5
+var disable_fog_override: bool = false
+var aerial_camera_override: Dictionary = {}
 var _capture_grace_frames: int = 0
 var _saved_arrow_events: Dictionary = {}
 var _arrows_captured: bool = false
@@ -826,6 +828,7 @@ func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: D
 	_mood_cur["sun_rot_deg"] = Vector3(_mood_cur["sun_rot_deg"]).lerp(Vector3(tgt["sun_rot_deg"]), a)
 
 	if not _env_pack.is_empty():
+		var eff_fog_density: float = 0.0 if disable_fog_override else float(_mood_cur["fog_density"])
 		HD2DLib.apply_environment_mood(
 			_env_pack,
 			Color(_mood_cur["sky_top"]),
@@ -834,14 +837,21 @@ func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: D
 			float(_mood_cur["sun_energy"]),
 			Color(_mood_cur["sun_color"]),
 			Vector3(_mood_cur["sun_rot_deg"]),
-			float(_mood_cur["fog_density"]),
+			eff_fog_density,
 			float(_mood_cur["ambient_energy"])
 		)
+		var env: Environment = _env_pack.get("env")
+		if env != null:
+			env.fog_enabled = not disable_fog_override
+			if disable_fog_override:
+				env.fog_density = 0.0
+				env.volumetric_fog_enabled = false
 		var sun: DirectionalLight3D = _env_pack.get("sun")
 		if sun != null:
 			var comp = director.get("companion") if director != null else null
 			var flying: bool = comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted())
-			var want_sd: float = 115.0 if (flying or wide_vista) else 40.0
+			var aerial_on: bool = bool(aerial_camera_override.get("active", false))
+			var want_sd: float = 240.0 if aerial_on else (115.0 if (flying or wide_vista) else 40.0)
 			if not is_equal_approx(sun.directional_shadow_max_distance, want_sd):
 				sun.directional_shadow_max_distance = want_sd
 
@@ -862,8 +872,54 @@ func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: D
 	HD2DLib.sync_light_pool(_pooled_lights, candidates, _cam_focus, cam_3d, t_now, 46.0, MAX_POOLED_LIGHTS)
 
 
+func set_fog_disabled(disabled: bool) -> void:
+	disable_fog_override = disabled
+	if not _env_pack.is_empty():
+		var env: Environment = _env_pack.get("env")
+		if env != null:
+			env.fog_enabled = not disabled
+			if disabled:
+				env.fog_density = 0.0
+				env.volumetric_fog_enabled = false
+
+
+func set_aerial_camera_override(opts: Dictionary) -> void:
+	aerial_camera_override = opts.duplicate()
+	if cam_3d != null:
+		if bool(aerial_camera_override.get("active", false)):
+			cam_3d.far = maxf(360.0, float(aerial_camera_override.get("far", 700.0)))
+		else:
+			cam_3d.far = 360.0
+
+
 func _update_camera(delta: float) -> void:
 	if cam_3d == null or director == null or director.get("player") == null:
+		return
+	if bool(aerial_camera_override.get("active", false)):
+		var p_a: CharacterBody2D = director.get("player")
+		var focus2_a: Vector2 = Vector2(aerial_camera_override.get("focus_2d", p_a.position))
+		var focus_y_a: float = _ground_y_at(focus2_a) + float(aerial_camera_override.get("focus_offset_y", 0.5))
+		_cam_focus = _to_3d(focus2_a, focus_y_a)
+		var pitch_rad: float = deg_to_rad(clampf(float(aerial_camera_override.get("pitch_deg", 66.0)), 15.0, 86.0))
+		var yaw_rad: float = deg_to_rad(float(aerial_camera_override.get("yaw_deg", 0.0)))
+		var dist_m: float = maxf(12.0, float(aerial_camera_override.get("dist", 85.0)))
+		var fov_deg: float = clampf(float(aerial_camera_override.get("fov", 42.0)), 20.0, 75.0)
+		_cam_yaw = yaw_rad
+		_cam_yaw_cur = yaw_rad
+		_cam_pitch = pitch_rad
+		_cam_pitch_cur = pitch_rad
+		_cam_dist = dist_m
+		_cam_dist_cur = dist_m
+		var horiz_a := cos(pitch_rad) * dist_m
+		var vert_a := sin(pitch_rad) * dist_m
+		cam_3d.far = maxf(360.0, float(aerial_camera_override.get("far", 700.0)))
+		cam_3d.position = _cam_focus + Vector3(sin(yaw_rad) * horiz_a, vert_a, cos(yaw_rad) * horiz_a)
+		cam_3d.fov = fov_deg
+		cam_3d.look_at(_cam_focus, Vector3.UP)
+		_cam_snapped = true
+		if tilt_mat != null:
+			_last_blur_strength = 0.0
+			tilt_mat.set_shader_parameter("blur_strength", 0.0)
 		return
 	var act_hc = _get_active_chunk_host()
 	if act_hc != null and act_hc.has_method("get_cutscene_camera_override"):
