@@ -13,8 +13,8 @@ Follow this 5-stage pipeline for every new quest, scene, dragon, or visual upgra
    - Wire quest/state flags in `scripts/GameState.gd`.
    - Implement scene logic, collisions, Y-sorting, carry-prop overlays (`PlayerBoy.set_carry_prop`), and UI in `scripts/` and `scenes/`.
    - For new or expanded regions, reuse `RegionBase` performance helpers from the start: bake static terrain/roads via `setup_static_ground_chunks`, batch repeating water via `setup_water_layer` + `step_water_layer`, cull entities/props via `get_camera_rect`, flip sprites via `PixelAssets.get_tex_flipped(...)` (avoiding per-sprite `draw_set_transform` and broken negative-width `Rect2`s), and cull off-screen `PointLight2D`s with `sync_light_frustum`.
-4. **Stage 4 — Headless & Visual Screenshot Verification (`game-verifier`):**
-   - Run Godot 4.3 headless smoke check (`tools\smoke_test.ps1`), render real screenshots via `tools\capture_audit.ps1`, and inspect every PNG via `read_file` before reporting completion.
+4. **Stage 4 — Headless & Targeted Visual Verification (`game-verifier`):**
+   - Run Godot 4.3 headless smoke check (`tools\smoke_test.ps1`), then render 1–3 relevant HD-2D screenshots via `tools\capture_audit.ps1 -Filter <shot_ids>` at the end of your edit batch and inspect only the newly `CAPTURED:` PNGs via `read_file` before reporting completion. (Reserve unfiltered full screenshot audits for milestone checkpoints.)
 5. **Stage 5 — Git Discipline & Atomic Commit:**
    - Run `git status -s` and `git diff --stat` to confirm only intended feature files, assets, and doc updates are present (no temp files, logs, or half-merged edits).
    - Stage only the files belonging to this feature (`git add <paths>`) — never blind `git add -A` when unrelated working-tree changes exist.

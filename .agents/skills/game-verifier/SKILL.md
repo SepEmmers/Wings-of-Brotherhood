@@ -30,11 +30,11 @@ Validates that the Godot 4.3 project compiles all GDScript files and loads
   powershell -ExecutionPolicy Bypass -File tools\smoke_test.ps1
   ```
   Confirm `SMOKE_PASS` and zero errors across presets, regions, and portals.
-- **Rendered Visual Screenshot Audit (`tools/capture_audit.ps1`):** Whenever editing visuals, regions, sprites, lighting, shadows, or UI/DialogueBox layout, also run:
+- **Rendered Visual Screenshot Audit (`tools/capture_audit.ps1`):** Whenever editing visuals, regions, sprites, lighting, shadows, or UI/DialogueBox layout, run a **targeted** filtered capture (1–3 relevant HD-2D shots) at the **end** of your edit batch so image tokens aren't carried across editing turns:
   ```powershell
-  powershell -ExecutionPolicy Bypass -File tools\capture_audit.ps1
+  powershell -ExecutionPolicy Bypass -File tools\capture_audit.ps1 -Filter <comma_separated_shot_ids>
   ```
-  (or `-Filter <shot_id>`), then open **every** captured PNG in `tools\audit_shots\` using `read_file` and meticulously verify shadow alignment, zero UI clipping, clean ground transitions, landmark readability, and zero missing-asset fallbacks (`prop_crate.png` etc.) before finishing.
+  `capture_audit.ps1` prints only PNGs written during the current run (`CAPTURED: ...`). Open **only those newly captured PNGs** with `read_file` to verify shadow alignment, zero UI clipping, clean ground transitions, landmark readability, and zero missing-asset fallbacks (`prop_crate.png` etc.). Reserve unfiltered full runs (or `-Clean`) for major milestone audits.
 - **Windows / PowerShell 5.1 Execution Rules:**
   - Always launch `.\tools\godot\Godot_v4.3-stable_win64.exe` via `Start-Process ... -Wait -PassThru` — never invoke `Godot_v4.3-stable_win64_console.exe` (which fails on Windows with error 193) and never run the `.exe` bare without waiting for exit.
   - Chain commands with `;` instead of `&&` in Windows PowerShell 5.1, and use `Select-String` or `python` instead of `rg`.

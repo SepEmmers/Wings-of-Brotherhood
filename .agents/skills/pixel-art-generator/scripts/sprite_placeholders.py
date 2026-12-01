@@ -14,17 +14,22 @@ from sprite_boy_poses import BOY_POSE_FRAMES
 
 
 def _load_completed_keys(sprites_dir: str):
-    tracker = os.path.abspath(os.path.join(sprites_dir, "..", "..", "docs", "SPRITE_TRACKER.md"))
+    docs_dir = os.path.abspath(os.path.join(sprites_dir, "..", "..", "docs"))
+    trackers = [
+        os.path.join(docs_dir, "SPRITE_TRACKER.md"),
+        os.path.join(docs_dir, "archive", "SPRITE_TRACKER_DONE.md"),
+    ]
     done = set()
-    if not os.path.exists(tracker):
-        return done
-    with open(tracker, "r", encoding="utf-8") as fh:
-        for line in fh:
-            s = line.strip()
-            if s.startswith("- [x]") or s.startswith("- [X]"):
-                parts = s.split("`")
-                if len(parts) >= 2:
-                    done.add(parts[1].strip())
+    for tracker in trackers:
+        if not os.path.exists(tracker):
+            continue
+        with open(tracker, "r", encoding="utf-8") as fh:
+            for line in fh:
+                s = line.strip()
+                if s.startswith("- [x]") or s.startswith("- [X]"):
+                    parts = s.split("`")
+                    if len(parts) >= 2:
+                        done.add(parts[1].strip())
     return done
 
 
