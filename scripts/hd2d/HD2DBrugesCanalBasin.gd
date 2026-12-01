@@ -162,18 +162,18 @@ static func build(parent: Node3D) -> Node3D:
 	_add_water_slab(root, Rect2(916.0, 2148.0, 104.0, CANAL_Y0 - 2144.0), WATER_Y)
 	_add_water_slab(root, Rect2(700.0, CANAL_Y1 - 4.0, 228.0, 2536.0 - CANAL_Y1), WATER_Y)
 
-	# 3. Solid Stone-Walled North Bank (Bruges City side, top = +0.40m)
-	#    Split cleanly around Kraanrei Watergate mouth (x = 920..1016)
-	_add_bank_block(root, Rect2(720.0, 2152.0, 200.0, CANAL_Y0 - 2152.0), NORTH_BANK_Y, false, true)
-	_add_bank_block(root, Rect2(1016.0, 2152.0, 1344.0, CANAL_Y0 - 2152.0), NORTH_BANK_Y, false, true)
+	# 3. Solid Stone-Walled North Bank Dike (separates Bruges South Moat from C1 Grand Canal, top = +0.40m)
+	#    Carved stone coping curbs on BOTH north moat face & south canal face; split cleanly at Kraanrei Watergate mouth
+	_add_bank_block(root, Rect2(720.0, 2158.0, 200.0, CANAL_Y0 - 2158.0), NORTH_BANK_Y, true, true)
+	_add_bank_block(root, Rect2(1016.0, 2158.0, 1344.0, CANAL_Y0 - 2158.0), NORTH_BANK_Y, true, true)
 
 	# 4. Solid Stone-Walled South Bank (Port of Bruges side, top = 0.00m)
 	#    Starts cleanly east of Port Harbor mouth (x = 924..2360)
 	_add_bank_block(root, Rect2(924.0, CANAL_Y1, 1436.0, 2528.0 - CANAL_Y1), SOUTH_BANK_Y, true, false)
 
-	# 5. Bruges South Gate Stone Bridge (x = 1392..1488, y = 2156..2524, ramps +0.40m -> 0.00m)
-	#    Leaves west parapet open from y = 2156..2236 so players walk straight onto the Oak Wharf!
-	_build_ramped_stone_bridge(root, 1392.0, 1488.0, 2156.0, 2524.0, NORTH_BANK_Y, SOUTH_BANK_Y, CANAL_Y0)
+	# 5. Bruges South Gate Stone Bridge (x = 1392..1488, y = 2162..2524, ramps +0.48m flush with Bruges bridge -> 0.00m)
+	#    Leaves west parapet open from y = 2162..2236 so players walk straight onto the Oak Wharf!
+	_build_ramped_stone_bridge(root, 1392.0, 1488.0, 2162.0, 2524.0, NORTH_BANK_Y + 0.08, SOUTH_BANK_Y, CANAL_Y0)
 	_add_bridge_lantern(root, Vector2(1484.0, 2236.0), 0.34)
 	_add_bridge_lantern(root, Vector2(1396.0, 2396.0), 0.14)
 	_add_bridge_lantern(root, Vector2(1484.0, 2396.0), 0.14)

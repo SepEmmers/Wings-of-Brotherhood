@@ -279,9 +279,9 @@ static func sample_terrace_height(global_p2d: Vector2) -> float:
 
 	# 1b. Exact architectural elevation inside handcrafted C1 Bruges-Port Canal Basin
 	if global_p2d.x >= 720.0 and global_p2d.x <= 2320.0 and global_p2d.y >= 2160.0 and global_p2d.y <= 2520.0:
-		# Bruges South Gate Stone Bridge linear ramp (+0.40m -> 0.00m)
+		# Bruges South Gate Stone Bridge linear ramp (+0.48m flush with Bruges moat bridge -> 0.00m)
 		if global_p2d.x >= 1392.0 and global_p2d.x <= 1488.0:
-			return lerpf(0.40, 0.00, clampf((global_p2d.y - 2160.0) / 360.0, 0.0, 1.0))
+			return lerpf(0.48, 0.00, clampf((global_p2d.y - 2160.0) / 360.0, 0.0, 1.0))
 		# Port East Stone Bridge linear ramp (+0.40m -> 0.00m)
 		if global_p2d.x >= 2186.0 and global_p2d.x <= 2320.0 and global_p2d.y >= 2224.0 and global_p2d.y <= 2404.0:
 			return lerpf(0.40, 0.00, clampf((global_p2d.y - 2224.0) / 180.0, 0.0, 1.0))

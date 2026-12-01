@@ -204,7 +204,10 @@ func _build_sculpted_terrain_meshes(parent: Node3D) -> void:
 	var inset_regions: Array[Rect2] = []
 	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
 		var r: Rect2 = Atlas.get_region_rect(rid)
-		var inset: Rect2 = r.grow(-96.0)
+		# Bruges City has a 72-112px outer defensive castle moat ring around its perimeter:
+		# skip OctoTerrace right up to its outer edge so grass never covers the castle moats!
+		var margin: float = -8.0 if rid == "bruges_city" else -96.0
+		var inset: Rect2 = r.grow(margin)
 		if inset.size.x > 32.0 and inset.size.y > 32.0:
 			inset_regions.append(inset)
 	# Exclude the handcrafted C1 Bruges-Port Canal Basin completely from the coarse 108px OctoTerrace grid
