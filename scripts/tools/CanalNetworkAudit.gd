@@ -1079,45 +1079,73 @@ func _write_html_gallery(report: Dictionary) -> void:
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Boat Canal Network Audit Gallery</title>
+<title>Boat Canal Network Audit — Rapid Review</title>
 <style>
-  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #14171c; color: #e6edf3; }
-  header { position: sticky; top: 0; z-index: 20; background: #1c2128; border-bottom: 1px solid #30363d; padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
-  .stats { font-size: 13px; color: #9da7b3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #111419; color: #e6edf3; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  header { background: #1a1f26; border-bottom: 1px solid #30363d; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; flex-shrink: 0; }
+  .stats { font-size: 12px; color: #9da7b3; margin-top: 2px; }
   .stats b { color: #e6edf3; }
-  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  button { background: #2d333b; color: #e6edf3; border: 1px solid #444c56; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
-  button:hover { background: #373e47; }
+  .stats .g { color: #56d364; }
+  .stats .r { color: #ff7b72; }
+  .controls { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  button { background: #262c34; color: #e6edf3; border: 1px solid #444c56; border-radius: 6px; padding: 5px 9px; cursor: pointer; font-size: 12px; }
+  button:hover { background: #323942; }
   button.active { background: #1f6feb; border-color: #388bfd; }
   button.copy-btn { background: #238636; border-color: #2ea043; font-weight: 600; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; padding: 16px; }
-  .card { background: #1c2128; border: 1px solid #30363d; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
-  .card.flagged { border-color: #f85149; }
-  .card.selected { box-shadow: 0 0 0 2px #58a6ff; }
-  .card img { width: 100%; height: 210px; object-fit: cover; cursor: zoom-in; display: block; background: #0d1117; }
-  .meta { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
-  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .shot-id { font-family: ui-monospace, monospace; font-size: 12px; color: #79c0ff; }
-  .badges { display: flex; flex-wrap: wrap; gap: 4px; }
-  .badge { font-size: 11px; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
+  button.mode-btn { background: #3b2e5a; border-color: #8957e5; font-weight: 600; }
+  button.danger-btn { background: #3d1d20; border-color: #f85149; color: #ffb4ae; }
+
+  #review-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 12px 18px 16px; overflow: hidden; }
+  .prog-bar { width: 100%; max-width: 1180px; height: 6px; background: #21262d; border-radius: 99px; overflow: hidden; margin-bottom: 8px; flex-shrink: 0; }
+  .prog-fill { height: 100%; background: #388bfd; width: 0%; transition: width 0.15s ease; }
+  .review-meta { width: 100%; max-width: 1180px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-shrink: 0; }
+  .shot-id { font-family: ui-monospace, monospace; font-size: 14px; color: #79c0ff; font-weight: 700; }
+  .lbl { font-size: 13px; color: #adbac7; }
+  .badges { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 4px; font-weight: 700; }
   .b-ok { background: #1b4721; color: #56d364; }
   .b-err { background: #5a1e1e; color: #ff7b72; }
   .b-warn { background: #523b12; color: #e3b341; }
-  .lbl { font-size: 12px; color: #adbac7; }
-  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
-  #lightbox img { max-width: 95vw; max-height: 85vh; border: 1px solid #444c56; border-radius: 6px; }
-  #lb-cap { margin-top: 10px; font-size: 14px; color: #e6edf3; }
+  .b-good { background: #14532d; color: #4ade80; border: 1px solid #22c55e; }
+  .b-bad { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
+
+  .stage { flex: 1; min-height: 0; width: 100%; max-width: 1180px; display: flex; align-items: center; justify-content: center; position: relative; border-radius: 10px; background: #0a0d12; border: 2px solid #262c34; overflow: hidden; transition: border-color 0.12s ease, box-shadow 0.12s ease; }
+  .stage.flash-good { border-color: #2ea043; box-shadow: 0 0 28px rgba(46,160,67,0.45); }
+  .stage.flash-bad { border-color: #f85149; box-shadow: 0 0 28px rgba(248,81,73,0.45); }
+  .stage img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  .empty-state { text-align: center; padding: 30px; color: #adbac7; }
+  .empty-state h2 { margin: 0 0 10px; color: #e6edf3; }
+
+  .action-bar { width: 100%; max-width: 1180px; display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; flex-shrink: 0; }
+  .act-bad { background: #7f1d1d; border: 1px solid #ef4444; color: #fff; font-size: 15px; font-weight: 700; padding: 10px 26px; border-radius: 8px; }
+  .act-bad:hover { background: #991b1b; }
+  .act-good { background: #14532d; border: 1px solid #22c55e; color: #fff; font-size: 15px; font-weight: 700; padding: 10px 26px; border-radius: 8px; }
+  .act-good:hover { background: #166534; }
+  .act-nav { padding: 10px 14px; font-size: 13px; border-radius: 8px; }
+  .hint { font-size: 12px; color: #768390; margin-top: 6px; text-align: center; flex-shrink: 0; }
+
+  #grid-wrap { flex: 1; overflow-y: auto; display: none; padding: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+  .card { background: #1a1f26; border: 2px solid #30363d; border-radius: 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+  .card.v-bad { border-color: #f85149; }
+  .card.v-good { border-color: #2ea043; }
+  .card img { width: 100%; height: 185px; object-fit: cover; display: block; background: #0d1117; }
+  .card .meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; }
+  .card .row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 </style>
 </head>
 <body>
 <header>
   <div>
-    <strong>Boat Canal Network Audit</strong>
+    <strong>Boat Canal Audit</strong>
     <div class="stats" id="stats"></div>
   </div>
   <div class="controls">
     <button data-f="all" class="active">All</button>
-    <button data-f="issues">Flagged Only</button>
+    <button data-f="unreviewed">Unreviewed</button>
+    <button data-f="bad">Bad Only</button>
+    <button data-f="issues">Auto-Flagged</button>
     <button data-f="pier">Piers</button>
     <button data-f="chase">Chase</button>
     <button data-f="aerial">Aerial</button>
@@ -1126,78 +1154,241 @@ func _write_html_gallery(report: Dictionary) -> void:
     <button data-f="leg2">Leg 2</button>
     <button data-f="leg3">Leg 3</button>
     <button data-f="leg4">Leg 4</button>
-    <button class="copy-btn" id="copyBtn">Copy Selected (0)</button>
+    <button class="mode-btn" id="modeBtn">Grid View</button>
+    <button class="copy-btn" id="copyBtn">Copy Bad (0)</button>
+    <button class="danger-btn" id="resetBtn" title="Clear saved Good/Bad marks">Reset</button>
   </div>
 </header>
-<div class="grid" id="grid"></div>
-<div id="lightbox" onclick="this.style.display='none'">
-  <img id="lb-img" src="" />
-  <div id="lb-cap"></div>
+
+<div id="review-wrap">
+  <div class="prog-bar"><div class="prog-fill" id="progFill"></div></div>
+  <div class="review-meta">
+    <div>
+      <span class="shot-id" id="rId"></span>
+      <span class="lbl" id="rLbl" style="margin-left:8px;"></span>
+    </div>
+    <div class="badges" id="rBadges"></div>
+  </div>
+  <div class="stage" id="stage">
+    <img id="rImg" src="" alt="" />
+    <div class="empty-state" id="rEmpty" style="display:none;"></div>
+  </div>
+  <div class="action-bar">
+    <button class="act-bad" id="btnBad">&larr; Bad [Left]</button>
+    <button class="act-nav" id="btnPrev">Undo / Prev [Backspace]</button>
+    <button class="act-nav" id="btnSkip">Skip [Down]</button>
+    <button class="act-good" id="btnGood">Good [Right] &rarr;</button>
+  </div>
+  <div class="hint">Keys: <b>&larr; Left</b> = Bad &amp; Next &nbsp;|&nbsp; <b>&rarr; Right</b> = Good &amp; Next &nbsp;|&nbsp; <b>Backspace / Z</b> = Prev &nbsp;|&nbsp; <b>&darr; Down</b> = Skip &nbsp;|&nbsp; <b>G</b> = Toggle Grid</div>
 </div>
+
+<div id="grid-wrap"><div class="grid" id="grid"></div></div>
+
 <script>
 const REPORT = __REPORT_JSON__;
-const selected = new Set();
+const STORE_KEY = 'canal_audit_verdicts_v1';
+let verdicts = {};
+try { verdicts = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { verdicts = {}; }
+
 let curFilter = 'all';
+let viewMode = 'review'; // 'review' | 'grid'
+let filtered = [];
+let curIdx = 0;
 
-document.getElementById('stats').innerHTML =
-  `Samples: <b>${REPORT.samples_checked}</b> | Photos: <b>${REPORT.shots_captured}</b> | Critical: <b>${REPORT.critical_count}</b> | Warnings: <b>${REPORT.warn_count}</b>`;
+function saveVerdicts() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(verdicts)); } catch (e) {}
+}
 
-function render() {
+function getFilteredShots() {
+  return REPORT.shots.filter(s => {
+    const hasIss = s.issues && s.issues.length > 0;
+    const v = verdicts[s.id] || '';
+    if (curFilter === 'unreviewed') return !v;
+    if (curFilter === 'bad') return v === 'bad';
+    if (curFilter === 'issues') return hasIss;
+    if (['pier','chase','aerial'].includes(curFilter)) return s.kind === curFilter;
+    if (curFilter.startsWith('leg')) return s.leg === parseInt(curFilter.slice(3));
+    return true;
+  });
+}
+
+function updateStats() {
+  let goodN = 0, badN = 0;
+  for (const s of REPORT.shots) {
+    if (verdicts[s.id] === 'good') goodN++;
+    else if (verdicts[s.id] === 'bad') badN++;
+  }
+  const posStr = filtered.length > 0 ? `${Math.min(curIdx + 1, filtered.length)} / ${filtered.length}` : '0 / 0';
+  document.getElementById('stats').innerHTML =
+    `Showing: <b>${posStr}</b> &nbsp;|&nbsp; Good: <b class="g">${goodN}</b> &nbsp;|&nbsp; Bad: <b class="r">${badN}</b> &nbsp;|&nbsp; Total: <b>${REPORT.shots.length}</b>`;
+  document.getElementById('copyBtn').textContent = `Copy Bad (${badN})`;
+}
+
+function renderReview() {
+  updateStats();
+  const img = document.getElementById('rImg');
+  const empty = document.getElementById('rEmpty');
+  const fill = document.getElementById('progFill');
+
+  if (filtered.length === 0 || curIdx >= filtered.length) {
+    img.style.display = 'none';
+    empty.style.display = 'block';
+    document.getElementById('rId').textContent = 'Done';
+    document.getElementById('rLbl').textContent = '';
+    document.getElementById('rBadges').innerHTML = '';
+    fill.style.width = '100%';
+    const badIds = REPORT.shots.filter(s => verdicts[s.id] === 'bad').map(s => s.id);
+    empty.innerHTML = `<h2>All photos in this filter reviewed!</h2>
+      <p>Marked <b>${badIds.length}</b> bad shot(s). Click <b>Copy Bad (${badIds.length})</b> above to copy the IDs, or switch filter / press Backspace to revisit.</p>`;
+    return;
+  }
+
+  img.style.display = 'block';
+  empty.style.display = 'none';
+  const s = filtered[curIdx];
+  const hasIss = s.issues && s.issues.length > 0;
+  const v = verdicts[s.id] || '';
+  img.src = s.file;
+  document.getElementById('rId').textContent = s.id;
+  document.getElementById('rLbl').textContent = s.label;
+  let bHtml = '';
+  if (v === 'good') bHtml += '<span class="badge b-good">MARKED GOOD</span>';
+  else if (v === 'bad') bHtml += '<span class="badge b-bad">MARKED BAD</span>';
+  bHtml += hasIss
+    ? s.issues.map(c => `<span class="badge ${c === 'BANK_SCRAPE' || c === 'WATER_Y_JUMP' ? 'b-warn' : 'b-err'}">${c}</span>`).join('')
+    : '<span class="badge b-ok">AUTO CLEAN</span>';
+  document.getElementById('rBadges').innerHTML = bHtml;
+  fill.style.width = `${((curIdx + 1) / filtered.length) * 100}%`;
+
+  // Preload next image for instant transitions
+  if (curIdx + 1 < filtered.length) {
+    const pre = new Image();
+    pre.src = filtered[curIdx + 1].file;
+  }
+}
+
+function renderGrid() {
+  updateStats();
   const grid = document.getElementById('grid');
   grid.innerHTML = '';
-  for (const s of REPORT.shots) {
+  filtered.forEach((s, idx) => {
     const hasIss = s.issues && s.issues.length > 0;
-    if (curFilter === 'issues' && !hasIss) continue;
-    if (['pier','chase','aerial'].includes(curFilter) && s.kind !== curFilter) continue;
-    if (curFilter.startsWith('leg') && s.leg !== parseInt(curFilter.slice(3))) continue;
-
+    const v = verdicts[s.id] || '';
     const card = document.createElement('div');
-    card.className = 'card' + (hasIss ? ' flagged' : '') + (selected.has(s.id) ? ' selected' : '');
-    const badges = hasIss
+    card.className = 'card' + (v === 'bad' ? ' v-bad' : (v === 'good' ? ' v-good' : ''));
+    let badges = '';
+    if (v === 'good') badges += '<span class="badge b-good">GOOD</span>';
+    else if (v === 'bad') badges += '<span class="badge b-bad">BAD</span>';
+    badges += hasIss
       ? s.issues.map(c => `<span class="badge ${c === 'BANK_SCRAPE' || c === 'WATER_Y_JUMP' ? 'b-warn' : 'b-err'}">${c}</span>`).join('')
       : '<span class="badge b-ok">CLEAN</span>';
     card.innerHTML = `
       <img src="${s.file}" loading="lazy" alt="${s.id}" />
       <div class="meta">
-        <div class="row">
-          <span class="shot-id">${s.id}</span>
-          <label style="font-size:12px;cursor:pointer;"><input type="checkbox" ${selected.has(s.id)?'checked':''} /> Mark issue</label>
-        </div>
+        <div class="row"><span class="shot-id">${s.id}</span></div>
         <div class="badges">${badges}</div>
         <div class="lbl">${s.label}</div>
       </div>`;
-    card.querySelector('img').onclick = () => {
-      document.getElementById('lb-img').src = s.file;
-      document.getElementById('lb-cap').textContent = `${s.id} — ${s.label} [${hasIss ? s.issues.join(', ') : 'CLEAN'}]`;
-      document.getElementById('lightbox').style.display = 'flex';
-    };
-    card.querySelector('input').onchange = (e) => {
-      if (e.target.checked) selected.add(s.id); else selected.delete(s.id);
-      card.classList.toggle('selected', e.target.checked);
-      document.getElementById('copyBtn').textContent = `Copy Selected (${selected.size})`;
+    card.onclick = () => {
+      curIdx = idx;
+      setMode('review');
     };
     grid.appendChild(card);
+  });
+}
+
+function refresh(resetIndex) {
+  filtered = getFilteredShots();
+  if (resetIndex) curIdx = 0;
+  if (curIdx > filtered.length) curIdx = filtered.length;
+  if (viewMode === 'review') renderReview();
+  else renderGrid();
+}
+
+function setMode(m) {
+  viewMode = m;
+  document.getElementById('review-wrap').style.display = (m === 'review') ? 'flex' : 'none';
+  document.getElementById('grid-wrap').style.display = (m === 'grid') ? 'block' : 'none';
+  document.getElementById('modeBtn').textContent = (m === 'review') ? 'Grid View' : 'Rapid Review';
+  refresh(false);
+}
+
+function markCurrent(val) {
+  if (viewMode !== 'review' || filtered.length === 0 || curIdx >= filtered.length) return;
+  const s = filtered[curIdx];
+  verdicts[s.id] = val;
+  saveVerdicts();
+  const stage = document.getElementById('stage');
+  stage.classList.remove('flash-good', 'flash-bad');
+  void stage.offsetWidth;
+  stage.classList.add(val === 'good' ? 'flash-good' : 'flash-bad');
+  setTimeout(() => stage.classList.remove('flash-good', 'flash-bad'), 140);
+  if (curFilter === 'unreviewed' || curFilter === 'bad') {
+    filtered = getFilteredShots();
+    if (curIdx >= filtered.length) curIdx = filtered.length;
+  } else {
+    curIdx++;
+  }
+  renderReview();
+}
+
+function goPrev() {
+  if (viewMode !== 'review') return;
+  if (curIdx > 0) {
+    curIdx--;
+    renderReview();
   }
 }
+
+function skipNext() {
+  if (viewMode !== 'review') return;
+  if (curIdx < filtered.length) {
+    curIdx++;
+    renderReview();
+  }
+}
+
+document.getElementById('btnBad').onclick = () => markCurrent('bad');
+document.getElementById('btnGood').onclick = () => markCurrent('good');
+document.getElementById('btnPrev').onclick = () => goPrev();
+document.getElementById('btnSkip').onclick = () => skipNext();
+document.getElementById('modeBtn').onclick = () => setMode(viewMode === 'review' ? 'grid' : 'review');
+
+document.getElementById('resetBtn').onclick = () => {
+  if (!confirm('Clear all saved Good/Bad marks?')) return;
+  verdicts = {};
+  saveVerdicts();
+  refresh(true);
+};
 
 document.querySelectorAll('button[data-f]').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('button[data-f]').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     curFilter = btn.dataset.f;
-    render();
+    refresh(true);
   };
 });
 
 document.getElementById('copyBtn').onclick = () => {
-  const txt = Array.from(selected).join(', ');
-  navigator.clipboard.writeText(txt).then(() => {
-    document.getElementById('copyBtn').textContent = `Copied ${selected.size}!`;
-    setTimeout(() => document.getElementById('copyBtn').textContent = `Copy Selected (${selected.size})`, 1400);
+  const badIds = REPORT.shots.filter(s => verdicts[s.id] === 'bad').map(s => s.id);
+  navigator.clipboard.writeText(badIds.join(', ')).then(() => {
+    const b = document.getElementById('copyBtn');
+    b.textContent = `Copied ${badIds.length}!`;
+    setTimeout(() => updateStats(), 1300);
   });
 };
 
-render();
+document.addEventListener('keydown', (e) => {
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); markCurrent('good'); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); markCurrent('bad'); }
+  else if (e.key === 'Backspace' || e.key === 'z' || e.key === 'Z' || e.key === 'ArrowUp') { e.preventDefault(); goPrev(); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); skipNext(); }
+  else if (e.key === 'g' || e.key === 'G') { e.preventDefault(); setMode(viewMode === 'review' ? 'grid' : 'review'); }
+});
+
+refresh(true);
 </script>
 </body>
 </html>
