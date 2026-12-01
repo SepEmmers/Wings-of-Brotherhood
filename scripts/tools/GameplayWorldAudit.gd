@@ -17,6 +17,7 @@ const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
 const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
 const RoadConvoys := preload("res://scripts/hd2d/HD2DRoadConvoys.gd")
 const AerialHelper := preload("res://scripts/tools/VisualAuditAerialShots.gd")
+const GalleryHtml := preload("res://scripts/tools/AuditGalleryHtml.gd")
 
 const OUT_DIR := "tools/audit_shots/world_audit"
 
@@ -639,79 +640,14 @@ func _write_reports_and_quit() -> void:
 
 
 func _write_rapid_review_html(report: Dictionary) -> void:
-	# Reuse the same Rapid Review (Right=Good, Left=Bad) HTML viewer pattern
-	var data_json := JSON.stringify(report)
-	var html := """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<title>Gameplay World Audit — Rapid Review</title>
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, sans-serif; background: #111419; color: #e6edf3; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
-  header { background: #1a1f26; border-bottom: 1px solid #30363d; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
-  .controls { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-  button { background: #262c34; color: #e6edf3; border: 1px solid #444c56; border-radius: 6px; padding: 5px 9px; cursor: pointer; font-size: 12px; }
-  button.active { background: #1f6feb; border-color: #388bfd; }
-  button.copy-btn { background: #238636; border-color: #2ea043; font-weight: 600; }
-  #review-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 12px 18px 16px; overflow: hidden; }
-  .stage { flex: 1; min-height: 0; width: 100%; max-width: 1180px; display: flex; align-items: center; justify-content: center; background: #0a0d12; border: 2px solid #262c34; border-radius: 10px; overflow: hidden; }
-  .stage img { max-width: 100%; max-height: 100%; object-fit: contain; }
-  .action-bar { display: flex; gap: 12px; margin-top: 12px; }
-  .act-bad { background: #7f1d1d; border: 1px solid #ef4444; color: #fff; font-size: 15px; font-weight: 700; padding: 10px 26px; border-radius: 8px; }
-  .act-good { background: #14532d; border: 1px solid #22c55e; color: #fff; font-size: 15px; font-weight: 700; padding: 10px 26px; border-radius: 8px; }
-</style>
-</head>
-<body>
-<header>
-  <div><strong>Gameplay World Audit</strong> <span id="stats" style="font-size:12px;color:#9da7b3;margin-left:8px;"></span></div>
-  <div class="controls">
-    <button data-f="all" class="active">All</button>
-    <button data-f="roads">Roads</button>
-    <button data-f="seams">Seams</button>
-    <button data-f="portals">Portals</button>
-    <button data-f="rivers">Rivers</button>
-    <button class="copy-btn" id="copyBtn">Copy Bad (0)</button>
-  </div>
-</header>
-<div id="review-wrap">
-  <div style="margin-bottom:8px;font-size:13px;" id="meta"></div>
-  <div class="stage"><img id="rImg" src="" /></div>
-  <div class="action-bar">
-    <button class="act-bad" id="btnBad">&larr; Bad [Left]</button>
-    <button id="btnPrev">Undo [Backspace]</button>
-    <button class="act-good" id="btnGood">Good [Right] &rarr;</button>
-  </div>
-</div>
-<script>
-const REPORT = __REPORT_JSON__;
-const verdicts = {};
-let curFilter = 'all', filtered = [], idx = 0;
-function refresh() {
-  filtered = REPORT.shots.filter(s => curFilter === 'all' || s.kind === curFilter);
-  if (idx >= filtered.length) idx = Math.max(0, filtered.length - 1);
-  const badN = Object.values(verdicts).filter(v => v === 'bad').length;
-  document.getElementById('copyBtn').textContent = `Copy Bad (${badN})`;
-  if (!filtered.length) { document.getElementById('meta').textContent = 'No shots in filter'; document.getElementById('rImg').src = ''; return; }
-  const s = filtered[idx];
-  document.getElementById('stats').textContent = `${idx + 1} / ${filtered.length} (Bad: ${badN})`;
-  document.getElementById('meta').textContent = `${s.id} — ${s.label}`;
-  document.getElementById('rImg').src = s.file;
-}
-function mark(v) { if (!filtered[idx]) return; verdicts[filtered[idx].id] = v; if (idx + 1 < filtered.length) idx++; refresh(); }
-document.getElementById('btnBad').onclick = () => mark('bad');
-document.getElementById('btnGood').onclick = () => mark('good');
-document.getElementById('btnPrev').onclick = () => { if (idx > 0) idx--; refresh(); };
-document.querySelectorAll('button[data-f]').forEach(b => b.onclick = () => { document.querySelectorAll('button[data-f]').forEach(x => x.classList.remove('active')); b.classList.add('active'); curFilter = b.dataset.f; idx = 0; refresh(); });
-document.getElementById('copyBtn').onclick = () => { const ids = Object.keys(verdicts).filter(k => verdicts[k] === 'bad'); navigator.clipboard.writeText(ids.join(', ')); };
-document.addEventListener('keydown', e => { if (e.key === 'ArrowRight') mark('good'); else if (e.key === 'ArrowLeft') mark('bad'); else if (e.key === 'Backspace' || e.key === 'z') { if (idx > 0) idx--; refresh(); } });
-refresh();
-</script>
-</body>
-</html>
-""".replace("__REPORT_JSON__", data_json)
 	var html_path := ProjectSettings.globalize_path("res://%s/index.html" % OUT_DIR)
-	var hf := FileAccess.open(html_path, FileAccess.WRITE)
-	if hf != null:
-		hf.store_string(html)
-		hf.close()
+	var filters: Array[Array] = [
+		["all", "All"],
+		["unreviewed", "Unreviewed"],
+		["bad", "Bad Only"],
+		["roads", "Roads"],
+		["seams", "Seams"],
+		["portals", "Portals"],
+		["rivers", "Rivers"],
+	]
+	GalleryHtml.write_gallery(html_path, "Gameplay World Audit", "world_audit_verdicts_v2", filters, report)
