@@ -12,6 +12,7 @@ const TerrainHeight := preload("res://scripts/world/WorldTerrainHeight.gd")
 const TerraceField := preload("res://scripts/world/WorldTerraceField.gd")
 const TerraceMesh := preload("res://scripts/hd2d/HD2DTerraceMeshBuilder.gd")
 const FoliageScatter := preload("res://scripts/hd2d/HD2DFoliageScatter.gd")
+const BrugesCanalBasin := preload("res://scripts/hd2d/HD2DBrugesCanalBasin.gd")
 
 const TEX_DIRT := "res://assets/hd2d/textures/tex_fen_dirt.png"
 const TEX_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
@@ -186,6 +187,7 @@ func build_hd2d_connectors_and_skirts(connectors_root: Node3D, hlod_root: Node3D
 	_hlod_nodes.clear()
 	if connectors_root != null:
 		_build_sculpted_terrain_meshes(connectors_root)
+		BrugesCanalBasin.build(connectors_root)
 		_build_sea_and_connector_waters(connectors_root)
 		_build_road_ribbons_and_bridges(connectors_root, handles)
 		_build_terrace_stairs_bridges_and_waterfalls(connectors_root)
@@ -205,6 +207,8 @@ func _build_sculpted_terrain_meshes(parent: Node3D) -> void:
 		var inset: Rect2 = r.grow(-96.0)
 		if inset.size.x > 32.0 and inset.size.y > 32.0:
 			inset_regions.append(inset)
+	# Exclude the handcrafted C1 Bruges-Port Canal Basin completely from the coarse 108px OctoTerrace grid
+	inset_regions.append(Rect2(648.0, 2140.0, 1700.0, 400.0))
 
 	var skip_region_interior_fn := func(p2d: Vector2) -> bool:
 		for ir: Rect2 in inset_regions:
@@ -301,19 +305,17 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		var cid_w: String = str(conn.get("id", ""))
-		var coastal_canal: bool = cid_w in ["C1", "C2", "C3"]
+		if cid_w == "C1":
+			continue  # Built watertight by HD2DBrugesCanalBasin
+		var coastal_canal: bool = cid_w in ["C2", "C3"]
 		for wr_var in conn.get("water_rects", []):
 			var wr: Rect2 = Rect2(wr_var)
 			var wy: float = -0.78 if coastal_canal else clampf(TerrainHeight.sample_height(wr.get_center()) - 0.52, -0.78, 0.35)
 			_append_water_quad(st, wr, wy)
 			has_water = true
-		# Keep C1, C2 & C7 canal water continuous beneath their arched stone bridges
-		if cid_w == "C1":
-			_append_water_quad(st, Rect2(1386.0, 2230.0, 108.0, 160.0), -0.78)
-			_append_water_quad(st, Rect2(2180.0, 2230.0, 146.0, 160.0), -0.78)
-			has_water = true
-		elif cid_w == "C2":
-			_append_water_quad(st, Rect2(2920.0, 2386.0, 180.0, 134.0), -0.78)
+		# Keep C2 & C7 canal water continuous beneath their arched stone bridges
+		if cid_w == "C2":
+			_append_water_quad(st, Rect2(2920.0, 2390.0, 180.0, 130.0), -0.78)
 			has_water = true
 		elif cid_w == "C7":
 			_append_water_quad(st, Rect2(13960.0, 4390.0, 160.0, 140.0), -0.10)
@@ -497,6 +499,8 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		var cid: String = str(conn["id"])
+		if cid == "C1":
+			continue  # Built watertight with solid stone bridges & wharf by HD2DBrugesCanalBasin
 		var biome: String = str(conn.get("biome", "coastal_meadow"))
 		var is_cobble: bool = biome in ["moat_canal", "canal_dike"]
 

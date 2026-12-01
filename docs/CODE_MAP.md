@@ -27,7 +27,7 @@
 - `SettingsConfig.gd` (333L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
 
-## `scripts/hd2d/` (64)
+## `scripts/hd2d/` (65)
 - `AnnaSanctuaryCh1HD2DBuilder.gd` (161L) — Procedural 3D diorama builder for Captain Anna's Sanctuary Council Hall
 - `AnnaSanctuaryCh1HD2DStage.gd` (130L) — Runtime HD-2D controller for Captain Anna's Sanctuary Council Hall (`ann
 - `BrabantFarmHD2DLayer.gd` (741L) — HD-2D 3D diorama builder & runtime sync for Brabant Mill Farmstead (Mile
@@ -46,6 +46,7 @@
 - `GhentHD2DArchitecture.gd` (1256L) — Bespoke 3D Architectural Composer & Landmark Builder for The Grand Metro
 - `GhentInteriorsHD2DBuilder.gd` (455L) — Procedural 3D cutaway diorama builder for the 8-Wing Ghent Interior Suit
 - `GhentInteriorsHD2DStage.gd` (309L) — Runtime HD-2D controller for the 8-Wing Ghent Cutaway Interior Suite (`g
+- `HD2DBrugesCanalBasin.gd` (206L) — `HD2DBrugesCanalBasin` — Handcrafted, Watertight 3D HD-2D Architecture for the Bruges–Port Canal
 - `HD2DBuildingComposer.gd` (766L) — Faithful 3D Architectural Composer for Medieval Flemish Houses & Landmar
 - `HD2DCameraRig.gd` (470L) — Modern 3D third-person / HD-2D diorama camera rig with automatic archite
 - `HD2DCombatRopeFX.gd` (869L) — 3D Combat, Rope Throw, Grapple-Winch, Enemy Telegraph & Sandbox Physics
@@ -56,7 +57,7 @@
 - `HD2DPropCatalog.gd` (361L) — Extended Faithful 3D Prop Catalog for HD-2D Dioramas
 - `HD2DPropFactory.gd` (629L) — 3D Prop Factory for Octopath-Style HD-2D Dioramas
 - `HD2DRegionHost.gd` (1304L) — Shared runtime host for Octopath-style HD-2D 3D dioramas
-- `HD2DRiverBarge.gd` (356L) — `HD2DRiverBarge` — 3D HD-2D River Barge Piers, Continuous Borderland River Channels & Real-
+- `HD2DRiverBarge.gd` (347L) — `HD2DRiverBarge` — 3D HD-2D River Barge Piers, Continuous Borderland River Channels & Real-
 - `HD2DRoadConvoys.gd` (518L) — `HD2DRoadConvoys` — Ambient Wandering Road Travelers & Horse-Drawn Merchant Cart Convoys
 - `HD2DShipBuilder.gd` (653L) — Sculpted 3D Medieval Hanseatic Merchant Cog (*De Zwaan*) builder for Por
 - `HD2DStageBuilder.gd` (1282L) — Reusable Octopath-style HD-2D 3D diorama toolkit for Godot 4.3 (GL Compa
@@ -206,8 +207,8 @@
 - `WorldRealmChartDraw.gd` (188L) — `WorldRealmChartDraw` — Renders the interactive Kingdom of Flanders, Brabant & Meuse Realm Chart
 
 ## `scripts/world/` (5)
-- `BorderlandConnectorLayer.gd` (847L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas
+- `BorderlandConnectorLayer.gd` (851L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas
 - `WorldAtlasData.gd` (541L) — `WorldAtlasData` — Canonical Unified Open-World Spatial Atlas for Wings of the Brotherhood
 - `WorldStreamManager.gd` (521L) — `WorldStreamManager` — Seamless 3-Ring Open-World Streaming Manager for Wings of the Brotherhoo
-- `WorldTerraceField.gd` (437L) — `WorldTerraceField` — Octopath-Style Stepped Geological Terrace Relief Field for Medieval Flan
+- `WorldTerraceField.gd` (451L) — `WorldTerraceField` — Octopath-Style Stepped Geological Terrace Relief Field for Medieval Flan
 - `WorldTerrainHeight.gd` (49L) — `WorldTerrainHeight` — 3D Open-World Elevation & Relief Facade for Medieval Flanders, Brabant &
