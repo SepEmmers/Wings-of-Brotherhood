@@ -1,13 +1,15 @@
 extends RefCounted
 
 ## Helper for HD-2D Seamless Open-World visual audit screenshots in VisualAuditRunner.gd.
-## Captures 6 targeted HD-2D verification shots into tools/audit_shots/:
+## Captures 8 targeted HD-2D verification shots into tools/audit_shots/:
 ##   1. ow_01_port_opening_ship         — Fresh Ch. 1 Port of Bruges 'De Zwaan' arrival cutscene
 ##   2. ow_02_bruges_cobble_square      — Bruges City Grote Markt cobblestones & brick plazas
 ##   3. ow_03_ghent_cobble_no_hlod      — Flying over Ghent City (cobbles + zero HLOD monoliths)
-##   4. ow_04_terrain_relief_hills      — Outskirts (0.4m) -> Sanctuary (3.0m) cliffside & coastal hills
-##   5. ow_05_ghent_brabant_seam        — Ghent (0.8m) -> C6 graded causeway -> Brabant Fens (0.2m)
-##   6. ow_06_louvain_heverlee_elevation — Louvain (1.6m) -> C8 oak ridge -> Old Heverlee (2.6m)
+##   4. ow_04_terrain_relief_hills      — Outskirts (0.4m) -> Sanctuary (2.8m) terraced cliffs & stairs
+##   5. ow_05_ghent_brabant_seam        — Ghent (0.8m) -> C6 plank bridge/waterfall -> Brabant Fens (0.0m)
+##   6. ow_06_louvain_heverlee_elevation — Louvain (1.4m) -> C8 stone/timber stairs -> Old Heverlee (2.8m)
+##   7. ow_07_meuse_terraced_village    — Meuse Crossroads waterfall gorge, Gilded Boar village & +1.4m Manor terrace
+##   8. ow_08_heverlee_river_gorge      — Old Heverlee Woods rocky Zoet Water Creek gorge, waterfall & timber crossing
 
 
 static func get_shot_defs(runner) -> Array[Dictionary]:
@@ -18,6 +20,8 @@ static func get_shot_defs(runner) -> Array[Dictionary]:
 		{"id": "ow_04_terrain_relief_hills", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("terrain_relief_hills")},
 		{"id": "ow_05_ghent_brabant_seam", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("ghent_brabant_seam")},
 		{"id": "ow_06_louvain_heverlee_elevation", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("louvain_heverlee_elevation")},
+		{"id": "ow_07_meuse_terraced_village", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("meuse_terraced_village")},
+		{"id": "ow_08_heverlee_river_gorge", "preset": "open_world_free_roam", "setup": Callable(runner, "_setup_open_world_shot").bind("heverlee_river_gorge")},
 	]
 
 
@@ -72,9 +76,17 @@ static func setup_shot(main, mode: String) -> void:
 			_move_and_stream(main, Vector2(11120.0, 4460.0), Vector2.RIGHT, false, 0.0)
 			_configure_world_camera(main, -14.0, 31.0, 30.0, false)
 		"louvain_heverlee_elevation":
-			# Louvain (1.6m) -> C8 oak ridge -> Old Heverlee (2.6m) rolling hills & forested relief
+			# Louvain (1.4m) -> C8 stone/timber stairs -> Old Heverlee (2.8m) terraced woodland relief
 			_move_and_stream(main, Vector2(15450.0, 5680.0), Vector2.DOWN, false, 0.0)
 			_configure_world_camera(main, 14.0, 30.0, 30.0, false)
+		"meuse_terraced_village":
+			# Meuse Crossroads: sunken waterfall gorge, Gilded Boar village (0.0m), and +1.4m Manor cliff terrace w/ stone stairs
+			_move_and_stream(main, Vector2(18910.0, 6952.0), Vector2.UP, false, 0.0)
+			_configure_world_camera(main, -18.0, 29.0, 32.0, false)
+		"heverlee_river_gorge":
+			# Old Heverlee Woods: stepped rocky Zoet Water Creek gorge, white-foam waterfall, timber crossing & ferns/pines
+			_move_and_stream(main, Vector2(15710.0, 6740.0), Vector2.UP, false, 0.0)
+			_configure_world_camera(main, 16.0, 28.0, 29.0, false)
 
 	# Clear any border banner or stray dialogue triggered while streaming into shot position
 	main.ui.hide_all_overlays()

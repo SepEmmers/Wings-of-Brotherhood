@@ -23,6 +23,13 @@ func _ready() -> void:
 	colliders = StaticBody2D.new()
 	add_child(colliders)
 	static_colliders = MapData.get_static_colliders()
+	# Thin cliff-edge colliders along the +1.4m Manor Terrace rim (leaving Manor & Barn staircases wide open)
+	static_colliders.append_array([
+		Rect2(1414.0, 0.0, 12.0, 576.0),      # West cliff rim facing river valley
+		Rect2(1420.0, 570.0, 394.0, 12.0),    # South cliff rim west of Stone Staircase
+		Rect2(1914.0, 570.0, 132.0, 12.0),    # South cliff rim between Stone Staircase & Barn Timber Steps
+		Rect2(2122.0, 570.0, 278.0, 12.0),    # South cliff rim east of Barn Timber Steps
+	])
 	if open_world_mounted:
 		static_colliders = _subtract_collider_openings(static_colliders, [Rect2(-24.0, 680.0, 80.0, 144.0)])
 	for crect: Rect2 in static_colliders:

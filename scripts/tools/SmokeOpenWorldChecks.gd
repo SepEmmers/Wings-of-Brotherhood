@@ -39,16 +39,71 @@ static func _verify_terrain_height_relief(fail_cb: Callable) -> bool:
 		return false
 
 	var e_bruges: float = float(th.call("get_region_base_elevation", "bruges"))
+	var e_brabant: float = float(th.call("get_region_base_elevation", "brabant_fens"))
+	var e_louvain: float = float(th.call("get_region_base_elevation", "louvain"))
+	var e_heverlee: float = float(th.call("get_region_base_elevation", "old_heverlee"))
 	var e_sanctuary: float = float(th.call("get_region_base_elevation", "sanctuary"))
-	if not (e_bruges < e_sanctuary):
-		fail_cb.call("SmokeOpenWorldChecks expected bruges elevation (%.2f) < sanctuary elevation (%.2f)." % [e_bruges, e_sanctuary])
-		return false
-
+	var e_wilds: float = float(th.call("get_region_base_elevation", "wilds"))
 	var e_ghent: float = float(th.call("get_region_base_elevation", "ghent_city"))
 	var e_meuse: float = float(th.call("get_region_base_elevation", "meuse_crossroads"))
-	if not (e_ghent < e_meuse):
-		fail_cb.call("SmokeOpenWorldChecks expected ghent_city elevation (%.2f) < meuse_crossroads elevation (%.2f)." % [e_ghent, e_meuse])
+
+	var expected_elevs: Dictionary = {
+		"bruges": 0.0,
+		"brabant_fens": 0.0,
+		"bruges_city": 0.4,
+		"outskirts": 0.4,
+		"ghent_city": 0.8,
+		"louvain": 1.4,
+		"old_heverlee": 2.8,
+		"sanctuary": 2.8,
+		"wilds": 4.2,
+		"meuse_crossroads": 4.2,
+	}
+	for rid: String in expected_elevs.keys():
+		var got_e: float = float(th.call("get_region_base_elevation", rid))
+		var exp_e: float = float(expected_elevs[rid])
+		if absf(got_e - exp_e) > 0.02:
+			fail_cb.call("SmokeOpenWorldChecks region '%s' elevation mismatch (expected %.2f, got %.2f)." % [rid, exp_e, got_e])
+			return false
+
+	if not (e_bruges == 0.0 and e_brabant == 0.0 and e_ghent < e_louvain and e_louvain < e_heverlee and e_heverlee == e_sanctuary and e_sanctuary < e_wilds and e_wilds == e_meuse):
+		fail_cb.call("SmokeOpenWorldChecks stepped terrace elevation ladder invariant failed.")
 		return false
+
+	# Verify staircase/ramp elevation monotonicity across C4, C6, C7, C8, C9
+	var mono_specs: Array[Dictionary] = [
+		{"id": "C4", "a": Vector2(7080.0, 1264.0), "b": Vector2(7920.0, 1264.0), "dir": 1.0},
+		{"id": "C6", "a": Vector2(10800.0, 4460.0), "b": Vector2(11520.0, 4460.0), "dir": -1.0},
+		{"id": "C7", "a": Vector2(13680.0, 4460.0), "b": Vector2(14400.0, 4460.0), "dir": 1.0},
+		{"id": "C8", "a": Vector2(15450.0, 5520.0), "b": Vector2(15450.0, 5880.0), "dir": 1.0},
+		{"id": "C9", "a": Vector2(16550.0, 6964.0), "b": Vector2(17270.0, 6964.0), "dir": 1.0},
+	]
+	for ms: Dictionary in mono_specs:
+		var a: Vector2 = ms["a"]
+		var b: Vector2 = ms["b"]
+		var dir_sign: float = float(ms["dir"])
+		var prev_mh: float = NAN
+		for si in range(9):
+			var t: float = float(si) / 8.0
+			var pt: Vector2 = a.lerp(b, t)
+			var h: float = float(th.call("sample_height", pt))
+			if not is_nan(prev_mh):
+				var diff: float = (h - prev_mh) * dir_sign
+				if diff < -0.05:
+					fail_cb.call("SmokeOpenWorldChecks staircase monotonicity violated on %s at t=%.2f (prev=%.2f, cur=%.2f)." % [str(ms["id"]), t, prev_mh, h])
+					return false
+			prev_mh = h
+
+	# Verify MeuseCrossroadsHD2DBuilder.ground_y_at() rises from 0.0m in village to >= 1.2m atop northern Manor terrace
+	const MEUSE_BUILDER_PATH := "res://scripts/hd2d/MeuseCrossroadsHD2DBuilder.gd"
+	if ResourceLoader.exists(MEUSE_BUILDER_PATH):
+		var mb = load(MEUSE_BUILDER_PATH)
+		if mb != null and mb.has_method("ground_y_at"):
+			var village_y: float = float(mb.call("ground_y_at", Vector2(1580.0, 840.0)))
+			var manor_y: float = float(mb.call("ground_y_at", Vector2(1860.0, 320.0)))
+			if absf(village_y) > 0.15 or manor_y < 1.2:
+				fail_cb.call("SmokeOpenWorldChecks MeuseCrossroadsHD2DBuilder.ground_y_at() terrace check failed (village=%.2fm, manor=%.2fm)." % [village_y, manor_y])
+				return false
 
 	# Verify continuous, finite height sampling along every connector road in C1..C9
 	for conn: Dictionary in WorldAtlasDataScript.BORDERLAND_CONNECTORS:

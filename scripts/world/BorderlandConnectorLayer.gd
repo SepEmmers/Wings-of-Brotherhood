@@ -1,32 +1,29 @@
 class_name BorderlandConnectorLayer
 extends Node2D
 
-## Sculpted 3D Open-World Terrain Mesh, Height-Following Connector Roads (C1..C9),
-## Arched Bridges, Multi-Tiered Pixel-Art Pines & Oaks, Cliff Boulders,
-## Diegetic Story Toll-Chain Barrier (Book I Bruges-Ghent C3), and
-## Region-Exclusive Distant Landmark HLOD Silhouettes (<25 draw calls total).
+## Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircases & Timber Steps,
+## Elevated Gorge Plank Bridges, Animated White-Foam Waterfall Curtains, Swaying MultiMesh
+## Foliage & Layered Pixel-Art Pines/Oaks, Cliff-Edge 2D Colliders, Diegetic Story Toll-Chain
+## Barrier (Book I Bruges-Ghent C3), and Region-Exclusive Distant Landmark HLOD Silhouettes.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
 const TerrainHeight := preload("res://scripts/world/WorldTerrainHeight.gd")
+const TerraceField := preload("res://scripts/world/WorldTerraceField.gd")
+const TerraceMesh := preload("res://scripts/hd2d/HD2DTerraceMeshBuilder.gd")
+const FoliageScatter := preload("res://scripts/hd2d/HD2DFoliageScatter.gd")
 
-const TEX_MOSS := "res://assets/hd2d/textures/tex_fen_moss.png"
-const TEX_PINE := "res://assets/hd2d/textures/tex_pine_needles.png"
 const TEX_DIRT := "res://assets/hd2d/textures/tex_fen_dirt.png"
 const TEX_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
 const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
 const TEX_BRICK := "res://assets/hd2d/textures/tex_flemish_brick.png"
 const TEX_SLATE := "res://assets/hd2d/textures/tex_slate_roof.png"
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
-const TEX_BARK := "res://assets/hd2d/textures/tex_tree_bark.png"
-const TEX_CONIFER := "res://assets/hd2d/textures/tex_conifer_boughs.png"
-const TEX_CANOPY := "res://assets/hd2d/textures/tex_leaf_canopy.png"
 
 const C3_TOLL_BARRIER_RECT := Rect2(4048.0, 4328.0, 36.0, 144.0)
 
-static var _terrain_grain_tex: Texture2D = null
-
 var water_collider_body: StaticBody2D = null
+var cliff_collider_body: StaticBody2D = null
 var c3_toll_gate_body: StaticBody2D = null
 var _c3_toll_3d_node: Node3D = null
 var _hlod_nodes: Dictionary = {}
@@ -59,6 +56,43 @@ func _build_2d_colliders() -> void:
 	c3_toll_gate_body.name = "C3Book1TollGate"
 	add_child(c3_toll_gate_body)
 	_add_box_shape(c3_toll_gate_body, C3_TOLL_BARRIER_RECT)
+
+	# Build merged cliff-edge 2D colliders strictly outside all regions, roads, stairs & bridges
+	cliff_collider_body = StaticBody2D.new()
+	cliff_collider_body.name = "CliffEdgeColliders"
+	add_child(cliff_collider_body)
+
+	var region_safe: Array[Rect2] = []
+	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
+		region_safe.append(Atlas.get_region_rect(rid).grow(72.0))
+
+	var road_safe: Array[Rect2] = []
+	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
+		for rd_var in conn.get("roads", []):
+			road_safe.append(Rect2(rd_var).grow(56.0))
+		for br_var in conn.get("bridge_rects", []):
+			road_safe.append(Rect2(br_var).grow(56.0))
+	# Outskirts <-> Sanctuary west cliff staircase gate opening
+	road_safe.append(Rect2(5140.0, 1120.0, 260.0, 280.0))
+
+	var walkable_mask_fn := func(p2d: Vector2) -> bool:
+		if TerraceField.is_on_stair_or_ramp(p2d):
+			return true
+		for r: Rect2 in region_safe:
+			if r.has_point(p2d):
+				return true
+		for rd: Rect2 in road_safe:
+			if rd.has_point(p2d):
+				return true
+		return false
+
+	TerraceMesh.build_cliff_edge_colliders_2d(
+		cliff_collider_body,
+		Atlas.OVERWORLD_BOUNDS,
+		108.0,
+		Callable(TerraceField, "sample_tier_index"),
+		walkable_mask_fn
+	)
 
 
 func _add_box_shape(body: StaticBody2D, rect: Rect2) -> void:
@@ -120,22 +154,20 @@ func _draw() -> void:
 
 		for br_var in conn.get("bridge_rects", []):
 			var br: Rect2 = Rect2(br_var)
-			draw_rect(br, Color(0.56, 0.52, 0.45))
-			draw_rect(br, Color(0.26, 0.22, 0.18), false, 3.0)
+			draw_rect(br, Color(0.54, 0.43, 0.30))
+			draw_rect(br, Color(0.24, 0.18, 0.12), false, 3.0)
 
 	if is_c3_toll_locked():
-		draw_rect(C3_TOLL_BARRIER_RECT, Color(0.42, 0.20, 0.14))
-		draw_rect(C3_TOLL_BARRIER_RECT, Color(0.86, 0.72, 0.34), false, 2.0)
+		draw_rect(C3_TOLL_BARRIER_RECT, Color(0.48, 0.22, 0.14))
+		draw_rect(C3_TOLL_BARRIER_RECT, Color(0.88, 0.68, 0.30), false, 3.0)
 
 
 func _biome_ground_color_2d(biome: String) -> Color:
 	match biome:
-		"moat_canal":
-			return Color(0.28, 0.38, 0.25)
+		"moat_canal", "canal_dike":
+			return Color(0.27, 0.39, 0.25)
 		"coastal_meadow":
-			return Color(0.30, 0.44, 0.26)
-		"canal_dike":
-			return Color(0.27, 0.41, 0.25)
+			return Color(0.29, 0.41, 0.26)
 		"pine_gorge", "pine_woods":
 			return Color(0.20, 0.33, 0.22)
 		"reed_fens":
@@ -155,6 +187,7 @@ func build_hd2d_connectors_and_skirts(connectors_root: Node3D, hlod_root: Node3D
 		_build_sculpted_terrain_meshes(connectors_root)
 		_build_sea_and_connector_waters(connectors_root)
 		_build_road_ribbons_and_bridges(connectors_root, handles)
+		_build_terrace_stairs_bridges_and_waterfalls(connectors_root)
 		_build_overworld_forests_and_boulders(connectors_root)
 	if hlod_root != null:
 		_build_kingdom_hlod_silhouettes(hlod_root)
@@ -162,127 +195,30 @@ func build_hd2d_connectors_and_skirts(connectors_root: Node3D, hlod_root: Node3D
 	return handles
 
 
-static func _get_neutral_terrain_grain_tex() -> Texture2D:
-	if _terrain_grain_tex != null:
-		return _terrain_grain_tex
-	var src: Texture2D = HD2DLib.load_png(TEX_MOSS, false)
-	if src != null:
-		var img: Image = src.get_image()
-		if img != null and not img.is_empty():
-			var out_img: Image = img.duplicate()
-			out_img.convert(Image.FORMAT_RGBA8)
-			var w: int = out_img.get_width()
-			var h: int = out_img.get_height()
-			for y in range(h):
-				for x in range(w):
-					var c: Color = out_img.get_pixel(x, y)
-					var lum: float = c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-					# High-contrast crisp pixel-art grass/stone grain preserving tuft detail
-					var v: float = clampf(0.78 + (lum - 0.34) * 1.35, 0.46, 1.0)
-					out_img.set_pixel(x, y, Color(v, v, v, 1.0))
-			_terrain_grain_tex = ImageTexture.create_from_image(out_img)
-			return _terrain_grain_tex
-	var fallback := Image.create(4, 4, false, Image.FORMAT_RGBA8)
-	fallback.fill(Color(0.85, 0.85, 0.85, 1.0))
-	_terrain_grain_tex = ImageTexture.create_from_image(fallback)
-	return _terrain_grain_tex
-
-
-func _make_terrain_material() -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	mat.albedo_texture = _get_neutral_terrain_grain_tex()
-	mat.albedo_color = Color.WHITE
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.94
-	mat.metallic = 0.02
-	var norm_tex: Texture2D = HD2DLib.load_png(TEX_MOSS.get_basename() + "_n.png", false)
-	if norm_tex != null:
-		mat.normal_enabled = true
-		mat.normal_texture = norm_tex
-		mat.normal_scale = 1.05
-	return mat
-
-
-func _build_terrain_grid_mesh(
-	x0_px: float,
-	y0_px: float,
-	x1_px: float,
-	y1_px: float,
-	step_px: float,
-	use_mesh_depression: bool,
-	skip_inner_rect: Rect2 = Rect2()
-) -> ArrayMesh:
-	var nx: int = maxi(2, int(round((x1_px - x0_px) / step_px)))
-	var ny: int = maxi(2, int(round((y1_px - y0_px) / step_px)))
-	var dx: float = (x1_px - x0_px) / float(nx)
-	var dy: float = (y1_px - y0_px) / float(ny)
-
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var uvs := PackedVector2Array()
-	var cols := PackedColorArray()
-	var indices := PackedInt32Array()
-
-	var cols_count: int = nx + 1
-	verts.resize((nx + 1) * (ny + 1))
-	norms.resize((nx + 1) * (ny + 1))
-	uvs.resize((nx + 1) * (ny + 1))
-	cols.resize((nx + 1) * (ny + 1))
-
-	for j in range(ny + 1):
-		var py: float = y0_px + float(j) * dy
-		for i in range(nx + 1):
-			var px: float = x0_px + float(i) * dx
-			var p2d := Vector2(px, py)
-			var h: float = TerrainHeight.sample_terrain_mesh_height(p2d) if use_mesh_depression else TerrainHeight.sample_height(p2d)
-			var n: Vector3 = TerrainHeight.sample_terrain_mesh_normal(p2d) if use_mesh_depression else TerrainHeight.sample_normal(p2d)
-			var p3d: Vector3 = Atlas.global_2d_to_3d(p2d, h)
-			var idx: int = j * cols_count + i
-			verts[idx] = p3d
-			norms[idx] = n
-			uvs[idx] = Vector2(p3d.x * 0.62, p3d.z * 0.62)
-			cols[idx] = TerrainHeight.sample_biome_color(p2d, h, n)
-
-	var has_skip: bool = skip_inner_rect.size.x > 1.0 and skip_inner_rect.size.y > 1.0
-	for j in range(ny):
-		var qy_mid: float = y0_px + (float(j) + 0.5) * dy
-		for i in range(nx):
-			if has_skip:
-				var qx_mid: float = x0_px + (float(i) + 0.5) * dx
-				if skip_inner_rect.has_point(Vector2(qx_mid, qy_mid)):
-					continue
-			var i00: int = j * cols_count + i
-			var i10: int = i00 + 1
-			var i01: int = i00 + cols_count
-			var i11: int = i01 + 1
-			indices.append(i00)
-			indices.append(i10)
-			indices.append(i11)
-			indices.append(i00)
-			indices.append(i11)
-			indices.append(i01)
-
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_COLOR] = cols
-	arrays[Mesh.ARRAY_INDEX] = indices
-
-	var am := ArrayMesh.new()
-	if not indices.is_empty():
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return am
-
-
 func _build_sculpted_terrain_meshes(parent: Node3D) -> void:
-	var terrain_mat: StandardMaterial3D = _make_terrain_material()
+	# Pre-compute inset interior region rects so depressed city/village floors are skipped cleanly
+	# (zero turf pokes through city cobblestones/moats while perimeters stay flush!).
+	var inset_regions: Array[Rect2] = []
+	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
+		var r: Rect2 = Atlas.get_region_rect(rid)
+		var inset: Rect2 = r.grow(-96.0)
+		if inset.size.x > 32.0 and inset.size.y > 32.0:
+			inset_regions.append(inset)
 
-	# Inner world (4m = 144px grid spacing) split into 3x2 = 6 spatial chunks for frustum culling
-	var inner_rect := Rect2(-720.0, -720.0, 21168.0, 9216.0) # Exact multiples of 432px (12m) for outer ring alignment
+	var skip_region_interior_fn := func(p2d: Vector2) -> bool:
+		for ir: Rect2 in inset_regions:
+			if ir.has_point(p2d):
+				return true
+		return false
+
+	var height_mesh_fn := Callable(TerraceField, "sample_terrace_mesh_height")
+	var height_raw_fn := Callable(TerraceField, "sample_terrace_height")
+	var to_3d_fn := Callable(Atlas, "global_2d_to_3d")
+	var is_ramp_fn := Callable(TerraceField, "is_on_stair_or_ramp")
+
+	# 1. 6 inner Octopath stepped terrace chunks (3x2) covering OVERWORLD_BOUNDS.grow(720.0)
+	#    at step_px = 108.0 (3.0m) for crisp 1.4m fluted cliffs & overhanging dark turf lips.
+	var inner_rect := Rect2(-756.0, -756.0, 21384.0, 9504.0) # Exact multiples of 3*108 & 2*108
 	var cx_count: int = 3
 	var cz_count: int = 2
 	var cw: float = inner_rect.size.x / float(cx_count)
@@ -290,33 +226,56 @@ func _build_sculpted_terrain_meshes(parent: Node3D) -> void:
 
 	for cz in range(cz_count):
 		for cx in range(cx_count):
-			var x0: float = inner_rect.position.x + float(cx) * cw
-			var y0: float = inner_rect.position.y + float(cz) * ch
-			var mesh: ArrayMesh = _build_terrain_grid_mesh(x0, y0, x0 + cw, y0 + ch, 144.0, true)
-			var mi := MeshInstance3D.new()
-			mi.name = "SculptedTerrain_%d_%d" % [cx, cz]
-			mi.mesh = mesh
-			mi.material_override = terrain_mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			parent.add_child(mi)
+			var chunk_rect := Rect2(
+				inner_rect.position.x + float(cx) * cw,
+				inner_rect.position.y + float(cz) * ch,
+				cw,
+				ch
+			)
+			TerraceMesh.build_stepped_terrace_chunk(
+				parent,
+				chunk_rect,
+				108.0,
+				height_mesh_fn,
+				to_3d_fn,
+				{
+					"name_prefix": "OctoTerrace_%d_%d" % [cx, cz],
+					"skip_fn": skip_region_interior_fn,
+					"is_ramp_fn": is_ramp_fn,
+					"use_rock_cliffs": false,
+					"cast_shadow": true,
+				}
+			)
 
-	# Outer horizon mountain/sea ring (12m = 432px grid spacing) — 1 draw call
-	var outer_mesh: ArrayMesh = _build_terrain_grid_mesh(
-		-4176.0, -3744.0, 23904.0, 11520.0, 432.0, false, inner_rect.grow(-4.0)
+	# 2. Outer horizon stepped mountain/forest backdrop chunks (step_px = 360.0)
+	#    so high-altitude dragon flight sees sweeping terraced ridges instead of flat skirts.
+	var outer_rect := Rect2(-4356.0, -3996.0, 28584.0, 15984.0)
+	TerraceMesh.build_stepped_terrace_chunk(
+		parent,
+		outer_rect,
+		360.0,
+		height_raw_fn,
+		to_3d_fn,
+		{
+			"name_prefix": "OctoTerraceHorizon",
+			"skip_rect": inner_rect.grow(-8.0),
+			"use_default_ramp_fn": false,
+			"use_rock_cliffs": true,
+			"cliff_threshold_m": 0.65,
+			"uv_scale": 0.28,
+			"lip_outset_m": 0.30,
+			"lip_skirt_m": 0.36,
+			"cliff_jitter_m": 0.28,
+			"cast_shadow": false,
+		}
 	)
-	var outer_mi := MeshInstance3D.new()
-	outer_mi.name = "SculptedTerrainOuterHorizon"
-	outer_mi.mesh = outer_mesh
-	outer_mi.material_override = terrain_mat
-	outer_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(outer_mi)
 
 
 func _build_sea_and_connector_waters(parent: Node3D) -> void:
 	# 1. Animated North Sea & Zwin Bay water planes at y = -0.35m (strictly outside inland regions)
 	var sea_rects: Array[Rect2] = [
-		Rect2(-4176.0, -3744.0, 4176.0, 15264.0),
-		Rect2(0.0, -3744.0, 7920.0, 3744.0),
+		Rect2(-4356.0, -3996.0, 4356.0, 15984.0),
+		Rect2(0.0, -3996.0, 7920.0, 3996.0),
 		Rect2(0.0, 2160.0, 720.0, 2840.0),
 	]
 	for si in range(sea_rects.size()):
@@ -333,39 +292,31 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 		sea_plane.position = Atlas.global_2d_to_3d(sr.get_center(), -0.35)
 		parent.add_child(sea_plane)
 
-	# 2. All Connector Water Channels (C1, C2, C3, C6, C7) merged into 1 draw call
+	# 2. Connector Water Channels (C1, C2, C3, C6, C7) + Stepped Gorge Streams (C4, C6, C9) in 1 draw call
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var has_water := false
+
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		for wr_var in conn.get("water_rects", []):
 			var wr: Rect2 = Rect2(wr_var)
 			var mid_h: float = TerrainHeight.sample_height(wr.get_center())
-			var wy: float = clampf(mid_h - 0.34, -0.35, 0.55)
-			var p00: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.position.x, wr.position.y), wy)
-			var p10: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.end.x, wr.position.y), wy)
-			var p01: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.position.x, wr.end.y), wy)
-			var p11: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.end.x, wr.end.y), wy)
-			var up := Vector3.UP
-			st.set_normal(up)
-			st.set_uv(Vector2(0.0, 0.0))
-			st.add_vertex(p00)
-			st.set_normal(up)
-			st.set_uv(Vector2(1.0, 0.0))
-			st.add_vertex(p10)
-			st.set_normal(up)
-			st.set_uv(Vector2(1.0, 1.0))
-			st.add_vertex(p11)
+			var wy: float = clampf(mid_h - 0.34, -0.55, 0.55)
+			_append_water_quad(st, wr, wy)
+			has_water = true
 
-			st.set_normal(up)
-			st.set_uv(Vector2(0.0, 0.0))
-			st.add_vertex(p00)
-			st.set_normal(up)
-			st.set_uv(Vector2(1.0, 1.0))
-			st.add_vertex(p11)
-			st.set_normal(up)
-			st.set_uv(Vector2(0.0, 1.0))
-			st.add_vertex(p01)
+	# Add sunken stepped river gorge water pools for C4, C6, C9
+	for gorge: Dictionary in TerraceField.WATERFALL_GORGES:
+		var crect: Rect2 = Rect2(gorge["channel_rect"])
+		var drops: Array = gorge.get("waterfall_drops", [])
+		if drops.size() >= 2:
+			var d0: Dictionary = drops[0]
+			var d1: Dictionary = drops[1]
+			var y_d0: float = Vector2(d0["p_a"]).y
+			var y_d1: float = Vector2(d1["p_a"]).y
+			_append_water_quad(st, Rect2(crect.position.x, crect.position.y, crect.size.x, maxf(16.0, y_d0 - crect.position.y)), float(d0["y_top"]) - 0.16)
+			_append_water_quad(st, Rect2(crect.position.x, y_d0, crect.size.x, maxf(16.0, y_d1 - y_d0)), float(d0["y_bot"]) - 0.16)
+			_append_water_quad(st, Rect2(crect.position.x, y_d1, crect.size.x, maxf(16.0, crect.end.y - y_d1)), float(d1["y_bot"]) - 0.16)
 			has_water = true
 
 	if has_water:
@@ -383,6 +334,33 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 		wmi.material_override = water_mat
 		wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(wmi)
+
+
+func _append_water_quad(st: SurfaceTool, wr: Rect2, wy: float) -> void:
+	var p00: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.position.x, wr.position.y), wy)
+	var p10: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.end.x, wr.position.y), wy)
+	var p01: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.position.x, wr.end.y), wy)
+	var p11: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.end.x, wr.end.y), wy)
+	var up := Vector3.UP
+	st.set_normal(up)
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(p00)
+	st.set_normal(up)
+	st.set_uv(Vector2(1.0, 0.0))
+	st.add_vertex(p10)
+	st.set_normal(up)
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(p11)
+
+	st.set_normal(up)
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(p00)
+	st.set_normal(up)
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(p11)
+	st.set_normal(up)
+	st.set_uv(Vector2(0.0, 1.0))
+	st.add_vertex(p01)
 
 
 func _append_height_ribbon(st: SurfaceTool, rect2d: Rect2, y_lift: float, uv_dens: float, arch_crown: float = 0.0, extend_ends_px: float = 0.0) -> void:
@@ -405,7 +383,6 @@ func _append_height_ribbon(st: SurfaceTool, rect2d: Rect2, y_lift: float, uv_den
 		var t1: float = float(s + 1) / float(steps)
 		var arch0: float = sin(t0 * PI) * arch_crown
 		var arch1: float = sin(t1 * PI) * arch_crown
-		# Gently tuck extended ends below region splats (-0.03m) so roads blend seamlessly without hard trapezoids
 		var end_t0: float = clampf(minf(t0, 1.0 - t0) * 8.0, 0.0, 1.0)
 		var end_t1: float = clampf(minf(t1, 1.0 - t1) * 8.0, 0.0, 1.0)
 		var lift0: float = lerpf(-0.03, y_lift, end_t0) if extend_ends_px > 0.0 else y_lift
@@ -504,10 +481,6 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 	stone_br_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var has_stone_br := false
 
-	var oak_br_st := SurfaceTool.new()
-	oak_br_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var has_oak_br := false
-
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		var cid: String = str(conn["id"])
 		var biome: String = str(conn.get("biome", "coastal_meadow"))
@@ -519,32 +492,27 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 				_append_height_ribbon(cobble_st, rd, 0.04, 0.48, 0.0, 28.0)
 				has_cobble = true
 			else:
-				# Slightly trim dirt road width so it matches Old Heverlee/woodland trail widths cleanly
 				var dirt_rd: Rect2 = rd.grow_individual(-14.0, 0.0, -14.0, 0.0) if rd.size.y > rd.size.x else rd.grow_individual(0.0, -14.0, 0.0, -14.0)
 				_append_height_ribbon(dirt_st, dirt_rd, 0.04, 0.45, 0.0, 28.0)
 				has_dirt = true
 
-		for br_var in conn.get("bridge_rects", []):
-			var br: Rect2 = Rect2(br_var)
-			var is_oak: bool = (biome == "reed_fens")
-			var target_st: SurfaceTool = oak_br_st if is_oak else stone_br_st
-			_append_height_ribbon(target_st, br, 0.14, 0.55, 0.28)
-			# Low bridge parapets on both sides
-			var horiz: bool = br.size.x >= br.size.y
-			var ctr_h: float = TerrainHeight.sample_height(br.get_center())
-			var bw_m: float = br.size.x / Atlas.CANONICAL_PX_PER_M
-			var bd_m: float = br.size.y / Atlas.CANONICAL_PX_PER_M
-			if horiz:
-				for sy: float in [br.position.y + 6.0, br.end.y - 6.0]:
-					var p3: Vector3 = Atlas.global_2d_to_3d(Vector2(br.get_center().x, sy), ctr_h + 0.24)
-					_append_box_to_st(target_st, p3, Vector3(bw_m, 0.52, 0.24), 0.65)
-			else:
-				for sx: float in [br.position.x + 6.0, br.end.x - 6.0]:
-					var p3: Vector3 = Atlas.global_2d_to_3d(Vector2(sx, br.get_center().y), ctr_h + 0.24)
-					_append_box_to_st(target_st, p3, Vector3(0.24, 0.52, bd_m), 0.65)
-			if is_oak:
-				has_oak_br = true
-			else:
+		# C6 uses a bespoke elevated timber gorge plank bridge; keep arched stone bridges on C1, C3, C7
+		if cid != "C6":
+			for br_var in conn.get("bridge_rects", []):
+				var br: Rect2 = Rect2(br_var)
+				_append_height_ribbon(stone_br_st, br, 0.14, 0.55, 0.28)
+				var horiz: bool = br.size.x >= br.size.y
+				var ctr_h: float = TerrainHeight.sample_height(br.get_center())
+				var bw_m: float = br.size.x / Atlas.CANONICAL_PX_PER_M
+				var bd_m: float = br.size.y / Atlas.CANONICAL_PX_PER_M
+				if horiz:
+					for sy: float in [br.position.y + 6.0, br.end.y - 6.0]:
+						var p3: Vector3 = Atlas.global_2d_to_3d(Vector2(br.get_center().x, sy), ctr_h + 0.24)
+						_append_box_to_st(stone_br_st, p3, Vector3(bw_m, 0.52, 0.24), 0.65)
+				else:
+					for sx: float in [br.position.x + 6.0, br.end.x - 6.0]:
+						var p3: Vector3 = Atlas.global_2d_to_3d(Vector2(sx, br.get_center().y), ctr_h + 0.24)
+						_append_box_to_st(stone_br_st, p3, Vector3(0.24, 0.52, bd_m), 0.65)
 				has_stone_br = true
 
 		if cid == "C3":
@@ -586,182 +554,187 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mi)
 
-	if has_oak_br:
-		var mi := MeshInstance3D.new()
-		mi.name = "ConnectorOakBridges"
-		mi.mesh = oak_br_st.commit()
-		mi.material_override = HD2DLib.make_surface_material(TEX_OAK, 0.55, 0.88, Color(0.92, 0.88, 0.82), false)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(mi)
 
+func _build_terrace_stairs_bridges_and_waterfalls(parent: Node3D) -> void:
+	var to_3d_fn := Callable(Atlas, "global_2d_to_3d")
+	var px_per_m: float = Atlas.CANONICAL_PX_PER_M
 
-func _is_blocked_for_natural_prop(p: Vector2, region_rects: Array[Rect2], road_rects: Array[Rect2], water_rects: Array[Rect2]) -> bool:
-	for r: Rect2 in region_rects:
-		if r.has_point(p):
-			return true
-	for rd: Rect2 in road_rects:
-		if rd.has_point(p):
-			return true
-	for wr: Rect2 in water_rects:
-		if wr.has_point(p):
-			return true
-	return false
+	var feat_root := Node3D.new()
+	feat_root.name = "OctoTerraceLandmarks"
+	parent.add_child(feat_root)
+
+	# 1. Outskirts (0.4m) <-> Sanctuary (2.8m) coastal sea-cliff staircase + flanking timber steps
+	var sanc_stairs := TerraceMesh.build_stone_staircase_3d(
+		feat_root, Rect2(5200.0, 1216.0, 120.0, 98.0), Vector2.RIGHT, 0.4, 2.8, to_3d_fn, px_per_m
+	)
+	sanc_stairs.name = "OutskirtsSanctuaryStoneStairs"
+	var sanc_flank_n := TerraceMesh.build_timber_steps_3d(
+		feat_root, Rect2(5204.0, 1172.0, 112.0, 40.0), Vector2.RIGHT, 0.4, 2.8, to_3d_fn, px_per_m
+	)
+	sanc_flank_n.name = "OutskirtsSanctuaryTimberFlankN"
+	var sanc_flank_s := TerraceMesh.build_timber_steps_3d(
+		feat_root, Rect2(5204.0, 1318.0, 112.0, 40.0), Vector2.RIGHT, 0.4, 2.8, to_3d_fn, px_per_m
+	)
+	sanc_flank_s.name = "OutskirtsSanctuaryTimberFlankS"
+
+	# 2. C4 Sanctuary (2.8m) <-> Whispering Pines (4.2m): elevated gorge plank bridge + stone stairs
+	var c4_br := TerraceMesh.build_gorge_plank_bridge_3d(
+		feat_root, Rect2(7440.0, 1202.0, 190.0, 124.0), 3.45, to_3d_fn, px_per_m, true
+	)
+	c4_br.name = "C4GorgePlankBridge"
+	var c4_stairs := TerraceMesh.build_stone_staircase_3d(
+		feat_root, Rect2(7630.0, 1208.0, 260.0, 112.0), Vector2.RIGHT, 3.45, 4.2, to_3d_fn, px_per_m
+	)
+	c4_stairs.name = "C4PinesStoneStairs"
+
+	# 3. C5 Whispering Pines (4.2m) <-> Ghent (0.8m) staircase + East spur timber steps
+	var c5_stairs := TerraceMesh.build_stone_staircase_3d(
+		feat_root, Rect2(9204.0, 2220.0, 112.0, 560.0), Vector2.UP, 0.8, 4.2, to_3d_fn, px_per_m
+	)
+	c5_stairs.name = "C5PinesDescentStairs"
+	var c5_spur := TerraceMesh.build_timber_steps_3d(
+		feat_root, Rect2(9480.0, 2404.0, 420.0, 104.0), Vector2.LEFT, 1.4, 2.8, to_3d_fn, px_per_m
+	)
+	c5_spur.name = "C5SpurTimberSteps"
+
+	# 4. C6 Ghent (0.8m) <-> Brabant Fens (0.0m): elevated timber plank bridge + flanking timber steps
+	var c6_br := TerraceMesh.build_gorge_plank_bridge_3d(
+		feat_root, Rect2(11060.0, 4392.0, 200.0, 136.0), 0.46, to_3d_fn, px_per_m, true
+	)
+	c6_br.name = "C6MarshPlankBridge"
+	var c6_steps_w := TerraceMesh.build_timber_steps_3d(
+		feat_root, Rect2(10840.0, 4404.0, 215.0, 112.0), Vector2.LEFT, 0.46, 0.8, to_3d_fn, px_per_m
+	)
+	c6_steps_w.name = "C6WestTimberSteps"
+	var c6_steps_e := TerraceMesh.build_timber_steps_3d(
+		feat_root, Rect2(11265.0, 4404.0, 215.0, 112.0), Vector2.LEFT, 0.0, 0.46, to_3d_fn, px_per_m
+	)
+	c6_steps_e.name = "C6EastTimberSteps"
+
+	# 5. C7 Brabant Fens (0.0m) <-> Louvain (1.4m): carved stone staircase up to Brusselsepoort
+	var c7_stairs := TerraceMesh.build_stone_staircase_3d(
+		feat_root, Rect2(14145.0, 4406.0, 245.0, 108.0), Vector2.RIGHT, 0.0, 1.4, to_3d_fn, px_per_m
+	)
+	c7_stairs.name = "C7LouvainStoneStairs"
+
+	# 6. C8 Louvain (1.4m) <-> Old Heverlee (2.8m): carved stone staircase + woodland timber steps
+	var c8_stairs := TerraceMesh.build_stone_staircase_3d(
+		feat_root, Rect2(15400.0, 5535.0, 100.0, 170.0), Vector2.DOWN, 1.4, 2.1, to_3d_fn, px_per_m
+	)
+	c8_stairs.name = "C8NaamsepoortStoneStairs"
+	var c8_timber := TerraceMesh.build_timber_steps_3d(
+		feat_root, Rect2(15400.0, 5710.0, 100.0, 160.0), Vector2.DOWN, 2.1, 2.8, to_3d_fn, px_per_m
+	)
+	c8_timber.name = "C8HeverleeTimberSteps"
+
+	# 7. C9 Old Heverlee (2.8m) <-> Meuse Crossroads (4.2m): gorge plank bridge + stone/timber stairs
+	var c9_br := TerraceMesh.build_gorge_plank_bridge_3d(
+		feat_root, Rect2(16820.0, 6908.0, 196.0, 112.0), 3.5, to_3d_fn, px_per_m, true
+	)
+	c9_br.name = "C9MeuseGorgePlankBridge"
+	var c9_timber := TerraceMesh.build_timber_steps_3d(
+		feat_root, Rect2(16565.0, 6916.0, 250.0, 96.0), Vector2.RIGHT, 2.8, 3.5, to_3d_fn, px_per_m
+	)
+	c9_timber.name = "C9WestTimberSteps"
+	var c9_stairs := TerraceMesh.build_stone_staircase_3d(
+		feat_root, Rect2(17020.0, 6916.0, 240.0, 96.0), Vector2.RIGHT, 3.5, 4.2, to_3d_fn, px_per_m
+	)
+	c9_stairs.name = "C9MeuseStoneStairs"
+
+	# 8. Animated white-foam waterfall curtains across C6, C4, and C9 stepped river gorges
+	var wf_idx: int = 0
+	for gorge: Dictionary in TerraceField.WATERFALL_GORGES:
+		for drop_var in gorge.get("waterfall_drops", []):
+			var drop: Dictionary = drop_var
+			var wf := TerraceMesh.build_waterfall_curtain_3d(
+				feat_root,
+				Vector2(drop["p_a"]),
+				Vector2(drop["p_b"]),
+				float(drop["y_top"]),
+				float(drop["y_bot"]),
+				to_3d_fn
+			)
+			wf.name = "WaterfallCurtain_%s_%d" % [str(gorge.get("id", "wf")), wf_idx]
+			wf_idx += 1
 
 
 func _build_overworld_forests_and_boulders(parent: Node3D) -> void:
-	# Pre-expanded exclusion buffers:
-	# >= 180px outside all 10 region rects, >= 140px outside all connector road corridors, >= 65px outside waters
+	# Pre-expanded exclusion buffers so foliage/trees/fences NEVER obstruct cities, roads, stairs, or bridges
 	var region_excl: Array[Rect2] = []
 	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
-		region_excl.append(Atlas.get_region_rect(rid).grow(180.0))
+		region_excl.append(Atlas.get_region_rect(rid).grow(140.0))
 
 	var road_excl: Array[Rect2] = []
 	var water_excl: Array[Rect2] = []
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		for rd_var in conn.get("roads", []):
-			road_excl.append(Rect2(rd_var).grow(140.0))
+			road_excl.append(Rect2(rd_var).grow(96.0))
+		for br_var in conn.get("bridge_rects", []):
+			road_excl.append(Rect2(br_var).grow(96.0))
 		for wr_var in conn.get("water_rects", []):
-			water_excl.append(Rect2(wr_var).grow(65.0))
+			water_excl.append(Rect2(wr_var).grow(36.0))
+	road_excl.append(Rect2(5160.0, 1140.0, 220.0, 240.0))
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 14250917
+	var height_fn := func(wx: float, wy: float) -> float:
+		return TerraceField.sample_terrace_height(Vector2(wx, wy))
 
-	var pine_xforms: Array[Transform3D] = []
-	var pine_cols: Array[Color] = []
-	var oak_xforms: Array[Transform3D] = []
-	var oak_cols: Array[Color] = []
-	var boulder_xforms: Array[Transform3D] = []
+	var to_3d_fn := func(wx: float, wy: float, h: float) -> Vector3:
+		return Atlas.global_2d_to_3d(Vector2(wx, wy), h)
 
-	# Scatter natural hillside woodland groves & cliff boulders across the kingdom
-	var cell_px: float = 250.0
-	var y_px: float = -240.0
-	while y_px < 8350.0:
-		var x_px: float = 180.0
-		while x_px < 20150.0:
-			var jx: float = rng.randf_range(-100.0, 100.0)
-			var jy: float = rng.randf_range(-100.0, 100.0)
-			var p := Vector2(x_px + jx, y_px + jy)
-			x_px += cell_px
+	var is_excluded_fn := func(wx: float, wy: float) -> bool:
+		var p := Vector2(wx, wy)
+		if p.x < 120.0 or p.y < -180.0:
+			return true
+		if TerraceField.sample_terrace_height(p) < -0.2:
+			return true
+		for r: Rect2 in region_excl:
+			if r.has_point(p):
+				return true
+		return false
 
-			if _is_blocked_for_natural_prop(p, region_excl, road_excl, water_excl):
-				continue
+	var is_road_fn := func(wx: float, wy: float) -> bool:
+		var p := Vector2(wx, wy)
+		if TerraceField.is_on_stair_or_ramp(p):
+			return true
+		for rd: Rect2 in road_excl:
+			if rd.has_point(p):
+				return true
+		return false
 
-			var h: float = TerrainHeight.sample_height(p)
-			if h < 0.28:
-				continue
-			var n: Vector3 = TerrainHeight.sample_normal(p)
+	var is_water_fn := func(wx: float, wy: float) -> bool:
+		var p := Vector2(wx, wy)
+		for wr: Rect2 in water_excl:
+			if wr.has_point(p):
+				return true
+		for gorge: Dictionary in TerraceField.WATERFALL_GORGES:
+			if Rect2(gorge["channel_rect"]).has_point(p):
+				return true
+		return false
 
-			# Steep hillside cliff outcrops / boulders
-			if n.y < 0.90 and h > 0.6 and rng.randf() < 0.55:
-				var bsc: float = rng.randf_range(0.85, 2.05)
-				var brot: float = rng.randf_range(0.0, TAU)
-				var bp: Vector3 = Atlas.global_2d_to_3d(p, h - 0.18)
-				var bb := Basis(Vector3.UP, brot).scaled(Vector3(bsc * rng.randf_range(0.85, 1.3), bsc * rng.randf_range(0.65, 1.15), bsc))
-				boulder_xforms.append(Transform3D(bb, bp))
-				continue
-
-			# Keep trees off sheer cliffs and sparse in low fens
-			if n.y < 0.78:
-				continue
-			var is_fen: bool = p.distance_to(Vector2(12400.0, 4460.0)) < 1700.0
-			var spawn_chance: float = 0.28 if is_fen else 0.58
-			if rng.randf() > spawn_chance:
-				continue
-
-			var sc_w: float = rng.randf_range(0.84, 1.32)
-			var sc_h: float = rng.randf_range(0.86, 1.38)
-			var rot_y: float = rng.randf_range(0.0, TAU)
-			var base_p: Vector3 = Atlas.global_2d_to_3d(p, h - 0.14)
-			var xf := Transform3D(Basis(Vector3.UP, rot_y).scaled(Vector3(sc_w, sc_h, sc_w)), base_p)
-
-			# Biome-appropriate pine vs broadleaf oak probability
-			var pine_prob: float = 0.25
-			if (p.x > 5100.0 and p.y < 3050.0) or h > 3.6:
-				pine_prob = 0.82
-			elif p.x > 13800.0 and p.y > 5100.0:
-				pine_prob = 0.35
-
-			if rng.randf() < pine_prob:
-				pine_xforms.append(xf)
-				var shade: float = rng.randf_range(0.82, 1.05)
-				pine_cols.append(Color(0.86 * shade, 0.94 * shade, 0.88 * shade))
-			else:
-				oak_xforms.append(xf)
-				var oshade: float = rng.randf_range(0.84, 1.06)
-				var warm_tint: float = rng.randf_range(0.0, 0.10)
-				oak_cols.append(Color((0.88 + warm_tint) * oshade, 0.94 * oshade, (0.78 - warm_tint * 0.4) * oshade))
-		y_px += cell_px
-
-	# Hand-placed cliffside talus boulders along the Outskirts (0.4m) -> Sanctuary (3.0m) cliff seam
-	# and along the Louvain -> Old Heverlee (C8) forested ridge flanks (well outside road centerlines)
-	for sy_i in range(7):
-		var cy: float = 820.0 + float(sy_i) * 165.0
-		if absf(cy - 1260.0) < 120.0:
-			continue
-		var cp := Vector2(5255.0 + rng.randf_range(-18.0, 14.0), cy)
-		var bsc: float = rng.randf_range(1.15, 1.85)
-		var bp: Vector3 = Atlas.global_2d_to_3d(cp, 0.25 + rng.randf_range(0.0, 0.55))
-		var bb := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(bsc * 0.85, bsc * 1.15, bsc * 1.10))
-		boulder_xforms.append(Transform3D(bb, bp))
-
-	for bx_f: float in [14720.0, 14960.0, 15180.0, 15720.0, 15940.0, 16180.0]:
-		var bp2 := Vector2(bx_f, 5690.0 + rng.randf_range(-50.0, 50.0))
-		var bh: float = TerrainHeight.sample_height(bp2)
-		var bsc2: float = rng.randf_range(0.95, 1.55)
-		var bp3: Vector3 = Atlas.global_2d_to_3d(bp2, bh - 0.16)
-		var bb2 := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(bsc2 * 1.15, bsc2 * 0.80, bsc2))
-		boulder_xforms.append(Transform3D(bb2, bp3))
-
-	var bark_mat: StandardMaterial3D = HD2DLib.make_surface_material(TEX_BARK, 0.55, 0.92, Color(0.86, 0.82, 0.76), false)
-
-	if not pine_xforms.is_empty():
-		var pine_canopy_mat: StandardMaterial3D = HD2DLib.make_surface_material(TEX_CONIFER, 0.45, 0.90, Color.WHITE, false).duplicate() as StandardMaterial3D
-		pine_canopy_mat.vertex_color_use_as_albedo = true
-		pine_canopy_mat.vertex_color_is_srgb = true
-
-		_add_multimesh(parent, "OverworldPineTrunksMM", HD2DLib.make_tiered_pine_trunk_mesh(), bark_mat, pine_xforms, [])
-		_add_multimesh(parent, "OverworldPineCanopiesMM", HD2DLib.make_tiered_pine_canopy_mesh(), pine_canopy_mat, pine_xforms, pine_cols)
-
-	if not oak_xforms.is_empty():
-		var oak_canopy_mat: StandardMaterial3D = HD2DLib.make_surface_material(TEX_CANOPY, 0.45, 0.90, Color.WHITE, false).duplicate() as StandardMaterial3D
-		oak_canopy_mat.vertex_color_use_as_albedo = true
-		oak_canopy_mat.vertex_color_is_srgb = true
-
-		_add_multimesh(parent, "OverworldOakTrunksMM", HD2DLib.make_tiered_oak_trunk_mesh(), bark_mat, oak_xforms, [])
-		_add_multimesh(parent, "OverworldOakCanopiesMM", HD2DLib.make_tiered_oak_canopy_mesh(), oak_canopy_mat, oak_xforms, oak_cols)
-
-	if not boulder_xforms.is_empty():
-		var rock_mat: StandardMaterial3D = HD2DLib.make_surface_material(TEX_STONE, 0.45, 0.94, Color(0.76, 0.73, 0.68), false)
-		_add_multimesh(parent, "OverworldCliffBouldersMM", HD2DLib.make_cliff_boulder_mesh(), rock_mat, boulder_xforms, [])
-
-
-func _add_multimesh(
-	parent: Node3D,
-	node_name: String,
-	mesh: Mesh,
-	mat: Material,
-	xforms: Array[Transform3D],
-	colors: Array[Color]
-) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	var use_col: bool = not colors.is_empty()
-	mm.use_colors = use_col
-	mm.mesh = mesh
-	mm.instance_count = xforms.size()
-	for i in range(xforms.size()):
-		mm.set_instance_transform(i, xforms[i])
-		if use_col:
-			mm.set_instance_color(i, colors[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = node_name
-	mmi.multimesh = mm
-	mmi.material_override = mat
-	# Never vanish when approaching!
-	mmi.visibility_range_end = 0.0
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mmi)
-	return mmi
+	FoliageScatter.scatter_along_terraces(
+		parent,
+		Rect2(120.0, -180.0, 19980.0, 8460.0),
+		190.0,
+		height_fn,
+		to_3d_fn,
+		{
+			"name_prefix": "OverworldOctoFoliage",
+			"seed": 14250917,
+			"density": 1.15,
+			"probe_px": 115.0,
+			"cliff_delta_m": 0.72,
+			"tree_min_elev": 0.35,
+			"tree_spacing_px": 240.0,
+			"pine_ratio": 0.56,
+			"spawn_trees": true,
+			"spawn_fences": true,
+			"max_flora": 4200,
+			"max_trees": 460,
+			"is_road_fn": is_road_fn,
+			"is_water_fn": is_water_fn,
+			"is_excluded_fn": is_excluded_fn,
+		}
+	)
 
 
 func _build_kingdom_hlod_silhouettes(hlod_root: Node3D) -> void:

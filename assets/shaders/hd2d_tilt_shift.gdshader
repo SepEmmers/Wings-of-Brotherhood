@@ -1,11 +1,11 @@
 shader_type canvas_item;
 
 uniform float focus_y : hint_range(0.0, 1.0) = 0.50;
-uniform float focus_band : hint_range(0.05, 0.5) = 0.19;
-uniform float blur_strength : hint_range(0.0, 5.0) = 2.1;
-uniform float vignette_strength : hint_range(0.0, 1.0) = 0.28;
-uniform float warmth : hint_range(0.0, 0.3) = 0.035;
-uniform float bloom_lift : hint_range(0.0, 1.0) = 0.10;
+uniform float focus_band : hint_range(0.05, 0.5) = 0.22;
+uniform float blur_strength : hint_range(0.0, 5.0) = 2.35;
+uniform float vignette_strength : hint_range(0.0, 1.0) = 0.30;
+uniform float warmth : hint_range(0.0, 0.3) = 0.055;
+uniform float bloom_lift : hint_range(0.0, 1.0) = 0.14;
 uniform float aa_strength : hint_range(0.0, 1.0) = 0.85;
 uniform int cel_mode = 0; // 0 = Off, 1 = Storybook, 2 = Woodcut, 3 = Painterly Sunlit
 uniform float cel_outline_strength : hint_range(0.0, 1.5) = 1.0;
@@ -67,20 +67,26 @@ void fragment() {
 	vec4 col = vec4(base_rgb, center.a);
 
 	if (blur > 0.01) {
-		float d_off = blur * 0.90;
+		float d_off = blur * 0.92;
 		vec2 ox = vec2(px.x * d_off, 0.0);
 		vec2 oy = vec2(0.0, px.y * d_off);
 		vec2 d1 = (ox + oy) * 0.72;
 		vec2 d2 = (ox - oy) * 0.72;
-		vec4 accum = col * 0.24;
-		accum += texture(TEXTURE, clamp(uv + ox, vec2(0.0), vec2(1.0))) * 0.11;
-		accum += texture(TEXTURE, clamp(uv - ox, vec2(0.0), vec2(1.0))) * 0.11;
-		accum += texture(TEXTURE, clamp(uv + oy, vec2(0.0), vec2(1.0))) * 0.11;
-		accum += texture(TEXTURE, clamp(uv - oy, vec2(0.0), vec2(1.0))) * 0.11;
-		accum += texture(TEXTURE, clamp(uv + d1, vec2(0.0), vec2(1.0))) * 0.08;
-		accum += texture(TEXTURE, clamp(uv - d1, vec2(0.0), vec2(1.0))) * 0.08;
-		accum += texture(TEXTURE, clamp(uv + d2, vec2(0.0), vec2(1.0))) * 0.08;
-		accum += texture(TEXTURE, clamp(uv - d2, vec2(0.0), vec2(1.0))) * 0.08;
+		vec2 o2x = ox * 1.75;
+		vec2 o2y = oy * 1.75;
+		vec4 accum = col * 0.20;
+		accum += texture(TEXTURE, clamp(uv + ox, vec2(0.0), vec2(1.0))) * 0.10;
+		accum += texture(TEXTURE, clamp(uv - ox, vec2(0.0), vec2(1.0))) * 0.10;
+		accum += texture(TEXTURE, clamp(uv + oy, vec2(0.0), vec2(1.0))) * 0.10;
+		accum += texture(TEXTURE, clamp(uv - oy, vec2(0.0), vec2(1.0))) * 0.10;
+		accum += texture(TEXTURE, clamp(uv + d1, vec2(0.0), vec2(1.0))) * 0.07;
+		accum += texture(TEXTURE, clamp(uv - d1, vec2(0.0), vec2(1.0))) * 0.07;
+		accum += texture(TEXTURE, clamp(uv + d2, vec2(0.0), vec2(1.0))) * 0.07;
+		accum += texture(TEXTURE, clamp(uv - d2, vec2(0.0), vec2(1.0))) * 0.07;
+		accum += texture(TEXTURE, clamp(uv + o2x, vec2(0.0), vec2(1.0))) * 0.03;
+		accum += texture(TEXTURE, clamp(uv - o2x, vec2(0.0), vec2(1.0))) * 0.03;
+		accum += texture(TEXTURE, clamp(uv + o2y, vec2(0.0), vec2(1.0))) * 0.03;
+		accum += texture(TEXTURE, clamp(uv - o2y, vec2(0.0), vec2(1.0))) * 0.03;
 		col = accum;
 	}
 
@@ -149,11 +155,12 @@ void fragment() {
 	}
 
 	// Soft warm lantern/ember highlight bloom & Octopath golden-twilight grade
-	vec3 hi = max(col.rgb - vec3(0.68), vec3(0.0));
-	col.rgb += hi * eff_bloom * vec3(1.10, 0.96, 0.72);
-	col.r += warmth * 0.38;
-	col.g += warmth * 0.18;
-	col.b -= warmth * 0.08;
+	vec3 hi = max(col.rgb - vec3(0.64), vec3(0.0));
+	float hi_luma = luma_of(hi);
+	col.rgb += (hi + vec3(hi_luma * 0.18)) * eff_bloom * vec3(1.16, 0.98, 0.70);
+	col.r += warmth * 0.42;
+	col.g += warmth * 0.20;
+	col.b -= warmth * 0.10;
 
 	float rad = distance(uv, vec2(0.5, 0.5));
 	float vig = smoothstep(0.42, 0.94, rad) * vignette_strength;

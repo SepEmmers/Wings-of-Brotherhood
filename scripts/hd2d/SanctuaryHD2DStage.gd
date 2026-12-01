@@ -149,31 +149,31 @@ func _sync_lighting_and_sky(t_now: float) -> void:
 	var mood := _resolve_mood()
 	var env_pack: Dictionary = _handles.get("env_pack", {})
 
-	var sky_top := Color(0.24, 0.38, 0.58)
-	var sky_hor := Color(0.60, 0.68, 0.74)
-	var sun_e := 1.06
-	var sun_c := Color(1.0, 0.94, 0.84)
+	var sky_top := Color(0.22, 0.36, 0.58)
+	var sky_hor := Color(0.60, 0.66, 0.75)
+	var sun_e := 1.18
+	var sun_c := Color(1.0, 0.92, 0.78)
 	var lantern_gain := 0.50
 	match mood:
 		"night":
 			sky_top = Color(0.04, 0.07, 0.16)
 			sky_hor = Color(0.14, 0.19, 0.30)
-			sun_e = 0.46
+			sun_e = 0.48
 			sun_c = Color(0.68, 0.80, 1.0)
 			lantern_gain = 1.25
 		"dawn":
 			sky_top = Color(0.12, 0.18, 0.30)
 			sky_hor = Color(0.40, 0.46, 0.54)
-			sun_e = 0.78
-			sun_c = Color(0.86, 0.90, 0.96)
+			sun_e = 0.84
+			sun_c = Color(0.92, 0.90, 0.94)
 			lantern_gain = 1.05
 		"dusk":
 			sky_top = Color(0.14, 0.15, 0.28)
 			sky_hor = Color(0.52, 0.36, 0.28)
-			sun_e = 0.78
-			sun_c = Color(1.0, 0.78, 0.54)
+			sun_e = 0.86
+			sun_c = Color(1.0, 0.78, 0.52)
 			lantern_gain = 1.15
-	HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.18), sun_e, sun_c)
+	HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.18), sun_e, sun_c, Vector3(-48.0, -34.0, 0.0), 0.0022, 0.34)
 
 	var candidates: Array = []
 	for ld: Dictionary in _handles.get("lantern_specs", []):

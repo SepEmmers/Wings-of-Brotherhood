@@ -59,6 +59,14 @@ func _rebuild_colliders() -> void:
 	for c in colliders.get_children():
 		c.queue_free()
 	static_colliders = MapData.get_static_colliders(GameState.heverlee_briar_burned)
+	# Thin cliff-edge colliders around the +1.4m SE Overlook Bluff (leaving West & East timber stairs wide open)
+	static_colliders.append_array([
+		Rect2(1748.0, 1058.0, 300.0, 12.0),   # North cliff rim of SE Overlook
+		Rect2(1748.0, 1334.0, 300.0, 12.0),   # South cliff rim of SE Overlook
+		Rect2(1742.0, 1064.0, 12.0, 44.0),    # West rim north of West Timber Steps
+		Rect2(1742.0, 1190.0, 12.0, 150.0),   # West rim south of West Timber Steps
+		Rect2(2042.0, 1128.0, 12.0, 212.0),   # East rim south of East Timber Steps
+	])
 	if open_world_mounted:
 		static_colliders = _subtract_collider_openings(static_colliders, [
 			Rect2(1036.0, -24.0, 128.0, 72.0),

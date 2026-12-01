@@ -7,13 +7,23 @@ extends RefCounted
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
+const TerraceBuilder := preload("res://scripts/hd2d/HD2DTerraceMeshBuilder.gd")
+const FoliageScatter := preload("res://scripts/hd2d/HD2DFoliageScatter.gd")
 const MapData := preload("res://scripts/regions/OldHeverleeMapData.gd")
 
 const PX_PER_M := 36.0
 const ORIGIN_2D := Vector2(1100.0, 750.0)
-const WATER_Y := -0.78
+const WATER_Y := -1.40
+const UPPER_CREEK_Y := -0.55
+const WATERFALL_X_2D := 656.0
+const OVERLOOK_TERRACE_Y := 1.40
 
 const CREEK_RECT := Rect2(-1400.0, 756.0, 5000.0, 84.0)
+const OVERLOOK_TERRACE_RECT := Rect2(1748.0, 1064.0, 300.0, 276.0)
+const OVERLOOK_STAIR_WEST_RECT := Rect2(1652.0, 1108.0, 96.0, 82.0)
+const OVERLOOK_STAIR_EAST_RECT := Rect2(2048.0, 1056.0, 68.0, 72.0)
+const KESTREL_LEDGE_RECT := Rect2(1856.0, 1106.0, 76.0, 48.0)
+const GRAPPLE_BRIDGE_RECT := Rect2(1504.0, 742.0, 72.0, 112.0)
 
 const TEX_MOSS := "res://assets/hd2d/textures/tex_fen_moss.png"
 const TEX_PEAT := "res://assets/hd2d/textures/tex_fen_peat.png"
@@ -25,9 +35,23 @@ const TEX_HORIZON := "res://assets/hd2d/textures/tex_horizon_treeline.png"
 
 
 static func ground_y_at(p2d: Vector2) -> float:
+	if KESTREL_LEDGE_RECT.has_point(p2d):
+		return OVERLOOK_TERRACE_Y + 0.14
+	if OVERLOOK_TERRACE_RECT.has_point(p2d):
+		return OVERLOOK_TERRACE_Y
+	if OVERLOOK_STAIR_WEST_RECT.has_point(p2d):
+		var tw: float = clampf((p2d.x - OVERLOOK_STAIR_WEST_RECT.position.x) / maxf(1.0, OVERLOOK_STAIR_WEST_RECT.size.x), 0.0, 1.0)
+		return lerpf(0.0, OVERLOOK_TERRACE_Y, tw)
+	if OVERLOOK_STAIR_EAST_RECT.has_point(p2d):
+		var te: float = clampf((OVERLOOK_STAIR_EAST_RECT.end.x - p2d.x) / maxf(1.0, OVERLOOK_STAIR_EAST_RECT.size.x), 0.0, 1.0)
+		return lerpf(0.0, OVERLOOK_TERRACE_Y, te)
 	for fs: Rect2 in MapData.get_ford_stones():
 		if fs.has_point(p2d):
 			return 0.04
+	if p2d.y >= 756.0 and p2d.y <= 840.0:
+		if GRAPPLE_BRIDGE_RECT.has_point(p2d):
+			return 0.14
+		return UPPER_CREEK_Y if p2d.x < WATERFALL_X_2D else WATER_Y
 	return 0.0
 
 
@@ -125,63 +149,263 @@ static func _build_splat_material() -> ShaderMaterial:
 
 
 static func _build_terrain_and_creek(root: Node3D, is_ow: bool = false) -> void:
-	# Sunken Zoet Water Creek peat bed + animated water plane
+	# Deepened sunken Zoet Water Creek peat bed
 	var bed_rect := Rect2(0.0, 744.0, 2200.0, 108.0) if is_ow else Rect2(-1600.0, 744.0, 5400.0, 108.0)
-	_add_ground_slab(root, bed_rect, -1.55, 0.40, TEX_PEAT, 0.48, Color(0.34, 0.38, 0.40))
+	_add_ground_slab(root, bed_rect, -2.05, 0.45, TEX_PEAT, 0.48, Color(0.28, 0.34, 0.36))
+
+	# Upper western creek pool (west of waterfall at x = 656, y_3d = -0.55m)
+	var west_x0: float = 0.0 if is_ow else -1400.0
+	var west_pool := Rect2(west_x0, 756.0, WATERFALL_X_2D - west_x0, 84.0)
+	var upper_water := HD2DLib.make_water_plane(
+		Vector2(west_pool.size.x / PX_PER_M, west_pool.size.y / PX_PER_M),
+		Color(0.07, 0.19, 0.28),
+		Color(0.16, 0.34, 0.46),
+		Color(0.46, 0.68, 0.76)
+	)
+	upper_water.position = to_3d(west_pool.get_center(), UPPER_CREEK_Y)
+	root.add_child(upper_water)
+
+	# Rocky weir drop + animated white-foam waterfall curtain just east of West Stepping Ford
+	_add_ground_slab(root, Rect2(WATERFALL_X_2D - 20.0, 756.0, 22.0, 84.0), UPPER_CREEK_Y - 0.06, 1.45, TEX_STONE, 0.70, Color(0.64, 0.66, 0.64))
+	TerraceBuilder.build_waterfall_curtain_3d(
+		root,
+		Vector2(WATERFALL_X_2D, 838.0),
+		Vector2(WATERFALL_X_2D, 758.0),
+		UPPER_CREEK_Y,
+		WATER_Y,
+		to_3d
+	)
+
+	# Lower eastern Zoet Water Creek gorge water plane (y_3d = -1.40m)
+	var east_x1: float = 2200.0 if is_ow else 3600.0
+	var east_pool := Rect2(WATERFALL_X_2D, 756.0, east_x1 - WATERFALL_X_2D, 84.0)
 	var water := HD2DLib.make_water_plane(
-		Vector2(CREEK_RECT.size.x / PX_PER_M, CREEK_RECT.size.y / PX_PER_M),
+		Vector2(east_pool.size.x / PX_PER_M, east_pool.size.y / PX_PER_M),
 		Color(0.05, 0.14, 0.22),
 		Color(0.14, 0.28, 0.40),
-		Color(0.38, 0.58, 0.68)
+		Color(0.42, 0.64, 0.74)
 	)
-	water.position = to_3d(CREEK_RECT.get_center(), WATER_Y)
+	water.position = to_3d(east_pool.get_center(), WATER_Y)
 	root.add_child(water)
 
 	# Expansive splat-blended woodland terrain (clamped cleanly in open-world chunk mode)
 	var splat_mat := _build_splat_material()
 	var north_slab := Rect2(0.0, 0.0, 2200.0, 756.0) if is_ow else Rect2(-1600.0, -1600.0, 5400.0, 2356.0)
 	var south_slab := Rect2(0.0, 840.0, 2200.0, 660.0) if is_ow else Rect2(-1600.0, 840.0, 5400.0, 2260.0)
-	_add_ground_slab(root, north_slab, 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
-	_add_ground_slab(root, south_slab, 0.0, 1.85, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
+	_add_ground_slab(root, north_slab, 0.0, 2.25, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
+	_add_ground_slab(root, south_slab, 0.0, 2.25, TEX_PINE_NEEDLES, 0.46, Color(0.92, 0.96, 0.88)).material_override = splat_mat
+
+	# Stepped Zoet Water Creek Rocky Gorge: 2 crisp rocky strata ledges (0.0m -> -0.70m -> -1.75m)
+	var creek_height_fn := func(cp: Vector2) -> float:
+		if cp.y < 756.0 or cp.y > 840.0:
+			return -0.02
+		if cp.y < 778.0 or cp.y > 818.0:
+			return -0.70
+		return -1.75
+	TerraceBuilder.build_stepped_terrace_chunk(
+		root,
+		Rect2(0.0, 728.0, 2200.0, 140.0),
+		24.0,
+		creek_height_fn,
+		to_3d,
+		{
+			"name_prefix": "ZoetCreekGorge",
+			"use_rock_cliffs": true,
+			"cliff_threshold_m": 0.42,
+			"skip_rect": Rect2(502.0, 742.0, 120.0, 112.0), # Keep West stepping ford clean
+			"use_default_ramp_fn": false,
+			"lip_outset_m": 0.16,
+			"lip_skirt_m": 0.22,
+			"cliff_jitter_m": 0.10,
+			"color_fn": func(_cp: Vector2, h: float) -> Color:
+				return Color(0.62, 0.74, 0.58) if h > -0.2 else Color(0.52, 0.56, 0.54),
+		}
+	)
+
+	# Elevated Southern Cliffside Overlook Bluff (+1.40m fluted cliff + overhanging mossy turf lip)
+	var overlook_height_fn := func(cp: Vector2) -> float:
+		if OVERLOOK_TERRACE_RECT.has_point(cp):
+			return OVERLOOK_TERRACE_Y
+		if OVERLOOK_STAIR_WEST_RECT.has_point(cp):
+			var tw: float = clampf((cp.x - OVERLOOK_STAIR_WEST_RECT.position.x) / maxf(1.0, OVERLOOK_STAIR_WEST_RECT.size.x), 0.0, 1.0)
+			return lerpf(-0.04, OVERLOOK_TERRACE_Y, tw)
+		if OVERLOOK_STAIR_EAST_RECT.has_point(cp):
+			var te: float = clampf((OVERLOOK_STAIR_EAST_RECT.end.x - cp.x) / maxf(1.0, OVERLOOK_STAIR_EAST_RECT.size.x), 0.0, 1.0)
+			return lerpf(-0.04, OVERLOOK_TERRACE_Y, te)
+		return -0.04
+	var overlook_ramp_fn := func(cp: Vector2) -> bool:
+		return OVERLOOK_STAIR_WEST_RECT.grow(8.0).has_point(cp) or OVERLOOK_STAIR_EAST_RECT.grow(8.0).has_point(cp)
+	TerraceBuilder.build_stepped_terrace_chunk(
+		root,
+		Rect2(1630.0, 1020.0, 510.0, 360.0),
+		34.0,
+		overlook_height_fn,
+		to_3d,
+		{
+			"name_prefix": "HeverleeOverlookBluff",
+			"use_rock_cliffs": false,
+			"cliff_threshold_m": 0.55,
+			"is_ramp_fn": overlook_ramp_fn,
+			"use_default_ramp_fn": false,
+			"lip_outset_m": 0.18,
+			"lip_skirt_m": 0.25,
+			"cliff_jitter_m": 0.12,
+			"color_fn": func(_cp: Vector2, h: float) -> Color:
+				return Color(0.68, 0.78, 0.60) if h > 0.5 else Color(0.66, 0.74, 0.58),
+		}
+	)
+
+	# Carved timber retaining steps ascending the SE Overlook Bluff (West & East approaches)
+	TerraceBuilder.build_timber_steps_3d(root, OVERLOOK_STAIR_WEST_RECT, Vector2.RIGHT, 0.0, OVERLOOK_TERRACE_Y, to_3d, PX_PER_M)
+	TerraceBuilder.build_timber_steps_3d(root, OVERLOOK_STAIR_EAST_RECT, Vector2.LEFT, 0.0, OVERLOOK_TERRACE_Y, to_3d, PX_PER_M)
 
 	# 3D treeline perimeter ridges at ±55m (no 2D horizon sprite cards)
 	HD2DLib.build_horizon_treeline_3d(root, 55.0, 55.0, Color(0.09, 0.15, 0.14))
 
 
 static func _build_trails_and_ford(root: Node3D) -> void:
-	# 3 West stepping ford stone slabs spanning Zoet Water Creek
+	# 3 West stepping ford stone slabs spanning Zoet Water Creek (deepened foundations)
 	for fs: Rect2 in MapData.get_ford_stones():
-		_add_ground_slab(root, fs, 0.04, 0.90, TEX_STONE, 0.72, Color(0.88, 0.90, 0.92))
+		_add_ground_slab(root, fs, 0.04, 1.85, TEX_STONE, 0.72, Color(0.88, 0.90, 0.92))
 
-	# Raised SE Overlook stone ledge
-	_add_ground_slab(root, Rect2(1856.0, 1106.0, 76.0, 48.0), 0.14, 0.18, TEX_STONE, 0.72, Color(0.82, 0.84, 0.86))
+	# Elevated timber plank bridge deck with wooden guardrails at the East rope-grapple crossing
+	TerraceBuilder.build_gorge_plank_bridge_3d(root, GRAPPLE_BRIDGE_RECT, 0.14, to_3d, PX_PER_M, false)
+
+	# Raised SE Overlook stone ledge atop the +1.40m Cliffside Bluff (Kestrel's roost)
+	_add_ground_slab(root, KESTREL_LEDGE_RECT, OVERLOOK_TERRACE_Y + 0.14, 0.20, TEX_STONE, 0.72, Color(0.82, 0.84, 0.86))
 
 
 static func _build_landmarks_and_foliage(root: Node3D, assets_ref, handles: Dictionary) -> void:
 	if assets_ref == null:
 		return
 
-	# 33 forest trees
-	for tr: Dictionary in MapData.get_tree_positions():
+	# 33 canonical forest trees + rich Octopath layered pixel-art pines & oaks
+	var tree_placements: Array[Dictionary] = []
+	var raw_trees: Array[Dictionary] = MapData.get_tree_positions()
+	for i in range(raw_trees.size()):
+		var tr: Dictionary = raw_trees[i]
 		var tp := Vector2(tr["pos"])
 		var is_pine := bool(tr["pine"])
-		var tname := "prop_pine_tree.png" if is_pine else "prop_lime_tree.png"
-		var ts := HD2DLib.make_sprite3d(assets_ref.get_tex(tname), tname, 0.068, true, 0.0, true, true, 0.52, 0.34)
-		ts.flip_h = bool(tr["flip"])
-		ts.position = to_3d(tp, ground_y_at(tp))
-		root.add_child(ts)
+		tree_placements.append({
+			"pos": to_3d(tp, ground_y_at(tp)),
+			"kind": "pine" if is_pine else "oak",
+			"scale": 0.94 + 0.30 * absf(sin(float(i) * 1.61)),
+			"yaw": fmod(float(i) * 2.09, TAU),
+			"tint": Color(0.86, 0.94, 0.88) if is_pine else Color(0.94, 0.96, 0.86),
+		})
+	# Extra woodland framing pines along perimeter ridges
+	var ridge_trees: Array[Vector2] = [
+		Vector2(100, 100), Vector2(260, 86), Vector2(440, 96), Vector2(620, 82), Vector2(800, 92),
+		Vector2(1380, 92), Vector2(1600, 96), Vector2(1840, 88), Vector2(2060, 110),
+		Vector2(110, 1380), Vector2(340, 1390), Vector2(580, 1410), Vector2(820, 1400),
+		Vector2(1120, 1390), Vector2(1460, 1410), Vector2(1740, 1420), Vector2(2090, 1400),
+	]
+	for ri in range(ridge_trees.size()):
+		var rtp: Vector2 = ridge_trees[ri]
+		tree_placements.append({
+			"pos": to_3d(rtp, ground_y_at(rtp)),
+			"kind": "pine" if (ri % 4 != 0) else "oak",
+			"scale": 1.02 + 0.32 * absf(cos(float(ri) * 1.37)),
+			"yaw": fmod(float(ri) * 1.83, TAU),
+			"tint": Color(0.82, 0.92, 0.86),
+		})
+	FoliageScatter.build_octopath_trees_multimesh(root, tree_placements, "HeverleeOctoTrees")
 
-	# 20 cover ferns
-	for fp: Vector2 in MapData.get_cover_ferns():
-		var fspr := HD2DLib.make_sprite3d(assets_ref.get_tex("prop_fern_cluster.png"), "prop_fern_cluster.png", 0.048)
-		fspr.position = to_3d(fp, ground_y_at(fp))
-		root.add_child(fspr)
+	# Canonical cover ferns + dense terrace-aware woodland flora (ferns, wildflowers, grass, bushes, cliff fringes, reeds)
+	var cover_flora: Array[Dictionary] = []
+	var cover_ferns: Array[Vector2] = MapData.get_cover_ferns()
+	for fi in range(cover_ferns.size()):
+		var fp: Vector2 = cover_ferns[fi]
+		cover_flora.append({
+			"pos": to_3d(fp, ground_y_at(fp)),
+			"kind": "fern",
+			"scale": 0.96 + 0.28 * absf(sin(float(fi) * 1.91)),
+			"yaw": fmod(float(fi) * 2.31, TAU),
+			"tint": Color(0.88, 0.96, 0.86),
+		})
+	FoliageScatter.build_grass_and_flora_multimeshes(root, cover_flora, "HeverleeCoverFerns")
 
-	# 5 fallen logs
-	for lpos: Vector2 in [Vector2(444, 412), Vector2(660, 578), Vector2(980, 224), Vector2(1260, 646), Vector2(1420, 940)]:
-		var lspr := HD2DLib.make_sprite3d(assets_ref.get_tex("prop_fallen_log.png"), "prop_fallen_log.png", 0.052)
-		lspr.position = to_3d(lpos, ground_y_at(lpos))
-		root.add_child(lspr)
+	var trails: Array[Rect2] = MapData.get_dirt_trails()
+	var is_road_fn := func(wx: float, wy: float) -> bool:
+		var pt := Vector2(wx, wy)
+		if OVERLOOK_STAIR_WEST_RECT.grow(12.0).has_point(pt) or OVERLOOK_STAIR_EAST_RECT.grow(12.0).has_point(pt):
+			return true
+		if GRAPPLE_BRIDGE_RECT.grow(14.0).has_point(pt):
+			return true
+		for tr_r: Rect2 in trails:
+			if tr_r.grow(10.0).has_point(pt):
+				return true
+		return false
+	var is_water_fn := func(wx: float, wy: float) -> bool:
+		return wy >= 756.0 and wy <= 840.0
+	var is_excl_fn := func(wx: float, wy: float) -> bool:
+		var pt := Vector2(wx, wy)
+		if MapData.NORTH_PORTAL_RECT.grow(40.0).has_point(pt) or MapData.EAST_MEUSE_PORTAL_RECT.grow(40.0).has_point(pt):
+			return true
+		if Rect2(1070.0, 1014.0, 140.0, 126.0).has_point(pt): # Shrine entrance & briar clearing
+			return true
+		if pt.distance_to(MapData.AMBUSH_STUMP_POS) < 58.0 or pt.distance_to(MapData.CIPHER_TABLE_POS) < 52.0:
+			return true
+		if pt.distance_to(MapData.OVERLOOK_FIRE_POS) < 56.0 or KESTREL_LEDGE_RECT.grow(18.0).has_point(pt):
+			return true
+		return false
+	var h_fn := func(wx: float, wy: float) -> float:
+		return ground_y_at(Vector2(wx, wy))
+	var to3d_fn := func(wx: float, wy: float, h: float) -> Vector3:
+		return to_3d(Vector2(wx, wy), h)
+
+	FoliageScatter.scatter_along_terraces(
+		root,
+		Rect2(40.0, 40.0, 2120.0, 1420.0),
+		58.0,
+		h_fn,
+		to3d_fn,
+		{
+			"name_prefix": "HeverleeWoodland",
+			"is_road_fn": is_road_fn,
+			"is_water_fn": is_water_fn,
+			"is_excluded_fn": is_excl_fn,
+			"cliff_delta_m": 0.62,
+			"probe_px": 36.0,
+			"seed": 7741,
+			"density": 1.25,
+			"spawn_trees": false,
+			"spawn_fences": false,
+			"biome_tint": Color(0.92, 0.98, 0.90),
+		}
+	)
+
+	# Batched mossy fallen logs, rustic trail fences & SE Cliffside Overlook guardrails
+	var hev_logs: Array[Dictionary] = []
+	var log_pts: Array[Vector2] = [Vector2(444, 412), Vector2(660, 578), Vector2(980, 224), Vector2(1260, 646), Vector2(1420, 940), Vector2(1660, 960)]
+	for li in range(log_pts.size()):
+		var lp: Vector2 = log_pts[li]
+		hev_logs.append({
+			"pos": to_3d(lp, ground_y_at(lp)),
+			"yaw": fmod(float(li) * 1.18 + 0.35, TAU),
+			"scale": 0.96 + 0.16 * absf(sin(float(li))),
+			"length": 2.4,
+			"tint": Color(0.82, 0.88, 0.76),
+		})
+	var hev_fences: Array[Dictionary] = [
+		# SE Cliffside Overlook rim guardrails (North & South edges of +1.4m bluff)
+		{"pos": to_3d(Vector2(1802.0, OVERLOOK_TERRACE_RECT.position.y + 10.0), OVERLOOK_TERRACE_Y), "yaw": 0.0, "scale": 0.95, "length": 2.0},
+		{"pos": to_3d(Vector2(1896.0, OVERLOOK_TERRACE_RECT.position.y + 10.0), OVERLOOK_TERRACE_Y), "yaw": 0.0, "scale": 0.95, "length": 2.0},
+		{"pos": to_3d(Vector2(1988.0, OVERLOOK_TERRACE_RECT.position.y + 10.0), OVERLOOK_TERRACE_Y), "yaw": 0.0, "scale": 0.95, "length": 2.0},
+		{"pos": to_3d(Vector2(1804.0, OVERLOOK_TERRACE_RECT.end.y - 12.0), OVERLOOK_TERRACE_Y), "yaw": 0.0, "scale": 0.95, "length": 2.0},
+		{"pos": to_3d(Vector2(1898.0, OVERLOOK_TERRACE_RECT.end.y - 12.0), OVERLOOK_TERRACE_Y), "yaw": 0.0, "scale": 0.95, "length": 2.0},
+		{"pos": to_3d(Vector2(1992.0, OVERLOOK_TERRACE_RECT.end.y - 12.0), OVERLOOK_TERRACE_Y), "yaw": 0.0, "scale": 0.95, "length": 2.0},
+		# Creek trail overlook fences near West Ford & East Gorge Bridge
+		{"pos": to_3d(Vector2(452.0, 742.0), 0.0), "yaw": 0.0, "scale": 0.92, "length": 2.0},
+		{"pos": to_3d(Vector2(678.0, 742.0), 0.0), "yaw": 0.0, "scale": 0.92, "length": 2.0},
+		{"pos": to_3d(Vector2(1448.0, 742.0), 0.0), "yaw": 0.0, "scale": 0.92, "length": 2.0},
+		{"pos": to_3d(Vector2(1624.0, 742.0), 0.0), "yaw": 0.0, "scale": 0.92, "length": 2.0},
+	]
+	var hev_signs: Array[Dictionary] = [
+		{"pos": to_3d(Vector2(1042.0, 420.0), 0.0), "yaw": 0.45, "scale": 0.95},
+		{"pos": to_3d(Vector2(1612.0, 1094.0), 0.0), "yaw": -0.35, "scale": 0.95},
+	]
+	FoliageScatter.build_rustic_dressing_multimesh(root, hev_fences, hev_logs, hev_signs, "HeverleeRusticDressing")
 
 	# East Rope Grapple Posts
 	for rp: Vector2 in [MapData.ROPE_POST_N, MapData.ROPE_POST_S]:

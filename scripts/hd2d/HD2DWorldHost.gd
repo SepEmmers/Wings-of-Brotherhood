@@ -95,12 +95,12 @@ var _last_pill_txt: String = ""
 var _mood_cur: Dictionary = {
 	"sky_top": Color(0.22, 0.36, 0.58),
 	"sky_horizon": Color(0.60, 0.66, 0.75),
-	"fog_color": Color(0.44, 0.48, 0.56),
-	"sun_energy": 1.06,
-	"sun_color": Color(1.0, 0.94, 0.84),
-	"fog_density": 0.0022,
-	"ambient_energy": 0.48,
-	"sun_rot_deg": Vector3(-44.0, -32.0, 0.0),
+	"fog_color": Color(0.50, 0.52, 0.54),
+	"sun_energy": 1.18,
+	"sun_color": Color(1.0, 0.92, 0.78),
+	"fog_density": 0.0020,
+	"ambient_energy": 0.34,
+	"sun_rot_deg": Vector3(-48.0, -34.0, 0.0),
 }
 var _mood_target: Dictionary = {}
 
@@ -139,6 +139,11 @@ func setup(director_ref: Node, assets_ref) -> void:
 	viewport_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tilt_mat = ShaderMaterial.new()
 	tilt_mat.shader = load("res://assets/shaders/hd2d_tilt_shift.gdshader")
+	tilt_mat.set_shader_parameter("focus_band", 0.22)
+	tilt_mat.set_shader_parameter("blur_strength", 2.35)
+	tilt_mat.set_shader_parameter("warmth", 0.055)
+	tilt_mat.set_shader_parameter("bloom_lift", 0.14)
+	tilt_mat.set_shader_parameter("vignette_strength", 0.30)
 	viewport_container.material = tilt_mat
 	canvas_layer.add_child(viewport_container)
 
@@ -708,13 +713,13 @@ func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> v
 func _get_biome_mood(rid: String) -> Dictionary:
 	match rid:
 		"brabant_fens":
-			return {"sky_top": Color(0.11, 0.15, 0.27), "sky_horizon": Color(0.28, 0.34, 0.48), "fog_color": Color(0.14, 0.19, 0.30), "sun_energy": 1.05, "sun_color": Color(0.86, 0.90, 1.0), "fog_density": 0.0042, "ambient_energy": 0.46, "sun_rot_deg": Vector3(-42.0, -32.0, 0.0)}
+			return {"sky_top": Color(0.11, 0.15, 0.27), "sky_horizon": Color(0.28, 0.34, 0.48), "fog_color": Color(0.16, 0.21, 0.31), "sun_energy": 1.12, "sun_color": Color(0.92, 0.92, 0.98), "fog_density": 0.0038, "ambient_energy": 0.36, "sun_rot_deg": Vector3(-46.0, -34.0, 0.0)}
 		"wilds", "old_heverlee":
-			return {"sky_top": Color(0.16, 0.26, 0.38), "sky_horizon": Color(0.46, 0.56, 0.58), "fog_color": Color(0.32, 0.40, 0.42), "sun_energy": 0.98, "sun_color": Color(0.96, 0.92, 0.80), "fog_density": 0.0032, "ambient_energy": 0.44, "sun_rot_deg": Vector3(-40.0, -28.0, 0.0)}
+			return {"sky_top": Color(0.16, 0.26, 0.38), "sky_horizon": Color(0.46, 0.56, 0.58), "fog_color": Color(0.36, 0.42, 0.44), "sun_energy": 1.12, "sun_color": Color(1.0, 0.91, 0.76), "fog_density": 0.0028, "ambient_energy": 0.34, "sun_rot_deg": Vector3(-48.0, -34.0, 0.0)}
 		"louvain", "meuse_crossroads":
-			return {"sky_top": Color(0.24, 0.36, 0.58), "sky_horizon": Color(0.62, 0.66, 0.74), "fog_color": Color(0.46, 0.48, 0.56), "sun_energy": 1.06, "sun_color": Color(1.0, 0.93, 0.82), "fog_density": 0.0024, "ambient_energy": 0.48, "sun_rot_deg": Vector3(-44.0, -32.0, 0.0)}
+			return {"sky_top": Color(0.24, 0.36, 0.58), "sky_horizon": Color(0.62, 0.66, 0.74), "fog_color": Color(0.50, 0.52, 0.54), "sun_energy": 1.18, "sun_color": Color(1.0, 0.92, 0.78), "fog_density": 0.0020, "ambient_energy": 0.35, "sun_rot_deg": Vector3(-48.0, -34.0, 0.0)}
 		_:
-			return {"sky_top": Color(0.22, 0.36, 0.58), "sky_horizon": Color(0.60, 0.66, 0.75), "fog_color": Color(0.44, 0.48, 0.56), "sun_energy": 1.06, "sun_color": Color(1.0, 0.94, 0.84), "fog_density": 0.0020, "ambient_energy": 0.48, "sun_rot_deg": Vector3(-44.0, -32.0, 0.0)}
+			return {"sky_top": Color(0.22, 0.36, 0.58), "sky_horizon": Color(0.60, 0.66, 0.75), "fog_color": Color(0.50, 0.52, 0.54), "sun_energy": 1.18, "sun_color": Color(1.0, 0.92, 0.78), "fog_density": 0.0020, "ambient_energy": 0.34, "sun_rot_deg": Vector3(-48.0, -34.0, 0.0)}
 
 
 func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: Dictionary) -> void:
@@ -864,8 +869,8 @@ func _update_camera(delta: float) -> void:
 		p.set("camera_yaw_rad", _cam_yaw_cur)
 
 	if tilt_mat != null:
-		var want_blur: float = 0.90 if wide_vista else (1.75 if is_dlg else 1.25)
-		var want_band: float = 0.30 if wide_vista else (0.24 if is_dlg else 0.27)
+		var want_blur: float = 1.45 if wide_vista else (2.75 if is_dlg else 2.35)
+		var want_band: float = 0.28 if wide_vista else (0.19 if is_dlg else 0.22)
 		if not is_equal_approx(_last_blur_strength, want_blur):
 			_last_blur_strength = want_blur
 			tilt_mat.set_shader_parameter("blur_strength", want_blur)

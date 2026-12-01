@@ -818,6 +818,570 @@ def _sculpt_charred_soil(out_path: Path) -> None:
     _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.45)
 
 
+def _sculpt_cliff_earth_fluted(out_path: Path) -> None:
+    """Octopath-style vertical fluted dark umber earth & stratified weathered stone cliff face."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4601)
+    n2 = _hash_noise(s, s, 4602)
+
+    # Periodic vertical flutes (8 columns across 64px) with gentle organic Y-warp
+    warp = (
+        np.sin(yy * (2.0 * np.pi / 64.0) * 2.0) * 0.95
+        + np.cos(yy * (2.0 * np.pi / 32.0) + xx * (2.0 * np.pi / 32.0)) * 0.55
+    )
+    flute_u = (xx.astype(np.float32) + warp) % 8.0
+    flute_id = (np.floor((xx.astype(np.float32) + warp) / 8.0).astype(np.int32)) % 8
+
+    # Deep vertical crevices + subtle secondary striations
+    crevice_v = (flute_u < 1.35) | (flute_u > 7.15)
+    sub_crack = (flute_u > 3.7) & (flute_u < 4.35) & (n2 > 0.36)
+    flute_dome = np.sin(np.clip((flute_u - 1.0) / 6.2, 0.0, 1.0) * np.pi)
+
+    # Horizontal sedimentary strata bands (periodic in 64px)
+    strata_warp = np.sin(xx * (2.0 * np.pi / 64.0) * 2.0) * 1.0
+    sy = (yy.astype(np.float32) + strata_warp) % 16.0
+    strata_crack = (sy < 1.25) & (n1 > 0.22)
+    strata_ledge = (sy >= 1.25) & (sy < 4.4)
+    deep_band = ((yy + strata_warp.astype(np.int32)) % 32 >= 18) & ((yy + strata_warp.astype(np.int32)) % 32 <= 23)
+
+    # Palette: iconic dark umber crevices, warm earth ridges, weathered ochre-stone strata
+    crevice_c = np.array([32.0, 22.0, 18.0], dtype=np.float32)
+    dark_earth = np.array([66.0, 46.0, 32.0], dtype=np.float32)
+    mid_earth = np.array([102.0, 72.0, 48.0], dtype=np.float32)
+    stone_band = np.array([134.0, 104.0, 74.0], dtype=np.float32)
+    moss_speck = np.array([48.0, 74.0, 36.0], dtype=np.float32)
+
+    col_var = ((flute_id * 5) % 7 - 3.0) * 3.8
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = dark_earth[c] + (mid_earth[c] - dark_earth[c]) * flute_dome + col_var + (n1 - 0.5) * 14.0
+        val = np.where(deep_band, val * 0.84, val)
+        val = np.where(strata_ledge, val * 0.45 + stone_band[c] * 0.55 + (n2 - 0.5) * 10.0, val)
+        val = np.where(sub_crack, dark_earth[c] * 0.72 + n2 * 8.0, val)
+        val = np.where(crevice_v | strata_crack, crevice_c[c] + n2 * 8.0, val)
+        rgb[:, :, c] = val
+
+    moss_mask = strata_ledge & (~crevice_v) & (n2 > 0.84)
+    rgb[moss_mask] = moss_speck
+
+    height = 0.9 + flute_dome * 1.55 + np.where(strata_ledge, 0.45, 0.0) + n1 * 0.25
+    height = np.where(sub_crack, 0.55, height)
+    height = np.where(crevice_v | strata_crack, 0.15 + n2 * 0.10, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.60)
+
+
+def _sculpt_cliff_rock_strata(out_path: Path) -> None:
+    """Layered mossy grey-brown gorge limestone & slate rock strata for gorges & coastal bluffs."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4701)
+    n2 = _hash_noise(s, s, 4702)
+
+    # Organic periodic wave along X so horizontal rock strata look fractured
+    wave_y = np.round(np.sin(xx * (2.0 * np.pi / 64.0) * 2.0) * 1.2 + np.cos(xx * (2.0 * np.pi / 32.0)) * 0.6).astype(np.int32)
+    wy = (yy + wave_y) % 64
+
+    # 7 variable-thickness strata summing to 64px: [8, 10, 6, 8, 12, 8, 12]
+    edges = [0, 8, 18, 24, 32, 44, 52, 64]
+    layer_id = np.zeros((s, s), dtype=np.int32)
+    in_layer_y = np.zeros((s, s), dtype=np.int32)
+    layer_h = np.ones((s, s), dtype=np.int32)
+    for idx in range(len(edges) - 1):
+        y0, y1 = edges[idx], edges[idx + 1]
+        m = (wy >= y0) & (wy < y1)
+        layer_id[m] = idx
+        in_layer_y[m] = wy[m] - y0
+        layer_h[m] = y1 - y0
+
+    # Staggered vertical fracture joints per stratum
+    shift_x = ((layer_id * 11) % 32)
+    slab_w = 16
+    bx = (xx + shift_x) % slab_w
+    slab_id = (layer_id * 7 + ((xx + shift_x) // slab_w) * 13) % 9
+
+    h_seam = (in_layer_y == 0)
+    v_seam = (bx == 0) & ((slab_id % 3 != 0) | (in_layer_y > 1))
+    seam = h_seam | v_seam
+    top_lip = (in_layer_y == 1) & (~v_seam)
+    bot_shadow = (in_layer_y == layer_h - 1) & (~v_seam)
+
+    crevice_c = np.array([30.0, 32.0, 36.0], dtype=np.float32)
+    slate_dark = np.array([66.0, 66.0, 64.0], dtype=np.float32)
+    lime_mid = np.array([102.0, 96.0, 86.0], dtype=np.float32)
+    lime_hi = np.array([138.0, 130.0, 114.0], dtype=np.float32)
+    moss_c = np.array([46.0, 78.0, 40.0], dtype=np.float32)
+
+    slab_tint = (slab_id.astype(np.float32) - 4.0) * 4.2
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = lime_mid[c] + slab_tint + (n1 - 0.5) * 15.0
+        val = np.where((layer_id % 2) == 0, val * 0.88 + slate_dark[c] * 0.12, val)
+        val = np.where(top_lip, lime_hi[c] + (n2 - 0.5) * 10.0, val)
+        val = np.where(bot_shadow, slate_dark[c] + n1 * 10.0, val)
+        val = np.where(seam, crevice_c[c] + n2 * 8.0, val)
+        rgb[:, :, c] = val
+
+    # Mossy ledges clinging to upper strata seams
+    moss_mask = ((in_layer_y <= 2) & (n2 > 0.68)) | (h_seam & (n1 > 0.62))
+    for c in range(3):
+        rgb[:, :, c] = np.where(moss_mask, moss_c[c] + (n1 - 0.5) * 14.0, rgb[:, :, c])
+
+    slab_elev = 1.45 + ((slab_id % 4).astype(np.float32)) * 0.28
+    height = slab_elev + n1 * 0.35
+    height = np.where(top_lip, slab_elev + 0.55, height)
+    height = np.where(bot_shadow, slab_elev - 0.35, height)
+    height = np.where(seam, 0.18 + n2 * 0.10, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.55)
+
+
+def _sculpt_turf_overhang(out_path: Path) -> None:
+    """Rich deep lush mossy-emerald turf cap with warm sunlit grass blades (zero row banding)."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4801)
+    n2 = _hash_noise(s, s, 4802)
+    n3 = _hash_noise(s, s, 4803)
+
+    # Organic undulating mossy patches (wrap-seamless in 64x64)
+    swell = (
+        0.5
+        + 0.24 * np.sin(xx * (2.0 * np.pi / 32.0) + yy * (2.0 * np.pi / 64.0))
+        + 0.20 * np.cos(yy * (2.0 * np.pi / 32.0) - xx * (2.0 * np.pi / 32.0))
+        + 0.12 * np.sin((xx + yy) * (2.0 * np.pi / 16.0))
+    )
+    # Organic diagonal/scattered pixel grass-blade tufts without horizontal row seams
+    tuft_center = ((xx * 5 + yy * 7) % 13 == 0) & (n2 > 0.35)
+    tuft_above = np.roll(tuft_center, -1, axis=0)
+    tuft_above2 = np.roll(tuft_center, -2, axis=0)
+    tuft_below = np.roll(tuft_center, 1, axis=0)
+
+    blade_stroke = tuft_center | tuft_above | (((xx * 3 + yy * 11) % 17 == 0) & (n1 > 0.42))
+    tip_bright = tuft_above2 & (n3 > 0.30)
+    tuft_shadow = tuft_below & (~blade_stroke) & (n1 < 0.72)
+    clover_dot = (n2 > 0.955) & (~tuft_shadow)
+
+    deep_moss = np.array([22.0, 48.0, 26.0], dtype=np.float32)
+    mid_emerald = np.array([38.0, 80.0, 34.0], dtype=np.float32)
+    sun_blade = np.array([74.0, 120.0, 44.0], dtype=np.float32)
+    gold_tip = np.array([112.0, 152.0, 56.0], dtype=np.float32)
+
+    mix_t = np.clip(swell * 0.58 + n1 * 0.42, 0.0, 1.0)
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = deep_moss[c] * (1.0 - mix_t) + mid_emerald[c] * mix_t + (n3 - 0.5) * 10.0
+        val = np.where(blade_stroke, sun_blade[c] + (n1 - 0.5) * 14.0, val)
+        val = np.where(tip_bright, gold_tip[c] + (n2 - 0.5) * 12.0, val)
+        val = np.where(tuft_shadow, deep_moss[c] * 0.80 + n1 * 8.0, val)
+        rgb[:, :, c] = val
+
+    rgb[clover_dot] = np.array([134.0, 166.0, 74.0], dtype=np.float32)
+
+    height = 1.05 + mix_t * 0.75 + np.where(blade_stroke, 0.60, 0.0) + np.where(tip_bright, 0.35, 0.0)
+    height = np.where(tuft_shadow, 0.50 + n1 * 0.15, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.10)
+
+
+def _sculpt_stone_stairs(out_path: Path) -> None:
+    """Beveled medieval stone staircase treads with dark mortar lines & mossy corners."""
+    s = 64
+    yy, xx = np.mgrid[0:s, 0:s]
+    n1 = _hash_noise(s, s, 4901)
+    n2 = _hash_noise(s, s, 4902)
+
+    step_h = 16
+    step_idx = yy // step_h
+    ry = yy % step_h
+    shift = (step_idx % 2) * 16
+    block_w = 32
+    bx = (xx + shift) % block_w
+    block_id = (step_idx * 5 + ((xx + shift) // block_w) * 11) % 7
+
+    riser_dark = (ry == 0) | (ry == 15)
+    lip_bevel = (ry == 1) | (ry == 2)
+    rear_groove = (ry == 13) | (ry == 14)
+    v_mortar = (bx == 0) | (bx == block_w - 1)
+    corner_moss = ((ry <= 2) | (ry >= 13)) & ((bx <= 3) | (bx >= block_w - 4)) & (n2 > 0.46)
+
+    mortar_c = np.array([34.0, 34.0, 38.0], dtype=np.float32)
+    tread_mid = np.array([104.0, 100.0, 94.0], dtype=np.float32)
+    lip_hi = np.array([148.0, 142.0, 128.0], dtype=np.float32)
+    rear_c = np.array([62.0, 60.0, 58.0], dtype=np.float32)
+    moss_c = np.array([50.0, 84.0, 42.0], dtype=np.float32)
+
+    b_tint = (block_id.astype(np.float32) - 3.0) * 4.5
+    rgb = np.zeros((s, s, 3), dtype=np.float32)
+    for c in range(3):
+        val = tread_mid[c] + b_tint + (n1 - 0.5) * 14.0
+        val = np.where(lip_bevel, lip_hi[c] + b_tint * 0.5 + (n2 - 0.5) * 10.0, val)
+        val = np.where(rear_groove, rear_c[c] + (n1 - 0.5) * 8.0, val)
+        val = np.where(v_mortar | riser_dark, mortar_c[c] + n2 * 6.0, val)
+        rgb[:, :, c] = val
+
+    for c in range(3):
+        rgb[:, :, c] = np.where(corner_moss, moss_c[c] + (n1 - 0.5) * 14.0, rgb[:, :, c])
+
+    height = 2.0 + n1 * 0.30
+    height = np.where(lip_bevel, 2.85 + n2 * 0.20, height)
+    height = np.where(rear_groove, 0.95 + n1 * 0.15, height)
+    height = np.where(v_mortar, 0.40, height)
+    height = np.where(riser_dark, 0.15, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.50)
+
+
+def _add_pixel_outline(tile: np.ndarray, outline_rgb: tuple[int, int, int], wrap_x: bool = False) -> None:
+    """Adds a crisp 1px dark pixel-art outline around opaque alpha regions."""
+    h, w, _ = tile.shape
+    opaque = tile[:, :, 3] > 128
+    if wrap_x:
+        pad = np.pad(opaque, ((1, 1), (0, 0)), mode="constant", constant_values=False)
+        pad = np.pad(pad, ((0, 0), (1, 1)), mode="wrap")
+    else:
+        pad = np.pad(opaque, 1, mode="constant", constant_values=False)
+    dilated = (
+        pad[1:-1, 1:-1]
+        | pad[:-2, 1:-1]
+        | pad[2:, 1:-1]
+        | pad[1:-1, :-2]
+        | pad[1:-1, 2:]
+    )
+    ring = dilated & (~opaque)
+    tile[ring, 0] = outline_rgb[0]
+    tile[ring, 1] = outline_rgb[1]
+    tile[ring, 2] = outline_rgb[2]
+    tile[ring, 3] = 255
+
+
+def _draw_grass_blade(
+    tile: np.ndarray,
+    x0: float,
+    y0: float,
+    length: float,
+    bend: float,
+    base_half_w: float,
+    c_base: tuple[int, int, int],
+    c_mid: tuple[int, int, int],
+    c_tip: tuple[int, int, int],
+) -> None:
+    h, w, _ = tile.shape
+    steps = max(8, int(length * 2.0))
+    for i in range(steps + 1):
+        t = i / float(steps)
+        px = x0 + bend * (t * t)
+        py = y0 - length * t
+        hw = max(0.45, base_half_w * (1.0 - t * 0.85))
+        if t < 0.35:
+            col = c_base
+        elif t < 0.78:
+            col = c_mid
+        else:
+            col = c_tip
+        iy = int(round(py))
+        if 1 <= iy < h:
+            ix0 = max(1, int(round(px - hw)))
+            ix1 = min(w - 2, int(round(px + hw)))
+            tile[iy, ix0 : ix1 + 1, :3] = col
+            tile[iy, ix0 : ix1 + 1, 3] = 255
+
+
+def _draw_leaf_puff(
+    tile: np.ndarray,
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    c_dark: tuple[int, int, int],
+    c_mid: tuple[int, int, int],
+    c_hi: tuple[int, int, int],
+    rng: np.random.Generator,
+) -> None:
+    h, w, _ = tile.shape
+    y0 = max(1, int(cy - ry - 2))
+    y1 = min(h - 2, int(cy + ry + 2))
+    x0 = max(1, int(cx - rx - 2))
+    x1 = min(w - 2, int(cx + rx + 2))
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            dx = (x - cx) / max(1.0, rx)
+            dy = (y - cy) / max(1.0, ry)
+            d = dx * dx + dy * dy
+            jitter = (rng.random() - 0.5) * 0.22
+            if d + jitter <= 1.0:
+                shade = -dx * 0.35 - dy * 0.75 + (rng.random() - 0.5) * 0.25
+                if shade > 0.32:
+                    col = c_hi
+                elif shade > -0.22:
+                    col = c_mid
+                else:
+                    col = c_dark
+                tile[y, x, :3] = col
+                tile[y, x, 3] = 255
+
+
+def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
+    """256x128 RGBA alpha-cutout pixel-art foliage sprite atlas (4 cols x 2 rows of 64x64 tiles)."""
+    atlas = np.zeros((128, 256, 4), dtype=np.uint8)
+    rng = np.random.default_rng(5050)
+    outline_dark = (18, 28, 18)
+
+    # Palette ramps
+    g_shadow = (22, 48, 26)
+    g_dark = (32, 68, 32)
+    g_mid = (54, 104, 42)
+    g_hi = (92, 146, 54)
+    g_sun = (132, 178, 68)
+
+    p_shadow = (16, 36, 28)
+    p_dark = (26, 58, 42)
+    p_mid = (42, 88, 56)
+    p_hi = (76, 128, 74)
+
+    # --- (col=0, row=0): Tall lush emerald/olive grass blade tuft ---
+    t00 = np.zeros((64, 64, 4), dtype=np.uint8)
+    # Back shadow blades
+    for bx, blen, bend in [
+        (16, 34, -10), (22, 42, -7), (28, 46, -3), (34, 48, 2), (40, 43, 7), (47, 35, 11),
+        (12, 26, -12), (51, 27, 12),
+    ]:
+        _draw_grass_blade(t00, bx, 62, blen, bend, 2.2, g_shadow, g_dark, g_mid)
+    # Mid & sunlit foreground blades
+    for bx, blen, bend in [
+        (19, 32, -9), (25, 40, -5), (31, 45, -1), (36, 44, 4), (43, 36, 9),
+        (29, 34, 3), (38, 30, -4), (15, 24, -10), (48, 25, 9),
+    ]:
+        _draw_grass_blade(t00, bx, 62, blen, bend, 1.8, g_dark, g_mid, g_sun)
+    _add_pixel_outline(t00, outline_dark)
+    atlas[0:64, 0:64] = t00
+
+    # --- (col=1, row=0): Wildflower clump (rich green blades + white, gold & pale-lavender blossoms) ---
+    t10 = np.zeros((64, 64, 4), dtype=np.uint8)
+    for bx, blen, bend in [
+        (16, 28, -9), (22, 34, -5), (29, 36, -2), (35, 38, 2), (42, 33, 6), (48, 27, 9),
+        (26, 28, 3), (39, 26, -3),
+    ]:
+        _draw_grass_blade(t10, bx, 62, blen, bend, 1.8, g_shadow, g_dark, g_mid)
+    # Slender flower stems + blossoms
+    blossoms = [
+        (18, 26, (242, 238, 224), (228, 178, 54)),   # white daisy, gold center
+        (28, 18, (244, 202, 68), (168, 96, 28)),     # gold buttercup
+        (37, 21, (206, 186, 238), (242, 214, 96)),   # pale lavender
+        (46, 27, (242, 238, 224), (228, 178, 54)),   # white daisy
+        (23, 33, (206, 186, 238), (242, 214, 96)),   # lavender lower
+        (41, 34, (244, 202, 68), (168, 96, 28)),     # gold lower
+        (33, 29, (246, 244, 234), (228, 178, 54)),   # center white
+    ]
+    for fx, fy, petal_c, center_c in blossoms:
+        stem_x0 = 32 + (fx - 32) * 0.45
+        _draw_grass_blade(t10, stem_x0, 61, 61 - fy, fx - stem_x0, 0.9, g_dark, g_mid, g_hi)
+    for fx, fy, petal_c, center_c in blossoms:
+        for dx, dy in [(-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, -1), (-1, 1), (1, 1), (-1, 0), (1, 0), (0, -1), (0, 1)]:
+            px, py = fx + dx, fy + dy
+            if 2 <= px < 62 and 2 <= py < 62:
+                t10[py, px, :3] = petal_c
+                t10[py, px, 3] = 255
+        t10[fy, fx, :3] = center_c
+        t10[fy, fx, 3] = 255
+    _add_pixel_outline(t10, outline_dark)
+    atlas[0:64, 64:128] = t10
+
+    # --- (col=2, row=0): Deep woodland fern frond cluster ---
+    t20 = np.zeros((64, 64, 4), dtype=np.uint8)
+    fronds = [
+        (32, 61, -24, -22, False),
+        (32, 61, 24, -22, False),
+        (32, 61, -18, -36, True),
+        (32, 61, 18, -36, True),
+        (32, 61, -3, -44, True),
+        (32, 61, 6, -40, True),
+    ]
+    for x0, y0, dx_end, dy_end, bright in fronds:
+        steps = 22
+        for i in range(steps + 1):
+            t = i / float(steps)
+            # Arching curve
+            fx = x0 + dx_end * t
+            fy = y0 + dy_end * (t * (1.35 - 0.35 * t))
+            ix, iy = int(round(fx)), int(round(fy))
+            stem_c = g_dark if t < 0.5 else g_mid
+            if 2 <= ix < 62 and 2 <= iy < 62:
+                t20[iy, ix, :3] = stem_c
+                t20[iy, ix, 3] = 255
+            # Feathered pinnae leaflets along the frond
+            if 2 <= i <= steps - 1 and i % 2 == 0:
+                span = int(round(6.5 * np.sin(t * np.pi) + 1.5))
+                # Perpendicular direction
+                tx = dx_end
+                ty = dy_end * (1.35 - 0.7 * t)
+                mag = max(1e-4, float(np.hypot(tx, ty)))
+                nx, ny = -ty / mag, tx / mag
+                leaf_c = g_hi if (bright and t > 0.48) else (g_mid if t > 0.25 else g_dark)
+                if bright and t > 0.75:
+                    leaf_c = g_sun
+                for side in (-1, 1):
+                    for k in range(1, span + 1):
+                        lx = int(round(fx + nx * side * k))
+                        ly = int(round(fy + ny * side * k - k * 0.25))
+                        if 2 <= lx < 62 and 2 <= ly < 62:
+                            t20[ly, lx, :3] = leaf_c if k > 1 else g_dark
+                            t20[ly, lx, 3] = 255
+    _add_pixel_outline(t20, outline_dark)
+    atlas[0:64, 128:192] = t20
+
+    # --- (col=3, row=0): Plump rounded leafy hedgerow bush ---
+    t30 = np.zeros((64, 64, 4), dtype=np.uint8)
+    # Dark grounded base puffs
+    for cx, cy, rx, ry in [
+        (22, 50, 14, 11), (42, 50, 14, 11), (32, 52, 16, 10),
+    ]:
+        _draw_leaf_puff(t30, cx, cy, rx, ry, g_shadow, g_dark, g_mid, rng)
+    # Mid-canopy lush puffs
+    for cx, cy, rx, ry in [
+        (17, 40, 12, 11), (47, 40, 12, 11), (32, 39, 15, 13), (24, 33, 12, 11), (40, 33, 12, 11),
+    ]:
+        _draw_leaf_puff(t30, cx, cy, rx, ry, g_dark, g_mid, g_hi, rng)
+    # Sunlit golden-green crown puffs
+    for cx, cy, rx, ry in [
+        (26, 25, 10, 8), (38, 26, 10, 8), (32, 21, 9, 7),
+    ]:
+        _draw_leaf_puff(t30, cx, cy, rx, ry, g_mid, g_hi, g_sun, rng)
+    # Tiny warm berry/blossom accents
+    for bx, by in [(21, 35), (36, 28), (44, 41), (28, 43), (33, 22)]:
+        t30[by, bx, :3] = (232, 198, 92)
+        t30[by, bx, 3] = 255
+    _add_pixel_outline(t30, outline_dark)
+    atlas[0:64, 192:256] = t30
+
+    # --- (col=0, row=1): Rich layered conifer pine bough silhouette card ---
+    t01 = np.zeros((64, 64, 4), dtype=np.uint8)
+    # 4 tiered overlapping pine boughs from bottom to top with jagged needle scallops
+    tiers = [
+        (46, 28, 15, p_shadow, p_dark, p_mid),
+        (34, 24, 14, p_shadow, p_dark, p_mid),
+        (22, 18, 13, p_dark, p_mid, p_hi),
+        (11, 11, 11, p_dark, p_mid, p_hi),
+    ]
+    for cy_top, half_w, tier_h, c0, c1, c2 in tiers:
+        for dy in range(tier_h):
+            t = dy / max(1.0, float(tier_h - 1))
+            y = cy_top + dy
+            if y < 2 or y >= 62:
+                continue
+            cur_w = int(round(half_w * (0.25 + 0.85 * t)))
+            for x in range(32 - cur_w, 32 + cur_w + 1):
+                if x < 2 or x >= 62:
+                    continue
+                # Jagged drooping needle fringe along lower edge
+                droop = int(3 * abs(np.sin(x * 0.72)))
+                if dy >= tier_h - 3 and ((x + dy) % 3 == 0) and dy + droop > tier_h:
+                    continue
+                if t > 0.72:
+                    col = c0
+                elif t > 0.35:
+                    col = c1 if ((x + y) % 3 != 0) else c2
+                else:
+                    col = c2 if (x < 36) else c1
+                t01[y, x, :3] = col
+                t01[y, x, 3] = 255
+    # Pointed pine spire tip
+    for y in range(4, 12):
+        hw = max(0, (y - 4) // 2)
+        t01[y, 32 - hw : 32 + hw + 1, :3] = p_hi
+        t01[y, 32 - hw : 32 + hw + 1, 3] = 255
+    _add_pixel_outline(t01, (14, 24, 20))
+    atlas[64:128, 0:64] = t01
+
+    # --- (col=1, row=1): Lush broadleaf oak foliage cluster card ---
+    t11 = np.zeros((64, 64, 4), dtype=np.uint8)
+    # Deep olive underside lobes
+    for cx, cy, rx, ry in [
+        (20, 44, 14, 12), (44, 44, 14, 12), (32, 47, 16, 12),
+    ]:
+        _draw_leaf_puff(t11, cx, cy, rx, ry, g_shadow, g_dark, g_mid, rng)
+    # Broad billowing oak mid-lobes
+    for cx, cy, rx, ry in [
+        (14, 32, 11, 11), (50, 32, 11, 11), (26, 33, 14, 12), (39, 34, 14, 12), (32, 26, 14, 12),
+    ]:
+        _draw_leaf_puff(t11, cx, cy, rx, ry, g_dark, g_mid, g_hi, rng)
+    # Sunlit golden-green leaf crown
+    for cx, cy, rx, ry in [
+        (22, 20, 10, 9), (38, 19, 10, 9), (30, 14, 10, 8), (45, 24, 8, 7), (17, 25, 8, 7),
+    ]:
+        _draw_leaf_puff(t11, cx, cy, rx, ry, g_mid, g_hi, g_sun, rng)
+    _add_pixel_outline(t11, outline_dark)
+    atlas[64:128, 64:128] = t11
+
+    # --- (col=2, row=1): Hanging scalloped mossy grass cliff-lip fringe (horizontally tileable!) ---
+    t21 = np.zeros((64, 64, 4), dtype=np.uint8)
+    # Top 20px solid lush turf hanging down in organic scalloped grass blades over alpha
+    for x in range(64):
+        # Periodic scalloped fringe depth (28..52px) wrapping seamlessly across x=0..63
+        wave1 = np.sin(x * (2.0 * np.pi / 64.0) * 4.0) * 6.5
+        wave2 = np.cos(x * (2.0 * np.pi / 64.0) * 9.0 + 0.7) * 3.8
+        blade_jag = ((x * 5) % 7) * 1.4
+        hang_y = int(round(32.0 + wave1 + wave2 + blade_jag))
+        hang_y = max(23, min(56, hang_y))
+        for y in range(0, hang_y):
+            if y < 6:
+                col = g_sun if ((x + y) % 3 == 0) else g_hi
+            elif y < 16:
+                col = g_hi if ((x * 2 + y) % 4 == 0) else g_mid
+            elif y < 22:
+                col = g_mid if ((x + y) % 2 == 0) else g_dark
+            else:
+                # Hanging blade shading: darker in upper recess, sunlit tips on longer blades
+                dist_tip = hang_y - 1 - y
+                if dist_tip <= 2:
+                    col = g_hi if (x % 3 != 0) else g_mid
+                elif dist_tip <= 6:
+                    col = g_mid if ((x + y) % 2 == 0) else g_dark
+                else:
+                    col = g_dark if ((x + y) % 3 != 0) else g_shadow
+            t21[y, x, :3] = col
+            t21[y, x, 3] = 255
+    _add_pixel_outline(t21, outline_dark, wrap_x=True)
+    # Keep top edge crisp green (remove outline along y=0 if any, since top is solid turf)
+    t21[0, :, :3] = g_hi
+    t21[0, :, 3] = 255
+    atlas[64:128, 128:192] = t21
+
+    # --- (col=3, row=1): Tall wild riverbank reeds / meadow tuft ---
+    t31 = np.zeros((64, 64, 4), dtype=np.uint8)
+    reed_dark = (34, 64, 34)
+    reed_mid = (62, 102, 46)
+    reed_hi = (118, 148, 62)
+    cattail_dark = (72, 42, 24)
+    cattail_mid = (112, 66, 36)
+    cattail_hi = (146, 94, 52)
+    # Tall slender sedge & reed blades
+    for bx, blen, bend in [
+        (14, 42, -9), (20, 50, -6), (25, 55, -2), (31, 57, 1), (37, 54, 4),
+        (43, 49, 7), (49, 41, 10), (28, 44, -4), (35, 46, 5), (18, 32, -8), (46, 33, 8),
+    ]:
+        _draw_grass_blade(t31, bx, 62, blen, bend, 1.4, reed_dark, reed_mid, reed_hi)
+    # 3 cattail heads perched on tall stalks
+    for cx, cy in [(22, 16), (33, 12), (43, 18)]:
+        for dy in range(-5, 6):
+            for dx in range(-1, 2):
+                px, py = cx + dx, cy + dy
+                if 2 <= px < 62 and 2 <= py < 62:
+                    if dx == -1 and dy < 2:
+                        col = cattail_hi
+                    elif dx == 1 or dy > 3:
+                        col = cattail_dark
+                    else:
+                        col = cattail_mid
+                    t31[py, px, :3] = col
+                    t31[py, px, 3] = 255
+        # Tiny top spike
+        if cy - 7 >= 2:
+            t31[cy - 7 : cy - 5, cx, :3] = cattail_hi
+            t31[cy - 7 : cy - 5, cx, 3] = 255
+    _add_pixel_outline(t31, outline_dark)
+    atlas[64:128, 192:256] = t31
+
+    Image.fromarray(atlas, "RGBA").save(out_path)
+
+
 def main() -> None:
     TEX_OUT_DIR.mkdir(parents=True, exist_ok=True)
     NORM_OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -848,6 +1412,11 @@ def main() -> None:
     _sculpt_tilled_soil(TEX_OUT_DIR / "tex_tilled_soil.png")
     _sculpt_charred_soil(TEX_OUT_DIR / "tex_charred_soil.png")
     _sculpt_horizon_treeline(TEX_OUT_DIR / "tex_horizon_treeline.png")
+    _sculpt_cliff_earth_fluted(TEX_OUT_DIR / "tex_cliff_earth_fluted.png")
+    _sculpt_cliff_rock_strata(TEX_OUT_DIR / "tex_cliff_rock_strata.png")
+    _sculpt_turf_overhang(TEX_OUT_DIR / "tex_turf_overhang.png")
+    _sculpt_stone_stairs(TEX_OUT_DIR / "tex_stone_stairs.png")
+    _sculpt_foliage_cards_atlas(TEX_OUT_DIR / "tex_foliage_cards_atlas.png")
 
     norm_count = 0
     for p in sorted(SPRITES_DIR.glob("*.png")):
@@ -856,7 +1425,7 @@ def main() -> None:
             _bake_sprite_normal(p, NORM_OUT_DIR / f"{p.stem}_n.png")
             norm_count += 1
 
-    print(f"HD2D_FORGE_DONE textures=26 normals={norm_count}")
+    print(f"HD2D_FORGE_DONE textures=31 normals={norm_count}")
 
 
 if __name__ == "__main__":

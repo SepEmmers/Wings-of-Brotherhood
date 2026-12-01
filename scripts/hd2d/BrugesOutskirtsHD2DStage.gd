@@ -68,11 +68,11 @@ func _sync_lighting_and_sky(t_now: float) -> void:
 	var hostile: bool = region != null and bool(region._is_hostile_patrol())
 	var env_pack: Dictionary = _handles.get("env_pack", {})
 	if not env_pack.is_empty():
-		var sky_top := Color(0.05, 0.08, 0.18) if hostile else Color(0.08, 0.13, 0.25)
-		var sky_hor := Color(0.20, 0.24, 0.36) if hostile else Color(0.32, 0.34, 0.44)
-		var sun_e := 0.62 if hostile else 0.76
-		var sun_col := Color(0.76, 0.84, 1.0) if hostile else Color(0.88, 0.88, 0.96)
-		HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.20), sun_e, sun_col)
+		var sky_top := Color(0.05, 0.08, 0.18) if hostile else Color(0.10, 0.16, 0.30)
+		var sky_hor := Color(0.20, 0.24, 0.36) if hostile else Color(0.36, 0.38, 0.46)
+		var sun_e := 0.72 if hostile else 0.96
+		var sun_col := Color(0.78, 0.85, 1.0) if hostile else Color(1.0, 0.90, 0.76)
+		HD2DLib.apply_environment_mood(env_pack, sky_top, sky_hor, sky_hor.darkened(0.18), sun_e, sun_col, Vector3(-48.0, -34.0, 0.0), 0.0026, 0.34)
 
 	var candidates: Array = []
 	var lspecs: Array = _handles.get("lantern_specs", [])

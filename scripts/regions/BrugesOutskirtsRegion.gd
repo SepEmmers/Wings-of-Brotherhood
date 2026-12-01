@@ -180,6 +180,14 @@ func _setup_collisions() -> void:
 		# Zwin Feeder Canal (open across bridge y=496..592)
 		Rect2(1152, 0, 96, 496),
 		Rect2(1152, 592, 96, 548),
+		# Raised Octopath N/S coastal bluff terraces (keeping Tollhouse, canal & SW towpath clear)
+		Rect2(0, 0, 520, 178),
+		Rect2(520, 0, 220, 128),
+		Rect2(740, 0, 380, 178),
+		Rect2(1280, 0, 1120, 178),
+		Rect2(0, 932, 220, 208),
+		Rect2(540, 932, 580, 208),
+		Rect2(1280, 932, 1120, 208),
 		# Landmarks
 		Rect2(TOLLHOUSE_RECT.position.x + 10.0, TOLLHOUSE_RECT.position.y + 62.0, TOLLHOUSE_RECT.size.x - 20.0, TOLLHOUSE_RECT.size.y - 62.0),
 		Rect2(SHRINE_RECT.position.x + 12.0, SHRINE_RECT.position.y + 44.0, SHRINE_RECT.size.x - 24.0, SHRINE_RECT.size.y - 44.0),

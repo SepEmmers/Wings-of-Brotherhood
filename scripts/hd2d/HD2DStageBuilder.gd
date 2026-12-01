@@ -34,7 +34,11 @@ static var _tiered_pine_trunk_mesh: ArrayMesh = null
 static var _tiered_oak_canopy_mesh: ArrayMesh = null
 static var _tiered_oak_trunk_mesh: ArrayMesh = null
 static var _cliff_boulder_mesh: ArrayMesh = null
+static var _foliage_sway_shader: Shader = null
+static var _foliage_mat_cache: Dictionary = {}
 
+const FOLIAGE_ATLAS_PATH := "res://assets/hd2d/textures/tex_foliage_cards_atlas.png"
+const FOLIAGE_SWAY_SHADER_PATH := "res://assets/shaders/hd2d_foliage_sway.gdshader"
 const LIGHT_POOL_SLOTS := 6
 const MAX_CACHE_ENTRIES := 512
 
@@ -1167,6 +1171,10 @@ static func build_shader_warmup_rig(parent: Node3D) -> Node3D:
 		cmat.shader = cel_shader
 		mats.append(cmat)
 
+	var sway_shader := load_foliage_sway_shader()
+	if sway_shader != null:
+		mats.append(make_foliage_sway_material())
+
 	for i in range(mats.size()):
 		var mat: Material = mats[i]
 		if mat == null:
@@ -1190,3 +1198,65 @@ static func tag_cutaway_wall(node: Node3D, side_dir: Vector2) -> Node3D:
 		node.set_meta("cutaway_base_y", node.position.y)
 		node.set_meta("cutaway_base_sy", node.scale.y)
 	return node
+
+
+static func load_foliage_atlas_tex() -> Texture2D:
+	return load_png(FOLIAGE_ATLAS_PATH, false)
+
+
+static func load_foliage_sway_shader() -> Shader:
+	if _foliage_sway_shader != null:
+		return _foliage_sway_shader
+	var abs_path: String = ProjectSettings.globalize_path(FOLIAGE_SWAY_SHADER_PATH)
+	if not FileAccess.file_exists(abs_path) and not ResourceLoader.exists(FOLIAGE_SWAY_SHADER_PATH):
+		return null
+	var sh := load(FOLIAGE_SWAY_SHADER_PATH) as Shader
+	if sh != null:
+		_foliage_sway_shader = sh
+	return _foliage_sway_shader
+
+
+static func make_foliage_sway_material(
+	sway_amp: float = 0.08,
+	sway_speed: float = 1.6,
+	alpha_scissor: float = 0.45,
+	base_ao: float = 0.62,
+	tex_override: Texture2D = null
+) -> Material:
+	var tex: Texture2D = tex_override if tex_override != null else load_foliage_atlas_tex()
+	var sh: Shader = load_foliage_sway_shader()
+	var tex_id: int = tex.get_rid().get_id() if tex != null else 0
+	var has_sh: int = 1 if (sh != null and tex != null) else 0
+	var key := "%d|%d|%.3f|%.2f|%.2f|%.2f" % [has_sh, tex_id, sway_amp, sway_speed, alpha_scissor, base_ao]
+	if _foliage_mat_cache.has(key):
+		return _foliage_mat_cache[key]
+
+	var mat: Material = null
+	if has_sh == 1:
+		var smat := ShaderMaterial.new()
+		smat.shader = sh
+		smat.set_shader_parameter("albedo_tex", tex)
+		smat.set_shader_parameter("alpha_scissor", alpha_scissor)
+		smat.set_shader_parameter("sway_amp", sway_amp)
+		smat.set_shader_parameter("sway_speed", sway_speed)
+		smat.set_shader_parameter("base_ao", base_ao)
+		mat = smat
+	else:
+		var fallback := StandardMaterial3D.new()
+		fallback.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		fallback.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		fallback.alpha_scissor_threshold = alpha_scissor
+		fallback.cull_mode = BaseMaterial3D.CULL_DISABLED
+		fallback.vertex_color_use_as_albedo = true
+		fallback.vertex_color_is_srgb = true
+		fallback.roughness = 0.86
+		fallback.metallic = 0.02
+		if tex != null:
+			fallback.albedo_texture = tex
+		else:
+			fallback.albedo_color = Color(0.28, 0.46, 0.24, 1.0)
+		mat = fallback
+
+	_cap_cache(_foliage_mat_cache)
+	_foliage_mat_cache[key] = mat
+	return mat
