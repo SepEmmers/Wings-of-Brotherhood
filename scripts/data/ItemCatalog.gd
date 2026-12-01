@@ -157,6 +157,12 @@ static func get_item_info(item_name: String) -> Dictionary:
 			"category": "Golden Shrine Key Relic",
 			"desc": "Ancient double-warded bronze and gold key your parents died hiding beneath Old Heverlee Woods to keep the Devildragon sealed."
 		}
+	if "scale medallion" in n or "golden scale" in n:
+		return {
+			"icon": "icon_heverlee_key.png",
+			"category": "Brotherhood Vault Relic",
+			"desc": "Obsidian-and-gold dragon-scale medallion recovered from the hidden Chasm Reliquary beneath Old Heverlee. Radiates a quiet ember-warmth that strengthens your bond."
+		}
 	if "cipher" in n or "scout" in n:
 		return {
 			"icon": "prop_dropped_note.png",

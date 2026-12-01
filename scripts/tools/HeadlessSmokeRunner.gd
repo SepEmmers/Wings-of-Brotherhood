@@ -507,6 +507,13 @@ func _verify_book2_systems() -> bool:
 	var shr_map = load("res://scripts/regions/OldHeverleeShrineMapData.gd")
 	main.active_region._on_inspect_relief()
 	main.ui.hide_all_overlays()
+	main.active_region._on_read_scout_note()
+	main.ui.hide_all_overlays()
+	main.active_region._attempt_slide_boulder(Vector2.RIGHT)
+	main.active_region._on_pull_reset_lever()
+	if main.active_region.boulder_pos.distance_to(shr_map.BOULDER_START_POS) > 2.0:
+		_fail("Golden Shrine counterweight reset lever failed to return boulder.")
+		return false
 	for _s in range(4):
 		main.active_region._attempt_slide_boulder(Vector2.RIGHT)
 	if not main.active_region.plate_pressed:
@@ -522,10 +529,21 @@ func _verify_book2_systems() -> bool:
 		if not main.player.winch_dash_active:
 			break
 		main.player._physics_process(0.1)
+	main.active_region._on_pull_spike_lever()
+	if not GameState.shrine_spikes_disabled:
+		_fail("Golden Shrine bronze spike lever failed to disarm Room 2 floor spikes.")
+		return false
+	main.active_region._on_open_secret_chest()
+	main.ui.hide_all_overlays()
+	if not GameState.shrine_secret_chest_open or not GameState.inventory.has("Golden Scale Medallion"):
+		_fail("Golden Shrine secret reliquary chest did not award Golden Scale Medallion.")
+		return false
 	main.active_region.on_dragon_command(shr_map.SCONCE_E_POS + Vector2(0, 20), shr_map.SCONCE_E_POS, Vector2.UP, 1)
 	if not GameState.shrine_gate2_open:
 		_fail("Golden Shrine Twin Braziers + Chasm Rope anchor did not open Gate 2.")
 		return false
+	main.active_region._on_read_vow_tablet()
+	main.ui.hide_all_overlays()
 	main.active_region._on_claim_relic_key()
 	main.ui.hide_all_overlays()
 	if not GameState.boy_heverlee_relic_found or not GameState.inventory.has("Old Heverlee Shrine Key"):

@@ -118,6 +118,8 @@ func start(main_node) -> void:
 		{"id": "louvain_dungeon_library", "preset": "book2_louvain_catacombs", "setup": Callable(self, "_setup_louvain_dungeon_library")},
 		{"id": "old_heverlee_woods", "preset": "book2_old_heverlee", "setup": Callable(self, "_setup_old_heverlee_woods")},
 		{"id": "old_heverlee_shrine", "preset": "book2_old_heverlee_shrine", "setup": Callable(self, "_setup_old_heverlee_shrine")},
+		{"id": "old_heverlee_shrine_chasm", "preset": "book2_old_heverlee_shrine", "setup": Callable(self, "_setup_old_heverlee_shrine_chasm")},
+		{"id": "old_heverlee_shrine_sanctum", "preset": "book2_old_heverlee_shrine", "setup": Callable(self, "_setup_old_heverlee_shrine_sanctum")},
 		{"id": "anna_sanctuary_ch1", "preset": "book2_anna_sanctuary", "setup": Callable(self, "_setup_anna_sanctuary_ch1")},
 		{"id": "anna_barge_raid", "preset": "book2_anna_barge_raid", "setup": Callable(self, "_setup_anna_barge_raid")},
 		{"id": "polish_title_screen", "preset": "boat_sailing", "setup": Callable(self, "_setup_polish_title_screen")},
@@ -765,6 +767,29 @@ func _setup_old_heverlee_shrine() -> void:
 	main.player.position = Vector2(328, 326)
 	main.player.facing = Vector2.UP
 	main.companion.global_position = Vector2(300, 336)
+
+
+func _setup_old_heverlee_shrine_chasm() -> void:
+	main.ui.hide_all_overlays()
+	GameState.shrine_gate1_open = true
+	main.active_region.plate_pressed = true
+	main.active_region.sconce_w_lit = true
+	main.active_region._rebuild_colliders()
+	main.player.position = Vector2(732, 442)
+	main.player.facing = Vector2.RIGHT
+	main.companion.global_position = Vector2(704, 456)
+
+
+func _setup_old_heverlee_shrine_sanctum() -> void:
+	main.ui.hide_all_overlays()
+	GameState.shrine_gate1_open = true
+	GameState.shrine_gate2_open = true
+	main.active_region.sconce_w_lit = true
+	main.active_region.sconce_e_lit = true
+	main.active_region._rebuild_colliders()
+	main.player.position = Vector2(1284, 548)
+	main.player.facing = Vector2.UP
+	main.companion.global_position = Vector2(1248, 560)
 
 
 func _setup_anna_sanctuary_ch1() -> void:
