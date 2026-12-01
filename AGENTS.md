@@ -27,6 +27,6 @@ Original dark-medieval HD-2D Action-Adventure Sandbox RPG set across **Medieval 
 
 ## 5. Engineering, Verification, Git & Playtesting
 - **Single Source of Truth:** Wire state/flags in `scripts/GameState.gd`, load textures via `PixelAssets`, audio via `SoundManager`, and register every new scene/act/major beat in `[F1]` Playtest Menu (`scripts/data/PlaytestPresets.gd`). See `.agents/rules/architecture-and-maintainability.md` for file lanes and size guardrails.
-- **Verification (`game-verifier` skill):** After `.gd`/`.tscn` edits, run `powershell -ExecutionPolicy Bypass -File tools\smoke_test.ps1` (`ERRORS=0`), plus filtered `tools\capture_audit.ps1` for visual/region/UI changes.
+- **Verification (`game-verifier` skill & `docs/DEBUGGING.md`):** After `.gd`/`.tscn` edits, run `powershell -ExecutionPolicy Bypass -File tools\smoke_test.ps1` (`ERRORS=0`), plus filtered `tools\capture_audit.ps1` (supports `-Aerial` / `-NoFog`) for visual/region/UI changes. See `docs/DEBUGGING.md` for gameplay/world audits (`tools\audit_world.ps1`, `tools\audit_canals.ps1`).
 - **Git Hygiene:** After verification passes, inspect `git status -s` / `git diff --stat`, stage only your feature's files (`git add <paths>`), create one descriptive atomic local commit, and report the commit hash. Never push or rewrite history unless asked.
 - **Final Reply Polish:** Include a concise **"What's New to Playtest"** section (`run_game.bat`, `[F1]` presets, controls, plus headless-only notes) and proactively pitch concrete high-craft indie polish ideas when relevant.
