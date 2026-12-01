@@ -194,6 +194,23 @@ static func verify(main, fail_cb: Callable) -> bool:
 	if not comp.is_mounted():
 		comp.toggle_mount()
 
+	# 6c. Rooftop Perch & Launch verification (verifies perched vista state & seamless launch!)
+	if not comp.flight_helper.try_perch_on_roof(comp, comp.flight_helper.sample_ground_y_m(main.active_region, comp.global_position) + 6.5):
+		fail_cb.call("Phase 3 rooftop try_perch_on_roof() failed to engage perched state.")
+		return false
+	if not comp.flight_helper.is_perched:
+		fail_cb.call("Phase 3 rooftop perch did not set is_perched = true.")
+		return false
+	for _pi in range(6):
+		comp.flight_helper.step_mounted(comp, 0.05)
+	if comp.flight_helper.perch_blend <= 0.2:
+		fail_cb.call("Phase 3 rooftop perch did not advance perch_blend for vista camera.")
+		return false
+	comp.flight_helper.launch_from_perch(comp, 2.5)
+	if comp.flight_helper.is_perched:
+		fail_cb.call("Phase 3 launch_from_perch() failed to clear is_perched.")
+		return false
+
 	# 7. Size-Shift while mounted cleanly dismounts & restores collision
 	comp.flight_helper.compress_to_hatchling(comp)
 	if comp.is_mounted() or GameState.active_companion_stage != 1 or main.player.collision_layer != 1:

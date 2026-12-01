@@ -76,6 +76,11 @@ var dive_start_world_y_m: float = 0.0
 var dive_target_y_m: float = 0.0
 var bank_roll: float = 0.0
 var is_boosting: bool = false
+var _was_boosting: bool = false
+var is_perched: bool = false
+var perch_y_m: float = 0.0
+var perch_blend: float = 0.0
+var can_perch_here: bool = false
 var hover_grab_ready: bool = false
 var can_land_here: bool = true
 
@@ -139,7 +144,11 @@ func step_timers(delta: float) -> void:
 	if not mounted:
 		bank_roll = lerpf(bank_roll, 0.0, clampf(delta * 10.0, 0.0, 1.0))
 		climb_pitch_rad = lerpf(climb_pitch_rad, 0.0, clampf(delta * 10.0, 0.0, 1.0))
+		perch_blend = lerpf(perch_blend, 0.0, clampf(delta * 8.0, 0.0, 1.0))
 		is_boosting = false
+		_was_boosting = false
+		is_perched = false
+		can_perch_here = false
 		hover_grab_ready = false
 		flame_sustain_active = false
 	_strafe_cd = maxf(0.0, _strafe_cd - delta)
@@ -349,6 +358,11 @@ func toggle_mount(comp) -> bool:
 		flight_vel = Vector2.ZERO
 		flame_sustain_active = false
 		dive_anim_t = 0.0
+		is_perched = false
+		perch_blend = 0.0
+		can_perch_here = false
+		_was_boosting = false
+		SoundManager.set_flight_wind_intensity(0.0, 0.0, false)
 		p.collision_layer = _saved_col_layer
 		p.collision_mask = _saved_col_mask
 		p.position = land_pos
@@ -427,7 +441,12 @@ func force_clear_mount(comp) -> void:
 	flame_anim_t = 0.0
 	flame_sustain_active = false
 	dive_anim_t = 0.0
+	is_perched = false
+	perch_blend = 0.0
+	can_perch_here = false
+	_was_boosting = false
 	bank_roll = 0.0
+	SoundManager.set_flight_wind_intensity(0.0, 0.0, false)
 	if comp != null and comp.player != null:
 		comp.player.collision_layer = _saved_col_layer
 		comp.player.collision_mask = _saved_col_mask
@@ -549,14 +568,20 @@ func apply_climb_input(comp, climb_in: float, delta: float) -> void:
 	var max_world_m: float = _world_ceiling_m(stage, cur_ground_m)
 	var min_world_m: float = cur_ground_m
 
-	# Never descend into roofs, buildings, water, or rising hillsides directly ahead
+	# Never descend into roofs, buildings, water, or rising hillsides directly ahead.
+	# Holding [E] right down onto a roof transitions cleanly into a Rooftop Perch!
 	if climb_in < 0.0:
 		var roof_m: float = sample_building_roof_y_m(reg, comp.global_position, 0.92)
 		if roof_m > cur_ground_m + 0.55:
-			min_world_m = maxf(min_world_m, roof_m + 0.90)
+			if world_altitude_m <= roof_m + 1.15 and flight_vel.length() <= 210.0 and airlift_kind.is_empty():
+				try_perch_on_roof(comp, roof_m)
+				return
+			min_world_m = maxf(min_world_m, roof_m + 0.85)
 		var ahead_g: float = sample_ground_y_m(reg, comp.global_position + Vector2.from_angle(heading) * 44.0)
 		if ahead_g > cur_ground_m + 0.35:
 			min_world_m = maxf(min_world_m, ahead_g + 0.75)
+	elif climb_in > 0.0 and is_perched:
+		launch_from_perch(comp, 2.2)
 
 	var boost_mult: float = 1.35 if is_boosting else 1.0
 	var rate_m: float = (CLIMB_RATE_PX / px_m) * boost_mult
@@ -564,9 +589,49 @@ func apply_climb_input(comp, climb_in: float, delta: float) -> void:
 	_sync_agl_from_world(cur_ground_m)
 
 
+func try_perch_on_roof(comp, roof_override_m: float = -999.0) -> bool:
+	if not mounted or comp == null or comp.region == null:
+		return false
+	var reg = comp.region
+	var cur_g: float = sample_ground_y_m(reg, comp.global_position)
+	var roof_m: float = roof_override_m if roof_override_m > -900.0 else sample_building_roof_y_m(reg, comp.global_position, 0.92)
+	if roof_m <= cur_g + 0.55:
+		return false
+	is_perched = true
+	perch_y_m = roof_m
+	world_altitude_m = roof_m
+	target_world_altitude_m = roof_m
+	surface_floor_y_m = roof_m
+	has_world_altitude = true
+	flight_vel = Vector2.ZERO
+	is_boosting = false
+	bank_roll = 0.0
+	climb_pitch_rad = 0.0
+	_sync_agl_from_world(cur_g)
+	SoundManager.play_perch_land()
+	SoundManager.set_flight_wind_intensity(0.0, 0.0, false)
+	return true
+
+
+func launch_from_perch(comp, lift_m: float = 2.2) -> void:
+	if not is_perched:
+		return
+	is_perched = false
+	var cur_g: float = sample_ground_y_m(comp.region, comp.global_position) if (comp != null and comp.region != null) else 0.0
+	world_altitude_m = perch_y_m + 0.55
+	target_world_altitude_m = perch_y_m + maxf(1.2, lift_m)
+	has_world_altitude = true
+	_sync_agl_from_world(cur_g)
+	SoundManager.play_wing_beat()
+
+
 func cycle_altitude(comp) -> int:
 	if not mounted:
 		return 0
+	if is_perched:
+		launch_from_perch(comp, 2.8)
+		altitude_tier = 2
+		return altitude_tier
 	var max_tier := 3 if GameState.active_companion_stage >= 4 else 2
 	altitude_tier = (altitude_tier + 1) % (max_tier + 1)
 	var desired_agl := ALTITUDE_LEVELS[altitude_tier]
@@ -1023,6 +1088,8 @@ func trigger_mounted_flame(comp, is_sustain_tick: bool = false) -> bool:
 func trigger_dive_slam(comp) -> bool:
 	if not mounted or comp == null or comp.region == null or _dive_cd > 0.0 or dive_anim_t > 0.0:
 		return false
+	if is_perched:
+		is_perched = false
 	var reg = comp.region
 	var dir := Vector2.from_angle(heading)
 	var reach := clampf(120.0 + altitude_px * 0.50, 120.0, 310.0)
@@ -1039,7 +1106,7 @@ func trigger_dive_slam(comp) -> bool:
 	_dive_cd = 1.25
 	heading = (tgt_world - comp.global_position).angle() if comp.global_position.distance_to(tgt_world) > 6.0 else heading
 	SoundManager.play_dragon_cry()
-	SoundManager.play_wing_beat()
+	SoundManager.play_sonic_dive_whoosh(true)
 	return true
 
 
@@ -1176,12 +1243,56 @@ func step_mounted(comp, delta: float) -> void:
 	if absf(yaw) > 0.001 and mv.length_squared() > 0.01:
 		mv = mv.rotated(-yaw)
 
+	var climb_in := (1.0 if Input.is_physical_key_pressed(KEY_Q) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_E) else 0.0)
+
+	# Rooftop Perch idle loop — folded wings atop tower/roof; pressing [Q] or moving launches effortlessly back into flight!
+	if is_perched:
+		if climb_in > 0.01 or mv.length_squared() > 0.04:
+			launch_from_perch(comp, 2.2)
+		else:
+			perch_blend = minf(1.0, perch_blend + delta * 3.4)
+			world_altitude_m = perch_y_m
+			target_world_altitude_m = perch_y_m
+			surface_floor_y_m = perch_y_m
+			flight_vel = Vector2.ZERO
+			is_boosting = false
+			_was_boosting = false
+			bank_roll = lerpf(bank_roll, 0.0, clampf(delta * 10.0, 0.0, 1.0))
+			climb_pitch_rad = lerpf(climb_pitch_rad, 0.0, clampf(delta * 10.0, 0.0, 1.0))
+			comp.is_moving = false
+			p.collision_layer = 0
+			p.collision_mask = 0
+			_sync_agl_from_world(cur_ground_m)
+			SoundManager.set_flight_wind_intensity(0.08, 0.0, false)
+			if flame_anim_t > 0.0:
+				var base_reach_p: float = clampf(105.0 + altitude_px * 0.42, 105.0, 295.0)
+				var live_p: Vector2 = _find_mounted_flame_target_world(reg, cur_pos, Vector2.from_angle(heading), base_reach_p)
+				flame_target_world_pos = live_p if flame_target_world_pos == Vector2.ZERO else flame_target_world_pos.lerp(live_p, clampf(delta * 10.0, 0.0, 1.0))
+				flame_target_y_m = sample_ground_y_m(reg, flame_target_world_pos)
+			else:
+				flame_target_world_pos = Vector2.ZERO
+			p.position = cur_pos
+			p.facing = comp.facing
+			p.velocity = Vector2.ZERO
+			if p.get("mounted_on_dragon") != null:
+				p.set("mounted_on_dragon", true)
+				p.set("dragon_mount_lift_px", altitude_px + (22.0 if stage == 3 else 28.0))
+			if p.has_method("_update_sprite"):
+				p.call("_update_sprite")
+			_update_ground_indicators(reg, cur_pos)
+			return
+
+	perch_blend = maxf(0.0, perch_blend - delta * 4.5)
 	var sprint_held := Input.is_action_pressed("sprint") or Input.is_key_pressed(KEY_SHIFT)
 	is_boosting = sprint_held and mv.length_squared() > 0.01
+	if is_boosting and not _was_boosting and (world_altitude_m - cur_ground_m) > 0.6:
+		SoundManager.play_sonic_dive_whoosh(false)
+	_was_boosting = is_boosting
 
-	var climb_in := (1.0 if Input.is_physical_key_pressed(KEY_Q) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_E) else 0.0)
 	if absf(climb_in) > 0.01:
 		apply_climb_input(comp, climb_in, delta)
+		if is_perched:
+			return
 
 	var was_grounded := (target_world_altitude_m <= cur_ground_m + 0.30) and (world_altitude_m <= cur_ground_m + 0.40) and climb_in <= 0.0
 	var prev_world_y := world_altitude_m
@@ -1282,6 +1393,12 @@ func step_mounted(comp, delta: float) -> void:
 	_prev_terrain_elevation_m = next_ground_m
 	_sync_agl_from_world(next_ground_m)
 
+	# High-altitude wind-rush ambience swelling smoothly above ~8m (plus boost/dive pitch shift!)
+	var cur_agl_m: float = maxf(0.0, world_altitude_m - next_ground_m)
+	var spd_ratio: float = clampf(flight_vel.length() / 560.0, 0.0, 1.0)
+	var wind_int: float = clampf((cur_agl_m - 6.0) / 14.0, 0.0, 0.78) + (0.28 if is_boosting and cur_agl_m > 0.5 else 0.0)
+	SoundManager.set_flight_wind_intensity(wind_int if airborne else 0.0, spd_ratio, false)
+
 	# Keep live flame aim target updated while flaming so the 3D breath stream tracks targets cleanly
 	if flame_anim_t > 0.0:
 		var base_reach: float = clampf(105.0 + altitude_px * 0.42, 105.0, 295.0)
@@ -1316,6 +1433,7 @@ func _update_ground_indicators(reg, pos_world: Vector2) -> void:
 	var blocked := false
 	var roof_m := sample_building_roof_y_m(reg, pos_world, 0.85)
 	var g_m := sample_ground_y_m(reg, pos_world)
+	can_perch_here = roof_m > g_m + 0.55 and airlift_kind.is_empty()
 	if roof_m > g_m + 0.55:
 		blocked = true
 	elif not cols.is_empty() and reg.has_method("point_hits_colliders") and reg.point_hits_colliders(loc_pos, cols, 12.0):

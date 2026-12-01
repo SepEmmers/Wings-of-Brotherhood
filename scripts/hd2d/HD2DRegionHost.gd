@@ -332,10 +332,12 @@ func _compute_camera_focus() -> Dictionary:
 	var is_dlg: bool = region != null and region.ui != null and region.ui.dialogue_active and not region.ui.cutscene_active
 	var comp = region.director.companion if (region != null and region.director != null) else null
 	if comp != null and comp.has_method("is_mounted") and comp.is_mounted():
+		var fh = comp.get("flight_helper")
 		var alt_m: float = float(comp.get_altitude_px()) / px_per_m
-		focus_y = _ground_y_at(ppos) + alt_m + 0.95
+		var p_blend: float = float(fh.get("perch_blend")) if fh != null else 0.0
+		focus_y = _ground_y_at(ppos) + alt_m + 0.95 + p_blend * 0.65
 		var base_mult: float = 1.22 if GameState.active_companion_stage == 3 else 1.34
-		dist_mult = base_mult + clampf(alt_m * 0.028, 0.0, 0.42)
+		dist_mult = base_mult + clampf(alt_m * 0.028, 0.0, 0.42) + p_blend * 0.45
 		return {"pos2": focus2, "focus_y": focus_y, "is_dlg": false, "dist_mult": dist_mult}
 	if is_dlg and region.last_interacted_pos is Vector2:
 		var ipos: Vector2 = region.last_interacted_pos

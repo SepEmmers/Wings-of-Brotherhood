@@ -339,7 +339,7 @@ func _trigger_barrel_dodge() -> void:
 	if is_hd2d_stage_visible() and hd2d_stage != null and iv.length_squared() > 0.01:
 		iv = iv.rotated(-float(hd2d_stage.get_camera_yaw_rad()))
 	barrel_dir = iv.normalized() if iv.length_squared() > 0.01 else Vector2.from_angle(dragon_angle)
-	SoundManager.play_wing_beat()
+	SoundManager.play_sonic_dive_whoosh(false)
 	# Perfect evasion check: dodging near an enemy quarrel or red lock-on grants an updraft surge!
 	var close_threat := false
 	for eb in enemy_bolts:

@@ -8,6 +8,7 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 
 const DioramaBuilder := preload("res://scripts/hd2d/VirelaiFlightHD2DBuilder.gd")
 const FIRE_SHADER := preload("res://assets/shaders/hd2d_dragon_fire.gdshader")
+const DragonRigLib := preload("res://scripts/hd2d/HD2DDragonRig.gd")
 
 const FLIGHT_Y := DioramaBuilder.FLIGHT_Y
 const MAX_WAGONS := 6
@@ -27,6 +28,13 @@ var _lock_ring: MeshInstance3D
 var _virelai_flame_root: Node3D
 var _virelai_flame_impact: Node3D
 var _virelai_flame_light: OmniLight3D
+var _v_ribbon_l_mi: MeshInstance3D
+var _v_ribbon_l_imm: ImmediateMesh
+var _v_ribbon_r_mi: MeshInstance3D
+var _v_ribbon_r_imm: ImmediateMesh
+var _v_ribbon_mat: StandardMaterial3D
+var _v_trail_l: Array = []
+var _v_trail_r: Array = []
 
 var _wagon_slots: Array[Dictionary] = []
 var _ring_slots: Array[MeshInstance3D] = []
@@ -135,6 +143,25 @@ func _build_virelai_fire_rig() -> void:
 	_virelai_flame_light.shadow_enabled = false
 	_virelai_flame_light.visible = false
 	world_3d.add_child(_virelai_flame_light)
+
+	_v_ribbon_mat = StandardMaterial3D.new()
+	_v_ribbon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_v_ribbon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_v_ribbon_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_v_ribbon_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_v_ribbon_mat.vertex_color_use_as_albedo = true
+	_v_ribbon_l_imm = ImmediateMesh.new()
+	_v_ribbon_l_mi = MeshInstance3D.new()
+	_v_ribbon_l_mi.mesh = _v_ribbon_l_imm
+	_v_ribbon_l_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_v_ribbon_l_mi.visible = false
+	world_3d.add_child(_v_ribbon_l_mi)
+	_v_ribbon_r_imm = ImmediateMesh.new()
+	_v_ribbon_r_mi = MeshInstance3D.new()
+	_v_ribbon_r_mi.mesh = _v_ribbon_r_imm
+	_v_ribbon_r_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_v_ribbon_r_mi.visible = false
+	world_3d.add_child(_v_ribbon_r_mi)
 
 
 func _on_create_dynamic_actors() -> void:
@@ -412,6 +439,32 @@ func _sync_virelai_and_cutscene(t_now: float) -> void:
 		_lock_ring.rotation.y = t_now * 1.8
 	else:
 		_lock_ring.visible = false
+
+	# Wingtip Slipstream Ribbons on Virelai during updraft, boost, or barrel-roll!
+	var v_hdg: float = float(region.dragon_angle)
+	var v_emit := (fast_wing or barrel_t > 0.0 or Vector2(region.dragon_vel).length() > 260.0) and not bool(region.attack_cutscene_active)
+	if v_emit:
+		var r3 := Vector3(-sin(v_hdg), 0.0, cos(v_hdg))
+		var b3 := Vector3(-cos(v_hdg), 0.0, -sin(v_hdg))
+		var wy := 1.45 + sin(t_now * 9.0) * 0.28
+		var tl := _virelai_spr.position - r3 * 1.95 + b3 * 0.45 + Vector3(0.0, wy, 0.0)
+		var tr := _virelai_spr.position + r3 * 1.95 + b3 * 0.45 + Vector3(0.0, wy, 0.0)
+		if _v_trail_l.is_empty() or (_v_trail_l[_v_trail_l.size() - 1] as Vector3).distance_to(tl) > 0.25:
+			_v_trail_l.append(tl)
+			_v_trail_r.append(tr)
+			if _v_trail_l.size() > 14:
+				_v_trail_l.pop_front()
+				_v_trail_r.pop_front()
+	elif not _v_trail_l.is_empty():
+		_v_trail_l.pop_front()
+		_v_trail_r.pop_front()
+	var show_vr := _v_trail_l.size() >= 2
+	_v_ribbon_l_mi.visible = show_vr
+	_v_ribbon_r_mi.visible = show_vr
+	if show_vr:
+		var vtint := Color(1.0, 0.90, 0.44, 0.72) if float(region.thermal_timer) > 0.0 else Color(0.88, 0.96, 1.0, 0.56)
+		DragonRigLib.draw_wingtip_ribbon(_v_ribbon_l_imm, _v_ribbon_mat, _v_trail_l, vtint, 0.13 if barrel_t > 0.0 else 0.10)
+		DragonRigLib.draw_wingtip_ribbon(_v_ribbon_r_imm, _v_ribbon_mat, _v_trail_r, vtint, 0.13 if barrel_t > 0.0 else 0.10)
 
 	if hurt_t > 0.0 and int(hurt_t * 18.0) % 2 == 0:
 		_virelai_spr.modulate = Color(1.0, 0.55, 0.55, 0.82)

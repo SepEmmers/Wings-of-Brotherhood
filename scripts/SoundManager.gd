@@ -13,7 +13,13 @@ var blip_player: AudioStreamPlayer
 var amb_players: Array[AudioStreamPlayer] = []
 var layer_pasture_player: AudioStreamPlayer
 var layer_mess_player: AudioStreamPlayer
+var layer_wind_player: AudioStreamPlayer
 var motif_player: AudioStreamPlayer
+var _wind_target_intensity: float = 0.0
+var _wind_cur_intensity: float = 0.0
+var _wind_target_pitch: float = 1.0
+var _wind_cur_pitch: float = 1.0
+var _dive_whoosh_cd: float = 0.0
 var active_amb_idx: int = 0
 var current_amb_name: String = ""
 var crossfade_t: float = 1.0
@@ -100,6 +106,11 @@ func _ready() -> void:
 	layer_mess_player.volume_db = -80.0
 	add_child(layer_mess_player)
 
+	layer_wind_player = AudioStreamPlayer.new()
+	layer_wind_player.bus = "Ambience"
+	layer_wind_player.volume_db = -80.0
+	add_child(layer_wind_player)
+
 	motif_player = AudioStreamPlayer.new()
 	motif_player.bus = "Ambience"
 	motif_player.volume_db = MOTIF_TARGET_DB
@@ -123,7 +134,7 @@ func _exit_tree() -> void:
 		if is_instance_valid(ap):
 			ap.stop()
 			ap.stream = null
-	for lp in [layer_pasture_player, layer_mess_player, motif_player]:
+	for lp in [layer_pasture_player, layer_mess_player, layer_wind_player, motif_player]:
 		if is_instance_valid(lp):
 			lp.stop()
 			lp.stream = null
@@ -144,6 +155,24 @@ func _process(delta: float) -> void:
 		step_cooldown -= delta
 	if bird_startle_cooldown > 0.0:
 		bird_startle_cooldown -= delta
+	if _dive_whoosh_cd > 0.0:
+		_dive_whoosh_cd = maxf(0.0, _dive_whoosh_cd - delta)
+
+	if is_instance_valid(layer_wind_player):
+		_wind_cur_intensity = move_toward(_wind_cur_intensity, _wind_target_intensity, delta * (2.6 if _wind_target_intensity > _wind_cur_intensity else 1.8))
+		_wind_cur_pitch = lerpf(_wind_cur_pitch, _wind_target_pitch, clampf(delta * 5.0, 0.0, 1.0))
+		if _wind_cur_intensity > 0.015:
+			var wstream: AudioStream = sfx_streams.get("amb_flight.wav")
+			if wstream != null:
+				if layer_wind_player.stream != wstream:
+					layer_wind_player.stream = wstream
+				if not layer_wind_player.playing:
+					layer_wind_player.play()
+				layer_wind_player.volume_db = lerpf(-38.0, -9.5, clampf(_wind_cur_intensity, 0.0, 1.0)) + _amb_duck_db
+				layer_wind_player.pitch_scale = clampf(_wind_cur_pitch, 0.72, 1.55)
+		elif layer_wind_player.playing:
+			layer_wind_player.volume_db = -80.0
+			layer_wind_player.stop()
 
 	var motif_active := is_instance_valid(motif_player) and motif_player.playing
 	if _motif_fading and motif_active:
@@ -418,6 +447,32 @@ func play_dodge() -> void:
 
 func play_wing_beat() -> void:
 	_play_sfx("sfx_wing_beat.wav", -3.0, 0.92, 1.06)
+
+
+func set_flight_wind_intensity(intensity: float, speed_ratio: float = 0.0, diving: bool = false) -> void:
+	_wind_target_intensity = clampf(intensity, 0.0, 1.0)
+	if diving:
+		_wind_target_pitch = 1.44
+	else:
+		_wind_target_pitch = lerpf(0.88, 1.24, clampf(speed_ratio, 0.0, 1.0))
+
+
+func play_sonic_dive_whoosh(heavy: bool = true) -> void:
+	if _dive_whoosh_cd > 0.0:
+		return
+	_dive_whoosh_cd = 0.28
+	if heavy:
+		_play_sfx("sfx_dodge.wav", -1.5, 0.58, 0.66)
+		_play_sfx("sfx_wing_beat.wav", -2.0, 1.24, 1.36)
+		_play_sfx("sfx_hatch_rumble.wav", -7.0, 1.28, 1.40)
+	else:
+		_play_sfx("sfx_dodge.wav", -5.5, 0.78, 0.88)
+		_play_sfx("sfx_wing_beat.wav", -5.0, 1.15, 1.24)
+
+
+func play_perch_land() -> void:
+	_play_sfx("sfx_wing_beat.wav", -4.5, 0.76, 0.84)
+	_play_sfx("sfx_step_cobble_1.wav", -4.0, 0.72, 0.82)
 
 
 func play_ballista() -> void:

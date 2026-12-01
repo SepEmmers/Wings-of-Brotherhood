@@ -430,6 +430,27 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 	action_ring.visible = false
 	world_3d.add_child(action_ring)
 
+	# 3D Wingtip Cloud / Wind Slipstream Ribbons (Left & Right)
+	var ribbon_mat := StandardMaterial3D.new()
+	ribbon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ribbon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ribbon_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ribbon_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	ribbon_mat.vertex_color_use_as_albedo = true
+	ribbon_mat.albedo_color = Color.WHITE
+	var ribbon_l_imm := ImmediateMesh.new()
+	var ribbon_l_mi := MeshInstance3D.new()
+	ribbon_l_mi.mesh = ribbon_l_imm
+	ribbon_l_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ribbon_l_mi.visible = false
+	world_3d.add_child(ribbon_l_mi)
+	var ribbon_r_imm := ImmediateMesh.new()
+	var ribbon_r_mi := MeshInstance3D.new()
+	ribbon_r_mi.mesh = ribbon_r_imm
+	ribbon_r_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ribbon_r_mi.visible = false
+	world_3d.add_child(ribbon_r_mi)
+
 	# 3D leather harness reins mesh when riding
 	var reins_imm := ImmediateMesh.new()
 	var reins_mat := StandardMaterial3D.new()
@@ -468,20 +489,71 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 		"reins_mi": reins_mi,
 		"reins_imm": reins_imm,
 		"reins_mat": reins_mat,
+		"ribbon_l_mi": ribbon_l_mi,
+		"ribbon_l_imm": ribbon_l_imm,
+		"ribbon_r_mi": ribbon_r_mi,
+		"ribbon_r_imm": ribbon_r_imm,
+		"ribbon_mat": ribbon_mat,
+		"trail_l": [],
+		"trail_r": [],
 	}
 
 
 static func hide_all(rig: Dictionary) -> void:
 	if rig.is_empty():
 		return
-	for k: String in ["spr", "eat_morsel", "gold_halo", "airlift_spr", "flight_shadow", "reticle_ring", "reticle_core", "plumb_beam", "flame_cone", "flame_impact", "flame_light", "action_ring", "reins_mi"]:
+	for k: String in ["spr", "eat_morsel", "gold_halo", "airlift_spr", "flight_shadow", "reticle_ring", "reticle_core", "plumb_beam", "flame_cone", "flame_impact", "flame_light", "action_ring", "reins_mi", "ribbon_l_mi", "ribbon_r_mi"]:
 		var node = rig.get(k)
 		if node != null:
 			node.visible = false
+	(rig.get("trail_l", []) as Array).clear()
+	(rig.get("trail_r", []) as Array).clear()
 	for orb: MeshInstance3D in rig.get("ember_orbs", []):
 		orb.visible = false
 	for g_mi: MeshInstance3D in rig.get("gust_rings", []):
 		g_mi.visible = false
+
+
+static func draw_wingtip_ribbon(imm: ImmediateMesh, mat: Material, pts: Array, tint: Color, base_half_w: float) -> void:
+	imm.clear_surfaces()
+	var n: int = pts.size()
+	if n < 2:
+		return
+	imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+	for i in range(n - 1):
+		var a: Vector3 = pts[i]
+		var b: Vector3 = pts[i + 1]
+		var seg := b - a
+		if seg.length_squared() < 0.0001:
+			continue
+		var t0 := float(i) / float(n - 1)
+		var t1 := float(i + 1) / float(n - 1)
+		var w0 := base_half_w * clampf(t0 * 1.15, 0.06, 1.0)
+		var w1 := base_half_w * clampf(t1 * 1.15, 0.06, 1.0)
+		var c0 := Color(tint.r, tint.g, tint.b, tint.a * pow(t0, 1.45))
+		var c1 := Color(tint.r, tint.g, tint.b, tint.a * pow(t1, 1.45))
+		var side := seg.cross(Vector3.UP)
+		if side.length_squared() < 0.0001:
+			side = Vector3.RIGHT
+		side = side.normalized()
+		var up_v := Vector3(0.0, 1.0, 0.0)
+		# Horizontal wind ribbon
+		var sa0 := side * w0; var sa1 := side * w1
+		imm.surface_set_color(c0); imm.surface_add_vertex(a - sa0)
+		imm.surface_set_color(c0); imm.surface_add_vertex(a + sa0)
+		imm.surface_set_color(c1); imm.surface_add_vertex(b + sa1)
+		imm.surface_set_color(c0); imm.surface_add_vertex(a - sa0)
+		imm.surface_set_color(c1); imm.surface_add_vertex(b + sa1)
+		imm.surface_set_color(c1); imm.surface_add_vertex(b - sa1)
+		# Subtle vertical cross-fin for low/side camera readability
+		var va0 := up_v * (w0 * 0.65); var va1 := up_v * (w1 * 0.65)
+		imm.surface_set_color(c0); imm.surface_add_vertex(a - va0)
+		imm.surface_set_color(c0); imm.surface_add_vertex(a + va0)
+		imm.surface_set_color(c1); imm.surface_add_vertex(b + va1)
+		imm.surface_set_color(c0); imm.surface_add_vertex(a - va0)
+		imm.surface_set_color(c1); imm.surface_add_vertex(b + va1)
+		imm.surface_set_color(c1); imm.surface_add_vertex(b - va1)
+	imm.surface_end()
 
 
 static func _dir_from_view(v_cam: Vector2) -> Dictionary:
@@ -593,6 +665,7 @@ static func sync_rig(
 		var is_flaming: bool = (fh != null and float(fh.flame_anim_t) > 0.0) or str(comp._cmd_phase) == "spew"
 		var is_gusting := fh != null and float(fh.gust_fx_t) > 0.0 and stage >= 2
 		var is_diving := fh != null and float(fh.get("dive_anim_t")) > 0.0 and stage >= 3
+		var is_perched := is_mounted and fh != null and bool(fh.get("is_perched"))
 		var is_grabbing := fh != null and (float(fh.grab_anim_t) > 0.0 or float(fh.drop_anim_t) > 0.0) and stage >= 2
 		var is_tackling := fh != null and float(fh.tackle_anim_t) > 0.0 and stage == 2
 		var grab_swoop_active := false
@@ -685,8 +758,8 @@ static func sync_rig(
 			tex_key = "%s_carry_%s_%d.png" % [sprefix, dir_key, cf_idx]
 			flap_bob = sin(float(fh.wing_flap_phase) * PI * 0.5) * 0.16
 			roll_z = float(fh.bank_roll) * (0.6 if dir_key == "side" else 1.0)
-		# Priority 8: Mounted Soaring Flight (4-frame 8-way)
-		elif is_mounted and alt_px > 6.0 and stage >= 2:
+		# Priority 8: Mounted Soaring Flight (4-frame 8-way) — folded idle pose when perched atop a tower/roof!
+		elif is_mounted and not is_perched and alt_px > 6.0 and stage >= 2:
 			var h_cam := Vector2.from_angle(hdg_rad).rotated(cam_yaw_cur)
 			var finfo := _dir_from_view(h_cam)
 			dir_key = finfo["dir"]
@@ -711,10 +784,10 @@ static func sync_rig(
 		var base_world_y := float(fh.world_altitude_m) if (is_mounted and fh != null and bool(fh.get("has_world_altitude"))) else (cgy + alt_m)
 		var eff_alt_m := maxf(0.0, base_world_y - cgy)
 		var floor_y := maxf(cgy, float(fh.surface_floor_y_m)) if (is_mounted and fh != null) else cgy
-		var height_above_floor := maxf(0.0, base_world_y - floor_y)
-		var airborne_now := (eff_alt_m > 0.08) or (hop_m > 0.05)
-		var hover_y := maxf(0.0, -bob * 0.045) + flap_bob + rear_lift + hop_m - swoop_dip
-		comp_spr.position = to_3d_cb.call(final_pos2d, base_world_y + maxf(-eff_alt_m + 0.02, hover_y))
+		var height_above_floor := 0.0 if is_perched else maxf(0.0, base_world_y - floor_y)
+		var airborne_now := (not is_perched) and ((eff_alt_m > 0.08) or (hop_m > 0.05))
+		var hover_y := 0.0 if is_perched else (maxf(0.0, -bob * 0.045) + flap_bob + rear_lift + hop_m - swoop_dip)
+		comp_spr.position = to_3d_cb.call(final_pos2d, base_world_y + (0.04 if is_perched else maxf(-eff_alt_m + 0.02, hover_y)))
 		comp_spr.flip_h = flip_x
 		comp_spr.pixel_size = stage_px
 		comp_spr.scale = Vector3(scale_pop, scale_pop, scale_pop)
@@ -758,6 +831,9 @@ static func sync_rig(
 			if bool(fh.hover_grab_ready) or not str(fh.airlift_kind).is_empty():
 				r_col = Color(1.0, 0.88, 0.32)
 				r_alpha = 0.86
+			elif bool(fh.get("can_perch_here")):
+				r_col = Color(0.54, 0.92, 1.0)
+				r_alpha = 0.82
 			elif not bool(fh.can_land_here):
 				r_col = Color(0.92, 0.34, 0.28)
 				r_alpha = 0.56
@@ -776,6 +852,40 @@ static func sync_rig(
 				pl_mat.albedo_color = Color(r_col.r, r_col.g, r_col.b, clampf(0.24 - height_above_floor * 0.012, 0.06, 0.24))
 				plumb_mi.position = to_3d_cb.call(final_pos2d, floor_y + 0.06 + height_above_floor * 0.48)
 				plumb_mi.scale = Vector3(1.0, maxf(0.15, height_above_floor * 0.92), 1.0)
+
+		# 3D Wingtip Cloud / Wind Slipstream Ribbons during Boost, High-Altitude Soaring & Dive-Slam!
+		var rl_mi: MeshInstance3D = rig["ribbon_l_mi"]
+		var rr_mi: MeshInstance3D = rig["ribbon_r_mi"]
+		var trail_l: Array = rig["trail_l"]
+		var trail_r: Array = rig["trail_r"]
+		var speed_now: float = Vector2(fh.flight_vel).length() if fh != null else 0.0
+		var emit_trails := is_mounted and airborne_now and not is_perched and (bool(fh.is_boosting) or is_diving or speed_now > 275.0 or eff_alt_m > 9.0)
+		if emit_trails:
+			var drg_h_w := (float(ftex.get_height()) * stage_px) if ftex != null else (2.7 if stage == 3 else 3.7)
+			var wing_span_m := 1.45 if stage == 3 else 2.05
+			var right_3d := Vector3(-sin(hdg_rad), 0.0, cos(hdg_rad))
+			var back_3d := Vector3(-cos(hdg_rad), 0.0, -sin(hdg_rad))
+			var wing_y := drg_h_w * 0.48 + sin(float(fh.wing_flap_phase) * PI * 0.5) * 0.32
+			var tip_l: Vector3 = comp_spr.position - right_3d * wing_span_m + back_3d * 0.45 + Vector3(0.0, wing_y, 0.0)
+			var tip_r: Vector3 = comp_spr.position + right_3d * wing_span_m + back_3d * 0.45 + Vector3(0.0, wing_y, 0.0)
+			if trail_l.is_empty() or (trail_l[trail_l.size() - 1] as Vector3).distance_to(tip_l) > 0.24:
+				trail_l.append(tip_l)
+				trail_r.append(tip_r)
+				if trail_l.size() > 16:
+					trail_l.pop_front()
+					trail_r.pop_front()
+		elif not trail_l.is_empty():
+			trail_l.pop_front()
+			trail_r.pop_front()
+
+		var show_ribbons := trail_l.size() >= 2
+		rl_mi.visible = show_ribbons
+		rr_mi.visible = show_ribbons
+		if show_ribbons:
+			var r_tint := Color(1.0, 0.84, 0.34, 0.82) if is_diving else (Color(0.94, 0.97, 1.0, 0.64) if bool(fh.is_boosting) else Color(0.88, 0.94, 1.0, 0.42))
+			var half_w := 0.16 if is_diving else (0.12 if bool(fh.is_boosting) else 0.085)
+			draw_wingtip_ribbon(rig["ribbon_l_imm"], rig["ribbon_mat"], trail_l, r_tint, half_w)
+			draw_wingtip_ribbon(rig["ribbon_r_imm"], rig["ribbon_mat"], trail_r, r_tint, half_w)
 
 		# Seated rider synchronization + mount hop arc + 3D catenary reins
 		var reins_mi: MeshInstance3D = rig["reins_mi"]
@@ -933,6 +1043,10 @@ static func sync_rig(
 		rig["flame_light"].visible = false
 		rig["action_ring"].visible = false
 		rig["reins_mi"].visible = false
+		rig["ribbon_l_mi"].visible = false
+		rig["ribbon_r_mi"].visible = false
+		(rig["trail_l"] as Array).clear()
+		(rig["trail_r"] as Array).clear()
 
 	# 3-ring expanding Wing-Gust hollow shockwaves
 	var gust_rings: Array = rig.get("gust_rings", [])

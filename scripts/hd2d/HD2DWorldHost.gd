@@ -859,15 +859,18 @@ func _update_camera(delta: float) -> void:
 	var dist_mult := 1.0
 	var is_dlg: bool = ui != null and ui.dialogue_active and not ui.cutscene_active
 
+	var perch_fov_boost := 0.0
 	if comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted()):
 		var fh = comp.get("flight_helper")
 		var alt_m: float = float(comp.get_altitude_px()) / CANONICAL_PX_PER_M
+		var p_blend: float = float(fh.get("perch_blend")) if fh != null else 0.0
 		if fh != null and fh.get("world_altitude_m") != null and bool(fh.get("has_world_altitude")):
-			focus_y = float(fh.world_altitude_m) + 0.95
+			focus_y = float(fh.world_altitude_m) + 0.95 + p_blend * 0.65
 		else:
-			focus_y = _ground_y_at(focus2) + alt_m + 0.95
+			focus_y = _ground_y_at(focus2) + alt_m + 0.95 + p_blend * 0.65
 		var base_mult: float = 1.22 if GameState.active_companion_stage == 3 else 1.34
-		dist_mult = base_mult + clampf(alt_m * 0.028, 0.0, 0.48)
+		dist_mult = base_mult + clampf(alt_m * 0.028, 0.0, 0.48) + p_blend * 0.45
+		perch_fov_boost = p_blend * 4.0
 	elif is_dlg and region != null and region.last_interacted_pos is Vector2:
 		var ipos: Vector2 = region.to_world_2d(region.last_interacted_pos)
 		if ipos.is_finite() and ipos.distance_to(focus2) <= 190.0:
@@ -887,7 +890,7 @@ func _update_camera(delta: float) -> void:
 			_cam_pitch = clampf(_cam_pitch + pitch_in * delta * 1.15, deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
 
 	var target_dist := _cam_dist * (0.68 if is_dlg else dist_mult)
-	var target_fov := minf(default_fov_deg - 2.0, 34.0) if is_dlg else (vista_fov_deg if wide_vista else default_fov_deg)
+	var target_fov := minf(default_fov_deg - 2.0, 34.0) if is_dlg else ((vista_fov_deg if wide_vista else default_fov_deg) + perch_fov_boost)
 	var target_focus := _to_3d(focus2, focus_y)
 
 	var is_snap: bool = (not _cam_snapped or delta >= 0.95)

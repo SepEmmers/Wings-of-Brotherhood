@@ -208,7 +208,7 @@ func _trigger_barrel_dodge() -> void:
 	if is_hd2d_stage_visible() and hd2d_stage != null and iv.length_squared() > 0.01:
 		iv = iv.rotated(-float(hd2d_stage.get_camera_yaw_rad()))
 	barrel_dir = iv.normalized() if iv.length_squared() > 0.01 else Vector2.from_angle(dragon_angle)
-	SoundManager.play_wing()
+	SoundManager.play_sonic_dive_whoosh(false)
 	# Perfect Sonic Slipstream Dodge near Ward-Bell ring or enemy quarrel!
 	var close_danger := false
 	for bg: Dictionary in barges:
