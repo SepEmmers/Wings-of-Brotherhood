@@ -239,7 +239,7 @@ static func _gather_static_meshes(
 	out_items: Array[Dictionary],
 	empty_prop_holders: Array[Sprite3D]
 ) -> void:
-	if dyn_nodes.has(node) or node.has_meta("cutaway_dir"):
+	if dyn_nodes.has(node) or node.has_meta("cutaway_dir") or node.is_in_group("hd2d_weather_awning") or node.is_in_group("hd2d_weather_shutter") or node.is_in_group("hd2d_hearth_ember"):
 		return
 	var cur_xform := parent_xform
 	if node is Node3D:

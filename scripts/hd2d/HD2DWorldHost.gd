@@ -12,6 +12,11 @@ const DragonRig := preload("res://scripts/hd2d/HD2DDragonRig.gd")
 const CombatRopeFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
 const RageHD2DRenderer := preload("res://scripts/hd2d/RageHD2DRenderer.gd")
 const LivingAtmos := preload("res://scripts/hd2d/HD2DLivingAtmosphere.gd")
+const RoadConvoys := preload("res://scripts/hd2d/HD2DRoadConvoys.gd")
+const WaterWildlife := preload("res://scripts/hd2d/HD2DWaterWildlife.gd")
+const WeatherArch := preload("res://scripts/hd2d/HD2DWeatherArchitecture.gd")
+const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
+const RiverBarge3D := preload("res://scripts/hd2d/HD2DRiverBarge.gd")
 const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
 const SettingsConfigScript := preload("res://scripts/data/SettingsConfig.gd")
 const RegionHostScript := preload("res://scripts/hd2d/HD2DRegionHost.gd")
@@ -71,6 +76,10 @@ var _sandbox_fx_rig: Dictionary = {}
 var _rage_fx_rig: Dictionary = {}
 var _dragon_rig: Dictionary = {}
 var _living_atmos_rig: Dictionary = {}
+var _road_convoys_rig: Dictionary = {}
+var _water_wildlife_rig: Dictionary = {}
+var _weather_arch_rig: Dictionary = {}
+var _river_barge_rig: Dictionary = {}
 var _comp_spr: Sprite3D
 
 var _cam_rig: CameraRig = CameraRig.new()
@@ -237,10 +246,15 @@ func _create_shared_actors() -> void:
 	_dragon_rig = DragonRig.build_rig(world_3d, assets)
 	_comp_spr = _dragon_rig["spr"]
 	_living_atmos_rig = LivingAtmos.create_rig(world_3d, assets)
+	_road_convoys_rig = RoadConvoys.create_rig(world_3d, assets)
+	_water_wildlife_rig = WaterWildlife.create_rig(world_3d)
+	_weather_arch_rig = WeatherArch.create_rig(world_3d)
+	_river_barge_rig = RiverBarge3D.create_rig(world_3d, assets)
 
 
 func register_chunk(rid: String, region_node: Node2D, host_chunk: Node) -> void:
 	_registered_chunks[rid] = {"region": region_node, "host": host_chunk}
+	RiverTravel.ensure_pier_registered(region_node, rid)
 	if host_chunk != null and GameState.hd2d_cel_mode != "off":
 		var cel_idx := _cel_mode_index(GameState.hd2d_cel_mode)
 		if host_chunk.has_method("_apply_cel_3d_materials"):
@@ -707,6 +721,7 @@ func handle_input(event: InputEvent) -> bool:
 
 
 func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> void:
+	RiverTravel.step_voyage(delta)
 	if canvas_layer == null or cam_3d == null:
 		return
 	if active_region != null:
@@ -727,6 +742,23 @@ func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> v
 	var drg_p3 := _comp_spr.position if _comp_spr != null else Vector3.INF
 	var drg_vis := _comp_spr != null and _comp_spr.visible
 	LivingAtmos.sync_rig(_living_atmos_rig, delta, t_now, active_region_id, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, Callable(self, "_ground_y_at_3d"), assets, _env_pack)
+	RoadConvoys.sync_rig(_road_convoys_rig, delta, t_now, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, Callable(self, "_ground_y_at_3d"), assets)
+	var rope_active := false
+	var rope_tip_3d := Vector3.INF
+	if director != null:
+		var pl = director.get("player")
+		if pl != null and is_instance_valid(pl):
+			var rt = pl.get("rope_timer")
+			if rt != null and float(rt) > 0.0:
+				rope_active = true
+				var rtip = pl.get("rope_tip_pos")
+				if rtip is Vector2:
+					rope_tip_3d = _to_3d(rtip as Vector2)
+				else:
+					rope_tip_3d = boy_p3
+	WaterWildlife.sync_rig(_water_wildlife_rig, delta, t_now, _cam_focus, boy_p3, boy_vis, rope_active, rope_tip_3d)
+	WeatherArch.sync_rig(_weather_arch_rig, delta, t_now, _cam_focus, get_tree())
+	RiverBarge3D.sync_rig(_river_barge_rig, delta, t_now, _cam_focus)
 
 	for rid: String in mounted_regions.keys():
 		var entry = _registered_chunks.get(rid)
@@ -857,6 +889,12 @@ func _update_camera(delta: float) -> void:
 	var focus2: Vector2 = p.position
 	var focus_y: float = _ground_y_at(focus2) + 0.85
 	var dist_mult := 1.0
+	if RiverTravel.is_voyage_active():
+		var vf3 := RiverBarge3D.get_voyage_focus_3d()
+		if vf3.is_finite():
+			focus2 = Vector2(RiverTravel.voyage["cur_global_2d"])
+			focus_y = vf3.y
+			dist_mult = 1.12
 	var is_dlg: bool = ui != null and ui.dialogue_active and not ui.cutscene_active
 
 	var perch_fov_boost := 0.0

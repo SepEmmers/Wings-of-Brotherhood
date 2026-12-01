@@ -171,6 +171,19 @@ Ghent spans **10 districts**: (1) Gravensteen Fortress, (2) Patershol Quarter, (
 | **St. Elisabeth Beguinage** (`beguinage`) | `door` | `Rect2(4652, 2064, 68, 26)` | `(4686, 2136)` | `Vector2.DOWN` | Col 3, Row 1 | Infirmary chapel, apothecary & 4-hour Rest Cot |
 | **St. Elisabeth Beguinage** (`beguinage`) | `culvert` | `Rect2(4808, 2816, 52, 44)` | `(4904, 2838)` | `Vector2.RIGHT` | Col 3, Row 1 | Hidden cellar culvert beneath the apothecary |
 
+### 2.6 Diegetic River Barge Waterway Network (`RiverTravelSystem.gd` + `HD2DRiverBarge.gd`)
+
+Six moored timber river-barges and brass quay bell-posts connect the navigable Flemish, Brabant, and Meuse waterways (`Book I`: Port of Bruges ↔ Bruges City; `Book II / Free Travel`: all 6 landings) with a scenic animated departure & arrival barge glide:
+
+| Waterway Landing | Region ID | Pier Bell-Post (`local`) | Water Barge Dock (`local`) | Arrival Facing | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Port of Bruges — Zwin Quay** | `bruges` | `(268, 560)` | `(174, 560)` | `Vector2.RIGHT` | West harbor quay south of gangplank (`Book I` accessible) |
+| **Bruges — Kraanrei Guildhall Wharf** | `bruges_city` | `(884, 1244)` | `(968, 1244)` | `Vector2.LEFT` | Kraanrei canal quay beside Barge Skipper (`Book I` accessible) |
+| **Ghent — Korenlei River Landing** | `ghent_city` | `(2572, 1896)` | `(2656, 1896)` | `Vector2.LEFT` | South Korenlei river quay below intra-city water-taxi |
+| **Brabant Reed-Fens — Mill Weir Pier** | `brabant_fens` | `(182, 708)` | `(96, 708)` | `Vector2.RIGHT` | Western timber landing pier beside reed estuary |
+| **Louvain — Dijle Vismarkt Quay** | `louvain` | `(582, 868)` | `(506, 868)` | `Vector2.RIGHT` | Vismarkt inner Dijle harbor basin brick quay |
+| **Meuse Crossroads — Toll-Bridge Landing** | `meuse_crossroads` | `(1002, 896)` | `(1112, 896)` | `Vector2.LEFT` | West bank river landing just south of the Stone Toll-Bridge |
+
 ---
 
 ## 3. Map Expansion Checklist (Always Follow When Adding/Moving Gates)

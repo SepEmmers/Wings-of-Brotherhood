@@ -492,21 +492,33 @@ static func _build_market_stalls(root: Node3D) -> void:
 				var post := HD2DLib.make_textured_box(Vector3(0.11, 1.52, 0.11), TEX_TIMBER, 0.85, 0.88)
 				post.position = Vector3(px, 0.76, pz)
 				snode.add_child(post)
-		# Striped canvas canopy
+		# Striped canvas canopy (weather-aware pivot draws forward & pitches steeper in rain)
 		var cream := Color(0.92, 0.88, 0.78)
 		var sw: float = (w + 0.14) / 4.0
+		var awning_pivot := Node3D.new()
+		awning_pivot.position = Vector3(0.0, 1.56, -d * 0.35)
+		awning_pivot.add_to_group("hd2d_weather_awning")
+		awning_pivot.set_meta("kind", "stall")
+		snode.add_child(awning_pivot)
 		for si in range(4):
 			var scol: Color = awn_col if (si % 2 == 0) else cream
 			var sx: float = -(w + 0.14) * 0.5 + sw * (float(si) + 0.5)
 			var canopy := HD2DLib.make_color_box(Vector3(sw + 0.006, 0.10, d + 0.24), scol, 0.84)
-			canopy.position = Vector3(sx, 1.56, 0.02)
+			canopy.position = Vector3(sx, 0.0, d * 0.37)
 			canopy.rotation.x = 0.20
-			snode.add_child(canopy)
+			awning_pivot.add_child(canopy)
 			var valance := HD2DLib.make_color_box(Vector3(sw + 0.006, 0.16, 0.05), scol.darkened(0.14), 0.84)
 			valance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			valance.visibility_range_end = 46.0
-			valance.position = Vector3(sx, 1.38, d * 0.5 + 0.12)
-			snode.add_child(valance)
+			valance.position = Vector3(sx, -0.18, d * 0.85 + 0.12)
+			awning_pivot.add_child(valance)
+		# Warm stall hearth/brazier ember glow for dusk & rain
+		var ember := HD2DLib.make_color_box(Vector3(0.24, 0.18, 0.24), Color(0.98, 0.52, 0.16), 0.35, Color(1.0, 0.56, 0.14), 1.8)
+		ember.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ember.position = Vector3(w * 0.34, 0.78, 0.16)
+		ember.add_to_group("hd2d_hearth_ember")
+		ember.visible = false
+		snode.add_child(ember)
 
 
 static func _build_ferry_piers_and_ziplines(root: Node3D, handles: Dictionary) -> void:

@@ -312,11 +312,16 @@ static func _add_window_3d(
 	if not is_lancet and not shutter_key.is_empty():
 		var sh_c := _palette_color(shutter_key)
 		var sh_w := 0.14
-		for sx: float in [-win_sz.x * 0.5 - 0.11, win_sz.x * 0.5 + 0.11]:
+		for side: float in [-1.0, 1.0]:
+			var hinge := Node3D.new()
+			hinge.position = pos + Vector3(side * (win_sz.x * 0.5 + 0.04), 0.0, 0.032)
+			hinge.add_to_group("hd2d_weather_shutter")
+			hinge.set_meta("side", side)
+			b.add_child(hinge)
 			var shut := HD2DLib.make_color_box(Vector3(sh_w, win_sz.y + 0.06, 0.045), sh_c, 0.84)
 			shut.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			shut.position = pos + Vector3(sx, 0.0, 0.032)
-			b.add_child(shut)
+			shut.position = Vector3(side * 0.07, 0.0, 0.0)
+			hinge.add_child(shut)
 	else:
 		var arch_cap := HD2DLib.make_textured_box(Vector3(win_sz.x * 0.72, 0.14, 0.06), TEX_STONE, 0.85, 0.90)
 		arch_cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -419,17 +424,30 @@ static func _add_awning_and_stall(b: Node3D, bx: float, d: float, span_w: float,
 	var fz := d * 0.5
 	var stripes := 4
 	var sw := span_w / float(stripes)
+	var awning_pivot := Node3D.new()
+	awning_pivot.position = Vector3(bx, 1.32, fz + 0.02)
+	awning_pivot.add_to_group("hd2d_weather_awning")
+	awning_pivot.set_meta("kind", "shop")
+	b.add_child(awning_pivot)
 	for si in range(stripes):
 		var col := col_a if (si % 2 == 0) else col_b
-		var sx := bx - span_w * 0.5 + sw * (float(si) + 0.5)
+		var sx := -span_w * 0.5 + sw * (float(si) + 0.5)
 		var cloth := HD2DLib.make_color_box(Vector3(sw + 0.005, 0.06, 0.62), col, 0.88)
-		cloth.position = Vector3(sx, 1.24, fz + 0.31)
+		cloth.position = Vector3(sx, -0.08, 0.29)
 		cloth.rotation_degrees.x = 18.0
-		b.add_child(cloth)
+		awning_pivot.add_child(cloth)
 		var valance := HD2DLib.make_color_box(Vector3(sw + 0.005, 0.12, 0.04), col.darkened(0.18), 0.88)
 		valance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		valance.position = Vector3(sx, 1.09, fz + 0.59)
-		b.add_child(valance)
+		valance.position = Vector3(sx, -0.23, 0.57)
+		awning_pivot.add_child(valance)
+
+	# Warm hearth/oven ember strip nestled beneath shop awning (glows at dusk/night/rain)
+	var ember := HD2DLib.make_color_box(Vector3(span_w * 0.52, 0.14, 0.06), Color(0.96, 0.42, 0.12), 0.42, Color(1.0, 0.48, 0.12), 1.65)
+	ember.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ember.position = Vector3(bx, 0.78, fz + 0.04)
+	ember.add_to_group("hd2d_hearth_ember")
+	ember.visible = false
+	b.add_child(ember)
 
 	# Wooden shop counter & wares below awning
 	var cntr := HD2DLib.make_textured_box(Vector3(span_w - 0.08, 0.44, 0.40), TEX_TIMBER, 0.85, 0.88)
@@ -739,6 +757,10 @@ static func build(
 		var ch_cap := HD2DLib.make_textured_box(Vector3(0.54, 0.10, 0.54), TEX_STONE, 0.85, 0.90)
 		ch_cap.position = Vector3(ch_x, ch_y + roof_h * 0.39, -d * 0.18)
 		b.add_child(ch_cap)
+		var ch_tip := Node3D.new()
+		ch_tip.position = Vector3(ch_x, ch_y + roof_h * 0.39 + 0.08, -d * 0.18)
+		ch_tip.add_to_group("hd2d_chimney_tip")
+		b.add_child(ch_tip)
 
 	return b
 

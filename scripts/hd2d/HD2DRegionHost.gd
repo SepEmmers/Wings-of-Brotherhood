@@ -12,6 +12,7 @@ const DragonRig := preload("res://scripts/hd2d/HD2DDragonRig.gd")
 const CombatRopeFX := preload("res://scripts/hd2d/HD2DCombatRopeFX.gd")
 const RageHD2DRenderer := preload("res://scripts/hd2d/RageHD2DRenderer.gd")
 const LivingAtmos := preload("res://scripts/hd2d/HD2DLivingAtmosphere.gd")
+const WeatherArch := preload("res://scripts/hd2d/HD2DWeatherArchitecture.gd")
 const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
@@ -74,6 +75,7 @@ var _rage_fx_rig: Dictionary = {}
 var _comp_spr: Sprite3D
 var _dragon_rig: Dictionary = {}
 var _living_atmos_rig: Dictionary = {}
+var _weather_arch_rig: Dictionary = {}
 var _pooled_lights: Array[OmniLight3D] = []
 var _cutaway_walls: Array[Node3D] = []
 
@@ -468,6 +470,7 @@ func _create_boy_3d_actors() -> void:
 	_dragon_rig = DragonRig.build_rig(world_3d, assets)
 	_comp_spr = _dragon_rig["spr"]
 	_living_atmos_rig = LivingAtmos.create_rig(world_3d, assets)
+	_weather_arch_rig = WeatherArch.create_rig(world_3d)
 
 
 func is_hd2d_active() -> bool:
@@ -913,6 +916,8 @@ func step(delta: float, t_now: float) -> void:
 	var drg_p3 := _comp_spr.position if _comp_spr != null else Vector3.INF
 	var drg_vis := _comp_spr != null and _comp_spr.visible
 	LivingAtmos.sync_rig(_living_atmos_rig, delta, t_now, rid_now, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, Callable(self, "_ground_y_at_3d"), assets, ep_dict)
+	if LivingAtmos.is_exterior_region(rid_now):
+		WeatherArch.sync_rig(_weather_arch_rig, delta, t_now, _cam_focus, get_tree())
 	CombatRopeFX.sync_sandbox_fx(_sandbox_fx_rig, region, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), px_per_m, t_now)
 	RageHD2DRenderer.sync_rig(_rage_fx_rig, self, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), px_per_m, t_now)
 	if prompt_overlay != null:
