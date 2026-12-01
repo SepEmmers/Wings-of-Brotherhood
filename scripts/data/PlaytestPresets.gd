@@ -9,39 +9,59 @@ const Book2PresetsScript := preload("res://scripts/data/PlaytestPresetsBook2.gd"
 const CHAPTERS: Array = [
 	{
 		"id": "ch1",
-		"tab_label": "I: Bruges",
-		"title": "Book I Ch. 1 — Port of Bruges & The Missing Night",
+		"row": 0,
+		"tab_label": "Ch 1: Bruges",
+		"title": "Chapter 1 — Port of Bruges & The Missing Night",
 		"subtitle": "Arrival aboard 'De Zwaan', harbor errands, Willem's cottage, and dawn stealth.",
 	},
 	{
 		"id": "ch2",
-		"tab_label": "I: Sanctuary",
-		"title": "Book I Ch. 2 — Brotherhood Sanctuary & Skies",
-		"subtitle": "Cliffside sanctuary, Virelai's harness splice, Kestrel rescue, and dragonback sorties.",
+		"row": 0,
+		"tab_label": "Ch 2: Sanctuary",
+		"title": "Chapter 2 — Brotherhood Cliff Sanctuary & Skies",
+		"subtitle": "5-year Brotherhood arc (Age 12→17), Virelai's harness splice, Kestrel rescue, and sorties.",
 	},
 	{
 		"id": "ch3",
-		"tab_label": "I: Wilds",
-		"title": "Book I Ch. 3 — Frontier Wilds & Watchtower Hearth",
+		"row": 0,
+		"tab_label": "Ch 3: Wilds",
+		"title": "Chapter 3 — Frontier Wilds & Watchtower Hearth",
 		"subtitle": "Whispering Pines tracking, Obsidian Hollow, living egg trek, and hearth warming.",
 	},
 	{
 		"id": "ch4",
-		"tab_label": "I: Bruges City",
-		"title": "Book I Ch. 4 — Walled Bruges, Priest Tailing & Midnight Heist",
-		"subtitle": "Council egg debate, 7-district Bruges recon, Catchpole shield combat, Anselm stealth tail & Kestrel escape.",
+		"row": 0,
+		"tab_label": "Ch 4: Walled City",
+		"title": "Chapter 4 — Walled Bruges, Priest Tailing & Midnight Heist",
+		"subtitle": "Council egg debate, 7-district Bruges recon, Catchpole combat, Anselm tail & Kestrel escape.",
 	},
 	{
 		"id": "book2",
-		"tab_label": "II: Golden Heir",
-		"title": "Book II — The Golden Heir (Brabant, Louvain & Meuse)",
-		"subtitle": "Eastward escape atop Kestrel, Golden Hatchling bonding, stealth heat & dual-perspective campaigns.",
+		"row": 0,
+		"tab_label": "Ch 5: Brabant",
+		"title": "Chapter 5 — Brabant Hatching, Louvain & The Burnout Snap",
+		"subtitle": "Kestrel touchdown, egg hatching at the old mill, Louvain cloak-sling, Abbey Catacombs & the snap.",
+	},
+	{
+		"id": "ch6",
+		"row": 0,
+		"tab_label": "Ch 6: Free Realm",
+		"title": "Chapter 6 — The Free Realm (Farmstead, Ghent, Old Heverlee & Meuse)",
+		"subtitle": "Open-world life: rent-free Brabant Farmstead, Ghent Vault heist, Old Heverlee Shrine & Meuse Crossroads.",
 	},
 	{
 		"id": "cutscenes",
-		"tab_label": "Cutscenes",
-		"title": "All Story Cutscenes — Campaign Cinematics",
-		"subtitle": "Jump directly to any scripted story cutscene across the campaign.",
+		"row": 1,
+		"tab_label": "All Cutscenes",
+		"title": "Campaign Cinematics — Chronological Cutscene Reel",
+		"subtitle": "Jump directly to any scripted story cutscene across Chapters 1–5.",
+	},
+	{
+		"id": "labs",
+		"row": 1,
+		"tab_label": "Sandbox & Bonus",
+		"title": "Sandbox Showcases, Physics Arenas & Bonus Archive",
+		"subtitle": "Seamless Kingdom Free Roam, Stage 4 Wyrm flight, RAGE Arena, Custom Studio & Anna's archived sorties.",
 	},
 ]
 
@@ -430,7 +450,7 @@ static func get_preset_by_id(scene_id: String) -> Dictionary:
 
 static func get_active_chapter_id() -> String:
 	if GameState.post_leuven_flipped:
-		return "book2"
+		return "ch6"
 	var step := GameState.current_step
 	if step <= GameState.QuestStep.BROTHERHOOD_AMBUSH:
 		return "ch1"
@@ -440,7 +460,11 @@ static func get_active_chapter_id() -> String:
 		return "ch3"
 	if step <= GameState.QuestStep.ACT4_NIGHT_HEIST:
 		return "ch4"
-	return "book2"
+	if step <= GameState.QuestStep.BOOK2_LOUVAIN_HATCH:
+		return "book2"
+	if step == GameState.QuestStep.BOOK2_ANNA_SORTIE_1 or step == GameState.QuestStep.BOOK2_ANNA_SORTIE_2:
+		return "labs"
+	return "ch6"
 
 
 static func get_active_preset_id() -> String:

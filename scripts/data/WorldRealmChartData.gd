@@ -140,14 +140,14 @@ const REALM_NODES := [
 	{
 		"id": "louvain",
 		"name": "Louvain",
-		"subtitle": "Birthplace on the Dijle • Cloth-Halls",
+		"subtitle": "Birthplace on the Dijle • Abbey & Cloth-Halls",
 		"pos": Vector2(0.555, 0.455),
 		"region_ids": ["louvain", "louvain_catacombs"],
 		"book": 2,
 		"unlock_step": 16,
 		"kind": "city",
-		"features": ["Hatching Loft", "Bounty Heat", "Kestrel Courier"],
-		"lore": "City of the Boy's earliest childhood memories before the slaughter at Old Heverlee; in a soot-dark loft the gold-flecked egg breaks open.",
+		"features": ["Abbey Catacombs", "Cloak-Sling Stealth", "Grote Markt"],
+		"lore": "City of the Boy's earliest childhood memories before the slaughter at Old Heverlee; beneath its enclosed Abbey lie the chained Church decrees that finally snap his patience.",
 	},
 	{
 		"id": "old_heverlee",

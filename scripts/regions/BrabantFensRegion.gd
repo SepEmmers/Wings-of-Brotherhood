@@ -776,6 +776,15 @@ func _on_enter_louvain() -> void:
 
 
 func _on_enter_ghent() -> void:
+	if not is_portal_unlocked("brabant_west_ghent"):
+		trigger_story_roadblock(
+			get_player_local_pos() + Vector2(-18, -10),
+			GameState.gold_dragon_name if GameState.brabant_hatched else GameState.player_name,
+			GameState.get_hatchling_portrait() if GameState.brabant_hatched else GameState.get_boy_portrait(false),
+			"Church toll-wardens hold the Brabantpoort dike west toward Ghent—we need to settle Louvain first before roaming back west.",
+			Vector2(44, 0)
+		)
+		return
 	SoundManager.play_door()
 	director.load_region("ghent_city", {"spawn": Vector2(5520.0, 1580.0), "facing": Vector2.LEFT})
 
@@ -785,6 +794,8 @@ func is_portal_unlocked(id: String) -> bool:
 		return true
 	if id == "brabant_to_louvain":
 		return GameState.brabant_vent_unlocked and (GameState.brabant_sling_practiced or GameState.companion_posture == "sling")
+	if id == "brabant_west_ghent":
+		return false
 	return true
 
 

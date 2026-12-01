@@ -465,7 +465,7 @@ static func _finish_kestrel_escape(r) -> void:
 	r.ui.set_hud_visible(true)
 	GameState.reset_book2_state(true)
 	r.director.load_region("brabant_fens", {"book2_intro": true, "from_escape": true})
-	r.ui.play_border_transition("BOOK II: THE GOLDEN HEIR", "Brabant Reed-Fens — Before Dawn")
+	r.ui.play_border_transition("CHAPTER V — THE GOLDEN HEIR", "Brabant Reed-Fens — Before Dawn")
 
 
 static func start_kestrel_escape(r) -> void:

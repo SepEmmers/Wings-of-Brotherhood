@@ -568,7 +568,7 @@ func trigger_post_leuven_flip() -> void:
 	add_item("Smoke-Pellet")
 	add_item("Raw River Ration")
 	suppress_item_banner = prev_sup
-	for nid: String in ["bruges_port", "bruges_city", "bruges_sanctuary", "whispering_pines", "brabant_fens", "louvain", "old_heverlee", "hesbaye_uplands"]:
+	for nid: String in ["bruges_port", "bruges_city", "bruges_sanctuary", "whispering_pines", "ghent_city", "brabant_fens", "louvain", "old_heverlee", "hesbaye_uplands"]:
 		if not discovered_realm_nodes.has(nid):
 			discovered_realm_nodes.append(nid)
 	world_clock.enabled = true

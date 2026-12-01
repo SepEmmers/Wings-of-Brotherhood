@@ -174,6 +174,13 @@ static func get_anna_kestrel_dispatch(idx: int) -> Dictionary:
 static func get_farm_travel_choices(director: Node) -> Array:
 	return [
 		{
+			"label": "Grand Metropolis of Ghent (10 Districts, Vault & Interiors)",
+			"callback": func():
+				if director != null:
+					director.load_region("ghent_city", {"spawn": Vector2(2860.0, 1568.0), "facing": Vector2.DOWN, "hatched_state": true}),
+			"reply": [],
+		},
+		{
 			"label": "Louvain (Markets, Catacombs & Chaos)",
 			"callback": func():
 				if director != null:
@@ -181,10 +188,17 @@ static func get_farm_travel_choices(director: Node) -> Array:
 			"reply": [],
 		},
 		{
-			"label": "Old Heverlee Woods (Shrine & Inquisitor Scouts)",
+			"label": "Old Heverlee Woods (Golden Shrine & Scouts)",
 			"callback": func():
 				if director != null:
 					director.load_region("old_heverlee", {"spawn": Vector2(1100, 128), "facing": Vector2.DOWN, "hatched_state": true}),
+			"reply": [],
+		},
+		{
+			"label": "Meuse Crossroads (Gilded Boar Inn & Noble Pastures)",
+			"callback": func():
+				if director != null:
+					director.load_region("meuse_crossroads", {"spawn": Vector2(128, 752), "facing": Vector2.RIGHT, "hatched_state": true}),
 			"reply": [],
 		},
 		{

@@ -164,23 +164,35 @@ func _build_header(parent: VBoxContainer) -> void:
 
 
 func _build_chapter_tabs(parent: VBoxContainer) -> void:
-	var tabs_row := HBoxContainer.new()
-	tabs_row.add_theme_constant_override("separation", 8)
-	parent.add_child(tabs_row)
+	var tabs_wrap := VBoxContainer.new()
+	tabs_wrap.add_theme_constant_override("separation", 5)
+	parent.add_child(tabs_wrap)
+
+	var story_row := HBoxContainer.new()
+	story_row.add_theme_constant_override("separation", 6)
+	tabs_wrap.add_child(story_row)
+
+	var extra_row := HBoxContainer.new()
+	extra_row.add_theme_constant_override("separation", 6)
+	tabs_wrap.add_child(extra_row)
 
 	tab_buttons.clear()
 	for ch in PlaytestPresetsScript.CHAPTERS:
 		var tab_id: String = ch["id"]
+		var row_idx: int = int(ch.get("row", 0))
 		var tb := Button.new()
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.custom_minimum_size = Vector2(0, 32)
-		tb.add_theme_font_size_override("font_size", 13)
+		tb.custom_minimum_size = Vector2(0, 29 if row_idx == 0 else 26)
+		tb.add_theme_font_size_override("font_size", 12)
 		tb.pressed.connect(func():
 			SoundManager.play_ui_click()
 			selected_tab = tab_id
 			refresh(false)
 		)
-		tabs_row.add_child(tb)
+		if row_idx == 0:
+			story_row.add_child(tb)
+		else:
+			extra_row.add_child(tb)
 		tab_buttons[tab_id] = tb
 
 
@@ -459,25 +471,35 @@ func _rebuild_preset_list() -> void:
 		row_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pad.add_child(row_box)
 
-		var is_cs: bool = (preset.get("kind", "scene") == "cutscene")
-		var tag_lbl := _make_row_label(row_box, preset.get("tag", ""), 12, Color(0.96, 0.68, 0.42) if is_cs else Color(0.95, 0.82, 0.48))
-		tag_lbl.custom_minimum_size = Vector2(46, 0)
+		var kind: String = str(preset.get("kind", "scene"))
+		var is_cs: bool = (kind == "cutscene")
+		var tag_col := Color(0.96, 0.68, 0.42) if is_cs else (Color(0.58, 0.84, 0.94) if kind == "sandbox" else (Color(0.84, 0.72, 0.96) if kind == "bonus" else Color(0.95, 0.82, 0.48)))
+		var tag_lbl := _make_row_label(row_box, preset.get("tag", ""), 12, tag_col)
+		tag_lbl.custom_minimum_size = Vector2(48, 0)
 
 		var name_lbl := _make_row_label(row_box, preset.get("title", preset.get("label", pid)), 13, Color(1.0, 0.94, 0.72) if is_current else Color(0.94, 0.91, 0.84))
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.clip_text = true
 
-		var badge_txt := "PLAYABLE"
+		var badge_txt := "STORY"
 		var badge_col := Color(0.62, 0.76, 0.70)
 		if is_current:
 			badge_txt = "CURRENT"
 			badge_col = Color(0.56, 0.90, 0.64)
 		elif selected_tab == "cutscenes":
-			badge_txt = "%s CUTSCENE" % String(preset.get("chapter", "ch1")).replace("ch", "CH. ")
+			var ch_key: String = str(preset.get("chapter", "ch1"))
+			var ch_badge := "CH. 5" if ch_key == "book2" else ch_key.replace("ch", "CH. ").to_upper()
+			badge_txt = "%s CUTSCENE" % ch_badge
 			badge_col = Color(0.94, 0.68, 0.44)
 		elif is_cs:
 			badge_txt = "CUTSCENE"
 			badge_col = Color(0.94, 0.68, 0.44)
+		elif kind == "sandbox":
+			badge_txt = "SANDBOX"
+			badge_col = Color(0.56, 0.82, 0.94)
+		elif kind == "bonus":
+			badge_txt = "BONUS"
+			badge_col = Color(0.82, 0.70, 0.94)
 		var badge_lbl := _make_row_label(row_box, badge_txt, 11, badge_col)
 		badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
@@ -493,17 +515,17 @@ func _rebuild_preset_list() -> void:
 
 func _show_empty_tab_preview(ch_info: Dictionary) -> void:
 	previewed_preset_id = ""
-	preview_tag_lbl.text = "[BOOK II]"
-	preview_kind_lbl.text = "PLUMBING READY"
-	preview_kind_lbl.add_theme_color_override("font_color", Color(0.95, 0.80, 0.42))
+	preview_tag_lbl.text = "[EMPTY]"
+	preview_kind_lbl.text = "NO BEATS"
+	preview_kind_lbl.add_theme_color_override("font_color", Color(0.84, 0.76, 0.56))
 	preview_now_lbl.text = ""
-	preview_title_lbl.text = ch_info.get("title", "Book II — The Golden Heir")
-	preview_location_lbl.text = "Theater: Brabant • Louvain • Namur • Ardennes"
-	preview_summary_lbl.text = "Shared Book II QuestSteps, Kingdom of Belgium [M] Chart, Golden Mind-Voice Telepathy & [R]/[X]/[T] Companion bindings are live. Region scenes unlock next!"
-	preview_kit_lbl.text = "Tip: Open [M] and pick 'Kingdom Charter' to preview the eastern realm."
+	preview_title_lbl.text = ch_info.get("title", "Chapter")
+	preview_location_lbl.text = ""
+	preview_summary_lbl.text = ch_info.get("subtitle", "")
+	preview_kit_lbl.text = ""
 	if preview_jump_btn != null:
 		preview_jump_btn.disabled = true
-		preview_jump_btn.text = "Regions In Construction..."
+		preview_jump_btn.text = "Unavailable"
 
 
 func _make_row_label(parent: HBoxContainer, txt: String, font_sz: int, col: Color) -> Label:
@@ -534,12 +556,23 @@ func _update_preview(preset: Dictionary) -> void:
 	if preset.is_empty():
 		return
 	previewed_preset_id = preset["id"]
-	var is_cs: bool = (preset.get("kind", "scene") == "cutscene")
+	var kind: String = str(preset.get("kind", "scene"))
 	var is_current := (previewed_preset_id == PlaytestPresetsScript.get_active_preset_id())
 
 	preview_tag_lbl.text = "[%s]" % preset.get("tag", "")
-	preview_kind_lbl.text = "STORY CUTSCENE" if is_cs else "PLAYABLE SCENE"
-	preview_kind_lbl.add_theme_color_override("font_color", Color(0.95, 0.68, 0.42) if is_cs else Color(0.66, 0.84, 0.74))
+	match kind:
+		"cutscene":
+			preview_kind_lbl.text = "STORY CUTSCENE"
+			preview_kind_lbl.add_theme_color_override("font_color", Color(0.95, 0.68, 0.42))
+		"sandbox":
+			preview_kind_lbl.text = "SANDBOX SHOWCASE"
+			preview_kind_lbl.add_theme_color_override("font_color", Color(0.56, 0.82, 0.94))
+		"bonus":
+			preview_kind_lbl.text = "BONUS ARCHIVE"
+			preview_kind_lbl.add_theme_color_override("font_color", Color(0.82, 0.70, 0.94))
+		_:
+			preview_kind_lbl.text = "STORY CHAPTER"
+			preview_kind_lbl.add_theme_color_override("font_color", Color(0.66, 0.84, 0.74))
 	preview_now_lbl.text = "• ACTIVE NOW" if is_current else ""
 	preview_title_lbl.text = preset.get("title", "")
 	preview_location_lbl.text = "Location: %s" % preset.get("location", "")

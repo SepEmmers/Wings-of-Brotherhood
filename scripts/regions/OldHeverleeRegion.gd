@@ -392,17 +392,24 @@ func _on_interact_campfire() -> void:
 func _on_handoff_kestrel() -> void:
 	if not GameState.boy_heverlee_relic_found or GameState.heverlee_kestrel_sent:
 		return
+	var already_flipped := GameState.post_leuven_flipped
 	GameState.heverlee_kestrel_sent = true
-	GameState.trigger_post_leuven_flip()
+	if not already_flipped:
+		GameState.trigger_post_leuven_flip()
 	GameState.player_coins += 25
 	SoundManager.play_chime()
 	ui.refresh_hud()
+	var boy_line := (
+		"Fly east to Anna, girl—tell her we pulled the Shrine Key out of Old Heverlee, the Church is bleeding dragons at Namur, and yes, I'm still retired at the Brabant Mill. Tell her to bring turnip seed if she visits."
+		if already_flipped
+		else "Fly east to Anna, girl—tell her the Church bleeds dragons at Namur, they took Clara, and oh yeah: I quit. Moved to a rent-free mill in Brabant. Tell her not to write."
+	)
 	ui.show_dialogue([
-		{"speaker": GameState.player_name, "portrait": GameState.get_boy_portrait(false), "text": "Fly east to Anna, girl—tell her the Church bleeds dragons at Namur, they took Clara, and oh yeah: I quit. Moved to a rent-free mill in Brabant. Tell her not to write."},
+		{"speaker": GameState.player_name, "portrait": GameState.get_boy_portrait(false), "text": boy_line},
 		{
 			"speaker": GameState.gold_dragon_name,
 			"telepathic": true,
-			"text": "Kestrel's wings vanish over the beech ridge. Anna is going to lose her mind—shall we head back to our Brabant Farmstead or keep causing trouble here?",
+			"text": "Kestrel's wings vanish over the beech ridge. Anna is going to lose her mind—shall we head back to our Brabant Farmstead or keep roaming the open realm?",
 			"choices": [
 				{
 					"label": "Head back to Brabant Water-Mill Farmstead!",

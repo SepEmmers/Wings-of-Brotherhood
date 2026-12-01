@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Wings of the Brotherhood — Interactive Game Graph</title>
+<style>
+  :root {
+    --bg: #0f0d13;
+    --panel: #17141e;
+    --panel-2: #1f1b28;
+    --border: #4b3d26;
+    --gold: #e8c36a;
+    --gold-bright: #ffe18f;
+    --text: #ece6d8;
+    --muted: #9e9689;
+    --ch1: #5ca4d6;
+    --ch2: #6ec28b;
+    --ch3: #d9884c;
+    --ch4: #cf5e6b;
+    --ch5: #e6b84c;
+    --ch6: #4ec4b8;
+    --cs: #e87a4a;
+    --labs: #a87be6;
+    --interior: #8a9bb5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; width: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  #app { display: grid; grid-template-rows: 56px 1fr; grid-template-columns: 1fr 350px; height: 100vh; width: 100vw; }
+  header {
+    grid-column: 1 / 3;
+    background: linear-gradient(180deg, #1d1826, #14111b);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 14px; padding: 0 16px; z-index: 10;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 240px; }
+  .seal {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #f7d57a, #9e6b22 70%, #3d270a);
+    border: 1px solid #ffe49c; display: grid; place-items: center; font-weight: 800; color: #1b1206; font-size: 13px;
+  }
+  .brand h1 { font-size: 15px; letter-spacing: 0.5px; color: var(--gold); font-weight: 700; }
+  .brand small { display: block; font-size: 11px; color: var(--muted); }
+  .mode-tabs { display: flex; gap: 6px; background: #100d16; padding: 4px; border-radius: 8px; border: 1px solid #332a1d; }
+  .mode-btn {
+    background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 6px;
+    padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s;
+  }
+  .mode-btn:hover { color: var(--text); background: #211c2c; }
+  .mode-btn.active { background: #2d2315; color: var(--gold-bright); border-color: var(--gold); }
+  .search-wrap { flex: 1; max-width: 300px; position: relative; }
+  .search-wrap input {
+    width: 100%; background: #100d16; border: 1px solid #3c3121; border-radius: 6px;
+    color: var(--text); padding: 7px 10px; font-size: 12px; outline: none;
+  }
+  .search-wrap input:focus { border-color: var(--gold); }
+  .hdr-actions { display: flex; gap: 6px; margin-left: auto; }
+  .btn {
+    background: #221d2d; color: var(--text); border: 1px solid #473b28; border-radius: 6px;
+    padding: 6px 10px; font-size: 12px; cursor: pointer; font-weight: 600;
+  }
+  .btn:hover { border-color: var(--gold); color: var(--gold-bright); }
+
+  #stage-wrap { position: relative; overflow: hidden; background: radial-gradient(circle at 50% 45%, #1a1624 0%, #0d0b12 85%); }
+  #filter-bar {
+    position: absolute; top: 12px; left: 12px; z-index: 5;
+    display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 24px);
+    background: rgba(20, 17, 27, 0.88); backdrop-filter: blur(6px);
+    padding: 8px 10px; border-radius: 8px; border: 1px solid #3d3221;
+  }
+  .chip {
+    font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 999px;
+    border: 1px solid #443928; background: #1c1826; color: var(--muted); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; user-select: none;
+  }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .chip.active { color: var(--text); border-color: var(--gold); background: #292233; }
+  .chip.dim { opacity: 0.45; }
+
+  #legend {
+    position: absolute; bottom: 12px; left: 12px; z-index: 5;
+    background: rgba(20, 17, 27, 0.88); backdrop-filter: blur(6px);
+    padding: 8px 12px; border-radius: 8px; border: 1px solid #3d3221;
+    display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--muted);
+  }
+  .leg-item { display: inline-flex; align-items: center; gap: 6px; }
+  .leg-line { width: 20px; height: 2px; display: inline-block; }
+  .leg-line.dashed { border-top: 2px dashed; background: none; height: 0; }
+
+  #stats-pill {
+    position: absolute; bottom: 12px; right: 12px; z-index: 5;
+    background: rgba(20, 17, 27, 0.88); border: 1px solid #3d3221; border-radius: 8px;
+    padding: 6px 10px; font-size: 11px; color: var(--gold);
+  }
+
+  svg#graph { width: 100%; height: 100%; cursor: grab; display: block; }
+  svg#graph.panning { cursor: grabbing; }
+  .edge { fill: none; transition: opacity 0.15s, stroke-width 0.15s; pointer-events: stroke; }
+  .edge-label { font-size: 9.5px; fill: #b8af9e; pointer-events: none; text-anchor: middle; }
+  .node-g { cursor: pointer; transition: opacity 0.15s; }
+  .node-rect { rx: 8; ry: 8; stroke-width: 1.8; transition: filter 0.15s, stroke-width 0.15s; }
+  .node-g:hover .node-rect { filter: drop-shadow(0 0 8px rgba(232, 195, 106, 0.45)); }
+  .node-g.selected .node-rect { stroke: #ffe18f !important; stroke-width: 3; filter: drop-shadow(0 0 12px rgba(255, 225, 143, 0.65)); }
+  .node-g.dimmed { opacity: 0.18; }
+  .edge.dimmed { opacity: 0.08; }
+  .node-tag { font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px; }
+  .node-title { font-size: 12px; font-weight: 700; fill: #f4efe3; }
+  .node-sub { font-size: 10px; fill: #aaa194; }
+  .group-box { fill: rgba(255,255,255,0.02); stroke: rgba(232,195,106,0.22); stroke-dasharray: 5 5; rx: 12; }
+  .group-lbl { font-size: 11px; font-weight: 700; fill: rgba(232,195,106,0.72); letter-spacing: 0.6px; }
+
+  aside#inspector {
+    background: var(--panel); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .insp-head { padding: 14px 16px; border-bottom: 1px solid #352b1d; background: #1c1724; }
+  .insp-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+  .badge {
+    font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px;
+    background: #292235; border: 1px solid #4c3f2a; color: var(--gold);
+    text-transform: uppercase; letter-spacing: 0.4px;
+  }
+  .insp-head h2 { font-size: 16px; color: var(--gold-bright); line-height: 1.25; }
+  .insp-head p { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .insp-body { padding: 14px 16px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+  .sec-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--gold); font-weight: 700; margin-bottom: 6px; }
+  .summary-text { font-size: 12.5px; line-height: 1.5; color: #ddd6c7; }
+  .kv-grid { display: grid; grid-template-columns: 95px 1fr; gap: 5px 8px; font-size: 12px; }
+  .kv-k { color: var(--muted); }
+  .kv-v { color: var(--text); font-weight: 600; word-break: break-word; }
+  .pill-list { display: flex; flex-wrap: wrap; gap: 5px; }
+  .code-pill {
+    font-family: Consolas, monospace; font-size: 11px; padding: 3px 7px; border-radius: 4px;
+    background: #110e17; border: 1px solid #3a3022; color: #9fd4a3;
+  }
+  .link-list { display: flex; flex-direction: column; gap: 5px; }
+  .link-btn {
+    text-align: left; background: #1e1929; border: 1px solid #382e22; border-radius: 6px;
+    padding: 7px 9px; color: var(--text); cursor: pointer; font-size: 12px; transition: 0.12s;
+  }
+  .link-btn:hover { border-color: var(--gold); background: #292236; }
+  .link-btn small { display: block; color: var(--muted); font-size: 10.5px; margin-top: 2px; }
+  .empty-state { color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <div class="seal">W</div>
+      <div>
+        <h1>WINGS OF THE BROTHERHOOD</h1>
+        <small>Interactive Full-Game Story, World &amp; Progression Graph</small>
+      </div>
+    </div>
+    <div class="mode-tabs">
+      <button class="mode-btn active" data-mode="story">Story Flow (Ch 1–6)</button>
+      <button class="mode-btn" data-mode="world">World &amp; Portals (20 Regions)</button>
+      <button class="mode-btn" data-mode="progression">Progression &amp; Dragon Growth</button>
+    </div>
+    <div class="search-wrap">
+      <input id="search" type="text" placeholder="Search chapter, region, preset ID, character..." />
+    </div>
+    <div class="hdr-actions">
+      <button class="btn" id="btn-fit">Fit View</button>
+      <button class="btn" id="btn-zin">+</button>
+      <button class="btn" id="btn-zout">−</button>
+      <button class="btn" id="btn-reset">Reset Layout</button>
+    </div>
+  </header>
+
+  <div id="stage-wrap">
+    <div id="filter-bar"></div>
+    <svg id="graph" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arr-story" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#e8c36a" />
+        </marker>
+        <marker id="arr-walk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#6ec28b" />
+        </marker>
+        <marker id="arr-aerial" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#5ca4d6" />
+        </marker>
+        <marker id="arr-locked" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#cf5e6b" />
+        </marker>
+        <marker id="arr-bonus" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#a87be6" />
+        </marker>
+      </defs>
+      <g id="viewport">
+        <g id="layer-groups"></g>
+        <g id="layer-edges"></g>
+        <g id="layer-nodes"></g>
+      </g>
+    </svg>
+    <div id="legend"></div>
+    <div id="stats-pill"></div>
+  </div>
+
+  <aside id="inspector">
+    <div class="insp-head">
+      <div class="insp-badges" id="insp-badges"><span class="badge">OVERVIEW</span></div>
+      <h2 id="insp-title">Select any node to inspect</h2>
+      <p id="insp-sub">Click a beat, region, or milestone • Drag nodes • Scroll to zoom</p>
+    </div>
+    <div class="insp-body" id="insp-body">
+      <div class="empty-state">
+        <p><strong>One Unified Game:</strong> Chapters 1–5 form the continuous narrative arc from Port of Bruges (Age 12) through the Brotherhood Sanctuary (Age 12→17), Whispering Pines, Walled Bruges, Brabant Reed-Fens hatching, and Louvain Abbey Catacombs — culminating in the <strong>Post-Leuven Burnout Snap</strong> that opens <strong>Chapter 6: The Free Realm</strong> across all 10 seamless HD-2D overworld regions.</p>
+        <br />
+        <p>Use the top tabs to switch between:</p>
+        <ul style="margin:8px 0 0 18px; line-height:1.7;">
+          <li><strong>Story Flow:</strong> Every chapter beat, cutscene, and branch.</li>
+          <li><strong>World &amp; Portals:</strong> All 20 regions, 1:1 walk-portals, interiors, and C1–C9 connectors.</li>
+          <li><strong>Progression &amp; Dragon Growth:</strong> Age, Knots, Dragon Stages 1–4, and key GameState flags.</li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const COLORS = {
+  ch1: '#5ca4d6', ch2: '#6ec28b', ch3: '#d9884c', ch4: '#cf5e6b',
+  ch5: '#e6b84c', ch6: '#4ec4b8', cs: '#e87a4a', labs: '#a87be6',
+  tier1: '#4ec4b8', tier2: '#8a9bb5', tier3: '#a87be6',
+  dragon: '#e8c36a', knot: '#6ec28b', flag: '#cf5e6b', era: '#5ca4d6'
+};
+
+const EDGE_STYLES = {
+  story:  { color: '#e8c36a', dash: '',      marker: 'url(#arr-story)',  label: 'Story Flow' },
+  walk:   { color: '#6ec28b', dash: '',      marker: 'url(#arr-walk)',   label: 'Bidirectional Walk / Door' },
+  aerial: { color: '#5ca4d6', dash: '6 4',   marker: 'url(#arr-aerial)', label: 'Aerial Sortie / Fast Travel' },
+  locked: { color: '#cf5e6b', dash: '4 3',   marker: 'url(#arr-locked)', label: 'Story-Gated Portal' },
+  bonus:  { color: '#a87be6', dash: '3 4',   marker: 'url(#arr-bonus)',  label: 'Sandbox / Bonus Branch' }
+};
+
+const DATASETS = {
+  story: {
+    groups: [
+      { id: 'g-ch1', label: 'CHAPTER 1 — PORT OF BRUGES (AGE 12)', x: 20, y: 20, w: 300, h: 610 },
+      { id: 'g-ch2', label: 'CHAPTER 2 — SANCTUARY & SKIES (AGE 12→17)', x: 350, y: 20, w: 310, h: 610 },
+      { id: 'g-ch3', label: 'CHAPTER 3 — FRONTIER WILDS', x: 690, y: 20, w: 280, h: 420 },
+      { id: 'g-ch4', label: 'CHAPTER 4 — WALLED BRUGES & HEIST', x: 1000, y: 20, w: 300, h: 520 },
+      { id: 'g-ch5', label: 'CHAPTER 5 — BRABANT, LOUVAIN & THE SNAP', x: 1330, y: 20, w: 310, h: 610 },
+      { id: 'g-ch6', label: 'CHAPTER 6 — THE FREE REALM (OPEN WORLD)', x: 1680, y: 20, w: 340, h: 610 },
+      { id: 'g-labs', label: 'SANDBOX SHOWCASES & BONUS ARCHIVE', x: 690, y: 470, w: 610, h: 160 }
+    ],
+    nodes: [
+      // Ch 1
+      { id: 's_1_1', cat: 'ch1', tag: '1.1–1.2', title: "De Zwaan Arrival & Mooring", sub: 'Port of Bruges • Clove Hitch', x: 45, y: 60, w: 250, h: 62,
+        region: 'bruges', presets: ['boat_sailing', 'ship_docked'], age: '12', dragon: 'None',
+        summary: "Arrive down the Zwin aboard Hendrik's merchant cog 'De Zwaan', cast a Clove Hitch to moor the bow line, and haul salt-herring ashore." },
+      { id: 's_1_3', cat: 'ch1', tag: '1.3–1.4', title: 'Harbor Errands & Ropewalk', sub: 'Clara, Master Vos & Baker Pieter', x: 45, y: 150, w: 250, h: 62,
+        region: 'bruges', presets: ['bruges_free', 'ropewalk'], age: '12', dragon: 'None',
+        summary: "Free-roam harbor errands: deliver Vos's crate, recover Clara's Shuttle Pouch, learn knots at the Ropewalk, and buy supper bread." },
+      { id: 's_1_5', cat: 'ch1', tag: '1.5 • CS 1', title: "Uncle Willem's Cottage & Midnight", sub: 'Supper, Sleep & Clara Vanishes', x: 45, y: 245, w: 250, h: 62,
+        region: 'house', presets: ['house_evening', 'cutscene_sleep'], age: '12', dragon: 'None',
+        summary: "Evening supper with Uncle Willem and Clara. At midnight a stir sounds outside—by dawn Clara's pallet is cold." },
+      { id: 's_1_6', cat: 'ch1', tag: '1.6', title: 'Dawn Clue — Torn Wyrm-Strap', sub: 'Threshold Forensics', x: 45, y: 340, w: 250, h: 62,
+        region: 'house', presets: ['dawn_clue'], age: '12', dragon: 'None',
+        summary: "Inspect the cottage threshold to find a snapped wyrm-hide harness strap tied with Clara's whipping-knot." },
+      { id: 's_1_7', cat: 'ch1', tag: '1.7 • CS 2', title: 'Dawn Stealth & Alley Abduction', sub: 'Brotherhood Intercept', x: 45, y: 440, w: 250, h: 62,
+        region: 'bruges', presets: ['ambush', 'cutscene_abduction'], age: '12', dragon: 'Virelai (NPC)',
+        summary: "Slip past dawn watchmen toward Market Square to report the Brotherhood—only for Anna's riders to intercept and fly you east." },
+
+      // Ch 2
+      { id: 's_2_1', cat: 'ch2', tag: 'CS 2b • 2.1', title: 'Sanctuary Year 1 & Harness Splice', sub: 'Age 12 • Virelai & Hendrick', x: 375, y: 60, w: 260, h: 62,
+        region: 'sanctuary', presets: ['cutscene_arrival', 'act2_sanctuary'], age: '12', dragon: 'Virelai (NPC)',
+        summary: "Blindfolded landing above the clouds. Haul wyrm-hide for Saddler Hendrick and splice Virelai's frayed shoulder-ring." },
+      { id: 's_2_2', cat: 'ch2', tag: '2.2', title: 'Gorge Winch & Kestrel Rescue', sub: 'Sister Maren & Silver-Slate Courier', x: 375, y: 155, w: 260, h: 62,
+        region: 'sanctuary', presets: ['act2_greyling'], age: '12', dragon: 'Kestrel (NPC)',
+        summary: "Brew cliffsage poultice, ride the gorge winch, break Kestrel's snare cage, and nurse the courier dragon's wing." },
+      { id: 's_2_3', cat: 'ch2', tag: 'CS 3 • 2.3', title: 'Two Winters Later (Year 3)', sub: 'Age 14 • Gorge Pennants & Wing Oil', x: 375, y: 255, w: 260, h: 62,
+        region: 'sanctuary', presets: ['cutscene_year3_montage', 'act2_year3'], age: '14', dragon: 'Virelai & Kestrel',
+        summary: "Seasonal montage to Age 14. String gorge signal pennants with Matthijs, feed Kestrel, and oil Virelai's wing-hinge." },
+      { id: 's_2_4', cat: 'ch2', tag: '2.4', title: 'Virelai Sortie 1 — Coast Patrol', sub: 'Age 14 • Aerial Crew Loop', x: 375, y: 355, w: 260, h: 62,
+        region: 'flight', presets: ['virelai_sortie1'], age: '14', dragon: 'Virelai (Crew)',
+        summary: "First live dragonback sortie: ride coastal updrafts, dodge ballista locks, and free the Ochre Gale-Wing." },
+      { id: 's_2_5', cat: 'ch2', tag: 'CS 4 • 2.5', title: 'Five Winters — Senior Crew', sub: 'Age 17 • Flight-Jerkin', x: 375, y: 455, w: 260, h: 62,
+        region: 'sanctuary', presets: ['cutscene_year5_montage', 'act2_year5'], age: '17', dragon: 'Virelai (Crew)',
+        summary: "Montage to Age 17. Claim your fitted Brotherhood Flight-Jerkin and prepare for Eastern Ridge Storm Recon." },
+      { id: 's_2_6', cat: 'ch2', tag: '2.6 • CS 5', title: 'Sortie 2 & Black Dragon Ambush', sub: 'Stormfront Crash into Wilds', x: 375, y: 548, w: 260, h: 62,
+        region: 'flight', presets: ['virelai_sortie2', 'cutscene_sky_attack'], age: '17', dragon: 'Shadow-Guardian',
+        summary: "Free the Crimson Acid-Spitter in thunderheads—then an unrecorded black-scaled dragon strikes Virelai, hurling you into the pines." },
+
+      // Ch 3
+      { id: 's_3_1', cat: 'ch3', tag: '3.1 • CS 6', title: 'Whispering Pines & Obsidian Hollow', sub: 'Dying Dragon Wing-Lift', x: 710, y: 60, w: 240, h: 64,
+        region: 'wilds', presets: ['act3_wilds', 'cutscene_dragon_reveal'], age: '17', dragon: 'Stage 0 (Egg Found)',
+        summary: "Recover Anna's Border Survey Map, track scorched pine needles to Obsidian Hollow, and receive the warm obsidian-and-gold egg." },
+      { id: 's_3_2', cat: 'ch3', tag: '3.2', title: 'Egg Survival Trek to Watchtower', sub: 'Warmth Fires, Winch & Patrols', x: 710, y: 175, w: 240, h: 64,
+        region: 'wilds', presets: ['act3_outpost_trek'], age: '17', dragon: 'Stage 0 (Carrying Egg)',
+        summary: "Carry the living egg across the Whispering Pines, warming it by watch-fires and crossing the gorge winch." },
+      { id: 's_3_3', cat: 'ch3', tag: 'CS 7', title: 'Watchtower Hearth & Anna Rescue', sub: 'Golden Veins Stir • Flight Home', x: 710, y: 295, w: 240, h: 64,
+        region: 'hearth', presets: ['cutscene_hatching'], age: '17', dragon: 'Stage 0 (Egg Warming)',
+        summary: "Warm the egg beside the outpost stove until royal-gold veins glow beneath obsidian shell; Anna flies you back to Sanctuary." },
+
+      // Ch 4
+      { id: 's_4_1', cat: 'ch4', tag: '4.1 • 4.1b', title: 'Egg Council & Bruges Outskirts', sub: 'Sanctuary Debate → Zwin Road', x: 1020, y: 60, w: 260, h: 62,
+        region: 'sanctuary', presets: ['act4_egg_debate', 'act4_outskirts'], age: '17', dragon: 'Stage 0 (Vaulted)',
+        summary: "Council demands the egg be locked away. Slip west along the Zwin Causeway toward Walled Bruges to investigate Church movements." },
+      { id: 's_4_2', cat: 'ch4', tag: '4.2', title: 'Walled Bruges — 7 Districts', sub: 'Cloth Hall, Beguinage & Watergate', x: 1020, y: 165, w: 260, h: 62,
+        region: 'bruges_city', presets: ['act4_bruges_city'], age: '17', dragon: 'Stage 0',
+        summary: "Gather whispers across Grote Markt and Beguinage, fight Shield-Catchpoles at the Counting-House wharf, and seize the dropped writ." },
+      { id: 's_4_3', cat: 'ch4', tag: '4.3', title: "St. Donatian's — Tail Father Anselm", sub: 'Keep Bounty Overheard', x: 1020, y: 270, w: 260, h: 62,
+        region: 'bruges_city', presets: ['act4_priest_tail'], age: '17', dragon: 'Stage 0',
+        summary: "Shadow Father Anselm across Bruges's bridges into the Keep and overhear the Church's royal bounty on the gold-veined black egg." },
+      { id: 's_4_4', cat: 'ch4', tag: '4.4 • CS 8', title: 'Midnight Heist & Kestrel Escape', sub: 'Steal Back Egg → Fly East', x: 1020, y: 380, w: 260, h: 66,
+        region: 'sanctuary', presets: ['act4_night_heist', 'cutscene_kestrel_escape'], age: '17', dragon: 'Stage 0 + Kestrel',
+        summary: "Cut alarm tripwires, snare Night-Watch guards, snatch the egg from the Council pedestal, and lift east into the night mist atop Kestrel." },
+
+      // Ch 5
+      { id: 's_5_1', cat: 'ch5', tag: '5.1 • CS 9', title: 'Brabant Landing & Egg Hatching', sub: 'Old Mill Campfire • Name Dragon', x: 1350, y: 60, w: 270, h: 64,
+        region: 'brabant_fens', presets: ['book2_brabant_arrival', 'book2_egg_hatching'], age: '17', dragon: 'Stage 1 Hatchling!',
+        summary: "Touch down before dawn in Brabant Reed-Fens. The obsidian-and-gold egg cracks beside the mill fire—name your companion (Aurelius)." },
+      { id: 's_5_2', cat: 'ch5', tag: '5.2', title: 'Mill Sluice Vent & Hatchling Trail', sub: 'Feed, Vent Crawl [R] & Briars', x: 1350, y: 165, w: 270, h: 62,
+        region: 'brabant_fens', presets: ['book2_brabant_hatchling'], age: '17', dragon: 'Stage 1 Hatchling',
+        summary: "Feed your hatchling, send him through the iron sluice grate to unbar the dike gate, and tuck him in your Cloak-Sling [X] for Louvain." },
+      { id: 's_5_3', cat: 'ch5', tag: '5.3–5.4', title: 'Louvain Streets & Abbey Cloister', sub: 'Cloak-Sling Stealth & Drain Gate', x: 1350, y: 270, w: 270, h: 62,
+        region: 'louvain', presets: ['book2_louvain_city', 'book2_louvain_abbey'], age: '17', dragon: 'Stage 1 (Sling)',
+        summary: "Explore your birthplace on the Dijle, aid the Bell-Founder & Herbalist, visit your parents' old tavern, and crawl the Abbey drain gate." },
+      { id: 's_5_5', cat: 'ch5', tag: '5.5', title: 'Abbey Catacombs & Hidden Library', sub: '3-Floor Dungeon • 1422/1426 Decrees', x: 1350, y: 375, w: 270, h: 62,
+        region: 'louvain_catacombs', presets: ['book2_louvain_catacombs'], age: '17', dragon: 'Stage 1 Hatchling',
+        summary: "Light Nave altar candles, decode tapestry tomb riddles, and uncover the dated Church decrees revealing the Old Heverlee slaughter & Clara." },
+      { id: 's_5_snap', cat: 'cs', tag: 'CS 10 ★ PIVOT', title: 'THE POST-LEUVEN BURNOUT SNAP', sub: '"Fuck it, I\'m living on a farm."', x: 1350, y: 495, w: 270, h: 74,
+        region: 'louvain', presets: ['book2_post_leuven_snap'], age: '17', dragon: 'Stage 1 → Open Realm',
+        summary: "CANONICAL PIVOT: After the Abbey Forecourt breakout, Bram snaps under endless errands and dark prophecies—unlocking the entire Free Realm, claiming the Brabant Mill Farmstead, and flipping the game into an open sandbox." },
+
+      // Ch 6
+      { id: 's_6_1', cat: 'ch6', tag: '6.1–6.2', title: 'Brabant Mill Farmstead & Hoard', sub: 'Crops, Livestock, Anna Mail & Stage 2', x: 1705, y: 65, w: 290, h: 66,
+        region: 'brabant_fens', presets: ['book2_brabant_farmstead', 'book2_farm_f2_livestock_hoard'], age: '17', dragon: 'Stage 1 → 2 ([Z] Shift)',
+        summary: "Your rent-free homestead hub: farm plots, stolen livestock pens, Shiny Hoard Mound, Anna's furious Kestrel mail, and Travel Post to all cities." },
+      { id: 's_6_3', cat: 'ch6', tag: '6.3–6.5', title: 'Grand Metropolis of Ghent & Vault', sub: '10 Districts, 8 Interiors & Clara Tag', x: 1705, y: 185, w: 290, h: 66,
+        region: 'ghent_city', presets: ['book2_ghent_sandbox', 'book2_ghent_vault_heist', 'book2_ghent_tavern_interior'], age: '17', dragon: 'Stage 1–3',
+        summary: "Explore Ghent's 10 districts and 8 cutaway interiors. Crack the Inquisitor-seized Ghent Vault (3 paths) to claim Vane's Blood-Ledger & Clara's tag." },
+      { id: 's_6_6', cat: 'ch6', tag: '6.6–6.7', title: 'Old Heverlee Woods & Golden Shrine', sub: 'Parents Ambush Forensics & Relic Key', x: 1705, y: 310, w: 290, h: 66,
+        region: 'old_heverlee', presets: ['book2_old_heverlee', 'book2_old_heverlee_shrine'], age: '17', dragon: 'Stage 1–3',
+        summary: "Investigate the 9-year-old ambush glade, burn shrine brambles, solve the 3-chamber subterranean Golden Shrine, and claim the Relic Key." },
+      { id: 's_6_8', cat: 'ch6', tag: '6.8', title: 'Meuse Crossroads & Living World', sub: 'Gilded Boar Inn, Pastures & Convoys', x: 1705, y: 435, w: 290, h: 66,
+        region: 'meuse_crossroads', presets: ['book2_phase5_living_world'], age: '17', dragon: 'Stage 3–4 Wyrm',
+        summary: "Eastern borderland hub with 12 scheduled daily-routine NPCs, live day/night weather, Lord Van Dalen's prize cattle, and passing convoys." },
+      { id: 's_6_open', cat: 'ch6', tag: 'OPEN', title: 'Seamless 10-Region Kingdom Roam', sub: 'Bruges ↔ Ghent ↔ Brabant ↔ Meuse', x: 1705, y: 545, w: 290, h: 62,
+        region: 'ghent_city', presets: ['open_world_free_roam'], age: '17', dragon: 'Stage 3–4 Flight',
+        summary: "Ride, gallop, or fly nonstop across the entire 19,670×7,812 px Kingdom Atlas with zero loading screens." },
+
+      // Labs & Bonus
+      { id: 's_lab_fly', cat: 'labs', tag: 'SANDBOX', title: 'Dragon Flight & Physics Arenas', sub: 'Stage 4 Wyrm, Ghent Sky, Louvain Phys', x: 710, y: 515, w: 270, h: 72,
+        region: 'louvain', presets: ['book2_phase3_dragon_flight', 'book2_ghent_dragon_flight', 'book2_sandbox_playground', 'rage_proving_grounds', 'book2_custom_dungeon'], age: '17', dragon: 'Stages 1–4',
+        summary: "Dedicated playgrounds for Stage 3–4 in-map dragon flight/airlift, TOTK rope/fire physics, C++20 RAGE active ragdolls, and JSON Custom Dungeons." },
+      { id: 's_lab_anna', cat: 'labs', tag: 'BONUS', title: "Anna's Archived Perspective", sub: 'Council Bluff & Blood-Barge Raid', x: 1015, y: 515, w: 265, h: 72,
+        region: 'anna_ch1_sanctuary', presets: ['book2_anna_sanctuary', 'book2_anna_barge_raid'], age: '—', dragon: 'Virelai (Playable)',
+        summary: "Archived bonus chapters from before the Sandbox Pivot: play Captain Anna misdirecting the Council and raiding Meuse Blood-Barges aboard Virelai." }
+    ],
+    edges: [
+      { from: 's_1_1', to: 's_1_3', type: 'story' },
+      { from: 's_1_3', to: 's_1_5', type: 'story' },
+      { from: 's_1_5', to: 's_1_6', type: 'story' },
+      { from: 's_1_6', to: 's_1_7', type: 'story' },
+      { from: 's_1_7', to: 's_2_1', type: 'aerial', label: 'Abduction Flight' },
+      { from: 's_2_1', to: 's_2_2', type: 'story' },
+      { from: 's_2_2', to: 's_2_3', type: 'story', label: '+2 Winters' },
+      { from: 's_2_3', to: 's_2_4', type: 'aerial' },
+      { from: 's_2_4', to: 's_2_5', type: 'story', label: '+3 Winters' },
+      { from: 's_2_5', to: 's_2_6', type: 'aerial' },
+      { from: 's_2_6', to: 's_3_1', type: 'aerial', label: 'Crash Landing' },
+      { from: 's_3_1', to: 's_3_2', type: 'story' },
+      { from: 's_3_2', to: 's_3_3', type: 'story' },
+      { from: 's_3_3', to: 's_4_1', type: 'aerial', label: 'Virelai Return' },
+      { from: 's_4_1', to: 's_4_2', type: 'story' },
+      { from: 's_4_2', to: 's_4_3', type: 'story' },
+      { from: 's_4_3', to: 's_4_4', type: 'story' },
+      { from: 's_4_4', to: 's_5_1', type: 'aerial', label: 'Kestrel Escape' },
+      { from: 's_5_1', to: 's_5_2', type: 'story' },
+      { from: 's_5_2', to: 's_5_3', type: 'story' },
+      { from: 's_5_3', to: 's_5_5', type: 'story' },
+      { from: 's_5_5', to: 's_5_snap', type: 'story', label: 'Abbey Breakout' },
+      { from: 's_5_snap', to: 's_6_1', type: 'story', label: 'Farm Claimed!' },
+      { from: 's_5_snap', to: 's_6_3', type: 'bonus', label: 'Open Realm' },
+      { from: 's_5_snap', to: 's_6_6', type: 'bonus', label: 'Open Realm' },
+      { from: 's_6_1', to: 's_6_3', type: 'walk' },
+      { from: 's_6_1', to: 's_6_6', type: 'walk' },
+      { from: 's_6_6', to: 's_6_8', type: 'walk' },
+      { from: 's_6_3', to: 's_6_open', type: 'bonus' },
+      { from: 's_6_8', to: 's_6_open', type: 'bonus' },
+      { from: 's_6_6', to: 's_lab_anna', type: 'bonus', label: 'Archived' }
+    ]
+  },
+
+  world: {
+    groups: [
+      { id: 'gw-flanders', label: 'COUNTY OF FLANDERS (WEST COAST — TIER 1 OVERWORLD)', x: 20, y: 20, w: 940, h: 480 },
+      { id: 'gw-scheldt', label: 'SCHELDT / LEIE METROPOLIS', x: 520, y: 520, w: 440, h: 250 },
+      { id: 'gw-brabant', label: 'DUCHY OF BRABANT & MEUSE BORDERLANDS (EAST — TIER 1 OVERWORLD)', x: 990, y: 20, w: 860, h: 750 },
+      { id: 'gw-tier3', label: 'TIER 3 — SCRIPTED SORTIES, ARENAS & STUDIO INSTANCES', x: 20, y: 520, w: 470, h: 250 }
+    ],
+    nodes: [
+      // Tier 1 Overworld (10)
+      { id: 'r_bruges_city', cat: 'tier1', tag: 'TIER 1 • 2880×2160', title: 'Walled City of Bruges', sub: 'bruges_city • (0, 0)', x: 45, y: 70, w: 235, h: 64,
+        region: 'bruges_city', presets: ['act4_bruges_city', 'act4_priest_tail'], age: '17', dragon: 'All Stages',
+        summary: "7-district medieval canal city: Grote Markt, Cloth Hall, Beguinage, Counting-House Wharf, St. Donatian's, and Main Keep." },
+      { id: 'r_bruges', cat: 'tier1', tag: 'TIER 1 • 1600×1040', title: 'Port of Bruges', sub: 'bruges • (720, 2520)', x: 45, y: 250, w: 235, h: 64,
+        region: 'bruges', presets: ['boat_sailing', 'ship_docked', 'bruges_free', 'ropewalk', 'ambush'], age: '12 / 17', dragon: 'All Stages',
+        summary: "Zwin Estuary harbor with 'De Zwaan' merchant cog, Master Vos's warehouse, Baker Pieter's stall, and Clara's Ropewalk." },
+      { id: 'r_outskirts', cat: 'tier1', tag: 'TIER 1 • 2400×1140', title: 'Bruges Coastal Outskirts', sub: 'outskirts • (2880, 744)', x: 350, y: 120, w: 235, h: 64,
+        region: 'outskirts', presets: ['act4_outskirts'], age: '17', dragon: 'All Stages',
+        summary: "Interconnecting Flemish countryside with Zwin Bridge, Customs Tollhouse, and Church Road-Wardens linking Bruges to Sanctuary." },
+      { id: 'r_sanctuary', cat: 'tier1', tag: 'TIER 1 • 1800×1140', title: 'Brotherhood Sanctuary', sub: 'sanctuary • (5280, 744)', x: 660, y: 120, w: 250, h: 64,
+        region: 'sanctuary', presets: ['act2_sanctuary', 'act2_greyling', 'act2_year3', 'act2_year5', 'act4_egg_debate', 'act4_night_heist'], age: '12→17', dragon: 'Virelai & Kestrel',
+        summary: "Fog-shrouded cliffside refuge evolving across 5 years: leatherworks, gorge winch, Kestrel's perch, and Virelai's launch shelf." },
+      { id: 'r_wilds', cat: 'tier1', tag: 'TIER 1 • 2880×2160', title: 'Whispering Pines (Wilds)', sub: 'wilds • (7920, 0)', x: 660, y: 295, w: 250, h: 64,
+        region: 'wilds', presets: ['act3_wilds', 'act3_outpost_trek'], age: '17', dragon: 'Stage 0 / All',
+        summary: "Borderland pine ravines containing Crash Ravine, Obsidian Hollow, rope-winch gorges, and the Watchtower Outpost." },
+      { id: 'r_ghent_city', cat: 'tier1', tag: 'TIER 1 • 5760×4320', title: 'Grand Metropolis of Ghent', sub: 'ghent_city • (5040, 2880)', x: 550, y: 570, w: 265, h: 68,
+        region: 'ghent_city', presets: ['book2_ghent_sandbox', 'book2_ghent_vault_heist', 'book2_ghent_dragon_flight', 'open_world_free_roam'], age: '17', dragon: 'Stages 1–4',
+        summary: "10-district metropolis at the Leie & Scheldt confluence: Gravensteen, Korenlei, Three Towers, Vrijdagmarkt, Ghent Vault & 48 routine NPCs." },
+      { id: 'r_brabant', cat: 'tier1', tag: 'TIER 1 • 2160×1440', title: 'Brabant Reed-Fens & Mill', sub: 'brabant_fens • (11520, 3750)', x: 1020, y: 220, w: 255, h: 68,
+        region: 'brabant_fens', presets: ['book2_brabant_arrival', 'book2_brabant_hatchling', 'book2_brabant_farmstead', 'book2_farm_f2_livestock_hoard'], age: '17', dragon: 'Egg → Stage 4',
+        summary: "Hatching ground and post-snap Squat-Farm Homestead: crop plots, livestock pens, Shiny Hoard Mound, sluice puzzle, and Kestrel mail perch." },
+      { id: 'r_louvain', cat: 'tier1', tag: 'TIER 1 • 2100×2100', title: 'Circular Louvain ("De Kuip")', sub: 'louvain • (14400, 3420)', x: 1360, y: 220, w: 250, h: 68,
+        region: 'louvain', presets: ['book2_louvain_city', 'book2_louvain_abbey', 'book2_post_leuven_snap', 'book2_sandbox_playground', 'book2_phase3_dragon_flight'], age: '17', dragon: 'Stages 1–4',
+        summary: "Boy's birthplace on the Dijle: Grote Markt, Bell-Founder, Herbalist, Hunters' Tavern, enclosed Abbey Cloister, and Naamsepoort." },
+      { id: 'r_heverlee', cat: 'tier1', tag: 'TIER 1 • 2200×1500', title: 'Old Heverlee Woods', sub: 'old_heverlee • (14350, 5880)', x: 1360, y: 455, w: 250, h: 64,
+        region: 'old_heverlee', presets: ['book2_old_heverlee'], age: '17', dragon: 'Stages 1–4',
+        summary: "Haunted Brabant oakwoods, parents' 9-year-old ambush glade, Zoet Water creek grapple, and Kestrel cliffside lookout fire." },
+      { id: 'r_meuse', cat: 'tier1', tag: 'TIER 1 • 2400×1600', title: 'Meuse Crossroads', sub: 'meuse_crossroads • (17270, 6212)', x: 1620, y: 615, w: 215, h: 64,
+        region: 'meuse_crossroads', presets: ['book2_phase5_living_world'], age: '17', dragon: 'Stages 1–4',
+        summary: "Gilded Boar Inn, Stone Toll-Bridge, Lord Van Dalen's Manor & prize cattle pastures, 12 daily-routine NPCs, and passing RAGE convoys." },
+
+      // Tier 2 Cutaway Interiors (5)
+      { id: 'r_house', cat: 'tier2', tag: 'TIER 2 • INTERIOR', title: "Uncle Willem's Cottage", sub: 'house • 1280×720', x: 45, y: 390, w: 220, h: 56,
+        region: 'house', presets: ['house_evening', 'cutscene_sleep', 'dawn_clue'], age: '12', dragon: 'None',
+        summary: "Cozy timber cottage interior off Port of Bruges where supper, the midnight stir, and dawn forensics unfold." },
+      { id: 'r_hearth', cat: 'tier2', tag: 'TIER 2 • INTERIOR', title: 'Watchtower Hearth', sub: 'hearth • 1280×720', x: 675, y: 410, w: 220, h: 56,
+        region: 'hearth', presets: ['cutscene_hatching'], age: '17', dragon: 'Stage 0 (Warming)',
+        summary: "Nearest Brotherhood frontier outpost interior with stone stove where the obsidian egg first pulses royal gold." },
+      { id: 'r_ghent_int', cat: 'tier2', tag: 'TIER 2 • 8 WINGS', title: 'Ghent Cutaway Interiors', sub: 'ghent_interiors • 3840×1440', x: 565, y: 685, w: 235, h: 56,
+        region: 'ghent_interiors', presets: ['book2_ghent_tavern_interior'], age: '17', dragon: 'Stage 1',
+        summary: "8 seamless cutaway landmarks: Crooked Loom Tavern, Gravensteen Hall, Ghent Vault, St. Bavo's, Belfry, Vleeshuis, Foundry & Beguinage." },
+      { id: 'r_catacombs', cat: 'tier2', tag: 'TIER 2 • 3 FLOORS', title: 'Louvain Abbey Catacombs', sub: 'louvain_catacombs', x: 1620, y: 95, w: 215, h: 56,
+        region: 'louvain_catacombs', presets: ['book2_louvain_catacombs'], age: '17', dragon: 'Stage 1',
+        summary: "3-floor dungeon beneath Louvain's enclosed Abbey: Nave candles, Crypt push-graves & traps, and the Hidden Library decrees." },
+      { id: 'r_shrine', cat: 'tier2', tag: 'TIER 2 • 3 CHAMBERS', title: 'First Golden Dragon Shrine', sub: 'old_heverlee_shrine • 1600×960', x: 1030, y: 455, w: 235, h: 56,
+        region: 'old_heverlee_shrine', presets: ['book2_old_heverlee_shrine'], age: '17', dragon: 'Stage 1',
+        summary: "Subterranean basalt & sandstone sanctuary holding the Devildragon ritual relief, weight-plate vent puzzle, and Shrine Relic Key." },
+
+      // Tier 3 Scripted / Arena Instances (5)
+      { id: 'r_flight', cat: 'tier3', tag: 'TIER 3 • SORTIE', title: 'Virelai Flight Skies', sub: 'flight • Sorties 1 & 2', x: 40, y: 565, w: 205, h: 56,
+        region: 'flight', presets: ['virelai_sortie1', 'virelai_sortie2', 'cutscene_sky_attack'], age: '14 / 17', dragon: 'Virelai',
+        summary: "Aerial dragonback crew combat: updrafts, ballista locks, mid-air harness splicing, and the Storm Black-Dragon Ambush." },
+      { id: 'r_rage', cat: 'tier3', tag: 'TIER 3 • ARENA', title: 'RAGE Proving Grounds', sub: 'rage_proving_grounds', x: 265, y: 565, w: 205, h: 56,
+        region: 'rage_proving_grounds', presets: ['rage_proving_grounds'], age: '17', dragon: 'Stage 2',
+        summary: "C++20 GDExtension RAGE engine showcase with Euphoria ragdolls, drifting carts, barges, and pursuit gate into Bruges." },
+      { id: 'r_custom', cat: 'tier3', tag: 'TIER 3 • STUDIO', title: 'Custom Studio Dungeon', sub: 'custom_dungeon (JSON)', x: 40, y: 660, w: 205, h: 56,
+        region: 'custom_dungeon', presets: ['book2_custom_dungeon'], age: '17', dragon: 'Stage 1',
+        summary: "Data-driven puzzle dungeon loaded dynamically from data/custom_dungeon.json (authored in creator_studio.html)." },
+      { id: 'r_anna_s', cat: 'tier3', tag: 'TIER 3 • BONUS', title: 'Anna Sanctuary Hall', sub: 'anna_ch1_sanctuary', x: 265, y: 640, w: 205, h: 48,
+        region: 'anna_ch1_sanctuary', presets: ['book2_anna_sanctuary'], age: '—', dragon: 'Virelai',
+        summary: "Archived playable Anna Council Bluff instance leading into the twilight river convoy raid." },
+      { id: 'r_anna_r', cat: 'tier3', tag: 'TIER 3 • BONUS', title: 'Virelai Convoy Raid', sub: 'anna_ch1_raid', x: 265, y: 705, w: 205, h: 48,
+        region: 'anna_ch1_raid', presets: ['book2_anna_barge_raid'], age: '—', dragon: 'Virelai',
+        summary: "Archived playable Anna dusk Meuse gorge aerial raid against 3 Ward-Bell Blood Barges." }
+    ],
+    edges: [
+      { from: 'r_bruges', to: 'r_bruges_city', type: 'locked', label: 'C1 Moat (Ch1 locked)' },
+      { from: 'r_bruges', to: 'r_outskirts', type: 'locked', label: 'C2 Towpath (Ch1 locked)' },
+      { from: 'r_bruges_city', to: 'r_outskirts', type: 'walk', label: 'East Gate ↔ West' },
+      { from: 'r_outskirts', to: 'r_sanctuary', type: 'walk', label: 'Zwin Dune Trail' },
+      { from: 'r_sanctuary', to: 'r_wilds', type: 'walk', label: 'C4 Gorge Trail' },
+      { from: 'r_bruges', to: 'r_house', type: 'walk', label: 'Cottage Door' },
+      { from: 'r_wilds', to: 'r_hearth', type: 'walk', label: 'Watchtower Door' },
+      { from: 'r_outskirts', to: 'r_ghent_city', type: 'locked', label: 'C3 Toll Chain' },
+      { from: 'r_wilds', to: 'r_ghent_city', type: 'walk', label: 'C5 Pines Spur' },
+      { from: 'r_ghent_city', to: 'r_ghent_int', type: 'walk', label: '8 Doors / Culverts' },
+      { from: 'r_ghent_city', to: 'r_brabant', type: 'locked', label: 'C6 Brabantpoort (Post-Snap)' },
+      { from: 'r_brabant', to: 'r_louvain', type: 'locked', label: 'C7 Sluice + Sling' },
+      { from: 'r_louvain', to: 'r_catacombs', type: 'locked', label: 'Drain Vent Crawl' },
+      { from: 'r_louvain', to: 'r_heverlee', type: 'locked', label: 'C8 Naamsepoort (Breakout)' },
+      { from: 'r_heverlee', to: 'r_shrine', type: 'locked', label: 'Burn Brambles [R]' },
+      { from: 'r_heverlee', to: 'r_meuse', type: 'walk', label: 'C9 Hesbaye Road' },
+      { from: 'r_sanctuary', to: 'r_flight', type: 'aerial', label: 'Sorties 1 & 2' },
+      { from: 'r_flight', to: 'r_wilds', type: 'aerial', label: 'Storm Crash' },
+      { from: 'r_sanctuary', to: 'r_brabant', type: 'aerial', label: 'Kestrel Escape' },
+      { from: 'r_rage', to: 'r_bruges_city', type: 'bonus', label: 'Pursuit Gate' },
+      { from: 'r_anna_s', to: 'r_anna_r', type: 'bonus', label: 'Launch Raid' }
+    ]
+  },
+
+  progression: {
+    groups: [
+      { id: 'gp-era', label: 'BOY AGE & CAMPAIGN ERAS', x: 30, y: 30, w: 1340, h: 140 },
+      { id: 'gp-knots', label: 'ROPE & KNOT MASTERY ([F] / [K])', x: 30, y: 200, w: 1340, h: 135 },
+      { id: 'gp-dragon', label: 'GOLDEN DRAGON GROWTH & SIZE-SHIFT ([R] / [X] / [Z])', x: 30, y: 365, w: 1340, h: 145 },
+      { id: 'gp-flags', label: 'KEY WORLD UNLOCK FLAGS (GameState.gd)', x: 30, y: 540, w: 1340, h: 135 }
+    ],
+    nodes: [
+      // Eras
+      { id: 'p_age12', cat: 'era', tag: 'AGE 12', title: 'Harbor Apprentice (Ch. 1)', sub: 'Port of Bruges & Cottage', x: 55, y: 78, w: 230, h: 64,
+        region: 'bruges', presets: ['boat_sailing', 'bruges_free'], age: '12', dragon: 'None',
+        summary: "Starts with Dock Knife & Clove Hitch. Learns harbor errands, stealth, and Clara's disappearance." },
+      { id: 'p_age12_s', cat: 'era', tag: 'AGE 12 → 14', title: 'Sanctuary Initiate (Ch. 2)', sub: 'Years 1–3 • Kestrel & Sortie 1', x: 335, y: 78, w: 235, h: 64,
+        region: 'sanctuary', presets: ['act2_sanctuary', 'act2_year3', 'virelai_sortie1'], age: '12–14', dragon: 'Virelai / Kestrel',
+        summary: "Builds Brotherhood dragon trust, earns Harness Carabiner & Cliffsage Salve, flies first Coast Patrol." },
+      { id: 'p_age17', cat: 'era', tag: 'AGE 17', title: 'Senior Rigman (Ch. 2–4)', sub: 'Wilds, Egg Trek & Bruges Heist', x: 625, y: 78, w: 245, h: 64,
+        region: 'wilds', presets: ['act2_year5', 'act3_wilds', 'act4_bruges_city', 'act4_night_heist'], age: '17', dragon: 'Obsidian Egg',
+        summary: "Claims Brotherhood Flight-Jerkin, rescues the black-and-gold egg in Whispering Pines, exposes Church bounty, steals egg back." },
+      { id: 'p_ch5', cat: 'era', tag: 'AGE 17 • CH 5', title: 'Fugitive Rider (Ch. 5)', sub: 'Brabant Hatching → Louvain Abbey', x: 925, y: 78, w: 205, h: 64,
+        region: 'louvain', presets: ['book2_brabant_arrival', 'book2_louvain_catacombs'], age: '17', dragon: 'Stage 1 Hatchling',
+        summary: "Hatches Aurelius at the old mill, sneaks through Louvain with Cloak-Sling, cracks Abbey Catacombs." },
+      { id: 'p_ch6', cat: 'era', tag: 'AGE 17 • CH 6', title: 'Free Realm Landlord (Ch. 6)', sub: 'Farmstead, Ghent, Shrine & Meuse', x: 1165, y: 78, w: 185, h: 64,
+        region: 'brabant_fens', presets: ['book2_brabant_farmstead', 'open_world_free_roam'], age: '17', dragon: 'Stages 1–4',
+        summary: "Post-Burnout Snap open world: squat-farm empire, livestock & shiny hoard, Ghent Vault heist, and full aerial freedom." },
+
+      // Knots
+      { id: 'k_1', cat: 'knot', tag: 'KNOT 1/4', title: 'Clove Hitch', sub: 'Mooring & Basic Tethers', x: 55, y: 245, w: 260, h: 62,
+        region: 'bruges', presets: ['ship_docked'], age: '12', dragon: '—',
+        summary: "Unlocked from minute one aboard De Zwaan. Used to moor bollards and cast basic 2-point rope tethers [F]." },
+      { id: 'k_2', cat: 'knot', tag: 'KNOT 2/4', title: 'Whipping Knot', sub: "Clara's Ropewalk Craft", x: 375, y: 245, w: 260, h: 62,
+        region: 'bruges', presets: ['ropewalk'], age: '12', dragon: '—',
+        summary: "Taught by Clara at the Bruges Ropewalk; also the signature knot on her torn wyrm-strap clue." },
+      { id: 'k_3', cat: 'knot', tag: 'KNOT 3/4', title: 'Brotherhood Dragon Splice', sub: "Virelai's Shoulder-Ring", x: 695, y: 245, w: 265, h: 62,
+        region: 'sanctuary', presets: ['act2_sanctuary'], age: '12', dragon: 'Virelai',
+        summary: "Learned at Sanctuary Year 1 to repair dragon flight-harnesses mid-sortie and pull heavy loads." },
+      { id: 'k_4', cat: 'knot', tag: 'KNOT 4/4', title: 'Bowline Snare & Winch', sub: 'Full Tactical Rope Combat', x: 1020, y: 245, w: 315, h: 62,
+        region: 'sanctuary', presets: ['act2_greyling', 'act4_bruges_city'], age: '12–17', dragon: '—',
+        summary: "Final knot unlocking wide-radius guard snares, winch-dashes across chasms, and heavy cart/cow airlift tethers." },
+
+      // Dragon Stages
+      { id: 'd_0', cat: 'dragon', tag: 'STAGE 0', title: 'Obsidian & Gold Egg', sub: 'Warmth Survival (Ch. 3–5)', x: 55, y: 412, w: 220, h: 66,
+        region: 'wilds', presets: ['act3_outpost_trek', 'book2_brabant_arrival'], age: '17', dragon: 'Stage 0',
+        summary: "Intact obsidian-black shell traced with royal-gold veins. Warmed at Watchtower Hearth; hatches at Brabant Old Mill." },
+      { id: 'd_1', cat: 'dragon', tag: 'STAGE 1', title: 'Golden Hatchling', sub: 'Cat-Sized • Sling [X] & Vents [R]', x: 315, y: 412, w: 235, h: 66,
+        region: 'brabant_fens', presets: ['book2_brabant_hatchling', 'book2_louvain_city'], age: '17', dragon: 'Stage 1',
+        summary: "Hides undetected in Cloak-Sling [X], crawls iron grates & culverts, shoots Ember Puff [R] to burn briars & light candles." },
+      { id: 'd_2', cat: 'dragon', tag: 'STAGE 2', title: 'Golden Fledgling', sub: 'Wolf-Sized • Wing-Gust & [Z] Shift', x: 590, y: 412, w: 235, h: 66,
+        region: 'brabant_fens', presets: ['book2_farm_f2_livestock_hoard'], age: '17', dragon: 'Stage 2',
+        summary: "Unlocks Wing-Gust knockback, guard tackles, and on-demand [Z] Size-Shifting down to Stage 1 for stealth vents." },
+      { id: 'd_3', cat: 'dragon', tag: 'STAGE 3', title: 'Young Drake', sub: 'Horse-Sized • Rideable & Airlift', x: 865, y: 412, w: 230, h: 66,
+        region: 'ghent_city', presets: ['book2_ghent_dragon_flight', 'open_world_free_roam'], age: '17', dragon: 'Stage 3',
+        summary: "Mountable ground & low-flight dragon [E]/[U] that vaults city walls, breathes sustained flame, and airlifts livestock." },
+      { id: 'd_4', cat: 'dragon', tag: 'STAGE 4', title: 'Sovereign Golden Wyrm', sub: 'Apex Obsidian-and-Gold Aerial Mount', x: 1135, y: 412, w: 215, h: 66,
+        region: 'meuse_crossroads', presets: ['book2_phase3_dragon_flight', 'book2_phase5_living_world'], age: '17', dragon: 'Stage 4',
+        summary: "Full aerial mount anywhere in Flanders, Brabant & Meuse; airlifts wagons/guards, scatters patrols, and retains [Z] shrink." },
+
+      // Flags
+      { id: 'f_hatched', cat: 'flag', tag: 'FLAG', title: 'brabant_hatched', sub: 'Activates HatchlingCompanion', x: 55, y: 585, w: 230, h: 58,
+        region: 'brabant_fens', presets: ['book2_egg_hatching'], age: '17', dragon: 'Stage 1',
+        summary: "Set after BrabantHatchingCutscene + DragonNamePanel; swaps carried egg for live AI companion." },
+      { id: 'f_breakout', cat: 'flag', tag: 'FLAG', title: 'louvain_breakout_won', sub: 'Opens Naamsepoort South', x: 335, y: 585, w: 240, h: 58,
+        region: 'louvain', presets: ['book2_louvain_catacombs'], age: '17', dragon: 'Stage 1',
+        summary: "Clearing the Abbey Forecourt ambush unlocks Louvain's South Gate and triggers the Burnout Snap." },
+      { id: 'f_snap', cat: 'flag', tag: 'MASTER FLAG', title: 'post_leuven_flipped', sub: 'Unlocks Open Realm + Farmstead', x: 625, y: 585, w: 260, h: 58,
+        region: 'louvain', presets: ['book2_post_leuven_snap', 'book2_brabant_farmstead'], age: '17', dragon: 'Stages 1–4',
+        summary: "Sets free_travel_unlocked, brabant_farm_claimed, unlocks all 9 realm nodes (incl. Ghent & Meuse), and opens every border gate." },
+      { id: 'f_vault', cat: 'flag', tag: 'FLAG', title: 'Ghent Vault Ledger', sub: "Vane's Ledger & Clara's Tag", x: 935, y: 585, w: 195, h: 58,
+        region: 'ghent_city', presets: ['book2_ghent_vault_heist'], age: '17', dragon: 'Stages 1–3',
+        summary: "Confirms Clara was escorted east along the Meuse to Namur's Cliff-Citadel." },
+      { id: 'f_relic', cat: 'flag', tag: 'FLAG', title: 'boy_heverlee_relic_found', sub: 'Old Heverlee Shrine Key', x: 1165, y: 585, w: 185, h: 58,
+        region: 'old_heverlee_shrine', presets: ['book2_old_heverlee_shrine'], age: '17', dragon: 'Stages 1–3',
+        summary: "Claimed in the subterranean Golden Shrine; unlocks Kestrel's cliffside follow-up dispatch to Anna." }
+    ],
+    edges: [
+      { from: 'p_age12', to: 'p_age12_s', type: 'story' },
+      { from: 'p_age12_s', to: 'p_age17', type: 'story' },
+      { from: 'p_age17', to: 'p_ch5', type: 'story' },
+      { from: 'p_ch5', to: 'p_ch6', type: 'story', label: 'Snap!' },
+      { from: 'k_1', to: 'k_2', type: 'walk' },
+      { from: 'k_2', to: 'k_3', type: 'walk' },
+      { from: 'k_3', to: 'k_4', type: 'walk' },
+      { from: 'd_0', to: 'd_1', type: 'story', label: 'Hatch' },
+      { from: 'd_1', to: 'd_2', type: 'story', label: 'Hoard + Diet' },
+      { from: 'd_2', to: 'd_3', type: 'story', label: 'Relics' },
+      { from: 'd_3', to: 'd_4', type: 'story', label: 'Apex' },
+      { from: 'f_hatched', to: 'f_breakout', type: 'story' },
+      { from: 'f_breakout', to: 'f_snap', type: 'story' },
+      { from: 'f_snap', to: 'f_vault', type: 'bonus' },
+      { from: 'f_snap', to: 'f_relic', type: 'bonus' }
+    ]
+  }
+};
+
+// State
+let currentMode = 'story';
+let selectedId = null;
+let searchTerm = '';
+let activeCats = new Set();
+let activeEdgeTypes = new Set(Object.keys(EDGE_STYLES));
+let view = { x: 40, y: 70, k: 0.72 };
+let customPositions = {}; // mode -> { id -> {x, y} }
+
+const svg = document.getElementById('graph');
+const vp = document.getElementById('viewport');
+const gGroups = document.getElementById('layer-groups');
+const gEdges = document.getElementById('layer-edges');
+const gNodes = document.getElementById('layer-nodes');
+const filterBar = document.getElementById('filter-bar');
+const legendEl = document.getElementById('legend');
+const statsEl = document.getElementById('stats-pill');
+
+function getPos(node) {
+  const m = customPositions[currentMode];
+  if (m && m[node.id]) return m[node.id];
+  return { x: node.x, y: node.y };
+}
+
+function setTransform() {
+  vp.setAttribute('transform', `translate(${view.x.toFixed(1)}, ${view.y.toFixed(1)}) scale(${view.k.toFixed(3)})`);
+}
+
+function initFiltersForMode() {
+  const ds = DATASETS[currentMode];
+  const cats = [...new Set(ds.nodes.map(n => n.cat))];
+  activeCats = new Set(cats);
+  const catNames = {
+    ch1: 'Ch 1', ch2: 'Ch 2', ch3: 'Ch 3', ch4: 'Ch 4', ch5: 'Ch 5', ch6: 'Ch 6',
+    cs: 'Pivot Cutscene', labs: 'Sandbox & Bonus',
+    tier1: 'Tier 1 Overworld', tier2: 'Tier 2 Interiors', tier3: 'Tier 3 Instances',
+    era: 'Eras', knot: 'Knots', dragon: 'Dragon Stages', flag: 'GameState Flags'
+  };
+  filterBar.innerHTML = '';
+  cats.forEach(c => {
+    const el = document.createElement('button');
+    el.className = 'chip active';
+    el.innerHTML = `<span class="dot" style="background:${COLORS[c] || '#ccc'}"></span>${catNames[c] || c}`;
+    el.onclick = () => {
+      if (activeCats.has(c)) activeCats.delete(c); else activeCats.add(c);
+      el.classList.toggle('active', activeCats.has(c));
+      el.classList.toggle('dim', !activeCats.has(c));
+      render();
+    };
+    filterBar.appendChild(el);
+  });
+
+  legendEl.innerHTML = '';
+  Object.entries(EDGE_STYLES).forEach(([k, st]) => {
+    const item = document.createElement('span');
+    item.className = 'leg-item';
+    item.style.cursor = 'pointer';
+    item.style.opacity = activeEdgeTypes.has(k) ? '1' : '0.35';
+    item.innerHTML = `<span class="leg-line ${st.dash ? 'dashed' : ''}" style="${st.dash ? 'border-color:' + st.color : 'background:' + st.color}"></span>${st.label}`;
+    item.onclick = () => {
+      if (activeEdgeTypes.has(k)) activeEdgeTypes.delete(k); else activeEdgeTypes.add(k);
+      item.style.opacity = activeEdgeTypes.has(k) ? '1' : '0.35';
+      render();
+    };
+    legendEl.appendChild(item);
+  });
+}
+
+function elSVG(tag, attrs = {}) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+function matchesSearch(n) {
+  if (!searchTerm) return true;
+  const hay = [n.id, n.title, n.sub, n.region, n.summary, ...(n.presets || [])].join(' ').toLowerCase();
+  return hay.includes(searchTerm);
+}
+
+function getNeighbors(id) {
+  const ds = DATASETS[currentMode];
+  const set = new Set([id]);
+  ds.edges.forEach(e => {
+    if (e.from === id) set.add(e.to);
+    if (e.to === id) set.add(e.from);
+  });
+  return set;
+}
+
+function render() {
+  const ds = DATASETS[currentMode];
+  gGroups.innerHTML = '';
+  gEdges.innerHTML = '';
+  gNodes.innerHTML = '';
+
+  // Groups
+  (ds.groups || []).forEach(gr => {
+    gGroups.appendChild(elSVG('rect', { class: 'group-box', x: gr.x, y: gr.y, width: gr.w, height: gr.h }));
+    const t = elSVG('text', { class: 'group-lbl', x: gr.x + 12, y: gr.y + 20 });
+    t.textContent = gr.label;
+    gGroups.appendChild(t);
+  });
+
+  const nodeMap = new Map(ds.nodes.map(n => [n.id, n]));
+  const visibleNodes = new Set(ds.nodes.filter(n => activeCats.has(n.cat) && matchesSearch(n)).map(n => n.id));
+  const focusSet = selectedId && nodeMap.has(selectedId) ? getNeighbors(selectedId) : null;
+
+  // Edges
+  let visibleEdgeCount = 0;
+  ds.edges.forEach(e => {
+    if (!activeEdgeTypes.has(e.type)) return;
+    const a = nodeMap.get(e.from), b = nodeMap.get(e.to);
+    if (!a || !b) return;
+    const pa = getPos(a), pb = getPos(b);
+    const ax = pa.x + a.w / 2, ay = pa.y + a.h / 2;
+    const bx = pb.x + b.w / 2, by = pb.y + b.h / 2;
+    const dx = bx - ax, dy = by - ay;
+    const cx1 = Math.abs(dx) > Math.abs(dy) ? ax + dx * 0.45 : ax;
+    const cy1 = Math.abs(dx) > Math.abs(dy) ? ay : ay + dy * 0.45;
+    const cx2 = Math.abs(dx) > Math.abs(dy) ? bx - dx * 0.45 : bx;
+    const cy2 = Math.abs(dx) > Math.abs(dy) ? by : by - dy * 0.45;
+
+    const st = EDGE_STYLES[e.type] || EDGE_STYLES.story;
+    const dimmed = (!visibleNodes.has(a.id) || !visibleNodes.has(b.id)) || (focusSet && !(e.from === selectedId || e.to === selectedId));
+    if (!dimmed) visibleEdgeCount++;
+    const path = elSVG('path', {
+      class: 'edge' + (dimmed ? ' dimmed' : ''),
+      d: `M ${ax} ${ay} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${bx} ${by}`,
+      stroke: st.color,
+      'stroke-width': (focusSet && (e.from === selectedId || e.to === selectedId)) ? 2.8 : 1.8,
+      'stroke-dasharray': st.dash,
+      'marker-end': st.marker
+    });
+    gEdges.appendChild(path);
+
+    if (e.label && !dimmed) {
+      const mx = (ax + bx) / 2, my = (ay + by) / 2 - 5;
+      const lbl = elSVG('text', { class: 'edge-label', x: mx, y: my });
+      lbl.textContent = e.label;
+      gEdges.appendChild(lbl);
+    }
+  });
+
+  // Nodes
+  ds.nodes.forEach(n => {
+    const p = getPos(n);
+    const col = COLORS[n.cat] || '#e8c36a';
+    const isDim = !visibleNodes.has(n.id) || (focusSet && !focusSet.has(n.id));
+    const g = elSVG('g', {
+      class: 'node-g' + (selectedId === n.id ? ' selected' : '') + (isDim ? ' dimmed' : ''),
+      transform: `translate(${p.x}, ${p.y})`
+    });
+
+    const rect = elSVG('rect', {
+      class: 'node-rect', width: n.w, height: n.h,
+      fill: n.cat === 'cs' ? '#2c1816' : '#1b1724',
+      stroke: col
+    });
+    g.appendChild(rect);
+
+    const bar = elSVG('rect', { x: 0, y: 0, width: 5, height: n.h, rx: 3, fill: col });
+    g.appendChild(bar);
+
+    const tag = elSVG('text', { class: 'node-tag', x: 13, y: 17, fill: col });
+    tag.textContent = n.tag;
+    g.appendChild(tag);
+
+    const title = elSVG('text', { class: 'node-title', x: 13, y: 35 });
+    title.textContent = n.title.length > 33 ? n.title.slice(0, 32) + '…' : n.title;
+    g.appendChild(title);
+
+    const sub = elSVG('text', { class: 'node-sub', x: 13, y: 51 });
+    sub.textContent = n.sub.length > 38 ? n.sub.slice(0, 37) + '…' : n.sub;
+    g.appendChild(sub);
+
+    // Drag & Click
+    let dragged = false, startX = 0, startY = 0, origX = 0, origY = 0;
+    g.addEventListener('mousedown', ev => {
+      ev.stopPropagation();
+      dragged = false;
+      startX = ev.clientX; startY = ev.clientY;
+      const cur = getPos(n); origX = cur.x; origY = cur.y;
+      const onMove = mv => {
+        const dx = (mv.clientX - startX) / view.k;
+        const dy = (mv.clientY - startY) / view.k;
+        if (Math.hypot(dx, dy) > 4) dragged = true;
+        if (dragged) {
+          if (!customPositions[currentMode]) customPositions[currentMode] = {};
+          customPositions[currentMode][n.id] = { x: origX + dx, y: origY + dy };
+          render();
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        if (!dragged) selectNode(n.id);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+
+    gNodes.appendChild(g);
+  });
+
+  statsEl.textContent = `${visibleNodes.size} / ${ds.nodes.length} nodes  •  ${visibleEdgeCount} links`;
+  setTransform();
+}
+
+function selectNode(id) {
+  selectedId = (selectedId === id) ? null : id;
+  render();
+  renderInspector();
+}
+
+function renderInspector() {
+  const ds = DATASETS[currentMode];
+  const n = ds.nodes.find(x => x.id === selectedId);
+  const badges = document.getElementById('insp-badges');
+  const title = document.getElementById('insp-title');
+  const sub = document.getElementById('insp-sub');
+  const body = document.getElementById('insp-body');
+  if (!n) {
+    badges.innerHTML = '<span class="badge">OVERVIEW</span>';
+    title.textContent = 'Select any node to inspect';
+    sub.textContent = 'Click a beat, region, or milestone • Drag nodes • Scroll to zoom';
+    return;
+  }
+  badges.innerHTML = `<span class="badge" style="border-color:${COLORS[n.cat]};color:${COLORS[n.cat]}">${n.tag}</span><span class="badge">${n.region}</span>`;
+  title.textContent = n.title;
+  sub.textContent = n.sub;
+
+  const incoming = ds.edges.filter(e => e.to === n.id);
+  const outgoing = ds.edges.filter(e => e.from === n.id);
+  const nodeMap = new Map(ds.nodes.map(x => [x.id, x]));
+
+  const mkLinks = (arr, dir) => {
+    if (!arr.length) return '<div class="empty-state">None</div>';
+    return '<div class="link-list">' + arr.map(e => {
+      const target = nodeMap.get(dir === 'in' ? e.from : e.to);
+      if (!target) return '';
+      const st = EDGE_STYLES[e.type] || EDGE_STYLES.story;
+      return `<button class="link-btn" data-jump="${target.id}">
+        <strong>${dir === 'in' ? '←' : '→'} ${target.title}</strong>
+        <small style="color:${st.color}">${st.label}${e.label ? ' • ' + e.label : ''}</small>
+      </button>`;
+    }).join('') + '</div>';
+  };
+
+  body.innerHTML = `
+    <div>
+      <div class="sec-title">Summary</div>
+      <div class="summary-text">${n.summary}</div>
+    </div>
+    <div>
+      <div class="sec-title">Metadata</div>
+      <div class="kv-grid">
+        <div class="kv-k">Region ID</div><div class="kv-v">${n.region}</div>
+        <div class="kv-k">Boy Age</div><div class="kv-v">${n.age || '—'}</div>
+        <div class="kv-k">Dragon State</div><div class="kv-v">${n.dragon || '—'}</div>
+      </div>
+    </div>
+    <div>
+      <div class="sec-title">[F1] Playtest Preset IDs</div>
+      <div class="pill-list">${(n.presets || []).map(p => `<span class="code-pill">${p}</span>`).join('')}</div>
+    </div>
+    <div>
+      <div class="sec-title">Incoming (${incoming.length})</div>
+      ${mkLinks(incoming, 'in')}
+    </div>
+    <div>
+      <div class="sec-title">Outgoing (${outgoing.length})</div>
+      ${mkLinks(outgoing, 'out')}
+    </div>
+  `;
+
+  body.querySelectorAll('[data-jump]').forEach(btn => {
+    btn.onclick = () => {
+      const tid = btn.getAttribute('data-jump');
+      selectedId = tid;
+      const tn = nodeMap.get(tid);
+      if (tn) {
+        const p = getPos(tn);
+        const rect = svg.getBoundingClientRect();
+        view.x = rect.width / 2 - (p.x + tn.w / 2) * view.k;
+        view.y = rect.height / 2 - (p.y + tn.h / 2) * view.k;
+      }
+      render();
+      renderInspector();
+    };
+  });
+}
+
+function fitView() {
+  const ds = DATASETS[currentMode];
+  const rect = svg.getBoundingClientRect();
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  ds.nodes.forEach(n => {
+    const p = getPos(n);
+    minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + n.w); maxY = Math.max(maxY, p.y + n.h);
+  });
+  const pad = 80;
+  const gw = Math.max(100, maxX - minX + pad * 2);
+  const gh = Math.max(100, maxY - minY + pad * 2);
+  view.k = Math.min(1.15, Math.min(rect.width / gw, (rect.height - 60) / gh));
+  view.x = (rect.width - (maxX - minX) * view.k) / 2 - minX * view.k;
+  view.y = (rect.height - (maxY - minY) * view.k) / 2 - minY * view.k + 18;
+  setTransform();
+}
+
+// Pan & Zoom
+let panning = false, panSX = 0, panSY = 0, panVX = 0, panVY = 0;
+svg.addEventListener('mousedown', e => {
+  if (e.target.closest('.node-g')) return;
+  panning = true; svg.classList.add('panning');
+  panSX = e.clientX; panSY = e.clientY; panVX = view.x; panVY = view.y;
+});
+window.addEventListener('mousemove', e => {
+  if (!panning) return;
+  view.x = panVX + (e.clientX - panSX);
+  view.y = panVY + (e.clientY - panSY);
+  setTransform();
+});
+window.addEventListener('mouseup', () => { panning = false; svg.classList.remove('panning'); });
+svg.addEventListener('wheel', e => {
+  e.preventDefault();
+  const rect = svg.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const factor = e.deltaY < 0 ? 1.12 : 0.89;
+  const nk = Math.max(0.25, Math.min(2.2, view.k * factor));
+  view.x = mx - (mx - view.x) * (nk / view.k);
+  view.y = my - (my - view.y) * (nk / view.k);
+  view.k = nk;
+  setTransform();
+}, { passive: false });
+
+// Controls
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentMode = btn.dataset.mode;
+    selectedId = null;
+    initFiltersForMode();
+    render();
+    renderInspector();
+    fitView();
+  };
+});
+document.getElementById('search').addEventListener('input', e => {
+  searchTerm = e.target.value.trim().toLowerCase();
+  render();
+});
+document.getElementById('btn-fit').onclick = fitView;
+document.getElementById('btn-zin').onclick = () => { view.k = Math.min(2.2, view.k * 1.18); setTransform(); };
+document.getElementById('btn-zout').onclick = () => { view.k = Math.max(0.25, view.k * 0.84); setTransform(); };
+document.getElementById('btn-reset').onclick = () => { delete customPositions[currentMode]; render(); fitView(); };
+
+// Boot
+initFiltersForMode();
+render();
+setTimeout(fitView, 20);
+</script>
+</body>
+</html>

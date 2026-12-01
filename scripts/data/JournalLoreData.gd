@@ -8,7 +8,7 @@ const KnotCatalogScript := preload("res://scripts/data/KnotCatalog.gd")
 
 static func get_chapter_subtitle() -> String:
 	if GameState.post_leuven_flipped:
-		return "Sandbox Era — Brabant Farmstead & Hustles (Age %d)" % GameState.boy_age
+		return "Ch. 6 — The Free Realm & Farmstead (Age %d)" % GameState.boy_age
 	match GameState.current_step:
 		GameState.QuestStep.ON_THE_SHIP:
 			return "Ch. 1 — Aboard 'De Zwaan'"
@@ -38,21 +38,21 @@ static func get_chapter_subtitle() -> String:
 		GameState.QuestStep.ACT4_NIGHT_HEIST:
 			return "Ch. 4 — Midnight Heist on Kestrel (Age %d)" % GameState.boy_age
 		GameState.QuestStep.BOOK2_BRABANT_FENS:
-			return "Book II Ch. 1 — Brabant Fens (Age %d)" % GameState.boy_age
+			return "Ch. 5 — Brabant Reed-Fens (Age %d)" % GameState.boy_age
 		GameState.QuestStep.BOOK2_LOUVAIN_HATCH:
-			return "Book II Ch. 2 — Louvain Awakening (Age %d)" % GameState.boy_age
+			return "Ch. 5 — Louvain & Abbey Catacombs (Age %d)" % GameState.boy_age
 		GameState.QuestStep.BOOK2_OLD_HEVERLEE:
-			return "Book II Ch. 3 — Old Heverlee Shrine (Age %d)" % GameState.boy_age
+			return "Ch. 6 — Old Heverlee Shrine (Age %d)" % GameState.boy_age
 		GameState.QuestStep.BOOK2_ANNA_SORTIE_1:
-			return "Book II — Anna's River Raid"
+			return "Bonus — Captain Anna's River Raid"
 		GameState.QuestStep.BOOK2_NAMUR_CROSSING:
-			return "Book II Ch. 4 — Namur Cliff-Citadel (Age %d)" % GameState.boy_age
+			return "Ch. 6 — Namur Cliff-Citadel (Age %d)" % GameState.boy_age
 		GameState.QuestStep.BOOK2_ANNA_SORTIE_2:
-			return "Book II — Anna's Stalling Sortie"
+			return "Bonus — Anna's Stalling Sortie"
 		GameState.QuestStep.BOOK2_ARDENNES_SHED:
-			return "Book II Ch. 5 — Ardennes Highlands (Age %d)" % GameState.boy_age
+			return "Ch. 6 — Ardennes Highlands (Age %d)" % GameState.boy_age
 		_:
-			return "Book II Finale — Blood-Citadel (Age %d)" % GameState.boy_age
+			return "Ch. 6 — Meuse Borderlands (Age %d)" % GameState.boy_age
 
 
 static func get_diary_summary() -> String:
@@ -127,7 +127,7 @@ static func get_diary_summary() -> String:
 		s += "• [b]Midnight Sanctuary Heist:[/b] Tonight the egg stays with me—the Council won't take it.\n"
 		s += "• Slip past Night-Watch lanterns, cut alarm tripwires with `[V]`, bind threats with `[F]`, grab the Egg from the center pedestal, and reach Kestrel on the east perch!"
 	elif GameState.current_step == GameState.QuestStep.BOOK2_BRABANT_FENS:
-		s += "• [b]Book II Ch. 1 — Brabant Reed-Fens:[/b] Touchdown west of walled Louvain while Kestrel wings back toward Anna's scouts.\n"
+		s += "• [b]Ch. 5 — Brabant Reed-Fens:[/b] Touchdown west of walled Louvain while Kestrel wings back toward Anna's scouts.\n"
 		if not GameState.brabant_hatched:
 			s += "• Follow the warm mill lantern embers ahead to shelter at the ruined stone watermill."
 		elif not GameState.brabant_vent_unlocked:
@@ -136,7 +136,7 @@ static func get_diary_summary() -> String:
 			s += "• The mill sluice gate is unbarred—head east across the reed dikes toward [b]Louvain's West Gate[/b]."
 		s += "\n• [color=#f2d17a]Golden Bond:[/color] %d%%" % GameState.dragon_bond
 	elif GameState.current_step == GameState.QuestStep.BOOK2_LOUVAIN_HATCH:
-		s += "• [b]Book II Ch. 2 — Louvain (City of Bells):[/b] Your birthplace on the Dijle, now crawling with Church Catchpoles.\n"
+		s += "• [b]Ch. 5 — Louvain (City of Bells):[/b] Your birthplace on the Dijle, now crawling with Church Catchpoles.\n"
 		s += "• Parents' Trail (Hunters' Tavern): " + ("[color=#9fd4a3]Heard from Aleidis[/color]\n" if GameState.louvain_guild_visited else "Visit the Old Hunters' Tavern in the SW quarter\n")
 		s += "• Abbey Scriptorium Infiltration: "
 		if GameState.louvain_breakout_won:
@@ -151,7 +151,7 @@ static func get_diary_summary() -> String:
 			s += "Keep %s tucked in your Cloak-Sling in the streets; slip him through the low Abbey crypt grate\n" % GameState.gold_dragon_name
 		s += "• [color=#f2d17a]Golden Bond:[/color] %d%%   •   [color=#e07a6a]Church Heat:[/color] %d%%" % [GameState.dragon_bond, int(round(GameState.city_heat))]
 	elif GameState.current_step > GameState.QuestStep.BOOK2_LOUVAIN_HATCH:
-		s += "• [b]Book II — The Golden Heir:[/b] Riding inland beside %s toward Old Heverlee and the Meuse.\n" % GameState.gold_dragon_name
+		s += "• [b]Ch. 6 — The Free Realm:[/b] Riding inland beside %s across Ghent, Brabant, Old Heverlee, and the Meuse.\n" % GameState.gold_dragon_name
 		s += "• [color=#f2d17a]Active Perspective:[/color] %s   •   [color=#f2d17a]Golden Bond:[/color] %d%%" % ["Captain Anna & Virelai" if GameState.active_perspective == "anna" else GameState.player_name, GameState.dragon_bond]
 		if GameState.city_heat > 0.0:
 			s += "   •   [color=#e07a6a]Church Heat:[/color] %d%%" % int(round(GameState.city_heat))
