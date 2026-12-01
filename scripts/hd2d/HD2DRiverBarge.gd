@@ -198,6 +198,15 @@ static func create_rig(parent: Node3D, assets) -> Dictionary:
 		broot.rotation.y = atan2(ddir.x, ddir.y)
 
 		var bell_post := _build_bell_post(root, pier_p3)
+		# Add a sturdy walkable oak timber wharf jetty connecting Bruges South Gate bridge to the C1 pier!
+		if rid == "bruges_city":
+			var jetty := HD2DLib.make_textured_box(Vector3(4.8, 0.24, 1.75), TEX_OAK, 0.80, 0.86)
+			jetty.position = _global_2d_to_3d(Vector2(1312.0, 2196.0), 0.30)
+			root.add_child(jetty)
+			for px: float in [1238.0, 1310.0, 1384.0]:
+				var piling := HD2DLib.make_textured_box(Vector3(0.24, 1.45, 0.24), TEX_TIMBER, 0.85, 0.88)
+				piling.position = _global_2d_to_3d(Vector2(px, 2224.0), -0.35)
+				root.add_child(piling)
 		moored.append({
 			"rid": rid,
 			"barge": barge,

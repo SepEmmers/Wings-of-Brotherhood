@@ -29,15 +29,15 @@ const REGION_ELEVATIONS: Dictionary = {
 ## in vertical 1.4m fluted cliff ledges right beside the staircase/road!
 const STAIR_AND_RAMP_SPECS: Array[Dictionary] = [
 	# C1: Bruges City (0.4m) -> Port of Bruges (0.0m)
-	{"id": "C1_west", "connector": "C1", "kind": "ramp", "a": Vector2(1440.0, 2160.0), "b": Vector2(1440.0, 2520.0), "ha": 0.4, "hb": 0.0, "half_w": 58.0},
-	{"id": "C1_east", "connector": "C1", "kind": "ramp", "a": Vector2(2253.0, 2320.0), "b": Vector2(2253.0, 2520.0), "ha": 0.2, "hb": 0.0, "half_w": 70.0},
+	{"id": "C1_west", "connector": "C1", "kind": "ramp", "a": Vector2(1440.0, 2160.0), "b": Vector2(1440.0, 2520.0), "ha": 0.4, "hb": 0.0, "half_w": 96.0},
+	{"id": "C1_east", "connector": "C1", "kind": "ramp", "a": Vector2(2253.0, 2340.0), "b": Vector2(2253.0, 2520.0), "ha": 0.2, "hb": 0.0, "half_w": 124.0},
 	# C2: Port/C1 (0.2m) -> SE Towpath -> Outskirts (0.4m) & South toward C3 (0.4m)
-	{"id": "C2_ew", "connector": "C2", "kind": "ramp", "a": Vector2(2320.0, 2396.0), "b": Vector2(3260.0, 2396.0), "ha": 0.2, "hb": 0.4, "half_w": 64.0},
-	{"id": "C2_n", "connector": "C2", "kind": "ramp", "a": Vector2(3260.0, 1884.0), "b": Vector2(3260.0, 2452.0), "ha": 0.4, "hb": 0.4, "half_w": 68.0},
-	{"id": "C2_s", "connector": "C2", "kind": "ramp", "a": Vector2(3260.0, 2452.0), "b": Vector2(3260.0, 3560.0), "ha": 0.4, "hb": 0.4, "half_w": 68.0},
+	{"id": "C2_ew", "connector": "C2", "kind": "ramp", "a": Vector2(2320.0, 2452.0), "b": Vector2(3260.0, 2452.0), "ha": 0.2, "hb": 0.4, "half_w": 136.0},
+	{"id": "C2_n", "connector": "C2", "kind": "ramp", "a": Vector2(3260.0, 1884.0), "b": Vector2(3260.0, 2452.0), "ha": 0.4, "hb": 0.4, "half_w": 136.0},
+	{"id": "C2_s", "connector": "C2", "kind": "ramp", "a": Vector2(3260.0, 2452.0), "b": Vector2(3260.0, 3560.0), "ha": 0.4, "hb": 0.4, "half_w": 136.0},
 	# C3: Bruges-Ghent Canal Causeway (0.4m -> 0.8m Ghent)
-	{"id": "C3_n", "connector": "C3", "kind": "ramp", "a": Vector2(3260.0, 3560.0), "b": Vector2(3260.0, 4400.0), "ha": 0.4, "hb": 0.6, "half_w": 68.0},
-	{"id": "C3_e", "connector": "C3", "kind": "ramp", "a": Vector2(3260.0, 4400.0), "b": Vector2(5040.0, 4400.0), "ha": 0.6, "hb": 0.8, "half_w": 68.0},
+	{"id": "C3_n", "connector": "C3", "kind": "ramp", "a": Vector2(3260.0, 3560.0), "b": Vector2(3260.0, 4400.0), "ha": 0.4, "hb": 0.6, "half_w": 136.0},
+	{"id": "C3_e", "connector": "C3", "kind": "ramp", "a": Vector2(3260.0, 4400.0), "b": Vector2(5040.0, 4400.0), "ha": 0.6, "hb": 0.8, "half_w": 136.0},
 	# C4: Sanctuary (2.8m) -> Whispering Pines (4.2m) — crisp 1.4m stone stairs!
 	{"id": "C4_main", "connector": "C4", "kind": "stone_stairs", "a": Vector2(7080.0, 1264.0), "b": Vector2(7920.0, 1264.0), "ha": 2.8, "hb": 4.2, "half_w": 68.0},
 	# C5: Whispering Pines (4.2m) -> Ghent City (0.8m) & East Spur (2.8m -> 1.4m)
@@ -326,8 +326,9 @@ static func sample_terrace_mesh_height(global_p2d: Vector2) -> float:
 
 	var h: float = sample_terrace_height(global_p2d)
 
-	# Carve shallow canal/river beds under ALL connector water_rects (including beneath bridges so
-	# green terrace turf never pokes up through arched stone bridge decks!).
+	# Carve canal/river beds under ALL connector water_rects & bridge_rects down to -1.35m so
+	# coastal/canal water at -0.78m sits solidly inside recessed channels with zero floating sheets
+	# and zero green terrace mounds poking through stone bridges!
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		var crect: Rect2 = Rect2(conn["rect"])
 		if not crect.grow(140.0).has_point(global_p2d):
@@ -335,12 +336,12 @@ static func sample_terrace_mesh_height(global_p2d: Vector2) -> float:
 		for wr_var in conn.get("water_rects", []):
 			var wr: Rect2 = Rect2(wr_var)
 			var dw: float = _dist_to_rect(global_p2d, wr)
-			if dw < 72.0:
-				h = minf(h, -TIER_HEIGHT_M * 0.75)
+			if dw < 64.0:
+				h = minf(h, -1.35)
 		for br_var in conn.get("bridge_rects", []):
 			var br: Rect2 = Rect2(br_var)
 			if br.grow(-6.0).has_point(global_p2d):
-				h = minf(h, -TIER_HEIGHT_M * 0.75)
+				h = minf(h, -1.35)
 				break
 
 	return h

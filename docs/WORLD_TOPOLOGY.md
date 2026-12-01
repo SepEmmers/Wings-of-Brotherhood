@@ -178,7 +178,7 @@ Six moored timber river-barges and brass quay bell-posts connect the navigable F
 | Waterway Landing | Region ID | Pier Bell-Post (`local`) | Water Barge Dock (`local`) | Arrival Facing | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Port of Bruges — Zwin Harbor Quay** | `bruges` | `(268, 720)` | `(148, 720)` | `Vector2.RIGHT` | Open west harbor basin south of Act 1 ship (`Book I` accessible) |
-| **Bruges — Spiegelrei East Quay** | `bruges_city` | `(2480, 792)` | `(2480, 868)` | `Vector2.UP` | Walkable Spiegelrei North Quay Promenade inside city, clear of bridges & patrolling boats (`Book I` accessible) |
+| **Bruges — South Gate Canal Wharf** | `bruges_city` | `(1310, 2194)` | `(1260, 2310)` | `Vector2.RIGHT` | Walkable oak timber jetty west of Bruges South Gate Bridge over continuous C1 Canal (`Book I` accessible) |
 | **Ghent — Korenlei River Landing** | `ghent_city` | `(2572, 1940)` | `(2680, 1940)` | `Vector2.LEFT` | Open Korenlei reach clear of Sint-Michielsbrug & Grasbrug |
 | **Brabant Reed-Fens — Mill Weir Pier** | `brabant_fens` | `(174, 708)` | `(88, 708)` | `Vector2.RIGHT` | Western timber landing pier beside reed estuary |
 | **Louvain — Dijle Vismarkt Quay** | `louvain` | `(582, 856)` | `(512, 856)` | `Vector2.RIGHT` | Vismarkt inner Dijle harbor basin, clear of bridges |

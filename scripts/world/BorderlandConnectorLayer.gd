@@ -72,8 +72,9 @@ func _build_2d_colliders() -> void:
 			road_safe.append(Rect2(rd_var).grow(56.0))
 		for br_var in conn.get("bridge_rects", []):
 			road_safe.append(Rect2(br_var).grow(56.0))
-	# Outskirts <-> Sanctuary west cliff staircase gate opening
+	# Outskirts <-> Sanctuary west cliff staircase gate opening & Bruges C1 South Gate Barge Jetty
 	road_safe.append(Rect2(5140.0, 1120.0, 260.0, 280.0))
+	road_safe.append(Rect2(1210.0, 2150.0, 200.0, 80.0))
 
 	var walkable_mask_fn := func(p2d: Vector2) -> bool:
 		if TerraceField.is_on_stair_or_ramp(p2d):
@@ -289,7 +290,8 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 			Color(0.80, 0.88, 0.92)
 		)
 		sea_plane.name = "NorthSeaPlane_%d" % si
-		sea_plane.position = Atlas.global_2d_to_3d(sr.get_center(), -0.35)
+		# Align sea level cleanly with Port of Bruges harbor WATER_Y (-0.78m) so coastal canals never float!
+		sea_plane.position = Atlas.global_2d_to_3d(sr.get_center(), -0.78)
 		parent.add_child(sea_plane)
 
 	# 2. Connector Water Channels (C1, C2, C3, C6, C7) + Stepped Gorge Streams (C4, C6, C9) in 1 draw call
@@ -299,18 +301,22 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		var cid_w: String = str(conn.get("id", ""))
+		var coastal_canal: bool = cid_w in ["C1", "C2", "C3"]
 		for wr_var in conn.get("water_rects", []):
 			var wr: Rect2 = Rect2(wr_var)
-			var mid_h: float = TerrainHeight.sample_height(wr.get_center())
-			var wy: float = clampf(mid_h - 0.34, -0.55, 0.55)
+			var wy: float = -0.78 if coastal_canal else clampf(TerrainHeight.sample_height(wr.get_center()) - 0.52, -0.78, 0.35)
 			_append_water_quad(st, wr, wy)
 			has_water = true
-		# Keep C1 & C7 canal water continuous beneath their arched stone bridges
+		# Keep C1, C2 & C7 canal water continuous beneath their arched stone bridges
 		if cid_w == "C1":
-			_append_water_quad(st, Rect2(1386.0, 2230.0, 108.0, 210.0), -0.34)
+			_append_water_quad(st, Rect2(1386.0, 2230.0, 108.0, 160.0), -0.78)
+			_append_water_quad(st, Rect2(2180.0, 2230.0, 146.0, 160.0), -0.78)
+			has_water = true
+		elif cid_w == "C2":
+			_append_water_quad(st, Rect2(2920.0, 2386.0, 180.0, 134.0), -0.78)
 			has_water = true
 		elif cid_w == "C7":
-			_append_water_quad(st, Rect2(13960.0, 4390.0, 160.0, 140.0), 0.12)
+			_append_water_quad(st, Rect2(13960.0, 4390.0, 160.0, 140.0), -0.10)
 			has_water = true
 
 	# Add sunken stepped river gorge water pools for C4, C6, C9

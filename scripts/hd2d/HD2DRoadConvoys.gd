@@ -32,9 +32,9 @@ static func _get_routes() -> Array[Dictionary]:
 		{
 			"id": "bruges_outskirts",
 			"pts": [
-				Vector2(2252.0, 2496.0),
-				Vector2(2252.0, 2396.0),
-				Vector2(3260.0, 2396.0),
+				Vector2(2252.0, 2510.0),
+				Vector2(2252.0, 2452.0),
+				Vector2(3260.0, 2452.0),
 				Vector2(3260.0, 1900.0),
 			],
 			"c3_gated": false,

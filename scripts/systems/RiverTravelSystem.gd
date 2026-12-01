@@ -42,13 +42,13 @@ const PIERS: Array[Dictionary] = [
 	{
 		"idx": 1,
 		"rid": "bruges_city",
-		"name": "Bruges — Spiegelrei East Quay",
+		"name": "Bruges — South Gate Canal Wharf",
 		"short_name": "Bruges City",
-		"pier_local": Vector2(2480.0, 792.0),
-		"dock_local": Vector2(2480.0, 868.0),
+		"pier_local": Vector2(1310.0, 2194.0),
+		"dock_local": Vector2(1260.0, 2310.0),
 		"depart_dir": Vector2(1.0, 0.0),
-		"facing": Vector2.UP,
-		"water_y_offset": -0.82,
+		"facing": Vector2.RIGHT,
+		"water_y_offset": -1.18,
 		"book1_accessible": true,
 	},
 	{
@@ -104,20 +104,16 @@ const PIERS: Array[Dictionary] = [
 # Continuous interconnected open-world river legs (global 2D coordinates)
 # Leg k connects PIERS[k] -> PIERS[k + 1] along real canals, moats, fens & borderland rivers.
 const RIVER_LEGS: Array[Array] = [
-	# Leg 0: Port of Bruges (868, 3240) -> C1 South Moat -> East Moat -> Spiegelrei East Quay (2480, 868)
+	# Leg 0: Port of Bruges (868, 3240) -> Harbor Mouth -> C1 Canal -> Bruges South Gate Wharf (1260, 2310)
 	[
 		Vector2(868.0, 3240.0),
-		Vector2(868.0, 2320.0),
-		Vector2(2840.0, 2320.0),
-		Vector2(2840.0, 868.0),
-		Vector2(2480.0, 868.0),
+		Vector2(868.0, 2310.0),
+		Vector2(1260.0, 2310.0),
 	],
-	# Leg 1: Bruges Spiegelrei East Quay (2480, 868) -> East Moat -> C2/C3 Canal -> Ghent Korenlei (7720, 4820)
+	# Leg 1: Bruges South Gate Wharf (1260, 2310) -> C1/C2 Canal -> C2/C3 N-S Canal -> C3 Grand Canal -> Ghent Korenlei (7720, 4820)
 	[
-		Vector2(2480.0, 868.0),
-		Vector2(2840.0, 868.0),
-		Vector2(2840.0, 2320.0),
-		Vector2(3010.0, 2320.0),
+		Vector2(1260.0, 2310.0),
+		Vector2(3010.0, 2310.0),
 		Vector2(3010.0, 4610.0),
 		Vector2(5040.0, 4610.0),
 		Vector2(6480.0, 4610.0),
