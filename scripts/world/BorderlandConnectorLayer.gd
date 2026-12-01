@@ -298,11 +298,19 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 	var has_water := false
 
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
+		var cid_w: String = str(conn.get("id", ""))
 		for wr_var in conn.get("water_rects", []):
 			var wr: Rect2 = Rect2(wr_var)
 			var mid_h: float = TerrainHeight.sample_height(wr.get_center())
 			var wy: float = clampf(mid_h - 0.34, -0.55, 0.55)
 			_append_water_quad(st, wr, wy)
+			has_water = true
+		# Keep C1 & C7 canal water continuous beneath their arched stone bridges
+		if cid_w == "C1":
+			_append_water_quad(st, Rect2(1386.0, 2230.0, 108.0, 210.0), -0.34)
+			has_water = true
+		elif cid_w == "C7":
+			_append_water_quad(st, Rect2(13960.0, 4390.0, 160.0, 140.0), 0.12)
 			has_water = true
 
 	# Add sunken stepped river gorge water pools for C4, C6, C9
@@ -488,12 +496,13 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 
 		for rd_var in conn.get("roads", []):
 			var rd: Rect2 = Rect2(rd_var)
+			var ext_px: float = 4.0 if cid == "C1" else 28.0
 			if is_cobble:
-				_append_height_ribbon(cobble_st, rd, 0.04, 0.48, 0.0, 28.0)
+				_append_height_ribbon(cobble_st, rd, 0.04, 0.48, 0.0, ext_px)
 				has_cobble = true
 			else:
 				var dirt_rd: Rect2 = rd.grow_individual(-14.0, 0.0, -14.0, 0.0) if rd.size.y > rd.size.x else rd.grow_individual(0.0, -14.0, 0.0, -14.0)
-				_append_height_ribbon(dirt_st, dirt_rd, 0.04, 0.45, 0.0, 28.0)
+				_append_height_ribbon(dirt_st, dirt_rd, 0.04, 0.45, 0.0, ext_px)
 				has_dirt = true
 
 		# C6 uses a bespoke elevated timber gorge plank bridge; keep arched stone bridges on C1, C3, C7

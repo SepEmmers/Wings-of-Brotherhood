@@ -326,22 +326,20 @@ static func sample_terrace_mesh_height(global_p2d: Vector2) -> float:
 
 	var h: float = sample_terrace_height(global_p2d)
 
-	# Carve shallow canal/river beds under connector water_rects (except under bridges)
+	# Carve shallow canal/river beds under ALL connector water_rects (including beneath bridges so
+	# green terrace turf never pokes up through arched stone bridge decks!).
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		var crect: Rect2 = Rect2(conn["rect"])
 		if not crect.grow(140.0).has_point(global_p2d):
-			continue
-		var on_bridge := false
-		for br_var in conn.get("bridge_rects", []):
-			if Rect2(br_var).grow(24.0).has_point(global_p2d):
-				on_bridge = true
-				break
-		if on_bridge:
 			continue
 		for wr_var in conn.get("water_rects", []):
 			var wr: Rect2 = Rect2(wr_var)
 			var dw: float = _dist_to_rect(global_p2d, wr)
 			if dw < 72.0:
+				h = minf(h, -TIER_HEIGHT_M * 0.75)
+		for br_var in conn.get("bridge_rects", []):
+			var br: Rect2 = Rect2(br_var)
+			if br.grow(-6.0).has_point(global_p2d):
 				h = minf(h, -TIER_HEIGHT_M * 0.75)
 				break
 
