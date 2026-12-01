@@ -568,6 +568,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if active_region.interact_with_nearest():
 			get_viewport().set_input_as_handled()
 			return
+		# Silent proximity mount with [E] when no other interactable is nearby (no floating mount popup)
+		if companion != null and companion.is_companion_enabled() and not companion.is_mounted() and GameState.active_companion_stage >= 3 and GameState.companion_posture != "sling":
+			if not (active_region.has_method("is_rage_driving") and active_region.is_rage_driving()):
+				if player != null and player.global_position.distance_to(companion.global_position) <= 84.0:
+					if companion.toggle_mount():
+						get_viewport().set_input_as_handled()
+						return
 
 	if event.is_action_pressed("cycle_knot"):
 		GameState.cycle_knot()

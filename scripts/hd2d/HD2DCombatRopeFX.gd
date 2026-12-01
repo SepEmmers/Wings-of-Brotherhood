@@ -7,6 +7,7 @@ extends RefCounted
 
 const PropFactory := preload("res://scripts/hd2d/HD2DPropFactory.gd")
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const FIRE_SHADER := preload("res://assets/shaders/hd2d_dragon_fire.gdshader")
 
 const MAX_DUST_SLOTS := 4
 const MAX_TETHER_SLOTS := 8
@@ -486,34 +487,72 @@ static func build_sandbox_rig(world_3d: Node3D) -> Dictionary:
 		root.add_child(mi)
 		tethers.append({"imm": imm, "mi": mi})
 
+	var fire_tongue_q := QuadMesh.new()
+	fire_tongue_q.size = Vector2(0.76, 1.05)
+	fire_tongue_q.subdivide_width = 2
+	fire_tongue_q.subdivide_depth = 5
+	var fire_tongue_mat := ShaderMaterial.new()
+	fire_tongue_mat.shader = FIRE_SHADER
+	fire_tongue_mat.set_shader_parameter("core_color", Color(1.0, 0.96, 0.72))
+	fire_tongue_mat.set_shader_parameter("mid_color", Color(1.0, 0.48, 0.08))
+	fire_tongue_mat.set_shader_parameter("edge_color", Color(0.84, 0.14, 0.02))
+	fire_tongue_mat.set_shader_parameter("scroll_speed", 5.8)
+	fire_tongue_mat.set_shader_parameter("intensity", 1.18)
+	fire_tongue_mat.set_shader_parameter("turbulence", 0.58)
+	fire_tongue_mat.set_shader_parameter("wave_amp", 0.14)
+	fire_tongue_mat.set_shader_parameter("radial_mode", 0.0)
+
+	var fire_pool_m := PlaneMesh.new()
+	fire_pool_m.size = Vector2(1.45, 1.45)
+	var fire_pool_mat := ShaderMaterial.new()
+	fire_pool_mat.shader = FIRE_SHADER
+	fire_pool_mat.set_shader_parameter("core_color", Color(1.0, 0.94, 0.66))
+	fire_pool_mat.set_shader_parameter("mid_color", Color(1.0, 0.46, 0.08))
+	fire_pool_mat.set_shader_parameter("edge_color", Color(0.80, 0.12, 0.02))
+	fire_pool_mat.set_shader_parameter("scroll_speed", 4.6)
+	fire_pool_mat.set_shader_parameter("intensity", 1.15)
+	fire_pool_mat.set_shader_parameter("turbulence", 0.48)
+	fire_pool_mat.set_shader_parameter("wave_amp", 0.05)
+	fire_pool_mat.set_shader_parameter("radial_mode", 1.0)
+
 	var props: Array[Dictionary] = []
 	for _pi in range(MAX_SB_PROP_SLOTS):
 		var p_node := Node3D.new()
 		p_node.visible = false
 		root.add_child(p_node)
-		var flame := MeshInstance3D.new()
-		var fmesh := SphereMesh.new()
-		fmesh.radius = 0.20
-		fmesh.height = 0.42
-		flame.mesh = fmesh
-		flame.material_override = _unlit_mat(Color(1.0, 0.56, 0.14, 0.85), true, false, true)
+		var flame := Node3D.new()
+		for fi_c in range(2):
+			var fq := MeshInstance3D.new()
+			fq.mesh = fire_tongue_q
+			fq.material_override = fire_tongue_mat
+			fq.position = Vector3(0.0, 0.48, 0.0)
+			fq.rotation_degrees = Vector3(0.0, 45.0 + float(fi_c) * 90.0, 0.0)
+			fq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flame.add_child(fq)
 		flame.visible = false
 		p_node.add_child(flame)
 		props.append({"node": p_node, "flame": flame, "sig": "", "mesh": null})
 
-	var fires: Array[MeshInstance3D] = []
-	var fdisk := CylinderMesh.new()
-	fdisk.top_radius = 0.28
-	fdisk.bottom_radius = 0.44
-	fdisk.height = 0.24
+	var fires: Array[Node3D] = []
 	for _fi in range(MAX_FIRE_SLOTS):
-		var fmi := MeshInstance3D.new()
-		fmi.mesh = fdisk
-		fmi.material_override = _unlit_mat(Color(1.0, 0.52, 0.14, 0.78), true, false, true)
-		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		fmi.visible = false
-		root.add_child(fmi)
-		fires.append(fmi)
+		var froot := Node3D.new()
+		var fpool := MeshInstance3D.new()
+		fpool.mesh = fire_pool_m
+		fpool.material_override = fire_pool_mat
+		fpool.position = Vector3(0.0, 0.06, 0.0)
+		fpool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		froot.add_child(fpool)
+		for fti in range(3):
+			var ft := MeshInstance3D.new()
+			ft.mesh = fire_tongue_q
+			ft.material_override = fire_tongue_mat
+			ft.position = Vector3(0.0, 0.56, 0.0)
+			ft.rotation_degrees = Vector3(0.0, float(fti) * 60.0, 0.0)
+			ft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			froot.add_child(ft)
+		froot.visible = false
+		root.add_child(froot)
+		fires.append(froot)
 
 	var blasts: Array[MeshInstance3D] = []
 	var btm := TorusMesh.new()
@@ -589,13 +628,13 @@ static func sync_sandbox_fx(
 		var zh: float = float(p.get("z_height", 0.0)) / px_per_m
 		node.visible = true
 		node.position = to_3d_cb.call(p2, gy + zh)
-		var flame: MeshInstance3D = slot["flame"]
+		var flame: Node3D = slot["flame"]
 		var burn := float(p.get("burning_t", 0.0)) > 0.0
 		flame.visible = burn
 		if burn:
-			var fsc := 0.85 + 0.28 * sin(t_now * 14.0 + float(pi))
-			flame.position = Vector3(0.0, 0.42, 0.0)
-			flame.scale = Vector3(fsc, fsc * 1.25, fsc)
+			var fsc := 0.92 + 0.24 * sin(t_now * 14.0 + float(pi))
+			flame.position = Vector3(0.0, 0.24, 0.0)
+			flame.scale = Vector3(fsc, fsc * 1.18, fsc)
 	for rem_p in range(pi, prop_slots.size()):
 		(prop_slots[rem_p]["node"] as Node3D).visible = false
 
@@ -625,21 +664,22 @@ static func sync_sandbox_fx(
 	for rem_t in range(ti, tether_slots.size()):
 		(tether_slots[rem_t]["mi"] as MeshInstance3D).visible = false
 
-	# 3. Fire Patches & Explosion Shockwaves
+	# 3. Animated Shader Fire Patches & Explosion Shockwaves
 	var fire_slots: Array = rig["fires"]
 	var fi := 0
 	for fp: Dictionary in sb.fire_patches:
 		if fi >= fire_slots.size():
 			break
 		var fpos2 := Vector2(fp.get("pos", Vector2.ZERO))
-		var fmi: MeshInstance3D = fire_slots[fi]
+		var fnode: Node3D = fire_slots[fi]
 		fi += 1
-		fmi.visible = true
-		fmi.position = to_3d_cb.call(fpos2, float(ground_y_cb.call(fpos2)) + 0.12)
-		var rad := (float(fp.get("r", 28.0)) / px_per_m) * (0.9 + 0.18 * sin(t_now * 12.0 + float(fi)))
-		fmi.scale = Vector3(rad, 1.0, rad)
+		fnode.visible = true
+		fnode.position = to_3d_cb.call(fpos2, float(ground_y_cb.call(fpos2)) + 0.04)
+		var life_f := clampf(float(fp.get("t", 1.0)) / maxf(0.1, float(fp.get("max_t", 5.5))), 0.25, 1.0)
+		var rad := (float(fp.get("radius", fp.get("r", 28.0))) / px_per_m) * (1.05 + 0.16 * sin(t_now * 12.0 + float(fi))) * clampf(life_f * 1.35, 0.45, 1.0)
+		fnode.scale = Vector3(rad, maxf(0.55, rad * 1.05), rad)
 	for rem_f in range(fi, fire_slots.size()):
-		(fire_slots[rem_f] as MeshInstance3D).visible = false
+		(fire_slots[rem_f] as Node3D).visible = false
 
 	var blast_slots: Array = rig["blasts"]
 	var bi := 0

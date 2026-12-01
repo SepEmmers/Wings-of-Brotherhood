@@ -57,10 +57,14 @@ static func verify(main, fail_cb: Callable) -> bool:
 		fail_cb.call("Phase 3 Stage 2 Guard Tackle failed to damage & stun watchman.")
 		return false
 
-	# 3. Stage 4 Rideable Mount & Over-Wall Flight
+	# 3. Stage 4 Rideable Mount & Over-Wall High-Altitude Flight (no big mount popup!)
 	GameState.active_companion_stage = 4
 	comp.global_position = Vector2(960, 960)
 	main.player.position = Vector2(960, 960)
+	reg.update_nearest_interactable(main.player.position)
+	if str(reg.nearest_interactable.get("id", "")) == "dragon_mount":
+		fail_cb.call("Phase 3 unmounted proximity still showed big dragon_mount popup!")
+		return false
 	if not comp.toggle_mount() or not comp.is_mounted():
 		fail_cb.call("Phase 3 Stage 4 toggle_mount() failed to mount dragon.")
 		return false
@@ -69,15 +73,19 @@ static func verify(main, fail_cb: Callable) -> bool:
 		fail_cb.call("Phase 3 mounted flight still showed giant dismount popup: %s" % str(reg.nearest_interactable))
 		return false
 	var alt_before: float = comp.flight_helper.target_altitude_px
-	comp.flight_helper.apply_climb_input(comp, 1.0, 0.3)
-	if comp.flight_helper.target_altitude_px <= alt_before:
-		fail_cb.call("Phase 3 continuous climb up failed to increase target_altitude_px.")
+	comp.flight_helper.apply_climb_input(comp, 1.0, 2.0)
+	if comp.flight_helper.target_altitude_px <= alt_before + 300.0:
+		fail_cb.call("Phase 3 continuous high-altitude climb failed to clear roofs (target=%.1f)." % comp.flight_helper.target_altitude_px)
 		return false
 	var alt_peak: float = comp.flight_helper.target_altitude_px
 	comp.flight_helper.apply_climb_input(comp, -1.0, 0.3)
 	if comp.flight_helper.target_altitude_px >= alt_peak:
 		fail_cb.call("Phase 3 continuous descend down failed to decrease target_altitude_px.")
 		return false
+	comp.flight_helper.apply_climb_input(comp, -1.0, 5.0)
+	comp.flight_helper.altitude_tier = 0
+	comp.flight_helper.target_altitude_px = 0.0
+	comp.flight_helper.altitude_px = 0.0
 	var az_ev := InputEventKey.new()
 	az_ev.keycode = KEY_Z
 	az_ev.physical_keycode = KEY_W
@@ -137,10 +145,54 @@ static func verify(main, fail_cb: Callable) -> bool:
 	for _di in range(16):
 		rb.step(0.025)
 
-	# 6. Mounted Flame/Napalm Strafe [R]
+	# 6. Mounted Flame/Napalm Strafe [R] & Dive-Slam [X]
 	if not comp.flight_helper.trigger_mounted_flame(comp) or sb.fire_patches.is_empty():
 		fail_cb.call("Phase 3 Stage 4 mounted Napalm Strafe did not ignite fire patches.")
 		return false
+	if not comp.flight_helper.trigger_dive_slam(comp):
+		fail_cb.call("Phase 3 Stage 4 mounted Dive-Slam failed to trigger.")
+		return false
+	for _di2 in range(30):
+		comp.flight_helper.step_timers(0.025)
+		comp.flight_helper.step_mounted(comp, 0.025)
+	if not comp.flight_helper.dive_impact_done:
+		fail_cb.call("Phase 3 Stage 4 mounted Dive-Slam did not complete impact.")
+		return false
+
+	# 6b. Mounted Crow Roasting on Brabant Farmstead (verifies open-world/local coordinate sync & crow roasting!)
+	GameState.post_leuven_flipped = true
+	GameState.ensure_farm_initialized()
+	main._playtest_jump_to("book2_brabant_farmstead")
+	main.ui.hide_all_overlays()
+	var farm_reg = main.active_region
+	var farm_comp = main.companion
+	GameState.max_companion_stage = 4
+	GameState.active_companion_stage = 4
+	GameState.farm_plots[1]["unlocked"] = true
+	GameState.farm_plots[1]["state"] = "planted"
+	GameState.farm_plots[1]["crop_id"] = "turnip"
+	GameState.farm_plots[1]["has_crow"] = true
+	var crow_loc: Vector2 = Vector2(GameState.farm_plots[1]["pos"])
+	var crow_world: Vector2 = farm_reg.to_world_2d(crow_loc) if bool(farm_reg.get("open_world_mounted")) else crow_loc
+	main.player.position = crow_world + Vector2(-70.0, 0.0)
+	farm_comp.global_position = main.player.position
+	if not farm_comp.is_mounted():
+		farm_comp.toggle_mount()
+	farm_comp.flight_helper.heading = 0.0
+	farm_comp.flight_helper._strafe_cd = 0.0
+	var roasted_before: int = GameState.farm_crows_roasted
+	if not farm_comp.flight_helper.trigger_mounted_flame(farm_comp) or bool(GameState.farm_plots[1]["has_crow"]) or GameState.farm_crows_roasted <= roasted_before:
+		fail_cb.call("Phase 3 mounted dragon flame failed to roast Brabant farm crow (has_crow=%s, roasted=%d->%d)." % [str(GameState.farm_plots[1]["has_crow"]), roasted_before, GameState.farm_crows_roasted])
+		return false
+	if farm_comp.is_mounted():
+		farm_comp.toggle_mount()
+
+	# Jump back to Louvain preset to finish Stage-Shift & safe landing assertions
+	main._playtest_jump_to("book2_phase3_dragon_flight")
+	main.ui.hide_all_overlays()
+	comp = main.companion
+	if not comp.is_mounted():
+		comp.toggle_mount()
 
 	# 7. Size-Shift while mounted cleanly dismounts & restores collision
 	comp.flight_helper.compress_to_hatchling(comp)

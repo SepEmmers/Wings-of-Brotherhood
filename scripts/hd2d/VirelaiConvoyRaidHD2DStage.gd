@@ -7,6 +7,7 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 ## player/enemy bolts, hit puffs, and freed ascending wild dragons.
 
 const DioramaBuilder := preload("res://scripts/hd2d/VirelaiConvoyRaidHD2DBuilder.gd")
+const FIRE_SHADER := preload("res://assets/shaders/hd2d_dragon_fire.gdshader")
 
 const FLIGHT_Y := DioramaBuilder.FLIGHT_Y
 const MAX_BOOMS := 4
@@ -17,6 +18,10 @@ const MAX_PUFFS := 48
 
 var _virelai_spr: Sprite3D
 var _anna_rider_spr: Sprite3D
+var _lock_ring: MeshInstance3D
+var _virelai_flame_root: Node3D
+var _virelai_flame_impact: Node3D
+var _virelai_flame_light: OmniLight3D
 
 var _boom_slots: Array[Dictionary] = []
 var _barge_slots: Array[Dictionary] = []
@@ -50,7 +55,23 @@ func _to_3d(p2d: Vector2, y_val: float = NAN) -> Vector3:
 
 func _compute_camera_focus() -> Dictionary:
 	var focus2: Vector2 = Vector2(region.dragon_pos) if region != null else Vector2(1200, 1340)
-	return {"pos2": focus2, "focus_y": FLIGHT_Y, "is_dlg": false, "dist_mult": 1.0}
+	var fy: float = FLIGHT_Y + (float(region.get("altitude_offset_m")) if region != null else 0.0)
+	return {"pos2": focus2, "focus_y": fy, "is_dlg": false, "dist_mult": 1.0}
+
+
+func _make_fire_mat(core: Color, mid: Color, edge: Color, spd: float, intens: float, radial: bool = false) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = FIRE_SHADER
+	sm.set_shader_parameter("core_color", core)
+	sm.set_shader_parameter("mid_color", mid)
+	sm.set_shader_parameter("edge_color", edge)
+	sm.set_shader_parameter("scroll_speed", spd)
+	sm.set_shader_parameter("intensity", intens)
+	sm.set_shader_parameter("turbulence", 0.56)
+	sm.set_shader_parameter("wave_amp", 0.16 if not radial else 0.05)
+	sm.set_shader_parameter("radial_mode", 1.0 if radial else 0.0)
+	sm.set_shader_parameter("cone_mode", 0.0 if radial else 1.0)
+	return sm
 
 
 func _on_create_dynamic_actors() -> void:
@@ -59,6 +80,60 @@ func _on_create_dynamic_actors() -> void:
 
 	_anna_rider_spr = HD2DLib.make_sprite3d(assets.get_tex("npc_anna_0.png"), "npc_anna_0.png", 0.044, false, 0.0, true, false)
 	world_3d.add_child(_anna_rider_spr)
+
+	_lock_ring = _make_torus(0.95, 1.15, Color(1.0, 0.84, 0.30, 0.86), Color(1.0, 0.72, 0.22), 2.4)
+	_lock_ring.visible = false
+	world_3d.add_child(_lock_ring)
+
+	# Volumetric Shader Dragonfire Breath Rig for Virelai
+	_virelai_flame_root = Node3D.new()
+	_virelai_flame_root.visible = false
+	world_3d.add_child(_virelai_flame_root)
+	var core_cm := CylinderMesh.new()
+	core_cm.top_radius = 0.46; core_cm.bottom_radius = 0.08; core_cm.height = 1.0
+	core_cm.radial_segments = 14; core_cm.rings = 6; core_cm.cap_top = false; core_cm.cap_bottom = false
+	var core_mi := MeshInstance3D.new()
+	core_mi.mesh = core_cm
+	core_mi.material_override = _make_fire_mat(Color(1.0, 0.96, 0.72), Color(1.0, 0.60, 0.12), Color(0.88, 0.20, 0.03), 10.2, 1.32)
+	core_mi.position = Vector3(0.0, 0.0, -0.5)
+	core_mi.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_virelai_flame_root.add_child(core_mi)
+	var outer_cm := CylinderMesh.new()
+	outer_cm.top_radius = 1.05; outer_cm.bottom_radius = 0.15; outer_cm.height = 1.0
+	outer_cm.radial_segments = 16; outer_cm.rings = 8; outer_cm.cap_top = false; outer_cm.cap_bottom = false
+	var outer_mi := MeshInstance3D.new()
+	outer_mi.mesh = outer_cm
+	outer_mi.material_override = _make_fire_mat(Color(1.0, 0.78, 0.26), Color(0.96, 0.34, 0.05), Color(0.66, 0.08, 0.02), 8.0, 1.15)
+	outer_mi.position = Vector3(0.0, 0.0, -0.5)
+	outer_mi.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	outer_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_virelai_flame_root.add_child(outer_mi)
+
+	_virelai_flame_impact = Node3D.new()
+	_virelai_flame_impact.visible = false
+	world_3d.add_child(_virelai_flame_impact)
+	var pool_m := PlaneMesh.new()
+	pool_m.size = Vector2(3.4, 3.4)
+	var pool_mi := MeshInstance3D.new()
+	pool_mi.mesh = pool_m
+	pool_mi.material_override = _make_fire_mat(Color(1.0, 0.96, 0.70), Color(1.0, 0.48, 0.08), Color(0.84, 0.12, 0.02), 6.2, 1.95, true)
+	pool_mi.position = Vector3(0.0, 0.12, 0.0)
+	pool_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_virelai_flame_impact.add_child(pool_mi)
+
+	_virelai_flame_light = OmniLight3D.new()
+	_virelai_flame_light.light_color = Color(1.0, 0.62, 0.20)
+	_virelai_flame_light.light_energy = 5.2
+	_virelai_flame_light.omni_range = 16.0
+	_virelai_flame_light.shadow_enabled = false
+	_virelai_flame_light.visible = false
+	world_3d.add_child(_virelai_flame_light)
+
+	var deck_fire_q := QuadMesh.new()
+	deck_fire_q.size = Vector2(1.85, 2.15)
+	deck_fire_q.subdivide_width = 2; deck_fire_q.subdivide_depth = 6
+	var deck_fire_mat := _make_fire_mat(Color(1.0, 0.94, 0.60), Color(1.0, 0.44, 0.08), Color(0.82, 0.12, 0.02), 6.4, 1.80)
 
 	_boom_slots.clear()
 	for _i in range(MAX_BOOMS):
@@ -110,6 +185,28 @@ func _on_create_dynamic_actors() -> void:
 		charge_ring.visible = false
 		b_root.add_child(charge_ring)
 
+		var deck_fire := Node3D.new()
+		deck_fire.position = Vector3(0.0, 0.78, 0.0)
+		deck_fire.visible = false
+		for fi in range(2):
+			var dfq := MeshInstance3D.new()
+			dfq.mesh = deck_fire_q
+			dfq.material_override = deck_fire_mat
+			dfq.position = Vector3(0.0, 0.95, 0.0)
+			dfq.rotation_degrees = Vector3(0.0, float(fi) * 90.0 + 25.0, 0.0)
+			dfq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			deck_fire.add_child(dfq)
+		b_root.add_child(deck_fire)
+
+		var hp_bg := HD2DLib.make_color_box(Vector3(1.8, 0.16, 0.10), Color(0.10, 0.08, 0.12, 0.88), 0.2)
+		hp_bg.position = Vector3(0.0, 2.35, 0.0)
+		hp_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b_root.add_child(hp_bg)
+		var hp_fill := HD2DLib.make_color_box(Vector3(1.68, 0.11, 0.12), Color(0.96, 0.34, 0.22), 0.2, Color(1.0, 0.36, 0.20), 1.4)
+		hp_fill.position = Vector3(0.0, 2.35, 0.02)
+		hp_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b_root.add_child(hp_fill)
+
 		world_3d.add_child(b_root)
 		_barge_slots.append({
 			"root": b_root,
@@ -119,6 +216,9 @@ func _on_create_dynamic_actors() -> void:
 			"captive": captive_spr,
 			"wave_ring": wave_ring,
 			"charge_ring": charge_ring,
+			"deck_fire": deck_fire,
+			"hp_bg": hp_bg,
+			"hp_fill": hp_fill,
 		})
 
 	_freed_slots.clear()
@@ -170,12 +270,14 @@ func _make_torus(inner_r: float, outer_r: float, albedo: Color, emit_col: Color,
 
 func _make_bolt_mesh(col: Color, emit_energy: float) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.16
-	sm.height = 0.32
-	mi.mesh = sm
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.04
+	cm.bottom_radius = 0.14
+	cm.height = 0.85
+	mi.mesh = cm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = col
 	mat.emission_enabled = true
 	mat.emission = col
@@ -213,19 +315,20 @@ func _on_sync_stage(_delta: float, t_now: float) -> void:
 
 
 func _sync_virelai(t_now: float) -> void:
-	var vf := int(t_now * 4.2) % 2
+	var vf := int(t_now * (8.0 if float(region.get("surge_timer")) > 0.0 else 4.5)) % 2
 	var vname := "dragon_anna_%d.png" % vf
 	var dpos := Vector2(region.dragon_pos)
 	var bob := sin(t_now * 4.0) * 0.09
+	var cur_fly_y := FLIGHT_Y + float(region.get("altitude_offset_m"))
 
 	_virelai_spr.visible = true
-	_virelai_spr.position = _to_3d(dpos, FLIGHT_Y + bob)
+	_virelai_spr.position = _to_3d(dpos, cur_fly_y + bob)
 	HD2DLib.apply_sprite3d_frame(_virelai_spr, assets.get_tex(vname, "dragon_anna.png"), vname)
 	_virelai_spr.flip_h = cos(float(region.dragon_angle)) < -0.15
 	if float(region.barrel_timer) > 0.0:
 		_virelai_spr.rotation.z = float(region.barrel_timer) * 18.0
 	else:
-		_virelai_spr.rotation.z = clampf(-Vector2(region.dragon_vel).x * 0.0005, -0.18, 0.18)
+		_virelai_spr.rotation.z = clampf(-Vector2(region.dragon_vel).x * 0.00055, -0.22, 0.22)
 	_virelai_spr.modulate = Color(1.0, 0.5, 0.5) if float(region.hurt_timer) > 0.0 else Color.WHITE
 
 	_anna_rider_spr.visible = true
@@ -233,6 +336,41 @@ func _sync_virelai(t_now: float) -> void:
 	HD2DLib.apply_sprite3d_frame(_anna_rider_spr, assets.get_tex(aname, "npc_anna_0.png"), aname)
 	_anna_rider_spr.position = _virelai_spr.position + Vector3(-0.08, 1.55, 0.14)
 	_anna_rider_spr.rotation.z = _virelai_spr.rotation.z * 0.85
+
+	# Sync Virelai 3D Volumetric Dragonfire Strafe
+	var bt: float = float(region.get("breath_timer"))
+	var show_vf := bt > 0.02
+	_virelai_flame_root.visible = show_vf
+	_virelai_flame_impact.visible = show_vf
+	_virelai_flame_light.visible = show_vf
+	if show_vf:
+		var btgt: Vector2 = Vector2(region.get("breath_target"))
+		var aim2 := (btgt - dpos).normalized() if dpos.distance_to(btgt) > 6.0 else Vector2.from_angle(float(region.dragon_angle))
+		var snout3 := _to_3d(dpos + aim2 * 26.0, cur_fly_y + 0.55)
+		var imp3 := _to_3d(btgt, DioramaBuilder.WATER_Y + 0.72)
+		var d3 := imp3 - snout3
+		var jlen := clampf(d3.length(), 2.0, 18.0)
+		var end3 := snout3 + d3.normalized() * jlen
+		_virelai_flame_root.position = snout3
+		_virelai_flame_root.look_at(end3, Vector3.UP)
+		var pulse := 1.05 + 0.18 * sin(t_now * 28.0)
+		_virelai_flame_root.scale = Vector3(1.30 * pulse, 1.30 * pulse, jlen)
+		_virelai_flame_impact.position = end3
+		var isc := clampf(bt / 0.25, 0.45, 1.30) * pulse
+		_virelai_flame_impact.scale = Vector3(isc, isc, isc)
+		_virelai_flame_light.position = snout3.lerp(end3, 0.65) + Vector3(0.0, 1.0, 0.0)
+		_virelai_flame_light.light_energy = 5.4 * clampf(bt / 0.25, 0.3, 1.0)
+
+	# Sync Glowing 3D Target Lock-On Ring
+	var lpos: Vector2 = Vector2(region.get("lock_target_pos"))
+	if lpos != Vector2.ZERO:
+		_lock_ring.visible = true
+		_lock_ring.position = _to_3d(lpos, DioramaBuilder.WATER_Y + 0.85)
+		var lsc := 1.35 + 0.14 * sin(t_now * 7.2)
+		_lock_ring.scale = Vector3(lsc, 1.0, lsc)
+		_lock_ring.rotation.y = t_now * 2.0
+	else:
+		_lock_ring.visible = false
 
 
 func _sync_booms() -> void:
@@ -281,6 +419,18 @@ func _sync_barges(t_now: float) -> void:
 			var hmat := hull.material_override as StandardMaterial3D
 			hmat.albedo_color = Color(1.0, 0.45, 0.45) if float(bg.get("flash", 0.0)) > 0.0 else (Color.WHITE if alive else Color(0.28, 0.24, 0.22))
 
+		var deck_fire: Node3D = slot["deck_fire"]
+		deck_fire.visible = (not alive) or float(bg.get("burn_t", 0.0)) > 0.0
+		var hp_bg: MeshInstance3D = slot["hp_bg"]
+		var hp_fill: MeshInstance3D = slot["hp_fill"]
+		hp_bg.visible = alive
+		hp_fill.visible = alive
+		if alive:
+			var hp_frac := clampf(float(bg.get("hp", 1)) / maxf(1.0, float(bg.get("max_hp", 3))), 0.05, 1.0)
+			hp_bg.rotation.y = _cam_yaw_cur
+			hp_fill.rotation.y = _cam_yaw_cur
+			hp_fill.scale = Vector3(hp_frac, 1.0, 1.0)
+
 		var wave_ring: MeshInstance3D = slot["wave_ring"]
 		var charge_ring: MeshInstance3D = slot["charge_ring"]
 		var wave_r: float = float(bg.get("bell_wave_r", 0.0))
@@ -319,6 +469,7 @@ func _sync_freed_dragons(t_now: float) -> void:
 
 
 func _sync_bolts_and_puffs() -> void:
+	var cur_fly_y := FLIGHT_Y + float(region.get("altitude_offset_m"))
 	var pbolts: Array = region.player_bolts
 	for i in range(_pbolt_slots.size()):
 		var pb_mi: MeshInstance3D = _pbolt_slots[i]
@@ -327,12 +478,14 @@ func _sync_bolts_and_puffs() -> void:
 			continue
 		var pb: Dictionary = pbolts[i]
 		pb_mi.visible = true
-		pb_mi.position = _to_3d(Vector2(pb["pos"]), FLIGHT_Y)
+		pb_mi.position = _to_3d(Vector2(pb["pos"]), cur_fly_y)
+		var bdir := Vector2(pb.get("dir", Vector2.UP))
+		pb_mi.rotation = Vector3(0.0, -bdir.angle(), -PI * 0.5)
 		var is_fire := str(pb.get("kind", "bolt")) == "fire"
-		var sc := 1.45 if is_fire else 0.85
-		pb_mi.scale = Vector3(sc, sc, sc)
+		var sc := 1.45 if is_fire else 0.92
+		pb_mi.scale = Vector3(sc, sc * 1.45, sc)
 		if pb_mi.material_override is StandardMaterial3D:
-			var col := Color(0.45, 0.98, 0.64) if is_fire else Color(0.96, 0.86, 0.42)
+			var col := Color(1.0, 0.68, 0.20) if is_fire else Color(0.98, 0.90, 0.48)
 			var mat := pb_mi.material_override as StandardMaterial3D
 			mat.albedo_color = col
 			mat.emission = col
@@ -345,7 +498,9 @@ func _sync_bolts_and_puffs() -> void:
 			continue
 		var eb: Dictionary = ebolts[i]
 		eb_mi.visible = true
-		eb_mi.position = _to_3d(Vector2(eb["pos"]), FLIGHT_Y)
+		eb_mi.position = _to_3d(Vector2(eb["pos"]), cur_fly_y)
+		var edir := Vector2(eb.get("dir", Vector2.DOWN))
+		eb_mi.rotation = Vector3(0.0, -edir.angle(), -PI * 0.5)
 
 	var puffs: Array = region.hit_puffs
 	for i in range(_puff_slots.size()):

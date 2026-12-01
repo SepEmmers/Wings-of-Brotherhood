@@ -804,7 +804,7 @@ func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: D
 		if sun != null:
 			var comp = director.get("companion") if director != null else null
 			var flying: bool = comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted())
-			var want_sd: float = 85.0 if (flying or wide_vista) else 40.0
+			var want_sd: float = 115.0 if (flying or wide_vista) else 40.0
 			if not is_equal_approx(sun.directional_shadow_max_distance, want_sd):
 				sun.directional_shadow_max_distance = want_sd
 

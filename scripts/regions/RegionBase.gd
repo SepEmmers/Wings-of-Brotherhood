@@ -509,18 +509,6 @@ func update_nearest_interactable(pos: Vector2) -> void:
 			nearest_interactable = item.duplicate()
 			nearest_interactable["pos"] = ipos
 	if nearest_interactable.is_empty():
-		var comp = director.companion if director != null else null
-		if comp != null and comp.is_companion_enabled() and GameState.active_companion_stage >= 3 and GameState.companion_posture != "sling":
-			var comp_loc := to_local_2d(comp.global_position)
-			if local_pos.distance_to(comp_loc) <= 84.0:
-				nearest_interactable = {
-					"id": "dragon_mount",
-					"name": "Ride %s (Stage %d)" % [GameState.gold_dragon_name, GameState.active_companion_stage],
-					"pos": comp_loc,
-					"radius": 84.0,
-					"callback": func(): comp.toggle_mount(),
-				}
-				return
 		var veh_prompt: Dictionary = rage_bridge.get_nearest_vehicle_prompt(local_pos) if rage_bridge != null else {}
 		if not veh_prompt.is_empty():
 			nearest_interactable = veh_prompt

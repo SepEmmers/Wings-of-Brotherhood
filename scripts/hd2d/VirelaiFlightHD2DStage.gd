@@ -7,6 +7,7 @@ extends "res://scripts/hd2d/HD2DRegionHost.gd"
 ## Sortie 2 Black Dragon ambush + falling Boy cutscene.
 
 const DioramaBuilder := preload("res://scripts/hd2d/VirelaiFlightHD2DBuilder.gd")
+const FIRE_SHADER := preload("res://assets/shaders/hd2d_dragon_fire.gdshader")
 
 const FLIGHT_Y := DioramaBuilder.FLIGHT_Y
 const MAX_WAGONS := 6
@@ -22,6 +23,10 @@ var _boy_rider_spr: Sprite3D
 var _blk_spr: Sprite3D
 var _boy_fall_spr: Sprite3D
 var _strap_warn_ring: MeshInstance3D
+var _lock_ring: MeshInstance3D
+var _virelai_flame_root: Node3D
+var _virelai_flame_impact: Node3D
+var _virelai_flame_light: OmniLight3D
 
 var _wagon_slots: Array[Dictionary] = []
 var _ring_slots: Array[MeshInstance3D] = []
@@ -59,7 +64,7 @@ func _compute_camera_focus() -> Dictionary:
 	if region == null:
 		return {"pos2": Vector2(1200, 800), "focus_y": FLIGHT_Y, "is_dlg": false, "dist_mult": 1.0}
 	var focus2: Vector2 = Vector2(region.dragon_pos)
-	var fy: float = FLIGHT_Y
+	var fy: float = FLIGHT_Y + float(region.get("altitude_offset_m"))
 	if bool(region.attack_cutscene_active):
 		if bool(region.boy_fall_active) and int(region.attack_stage) >= 2:
 			focus2 = Vector2(region.boy_fall_pos)
@@ -67,6 +72,69 @@ func _compute_camera_focus() -> Dictionary:
 		elif bool(region.blk_visible) and int(region.attack_stage) == 1:
 			focus2 = Vector2(region.dragon_pos).lerp(Vector2(region.blk_pos), 0.30)
 	return {"pos2": focus2, "focus_y": fy, "is_dlg": false, "dist_mult": 1.0}
+
+
+func _make_fire_mat(core: Color, mid: Color, edge: Color, spd: float, intens: float, radial: bool = false) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = FIRE_SHADER
+	sm.set_shader_parameter("core_color", core)
+	sm.set_shader_parameter("mid_color", mid)
+	sm.set_shader_parameter("edge_color", edge)
+	sm.set_shader_parameter("scroll_speed", spd)
+	sm.set_shader_parameter("intensity", intens)
+	sm.set_shader_parameter("turbulence", 0.54)
+	sm.set_shader_parameter("wave_amp", 0.16 if not radial else 0.05)
+	sm.set_shader_parameter("radial_mode", 1.0 if radial else 0.0)
+	sm.set_shader_parameter("cone_mode", 0.0 if radial else 1.0)
+	return sm
+
+
+func _build_virelai_fire_rig() -> void:
+	_virelai_flame_root = Node3D.new()
+	_virelai_flame_root.visible = false
+	world_3d.add_child(_virelai_flame_root)
+
+	var core_cm := CylinderMesh.new()
+	core_cm.top_radius = 0.44; core_cm.bottom_radius = 0.08; core_cm.height = 1.0
+	core_cm.radial_segments = 14; core_cm.rings = 6; core_cm.cap_top = false; core_cm.cap_bottom = false
+	var core_mi := MeshInstance3D.new()
+	core_mi.mesh = core_cm
+	core_mi.material_override = _make_fire_mat(Color(1.0, 0.96, 0.72), Color(1.0, 0.60, 0.12), Color(0.88, 0.20, 0.03), 10.0, 1.30)
+	core_mi.position = Vector3(0.0, 0.0, -0.5)
+	core_mi.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	core_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_virelai_flame_root.add_child(core_mi)
+
+	var outer_cm := CylinderMesh.new()
+	outer_cm.top_radius = 0.96; outer_cm.bottom_radius = 0.14; outer_cm.height = 1.0
+	outer_cm.radial_segments = 16; outer_cm.rings = 8; outer_cm.cap_top = false; outer_cm.cap_bottom = false
+	var outer_mi := MeshInstance3D.new()
+	outer_mi.mesh = outer_cm
+	outer_mi.material_override = _make_fire_mat(Color(1.0, 0.78, 0.26), Color(0.96, 0.34, 0.05), Color(0.66, 0.08, 0.02), 7.8, 1.14)
+	outer_mi.position = Vector3(0.0, 0.0, -0.5)
+	outer_mi.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	outer_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_virelai_flame_root.add_child(outer_mi)
+
+	_virelai_flame_impact = Node3D.new()
+	_virelai_flame_impact.visible = false
+	world_3d.add_child(_virelai_flame_impact)
+	var pool_m := PlaneMesh.new()
+	pool_m.size = Vector2(3.2, 3.2)
+	var pool_mi := MeshInstance3D.new()
+	pool_mi.mesh = pool_m
+	pool_mi.material_override = _make_fire_mat(Color(1.0, 0.96, 0.72), Color(1.0, 0.48, 0.08), Color(0.84, 0.12, 0.02), 6.2, 1.9, true)
+	pool_mi.position = Vector3(0.0, 0.10, 0.0)
+	pool_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_virelai_flame_impact.add_child(pool_mi)
+
+	_virelai_flame_light = OmniLight3D.new()
+	_virelai_flame_light.light_color = Color(1.0, 0.64, 0.22)
+	_virelai_flame_light.light_energy = 4.6
+	_virelai_flame_light.omni_range = 15.0
+	_virelai_flame_light.shadow_enabled = false
+	_virelai_flame_light.visible = false
+	world_3d.add_child(_virelai_flame_light)
 
 
 func _on_create_dynamic_actors() -> void:
@@ -88,12 +156,23 @@ func _on_create_dynamic_actors() -> void:
 	_strap_warn_ring.visible = false
 	world_3d.add_child(_strap_warn_ring)
 
+	_lock_ring = _make_torus(0.85, 1.02, Color(1.0, 0.82, 0.28, 0.82), Color(1.0, 0.72, 0.20), 2.2)
+	_lock_ring.visible = false
+	world_3d.add_child(_lock_ring)
+
+	_build_virelai_fire_rig()
+
 	_ring_slots.clear()
 	for _i in range(MAX_RINGS):
 		var ring := _make_torus(1.05, 1.32, Color(1.0, 0.86, 0.34, 0.90), Color(1.0, 0.78, 0.28), 2.2)
 		ring.visible = false
 		world_3d.add_child(ring)
 		_ring_slots.append(ring)
+
+	var wreck_q := QuadMesh.new()
+	wreck_q.size = Vector2(1.35, 1.65)
+	wreck_q.subdivide_width = 2; wreck_q.subdivide_depth = 5
+	var wreck_fire_mat := _make_fire_mat(Color(1.0, 0.94, 0.62), Color(1.0, 0.46, 0.08), Color(0.84, 0.14, 0.02), 6.2, 1.75)
 
 	_wagon_slots.clear()
 	for _i in range(MAX_WAGONS):
@@ -105,7 +184,19 @@ func _on_create_dynamic_actors() -> void:
 		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		beam.visible = false
 		world_3d.add_child(beam)
-		_wagon_slots.append({"spr": w_spr, "beam": beam})
+
+		var wfire := Node3D.new()
+		wfire.visible = false
+		for fi in range(2):
+			var fq := MeshInstance3D.new()
+			fq.mesh = wreck_q
+			fq.material_override = wreck_fire_mat
+			fq.position = Vector3(0.0, 0.78, 0.0)
+			fq.rotation_degrees = Vector3(0.0, float(fi) * 90.0 + 30.0, 0.0)
+			fq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			wfire.add_child(fq)
+		world_3d.add_child(wfire)
+		_wagon_slots.append({"spr": w_spr, "beam": beam, "fire": wfire})
 
 	_wild_slots.clear()
 	for _i in range(MAX_WILD_DRAGONS):
@@ -277,14 +368,50 @@ func _sync_virelai_and_cutscene(t_now: float) -> void:
 	var barrel_t: float = float(region.barrel_timer)
 	var hurt_t: float = float(region.hurt_timer)
 
+	var cur_fly_y := FLIGHT_Y + float(region.get("altitude_offset_m"))
 	_virelai_spr.visible = true
-	_virelai_spr.position = _to_3d(dpos, FLIGHT_Y + bob)
+	_virelai_spr.position = _to_3d(dpos, cur_fly_y + bob)
 	HD2DLib.apply_sprite3d_frame(_virelai_spr, assets.get_tex(vname, "dragon_anna.png"), vname)
 	_virelai_spr.flip_h = cos(float(region.dragon_angle)) < -0.15
 	if barrel_t > 0.0:
-		_virelai_spr.rotation.z = sin(t_now * 28.0) * 0.42
+		_virelai_spr.rotation.z = sin(t_now * 28.0) * 0.55
 	else:
-		_virelai_spr.rotation.z = clampf(-Vector2(region.dragon_vel).x * 0.0005, -0.18, 0.18)
+		_virelai_spr.rotation.z = clampf(-Vector2(region.dragon_vel).x * 0.00055, -0.22, 0.22)
+
+	# Sync Virelai 3D Volumetric Fire Breath Rig
+	var bt: float = float(region.get("breath_timer"))
+	var show_vf := bt > 0.02 and not bool(region.attack_cutscene_active)
+	_virelai_flame_root.visible = show_vf
+	_virelai_flame_impact.visible = show_vf
+	_virelai_flame_light.visible = show_vf
+	if show_vf:
+		var btgt: Vector2 = Vector2(region.get("breath_target"))
+		var aim2 := (btgt - dpos).normalized() if dpos.distance_to(btgt) > 6.0 else Vector2.from_angle(float(region.dragon_angle))
+		var snout3 := _to_3d(dpos + aim2 * 26.0, cur_fly_y + 0.65)
+		var imp3 := _to_3d(btgt, _ground_y_at(btgt) + 0.35)
+		var d3 := imp3 - snout3
+		var jlen := clampf(d3.length(), 2.0, 18.0)
+		var end3 := snout3 + d3.normalized() * jlen
+		_virelai_flame_root.position = snout3
+		_virelai_flame_root.look_at(end3, Vector3.UP)
+		var pulse := 1.05 + 0.18 * sin(t_now * 28.0)
+		_virelai_flame_root.scale = Vector3(1.25 * pulse, 1.25 * pulse, jlen)
+		_virelai_flame_impact.position = end3
+		var isc := clampf(bt / 0.25, 0.4, 1.25) * pulse
+		_virelai_flame_impact.scale = Vector3(isc, isc, isc)
+		_virelai_flame_light.position = snout3.lerp(end3, 0.65) + Vector3(0.0, 1.0, 0.0)
+		_virelai_flame_light.light_energy = 5.0 * clampf(bt / 0.25, 0.3, 1.0)
+
+	# Sync Glowing 3D Target Lock-On Reticle
+	var lpos: Vector2 = Vector2(region.get("lock_target_pos"))
+	if lpos != Vector2.ZERO and not bool(region.attack_cutscene_active):
+		_lock_ring.visible = true
+		_lock_ring.position = _to_3d(lpos, _ground_y_at(lpos) + 0.22)
+		var lsc := 1.25 + 0.14 * sin(t_now * 7.0)
+		_lock_ring.scale = Vector3(lsc, 1.0, lsc)
+		_lock_ring.rotation.y = t_now * 1.8
+	else:
+		_lock_ring.visible = false
 
 	if hurt_t > 0.0 and int(hurt_t * 18.0) % 2 == 0:
 		_virelai_spr.modulate = Color(1.0, 0.55, 0.55, 0.82)
@@ -351,9 +478,11 @@ func _sync_wagons(_t_now: float) -> void:
 		var slot: Dictionary = _wagon_slots[i]
 		var spr: Sprite3D = slot["spr"]
 		var beam: MeshInstance3D = slot["beam"]
+		var wfire: Node3D = slot["fire"]
 		if i >= wagons.size():
 			spr.visible = false
 			beam.visible = false
+			wfire.visible = false
 			continue
 		var w: Dictionary = wagons[i]
 		var wp := Vector2(w["pos"])
@@ -363,11 +492,14 @@ func _sync_wagons(_t_now: float) -> void:
 			spr.modulate = Color(0.25, 0.22, 0.20, 0.72)
 			spr.scale = Vector3(1.0, 0.45, 1.0)
 			beam.visible = false
+			wfire.visible = true
+			wfire.position = _to_3d(wp, _ground_y_at(wp) + 0.12)
 			continue
 		spr.visible = true
 		spr.position = _to_3d(wp, _ground_y_at(wp))
 		spr.scale = Vector3.ONE
 		spr.modulate = Color(1.0, 0.45, 0.45) if float(w["flash"]) > 0.0 else Color.WHITE
+		wfire.visible = false
 
 		var aim_t: float = float(w.get("aim_timer", 0.0))
 		if aim_t > 0.0:

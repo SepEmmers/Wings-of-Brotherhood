@@ -151,9 +151,39 @@ func _register_occluder(mi: MeshInstance3D, world_xform: Transform3D) -> void:
 		"exp_min": local_aabb.position - margin_local,
 		"exp_max": local_aabb.end + margin_local,
 		"inv_xform": world_xform.affine_inverse(),
+		"raw_min": world_aabb.position,
+		"raw_max": world_aabb.end,
 		"world_min": world_aabb.position - pad_world,
 		"world_max": world_aabb.end + pad_world,
 	})
+
+
+func sample_obstacle_top_y(pos_xz: Vector2, radius_m: float = 0.85, min_top_y: float = -999.0) -> float:
+	var best_y: float = min_top_y
+	if _occluders.is_empty():
+		return best_y
+	var r := maxf(0.15, radius_m)
+	for occ: Dictionary in _occluders:
+		if not bool(occ.get("baked_static", false)):
+			var node_ref: MeshInstance3D = occ.get("node")
+			if node_ref == null or not is_instance_valid(node_ref) or not node_ref.visible:
+				continue
+		var rmin: Vector3 = occ["raw_min"]
+		var rmax: Vector3 = occ["raw_max"]
+		if rmax.y <= best_y:
+			continue
+		if pos_xz.x + r < rmin.x or pos_xz.x - r > rmax.x:
+			continue
+		if pos_xz.y + r < rmin.z or pos_xz.y - r > rmax.z:
+			continue
+		# Skip ultra-wide ground/terrace slabs (> 34m wide and < 1.8m thick)
+		var sx := rmax.x - rmin.x
+		var sz := rmax.z - rmin.z
+		var sy := rmax.y - rmin.y
+		if maxf(sx, sz) > 34.0 and sy < 1.8:
+			continue
+		best_y = rmax.y
+	return best_y
 
 
 func compute_velocity_lead(player_pos3: Vector3, delta: float, allow_lead: bool) -> Vector3:

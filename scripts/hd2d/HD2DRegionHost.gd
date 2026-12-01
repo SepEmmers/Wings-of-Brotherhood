@@ -1185,7 +1185,7 @@ func draw_projected_prompts(canvas: Node2D) -> void:
 		var comp_m = region.director.companion if (region != null and region.director != null) else null
 		if comp_m != null and comp_m.has_method("is_mounted") and comp_m.is_mounted():
 			var cargo_s := ("  •  Carrying: %s" % str(comp_m.flight_helper.airlift_label)) if not str(comp_m.flight_helper.airlift_label).is_empty() else ""
-			var f_txt := "[WASD/ZQSD] Move • [A/Q] Up • [E] Down • [Shift] Boost • [F/RMB] Claw • [R] Flame • [V/LMB] Gust • [U/Space] Land%s" % cargo_s
+			var f_txt := "[WASD/ZQSD] Fly • [Q] Climb • [E] Dive • [Shift] Boost • [Hold R] Flame • [X] Dive-Slam • [V/LMB] Gust • [F/RMB] Claw • [U/Space] Land%s" % cargo_s
 			var fw := font.get_string_size(f_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 			var fbox := Rect2(vp_w * 0.5 - (fw + 22.0) * 0.5, vp_h - 70.0, fw + 22.0, 24.0)
 			canvas.draw_rect(Rect2(fbox.position + Vector2(1, 2), fbox.size), Color(0.02, 0.02, 0.04, 0.58))

@@ -3,20 +3,63 @@ extends RefCounted
 
 ## Dedicated HD-2D visual rig for the Golden Dragon companion across Stages 1-4:
 ## - Stage-consistent pixel scaling & unified 8-way ground/flight/carry/action sprites
-## - High-contrast heading-rotated winged dragon ground shadow (with flap width pulse)
-## - Diegetic ground landing/drop reticle ring + vertical altitude plumb shimmer
-## - Seated rider positioning, wingbeat bounce, boost pitch, mount/dismount arc & 3D reins
-## - Multi-ring wing-gust shockwave, roaring flame cone, claw swoop ring, tackle pounce & size-shift VFX
+## - True world-Y elevation positioning + roof-projected winged dragon shadow
+## - Diegetic ground/roof landing reticle ring + vertical altitude plumb shimmer
+## - Seated rider positioning, wingbeat bounce, climb/dive pitch, bank roll & 3D reins
+## - Multi-layer procedural shader Dragonfire Breath plume (core jet + billowing mantle +
+##   crossed licking ribbons + 3D snout-to-ground aiming + dynamic OmniLight3D + impact bloom + 24 3D embers)
+## - Multi-ring wing-gust shockwave, dive-slam shockwave, claw swoop ring & size-shift VFX
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const PropFactory := preload("res://scripts/hd2d/HD2DPropFactory.gd")
+const FIRE_SHADER := preload("res://assets/shaders/hd2d_dragon_fire.gdshader")
 
 const STAGE_PX_SIZES: Array[float] = [0.048, 0.046, 0.052, 0.058]
 const STAGE_SHADOW_SCALES: Array[float] = [0.72, 0.96, 1.38, 1.78]
+const EMBER_POOL_SIZE: int = 24
 
 static var _shadow_tex: ImageTexture = null
 static var _true_bot_pad_cache: Dictionary = {}
 static var _opaque_h_cache: Dictionary = {}
+
+
+static func _make_fire_shader_mat(
+	core_col: Color,
+	mid_col: Color,
+	edge_col: Color,
+	scroll_spd: float,
+	intens: float,
+	turb: float,
+	wave_a: float,
+	phase_off: float,
+	radial: bool = false,
+	cone: bool = false
+) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = FIRE_SHADER
+	mat.set_shader_parameter("core_color", core_col)
+	mat.set_shader_parameter("mid_color", mid_col)
+	mat.set_shader_parameter("edge_color", edge_col)
+	mat.set_shader_parameter("scroll_speed", scroll_spd)
+	mat.set_shader_parameter("intensity", intens)
+	mat.set_shader_parameter("turbulence", turb)
+	mat.set_shader_parameter("wave_amp", wave_a)
+	mat.set_shader_parameter("phase_offset", phase_off)
+	mat.set_shader_parameter("radial_mode", 1.0 if radial else 0.0)
+	mat.set_shader_parameter("cone_mode", 1.0 if cone else 0.0)
+	return mat
+
+
+static func _make_open_flame_cone(r_snout: float, r_tip: float, length: float, segs: int = 16, rings: int = 8) -> CylinderMesh:
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_tip
+	cm.bottom_radius = r_snout
+	cm.height = length
+	cm.radial_segments = segs
+	cm.rings = rings
+	cm.cap_top = false
+	cm.cap_bottom = false
+	return cm
 
 
 static func _get_claw_extra_m(tex: Texture2D, stage_px: float) -> float:
@@ -89,18 +132,15 @@ static func _get_dragon_shadow_tex() -> ImageTexture:
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 	for py in range(S):
 		for px in range(S):
-			# Normalized coords: x in [-1, 1] (+X = snout/head), z in [-1, 1] (+/-Z = wingtips)
 			var nx := (float(px) + 0.5) / float(S) * 2.0 - 1.0
 			var nz := (float(py) + 0.5) / float(S) * 2.0 - 1.0
 			var az := absf(nz)
 			var a := 0.0
 
-			# Torso oval
 			var d_torso := sqrt(pow((nx - 0.02) / 0.38, 2.0) + pow(nz / 0.19, 2.0))
 			if d_torso < 1.0:
 				a = maxf(a, clampf((1.0 - d_torso) * 2.4, 0.0, 1.0))
 
-			# Neck + horned head (+X forward)
 			if nx >= 0.24 and nx <= 0.76:
 				var u := (nx - 0.24) / 0.52
 				var hw := lerpf(0.125, 0.065, u)
@@ -109,7 +149,6 @@ static func _get_dragon_shadow_tex() -> ImageTexture:
 				if az <= hw:
 					a = maxf(a, clampf(1.0 - (az / hw) * 0.30, 0.0, 1.0))
 
-			# Tapered tail + diamond tail spade (-X aft)
 			if nx <= -0.22 and nx >= -0.94:
 				var ut := (-0.22 - nx) / 0.72
 				var tw := lerpf(0.10, 0.025, ut)
@@ -118,7 +157,6 @@ static func _get_dragon_shadow_tex() -> ImageTexture:
 				if az <= tw:
 					a = maxf(a, clampf(1.0 - (az / maxf(0.01, tw)) * 0.30, 0.0, 1.0))
 
-			# Swept bat-dragon wings extending along +/-Z with scalloped trailing bays
 			if az >= 0.10 and az <= 0.95:
 				var w := (az - 0.10) / 0.85
 				var front_x := lerpf(0.28, -0.04, w) - 0.05 * sin(w * PI)
@@ -159,8 +197,9 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 	world_3d.add_child(gold_halo)
 
 	var ember_orbs: Array[MeshInstance3D] = []
-	for _i in range(12):
-		var orb := HD2DLib.make_glow_bulb(Vector3.ZERO, 0.09, Color(1.0, 0.68, 0.24), 2.6)
+	for ei in range(EMBER_POOL_SIZE):
+		var col := Color(1.0, 0.92, 0.56) if (ei % 3 == 0) else (Color(1.0, 0.58, 0.16) if (ei % 3 == 1) else Color(0.96, 0.28, 0.08))
+		var orb := HD2DLib.make_glow_bulb(Vector3.ZERO, 0.08 + (0.04 if ei % 4 == 0 else 0.0), col, 3.2)
 		orb.visible = false
 		world_3d.add_child(orb)
 		ember_orbs.append(orb)
@@ -169,7 +208,7 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 	airlift_spr.visible = false
 	world_3d.add_child(airlift_spr)
 
-	# Crisp winged dragon silhouette shadow projected on the ground directly beneath the dragon
+	# Crisp winged dragon silhouette shadow projected on ground or rooftop directly beneath the dragon
 	var fshadow_mesh := PlaneMesh.new()
 	fshadow_mesh.size = Vector2(3.0, 3.6)
 	var fshadow_mat := StandardMaterial3D.new()
@@ -185,7 +224,7 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 	flight_shadow.visible = false
 	world_3d.add_child(flight_shadow)
 
-	# Diegetic ground landing / claw-drop reticle ring + bullseye center ring
+	# Diegetic ground/roof landing & claw-drop reticle ring + bullseye center ring
 	var ret_mesh := TorusMesh.new()
 	ret_mesh.inner_radius = 0.56
 	ret_mesh.outer_radius = 0.66
@@ -219,8 +258,8 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 
 	# Subtle vertical altitude plumb shimmer connecting ground reticle & airborne dragon
 	var plumb_mesh := CylinderMesh.new()
-	plumb_mesh.top_radius = 0.024
-	plumb_mesh.bottom_radius = 0.042
+	plumb_mesh.top_radius = 0.022
+	plumb_mesh.bottom_radius = 0.038
 	plumb_mesh.height = 1.0
 	var plumb_mat := StandardMaterial3D.new()
 	plumb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -228,7 +267,7 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 	plumb_mat.emission_enabled = true
 	plumb_mat.emission = Color(1.0, 0.88, 0.44)
 	plumb_mat.emission_energy_multiplier = 1.35
-	plumb_mat.albedo_color = Color(1.0, 0.88, 0.44, 0.22)
+	plumb_mat.albedo_color = Color(1.0, 0.88, 0.44, 0.20)
 	var plumb_beam := MeshInstance3D.new()
 	plumb_beam.mesh = plumb_mesh
 	plumb_beam.material_override = plumb_mat
@@ -259,26 +298,119 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 		world_3d.add_child(g_mi)
 		gust_rings.append(g_mi)
 
-	# Roaring Napalm / Flame breath cone (aimed horizontally ahead of snout)
-	var flame_m := CylinderMesh.new()
-	flame_m.top_radius = 0.92
-	flame_m.bottom_radius = 0.12
-	flame_m.height = 2.6
-	var flame_mat := StandardMaterial3D.new()
-	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	flame_mat.emission_enabled = true
-	flame_mat.emission = Color(1.0, 0.58, 0.14)
-	flame_mat.emission_energy_multiplier = 3.2
-	flame_mat.albedo_color = Color(1.0, 0.76, 0.24, 0.76)
-	var flame_cone := MeshInstance3D.new()
-	flame_cone.mesh = flame_m
-	flame_cone.material_override = flame_mat
-	flame_cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flame_cone.visible = false
-	world_3d.add_child(flame_cone)
+	# === VOLUMETRIC PROCEDURAL SHADER DRAGONFIRE BREATH RIG ===
+	# Oriented with local -Z pointing from snout -> 3D ground/target impact point!
+	var flame_root := Node3D.new()
+	flame_root.name = "DragonFireBreathRoot"
+	flame_root.visible = false
+	world_3d.add_child(flame_root)
 
-	# Action / Claw-grab / Size-shift expanding gold torus ring
+	# Layer 1: Bright Gold-White Inner Flame Jet (narrow at snout -> flaring into impact!)
+	var core_mat := _make_fire_shader_mat(
+		Color(1.0, 0.96, 0.72),
+		Color(1.0, 0.58, 0.10),
+		Color(0.84, 0.16, 0.03),
+		10.5, 1.28, 0.42, 0.06, 0.0, false, true
+	)
+	var flame_core := MeshInstance3D.new()
+	flame_core.mesh = _make_open_flame_cone(0.08, 0.52, 1.0, 14, 6)
+	flame_core.material_override = core_mat
+	flame_core.position = Vector3(0.0, 0.0, -0.5)
+	flame_core.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	flame_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flame_root.add_child(flame_core)
+
+	# Layer 2: Outer Billowing Molten Orange-Crimson Mantle
+	var mantle_mat := _make_fire_shader_mat(
+		Color(1.0, 0.76, 0.24),
+		Color(0.96, 0.34, 0.05),
+		Color(0.66, 0.08, 0.02),
+		7.8, 1.12, 0.65, 0.14, 1.9, false, true
+	)
+	var flame_mantle := MeshInstance3D.new()
+	flame_mantle.mesh = _make_open_flame_cone(0.14, 1.12, 1.0, 16, 8)
+	flame_mantle.material_override = mantle_mat
+	flame_mantle.position = Vector3(0.0, 0.0, -0.5)
+	flame_mantle.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	flame_mantle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flame_root.add_child(flame_mantle)
+
+	# Layer 3: Crossed Longitudinal Licking Flame Ribbons (billowing inside the cone!)
+	var rib_mesh := QuadMesh.new()
+	rib_mesh.size = Vector2(1.15, 1.0)
+	rib_mesh.subdivide_width = 3
+	rib_mesh.subdivide_depth = 8
+	var rib_mat := _make_fire_shader_mat(
+		Color(1.0, 0.86, 0.36),
+		Color(0.98, 0.38, 0.05),
+		Color(0.70, 0.09, 0.02),
+		9.2, 1.06, 0.68, 0.14, 3.7, false, true
+	)
+	for ri in range(2):
+		var rib := MeshInstance3D.new()
+		rib.mesh = rib_mesh
+		rib.material_override = rib_mat
+		rib.position = Vector3(0.0, 0.0, -0.5)
+		rib.rotation_degrees = Vector3(-90.0, 0.0, 0.0) if ri == 0 else Vector3(-90.0, 0.0, 90.0)
+		rib.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flame_root.add_child(rib)
+
+	# Compact Snout Jaw Spark Bulb (kept unstretched in Z!)
+	var snout_flash := HD2DLib.make_glow_bulb(Vector3(0.0, 0.0, -0.02), 0.16, Color(1.0, 0.88, 0.42), 2.4)
+	snout_flash.scale = Vector3(1.0, 1.0, 0.14)
+	flame_root.add_child(snout_flash)
+
+	# Impact Ground / Roof Scorch Bloom & Rising Flame Tongues
+	var flame_impact := Node3D.new()
+	flame_impact.name = "DragonFireImpactRoot"
+	flame_impact.visible = false
+	world_3d.add_child(flame_impact)
+
+	var impact_pool_m := PlaneMesh.new()
+	impact_pool_m.size = Vector2(2.6, 2.6)
+	var impact_pool_mat := _make_fire_shader_mat(
+		Color(1.0, 0.90, 0.44),
+		Color(0.98, 0.40, 0.06),
+		Color(0.68, 0.09, 0.02),
+		5.8, 1.18, 0.58, 0.06, 0.8, true
+	)
+	var impact_pool := MeshInstance3D.new()
+	impact_pool.mesh = impact_pool_m
+	impact_pool.material_override = impact_pool_mat
+	impact_pool.position = Vector3(0.0, 0.08, 0.0)
+	impact_pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flame_impact.add_child(impact_pool)
+
+	var tongue_q := QuadMesh.new()
+	tongue_q.size = Vector2(1.75, 1.85)
+	tongue_q.subdivide_width = 2
+	tongue_q.subdivide_depth = 6
+	var tongue_mat := _make_fire_shader_mat(
+		Color(1.0, 0.88, 0.40),
+		Color(0.96, 0.36, 0.05),
+		Color(0.66, 0.08, 0.02),
+		6.6, 1.15, 0.66, 0.15, 2.4, false
+	)
+	for ti in range(3):
+		var tq := MeshInstance3D.new()
+		tq.mesh = tongue_q
+		tq.material_override = tongue_mat
+		tq.position = Vector3(0.0, 0.92, 0.0)
+		tq.rotation_degrees = Vector3(0.0, float(ti) * 60.0, 0.0)
+		tq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flame_impact.add_child(tq)
+
+	# Dedicated Dynamic Fire OmniLight3D illuminating dragon, roofs & terrain in blazing amber-gold
+	var flame_light := OmniLight3D.new()
+	flame_light.light_color = Color(1.0, 0.62, 0.20)
+	flame_light.light_energy = 4.2
+	flame_light.omni_range = 12.5
+	flame_light.omni_attenuation = 1.35
+	flame_light.shadow_enabled = false
+	flame_light.visible = false
+	world_3d.add_child(flame_light)
+
+	# Action / Claw-grab / Dive-slam / Size-shift expanding gold torus ring
 	var act_m := TorusMesh.new()
 	act_m.inner_radius = 0.72
 	act_m.outer_radius = 0.88
@@ -325,8 +457,12 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 		"plumb_beam": plumb_beam,
 		"plumb_mat": plumb_mat,
 		"gust_rings": gust_rings,
-		"flame_cone": flame_cone,
-		"flame_mat": flame_mat,
+		"flame_cone": flame_root,
+		"flame_core_mat": core_mat,
+		"flame_mantle_mat": mantle_mat,
+		"flame_rib_mat": rib_mat,
+		"flame_impact": flame_impact,
+		"flame_light": flame_light,
 		"action_ring": action_ring,
 		"action_mat": act_mat,
 		"reins_mi": reins_mi,
@@ -338,7 +474,7 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 static func hide_all(rig: Dictionary) -> void:
 	if rig.is_empty():
 		return
-	for k: String in ["spr", "eat_morsel", "gold_halo", "airlift_spr", "flight_shadow", "reticle_ring", "reticle_core", "plumb_beam", "flame_cone", "action_ring", "reins_mi"]:
+	for k: String in ["spr", "eat_morsel", "gold_halo", "airlift_spr", "flight_shadow", "reticle_ring", "reticle_core", "plumb_beam", "flame_cone", "flame_impact", "flame_light", "action_ring", "reins_mi"]:
 		var node = rig.get(k)
 		if node != null:
 			node.visible = false
@@ -446,7 +582,6 @@ static func sync_rig(
 		var hop_m := 0.0
 		var swoop_dip := 0.0
 		var roll_z := 0.0
-		var pitch_offset := Vector3.ZERO
 		var cpos2d: Vector2 = comp.global_position
 		var hdg_rad: float = float(fh.heading) if fh != null else float(comp.facing.angle())
 		var alt_px := float(fh.altitude_px) if (is_mounted and fh != null) else 0.0
@@ -457,6 +592,7 @@ static func sync_rig(
 		var view_aim: Vector2 = comp._cmd_aim.rotated(cam_yaw_cur)
 		var is_flaming: bool = (fh != null and float(fh.flame_anim_t) > 0.0) or str(comp._cmd_phase) == "spew"
 		var is_gusting := fh != null and float(fh.gust_fx_t) > 0.0 and stage >= 2
+		var is_diving := fh != null and float(fh.get("dive_anim_t")) > 0.0 and stage >= 3
 		var is_grabbing := fh != null and (float(fh.grab_anim_t) > 0.0 or float(fh.drop_anim_t) > 0.0) and stage >= 2
 		var is_tackling := fh != null and float(fh.tackle_anim_t) > 0.0 and stage == 2
 		var grab_swoop_active := false
@@ -480,14 +616,22 @@ static func sync_rig(
 			flip_x = view_aim.x < 0.0
 			tex_key = "%s_eat_0.png" % sprefix
 			lunge = comp._cmd_aim * 4.0
-		# Priority 2: Wing-Gust Thunderclap
+		# Priority 2: Armored Dive-Slam
+		elif is_diving:
+			var h_cam_d := Vector2.from_angle(hdg_rad).rotated(cam_yaw_cur)
+			flip_x = h_cam_d.x < 0.0
+			var ddur: float = maxf(0.01, float(fh.dive_anim_dur))
+			var dprog := clampf(1.0 - float(fh.dive_anim_t) / ddur, 0.0, 1.0)
+			tex_key = "%s_grab_%d.png" % [sprefix, 0 if dprog < 0.55 else 1]
+			roll_z = (-0.30 if dprog < 0.55 else 0.22) * (-1.0 if flip_x else 1.0)
+		# Priority 3: Wing-Gust Thunderclap
 		elif is_gusting:
 			var gp := clampf(1.0 - float(fh.gust_fx_t) / 0.62, 0.0, 1.0)
 			var gf := 0 if gp < 0.24 else (1 if gp < 0.65 else 2)
 			tex_key = "%s_gust_%d.png" % [sprefix, gf]
 			flip_x = Vector2(fh.gust_fx_dir).rotated(cam_yaw_cur).x < 0.0
 			rear_lift = 0.14 if gf == 0 else (-0.06 if gf == 1 else 0.0)
-		# Priority 3: Claw-Grab Dive Swoop / Drop Release
+		# Priority 4: Claw-Grab Dive Swoop / Drop Release
 		elif is_grabbing:
 			if float(fh.grab_anim_t) > 0.0:
 				grab_swoop_active = true
@@ -517,21 +661,21 @@ static func sync_rig(
 				tex_key = "%s_grab_%d.png" % [sprefix, 0 if dprog < 0.55 else 1]
 				flip_x = Vector2.from_angle(hdg_rad).rotated(cam_yaw_cur).x < 0.0
 				rear_lift = sin(dprog * PI) * 0.18
-		# Priority 4: Stage 2 Flying Guard Tackle Hop
+		# Priority 5: Stage 2 Flying Guard Tackle Hop
 		elif is_tackling:
 			var tp := clampf(1.0 - float(fh.tackle_anim_t) / 0.34, 0.0, 1.0)
 			cpos2d = Vector2(fh.tackle_start_pos).lerp(Vector2(fh.tackle_end_pos), tp)
 			hop_m = sin(tp * PI) * 0.68
 			tex_key = "dragon_gold_s2_tackle_%d.png" % (0 if tp < 0.50 else 1)
 			flip_x = (Vector2(fh.tackle_end_pos) - Vector2(fh.tackle_start_pos)).rotated(cam_yaw_cur).x < 0.0
-		# Priority 5: Eating ration
+		# Priority 6: Eating ration
 		elif comp._eat_active and comp._eat_t >= 0.32:
 			flip_x = view_face.x < 0.0
 			var is_open: bool = (comp._eat_t < 1.38) and (fmod(comp._eat_t - 0.32, 0.36) < 0.17)
 			tex_key = "%s_eat_%d.png" % [sprefix, 0 if is_open else 1]
 			if is_open:
 				lunge = comp.facing * 3.0
-		# Priority 6: Mounted Airlift Carrying (4-frame 8-way)
+		# Priority 7: Mounted Airlift Carrying (4-frame 8-way)
 		elif is_mounted and stage >= 2 and not str(fh.airlift_kind).is_empty():
 			var h_cam := Vector2.from_angle(hdg_rad).rotated(cam_yaw_cur)
 			var cinfo := _dir_from_view(h_cam)
@@ -541,7 +685,7 @@ static func sync_rig(
 			tex_key = "%s_carry_%s_%d.png" % [sprefix, dir_key, cf_idx]
 			flap_bob = sin(float(fh.wing_flap_phase) * PI * 0.5) * 0.16
 			roll_z = float(fh.bank_roll) * (0.6 if dir_key == "side" else 1.0)
-		# Priority 7: Mounted Soaring Flight (4-frame 8-way)
+		# Priority 8: Mounted Soaring Flight (4-frame 8-way)
 		elif is_mounted and alt_px > 6.0 and stage >= 2:
 			var h_cam := Vector2.from_angle(hdg_rad).rotated(cam_yaw_cur)
 			var finfo := _dir_from_view(h_cam)
@@ -549,14 +693,14 @@ static func sync_rig(
 			flip_x = bool(finfo["flip_x"])
 			var ff_idx := int(floor(float(fh.wing_flap_phase))) % 4
 			tex_key = "%s_fly_%s_%d.png" % [sprefix, dir_key, ff_idx]
-			flap_bob = sin(float(fh.wing_flap_phase) * PI * 0.5) * (0.20 if bool(fh.is_boosting) else 0.14)
-			roll_z = float(fh.bank_roll) * (0.65 if dir_key == "side" else 1.0)
+			flap_bob = sin(float(fh.wing_flap_phase) * PI * 0.5) * (0.22 if bool(fh.is_boosting) else 0.15)
+			var pitch_tilt: float = float(fh.climb_pitch_rad) * 0.38 * (-1.0 if flip_x else 1.0)
+			roll_z = float(fh.bank_roll) * (0.65 if dir_key == "side" else 1.0) + pitch_tilt
 
 		var ftex: Texture2D = assets.get_tex(tex_key)
 		if ftex == null and stage >= 2:
 			ftex = assets.get_tex("%s_down_0.png" % sprefix)
 
-		# Elastic size-shift scale pop
 		var scale_pop := 1.0
 		if fh != null and float(fh.shift_fx_t) > 0.0:
 			var sp := clampf(1.0 - float(fh.shift_fx_t) / 0.55, 0.0, 1.0)
@@ -564,9 +708,13 @@ static func sync_rig(
 
 		var final_pos2d := cpos2d + lunge
 		var cgy := float(ground_y_cb.call(final_pos2d))
-		var airborne_now := (alt_m > 0.08) or (hop_m > 0.05)
+		var base_world_y := float(fh.world_altitude_m) if (is_mounted and fh != null and bool(fh.get("has_world_altitude"))) else (cgy + alt_m)
+		var eff_alt_m := maxf(0.0, base_world_y - cgy)
+		var floor_y := maxf(cgy, float(fh.surface_floor_y_m)) if (is_mounted and fh != null) else cgy
+		var height_above_floor := maxf(0.0, base_world_y - floor_y)
+		var airborne_now := (eff_alt_m > 0.08) or (hop_m > 0.05)
 		var hover_y := maxf(0.0, -bob * 0.045) + flap_bob + rear_lift + hop_m - swoop_dip
-		comp_spr.position = to_3d_cb.call(final_pos2d, cgy + alt_m + maxf(-alt_m + 0.02, hover_y))
+		comp_spr.position = to_3d_cb.call(final_pos2d, base_world_y + maxf(-eff_alt_m + 0.02, hover_y))
 		comp_spr.flip_h = flip_x
 		comp_spr.pixel_size = stage_px
 		comp_spr.scale = Vector3(scale_pop, scale_pop, scale_pop)
@@ -574,10 +722,8 @@ static func sync_rig(
 		comp_spr.modulate = Color.WHITE
 		HD2DLib.apply_sprite3d_frame(comp_spr, ftex, tex_key)
 
-		# Disable directional offset shadow while airborne so only the directly-underneath winged silhouette shadow renders
 		comp_spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if airborne_now else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
-		# Toggle ground-contact oval vs winged dragon ground shadow
 		var comp_cs = comp_spr.get_node_or_null("ContactShadow")
 		if comp_cs != null:
 			comp_cs.visible = not airborne_now
@@ -585,49 +731,51 @@ static func sync_rig(
 				var csc := 0.85 + float(stage) * 0.25
 				comp_cs.scale = Vector3(csc, 1.0, csc)
 
+		# Project winged dragon silhouette onto ground OR rooftop beneath dragon!
 		var fshadow: MeshInstance3D = rig["flight_shadow"]
 		fshadow.visible = airborne_now
 		if airborne_now:
 			var fsh_mat: StandardMaterial3D = rig["flight_shadow_mat"]
 			var flap_span := 0.80 + 0.34 * absf(sin((float(fh.wing_flap_phase) if fh != null else t_now * 4.0) * PI * 0.5))
 			var st_sc: float = STAGE_SHADOW_SCALES[stage - 1]
-			var alt_f := clampf(1.0 - (alt_m + hop_m) * 0.030, 0.70, 1.06)
-			fshadow.position = to_3d_cb.call(final_pos2d, cgy + 0.045)
+			var alt_f := clampf(1.0 - (height_above_floor + hop_m) * 0.018, 0.55, 1.06)
+			fshadow.position = to_3d_cb.call(final_pos2d, floor_y + 0.06)
 			fshadow.rotation = Vector3(0.0, -hdg_rad, 0.0)
 			fshadow.scale = Vector3(st_sc * alt_f, 1.0, st_sc * alt_f * flap_span)
-			fsh_mat.albedo_color = Color(1.0, 1.0, 1.0, clampf(0.88 - alt_m * 0.035, 0.60, 0.88))
+			fsh_mat.albedo_color = Color(1.0, 1.0, 1.0, clampf(0.86 - height_above_floor * 0.022, 0.38, 0.86))
 
-		# Ground landing / grab reticle + bullseye center + altitude plumb shimmer
+		# Ground / rooftop landing & grab reticle + subtle altitude plumb shimmer
 		var ret_mi: MeshInstance3D = rig["reticle_ring"]
 		var ret_core: MeshInstance3D = rig["reticle_core"]
 		var plumb_mi: MeshInstance3D = rig["plumb_beam"]
-		var show_ret := is_mounted and alt_m > 0.14
+		var show_ret := is_mounted and height_above_floor > 0.16
 		ret_mi.visible = show_ret
 		ret_core.visible = show_ret
-		plumb_mi.visible = show_ret
+		plumb_mi.visible = show_ret and height_above_floor < 14.0
 		if show_ret:
 			var r_col := Color(0.95, 0.78, 0.38)
-			var r_alpha := 0.68
+			var r_alpha := 0.62
 			if bool(fh.hover_grab_ready) or not str(fh.airlift_kind).is_empty():
 				r_col = Color(1.0, 0.88, 0.32)
-				r_alpha = 0.88
+				r_alpha = 0.86
 			elif not bool(fh.can_land_here):
-				r_col = Color(0.90, 0.32, 0.28)
-				r_alpha = 0.62
+				r_col = Color(0.92, 0.34, 0.28)
+				r_alpha = 0.56
 			var ret_mat: StandardMaterial3D = rig["reticle_mat"]
 			ret_mat.emission = r_col
 			ret_mat.albedo_color = Color(r_col.r, r_col.g, r_col.b, r_alpha)
 			var pulse_sc := (1.15 if stage == 3 else 1.45) * (1.0 + 0.08 * sin(t_now * 5.2))
-			ret_mi.position = to_3d_cb.call(final_pos2d, cgy + 0.052)
+			ret_mi.position = to_3d_cb.call(final_pos2d, floor_y + 0.072)
 			ret_mi.scale = Vector3(pulse_sc, 0.05, pulse_sc)
-			ret_core.position = to_3d_cb.call(final_pos2d, cgy + 0.054)
+			ret_core.position = to_3d_cb.call(final_pos2d, floor_y + 0.074)
 			ret_core.scale = Vector3(pulse_sc * 0.95, 0.06, pulse_sc * 0.95)
 
-			var pl_mat: StandardMaterial3D = rig["plumb_mat"]
-			pl_mat.emission = r_col
-			pl_mat.albedo_color = Color(r_col.r, r_col.g, r_col.b, 0.26 if bool(fh.hover_grab_ready) else 0.18)
-			plumb_mi.position = to_3d_cb.call(final_pos2d, cgy + 0.04 + alt_m * 0.48)
-			plumb_mi.scale = Vector3(1.0, maxf(0.15, alt_m * 0.92), 1.0)
+			if plumb_mi.visible:
+				var pl_mat: StandardMaterial3D = rig["plumb_mat"]
+				pl_mat.emission = r_col
+				pl_mat.albedo_color = Color(r_col.r, r_col.g, r_col.b, clampf(0.24 - height_above_floor * 0.012, 0.06, 0.24))
+				plumb_mi.position = to_3d_cb.call(final_pos2d, floor_y + 0.06 + height_above_floor * 0.48)
+				plumb_mi.scale = Vector3(1.0, maxf(0.15, height_above_floor * 0.92), 1.0)
 
 		# Seated rider synchronization + mount hop arc + 3D catenary reins
 		var reins_mi: MeshInstance3D = rig["reins_mi"]
@@ -649,10 +797,10 @@ static func sync_rig(
 			else:
 				boy_spr.position = target_rider_pos
 				show_reins = true
-				_draw_reins(rig["reins_imm"], rig["reins_mat"], boy_spr.position, hdg_rad, comp_spr.position, hdg_rad, stage, alt_m, swoop_dip)
+				_draw_reins(rig["reins_imm"], rig["reins_mat"], boy_spr.position, hdg_rad, comp_spr.position, hdg_rad, stage, eff_alt_m, swoop_dip)
 		reins_mi.visible = show_reins
 
-		# Carried airlift cargo clutched tightly inside dragon claws (or waiting on ground during dive-in before snatch)
+		# Carried airlift cargo clutched tightly inside dragon claws
 		var airlift_spr: Sprite3D = rig["airlift_spr"]
 		var show_lift := is_mounted and str(fh.airlift_kind) == "prop" and not str(fh.airlift_tex).is_empty()
 		airlift_spr.visible = show_lift
@@ -672,26 +820,76 @@ static func sync_rig(
 				var grip_overlap := 0.08 if stage == 3 else 0.10
 				airlift_spr.position = comp_spr.position + cam_fwd_xz * 0.10 + Vector3(sin(t_now * 4.5) * 0.03, claw_extra_m - cargo_h + grip_overlap, 0.0)
 
-		# Roaring flame cone FX
-		var flame_cone: MeshInstance3D = rig["flame_cone"]
-		var show_flame: bool = is_flaming and ((fh != null and float(fh.flame_anim_t) > 0.05) or str(comp._cmd_phase) == "spew")
-		flame_cone.visible = show_flame
+		# === VOLUMETRIC 3D DRAGONFIRE BREATH STREAM (Snout -> Impact Target!) ===
+		var flame_root: Node3D = rig["flame_cone"]
+		var flame_impact: Node3D = rig["flame_impact"]
+		var flame_light: OmniLight3D = rig["flame_light"]
+		var show_flame: bool = is_flaming and ((fh != null and float(fh.flame_anim_t) > 0.04) or str(comp._cmd_phase) == "spew")
+		flame_root.visible = show_flame
+		flame_impact.visible = show_flame
+		flame_light.visible = show_flame
 		if show_flame:
 			var f_aim: Vector2 = Vector2.from_angle(hdg_rad) if is_mounted else Vector2(comp._cmd_aim)
 			if f_aim.length_squared() < 0.01:
 				f_aim = comp.facing
 			f_aim = f_aim.normalized()
-			var f_pt: Vector2 = final_pos2d + f_aim * (48.0 if stage >= 4 else 32.0)
-			var fl_y := cgy + alt_m + (0.68 if stage >= 4 else 0.48)
-			flame_cone.position = to_3d_cb.call(f_pt, fl_y)
-			# Rotate cylinder so local +Y points along f_aim horizontally in XZ
-			flame_cone.rotation = Vector3(0.0, -f_aim.angle(), -PI * 0.5)
-			var flicker := 0.88 + 0.22 * sin(t_now * 28.0)
-			flame_cone.scale = Vector3(flicker, (1.15 if stage >= 4 else 0.72) * flicker, flicker)
-			var fl_mat: StandardMaterial3D = rig["flame_mat"]
-			fl_mat.albedo_color = Color(1.0, 0.76, 0.24, 0.72 * clampf(0.75 + 0.25 * sin(t_now * 24.0), 0.4, 1.0))
 
-		# Claw swoop / Size-shift expanding action ring
+			var tgt_2d: Vector2
+			var tgt_y: float
+			var use_fh_tgt: bool = is_mounted and fh != null and Vector2(fh.flame_target_world_pos) != Vector2.ZERO and final_pos2d.distance_to(Vector2(fh.flame_target_world_pos)) <= 360.0 and (Vector2(fh.flame_target_world_pos) - final_pos2d).normalized().dot(f_aim) >= 0.45
+			if use_fh_tgt:
+				tgt_2d = Vector2(fh.flame_target_world_pos)
+				tgt_y = float(fh.flame_target_y_m) + 0.18
+				f_aim = (tgt_2d - final_pos2d).normalized()
+			elif str(comp._cmd_phase) == "spew" and Vector2(comp._cmd_target_pos) != Vector2.ZERO:
+				tgt_2d = Vector2(comp._cmd_target_pos)
+				tgt_y = float(ground_y_cb.call(tgt_2d)) + 0.28
+				if final_pos2d.distance_to(tgt_2d) > 8.0:
+					f_aim = (tgt_2d - final_pos2d).normalized()
+			else:
+				var reach_px := 185.0 if stage >= 4 else (130.0 if stage == 3 else 78.0)
+				tgt_2d = final_pos2d + f_aim * reach_px
+				tgt_y = float(ground_y_cb.call(tgt_2d)) + 0.22
+
+			# Ensure dragon sprite faces exact flame direction so fire ALWAYS erupts straight from its jaws!
+			comp_spr.flip_h = f_aim.rotated(cam_yaw_cur).x < 0.0
+			var drg_h_f := (float(ftex.get_height()) * stage_px) if ftex != null else (2.7 if stage == 3 else 3.7)
+			var snout_y_off := drg_h_f * 0.48 if stage >= 3 else (0.52 if stage == 2 else 0.36)
+			var snout_fwd_px := 16.0 if stage == 1 else (26.0 if stage == 2 else (42.0 if stage == 3 else 56.0))
+			var snout_3d: Vector3 = to_3d_cb.call(final_pos2d + f_aim * snout_fwd_px, comp_spr.position.y + snout_y_off)
+
+			var impact_3d: Vector3 = to_3d_cb.call(tgt_2d, tgt_y)
+			var delta_3d := impact_3d - snout_3d
+			var jet_len := clampf(delta_3d.length(), 1.4, 14.5)
+			var jet_dir := delta_3d / maxf(0.01, delta_3d.length())
+			var aim_end := snout_3d + jet_dir * jet_len
+
+			flame_root.position = snout_3d
+			var up_hint := Vector3.UP if absf(jet_dir.dot(Vector3.UP)) < 0.96 else Vector3.FORWARD
+			var width_sc := (0.48 if stage == 1 else (0.72 if stage == 2 else (1.02 if stage == 3 else 1.28)))
+			var pulse := 0.92 + 0.16 * sin(t_now * 26.0)
+			var fl_fade := clampf((float(fh.flame_anim_t) / 0.18) if (fh != null and float(fh.flame_anim_t) > 0.0) else 1.0, 0.25, 1.0)
+			flame_root.basis = Basis.looking_at(jet_dir, up_hint) * Basis.from_scale(Vector3(width_sc * pulse, width_sc * pulse, jet_len))
+
+			var cmat: ShaderMaterial = rig.get("flame_core_mat")
+			var mmat: ShaderMaterial = rig.get("flame_mantle_mat")
+			var rmat: ShaderMaterial = rig.get("flame_rib_mat")
+			if cmat != null:
+				cmat.set_shader_parameter("intensity", 1.32 * fl_fade * (0.92 + 0.12 * sin(t_now * 34.0)))
+			if mmat != null:
+				mmat.set_shader_parameter("intensity", 1.14 * fl_fade * (0.90 + 0.14 * cos(t_now * 28.0)))
+			if rmat != null:
+				rmat.set_shader_parameter("intensity", 1.08 * fl_fade)
+
+			flame_impact.position = Vector3(aim_end.x, tgt_y - 0.14, aim_end.z)
+			var imp_sc := (0.55 if stage <= 2 else (1.05 if stage == 3 else 1.48)) * (0.90 + 0.16 * sin(t_now * 22.0)) * fl_fade
+			flame_impact.scale = Vector3(imp_sc, imp_sc, imp_sc)
+
+			flame_light.position = snout_3d.lerp(aim_end, 0.62) + Vector3(0.0, 0.85, 0.0)
+			flame_light.light_energy = (2.6 if stage <= 2 else (4.4 if stage == 3 else 5.8)) * fl_fade * (0.86 + 0.22 * sin(t_now * 31.0))
+			flame_light.omni_range = 9.0 if stage <= 2 else (13.5 if stage == 3 else 16.5)
+
+		# Claw swoop / Dive-slam / Size-shift expanding action ring
 		var act_ring: MeshInstance3D = rig["action_ring"]
 		var act_mat: StandardMaterial3D = rig["action_mat"]
 		if fh != null and float(fh.shift_fx_t) > 0.0:
@@ -700,9 +898,19 @@ static func sync_rig(
 			act_mat.emission = sc_col
 			act_mat.albedo_color = Color(sc_col.r, sc_col.g, sc_col.b, 0.82 * (1.0 - sp))
 			act_ring.visible = true
-			act_ring.position = to_3d_cb.call(final_pos2d, cgy + alt_m + 0.28)
+			act_ring.position = to_3d_cb.call(final_pos2d, comp_spr.position.y + 0.28)
 			var r_sc := 0.8 + sp * 2.2
 			act_ring.scale = Vector3(r_sc, 0.08, r_sc)
+		elif is_diving and bool(fh.dive_impact_done):
+			var ddur2: float = maxf(0.01, float(fh.dive_anim_dur))
+			var dprog2 := clampf((1.0 - float(fh.dive_anim_t) / ddur2 - 0.55) / 0.45, 0.0, 1.0)
+			act_mat.emission = Color(1.0, 0.72, 0.24)
+			act_mat.albedo_color = Color(1.0, 0.76, 0.28, 0.92 * (1.0 - dprog2))
+			act_ring.visible = true
+			var dpt := Vector2(fh.dive_target_pos)
+			act_ring.position = to_3d_cb.call(dpt, float(fh.dive_target_y_m) + 0.14)
+			var dr_sc := 1.1 + dprog2 * (4.2 if stage >= 4 else 3.2)
+			act_ring.scale = Vector3(dr_sc, 0.12, dr_sc)
 		elif is_grabbing and (not grab_swoop_active or grab_swoop_prog >= 0.40):
 			var gp2 := clampf((grab_swoop_prog - 0.40) / 0.60, 0.0, 1.0) if grab_swoop_active else clampf(1.0 - float(fh.drop_anim_t) / 0.26, 0.0, 1.0)
 			act_mat.emission = Color(1.0, 0.86, 0.32)
@@ -721,6 +929,8 @@ static func sync_rig(
 		rig["reticle_core"].visible = false
 		rig["plumb_beam"].visible = false
 		rig["flame_cone"].visible = false
+		rig["flame_impact"].visible = false
+		rig["flame_light"].visible = false
 		rig["action_ring"].visible = false
 		rig["reins_mi"].visible = false
 
@@ -738,11 +948,12 @@ static func sync_rig(
 			var g_orig: Vector2 = Vector2(fh.gust_fx_origin)
 			var g_dir: Vector2 = Vector2(fh.gust_fx_dir)
 			var g_pt := g_orig + g_dir * (24.0 + stagger * float(fh.gust_fx_range) * 0.72)
+			var gy_gust: float = float(fh.world_altitude_m) if (is_mounted and bool(fh.get("has_world_altitude"))) else (float(ground_y_cb.call(g_pt)) + 0.55)
 			g_mi.visible = true
-			g_mi.position = to_3d_cb.call(g_pt, float(ground_y_cb.call(g_pt)) + maxf(0.45, (float(fh.altitude_px) if is_mounted else 18.0) / px_per_m))
+			g_mi.position = to_3d_cb.call(g_pt, gy_gust + 0.35)
 			g_mi.rotation = Vector3(0.0, -g_dir.angle(), 0.0)
-			var g_sc := (0.68 + stagger * 1.48) * (1.0 - float(gi) * 0.10)
-			g_mi.scale = Vector3(g_sc, 0.14, g_sc * 1.22)
+			var g_sc := (0.68 + stagger * 1.68) * (1.0 - float(gi) * 0.10)
+			g_mi.scale = Vector3(g_sc, 0.16, g_sc * 1.24)
 			var g_mat: StandardMaterial3D = g_mi.material_override
 			if g_mat != null:
 				g_mat.albedo_color = Color(1.0, 0.96, 0.78, (0.54 - float(gi) * 0.12) * clampf(1.0 - stagger * 0.82, 0.15, 1.0))
@@ -772,16 +983,21 @@ static func sync_rig(
 	else:
 		eat_morsel.visible = false
 
+	# 3D Streaming Incandescent Embers (arcing smoothly from dragon altitude down to target!)
 	var ember_orbs: Array = rig.get("ember_orbs", [])
 	var motes: Array = comp._ember_motes
+	var start_y := comp_spr.position.y + (0.85 if is_mounted else 0.45)
+	var end_y := float(fh.flame_target_y_m) + 0.25 if (is_mounted and fh != null and Vector2(fh.flame_target_world_pos) != Vector2.ZERO) else (float(ground_y_cb.call(comp.global_position)) + 0.35)
 	for oi in range(ember_orbs.size()):
 		if oi < motes.size():
 			var m: Dictionary = motes[oi]
 			var w2: Vector2 = comp.global_position + Vector2(m["pos"])
 			var orb: MeshInstance3D = ember_orbs[oi]
 			orb.visible = true
-			orb.position = to_3d_cb.call(w2, float(ground_y_cb.call(w2)) + 0.45)
-			var os := clampf(float(m["life"]) / maxf(0.01, float(m["max_life"])), 0.25, 1.0)
+			var life_frac := clampf(1.0 - float(m["life"]) / maxf(0.01, float(m["max_life"])), 0.0, 1.0)
+			var ey := lerpf(start_y, end_y, life_frac) + sin(life_frac * PI) * 0.35 + sin(t_now * 16.0 + float(oi)) * 0.14
+			orb.position = to_3d_cb.call(w2, maxf(float(ground_y_cb.call(w2)) + 0.12, ey))
+			var os := clampf((1.0 - life_frac) * 1.35, 0.22, 1.35)
 			orb.scale = Vector3(os, os, os)
 		else:
 			(ember_orbs[oi] as MeshInstance3D).visible = false

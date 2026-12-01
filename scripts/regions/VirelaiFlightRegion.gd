@@ -21,6 +21,13 @@ var barrel_dir: Vector2 = Vector2.UP
 var thermal_timer: float = 0.0
 var hurt_timer: float = 0.0
 var bolt_cd: float = 0.0
+var breath_timer: float = 0.0
+var breath_cd: float = 0.0
+var breath_target: Vector2 = Vector2.ZERO
+var altitude_offset_m: float = 0.0
+var target_altitude_offset_m: float = 0.0
+var lock_target_pos: Vector2 = Vector2.ZERO
+var perfect_dodge_flash: float = 0.0
 var storm_flash: float = 0.0
 var ending_triggered: bool = false
 var splice_triggered: bool = false
@@ -82,6 +89,13 @@ func enter_region(opts: Dictionary = {}) -> void:
 	barrel_cd = 0.0
 	thermal_timer = 0.0
 	bolt_cd = 0.0
+	breath_timer = 0.0
+	breath_cd = 0.0
+	breath_target = Vector2.ZERO
+	altitude_offset_m = 0.0
+	target_altitude_offset_m = 0.0
+	lock_target_pos = Vector2.ZERO
+	perfect_dodge_flash = 0.0
 	storm_flash = 0.0
 
 	dragon_pos = Vector2(520, 1220)
@@ -170,6 +184,41 @@ func get_surface_at(_pos: Vector2) -> String:
 	return "grass"
 
 
+func _get_cursor_world_2d() -> Vector2:
+	if is_hd2d_stage_visible() and hd2d_stage != null and hd2d_stage.get("cam_3d") != null:
+		var cam: Camera3D = hd2d_stage.cam_3d
+		var vp := get_viewport()
+		if cam != null and vp != null:
+			var mpos := vp.get_mouse_position()
+			var r_orig := cam.project_ray_origin(mpos)
+			var r_dir := cam.project_ray_normal(mpos)
+			if absf(r_dir.y) > 0.001:
+				var plane_y: float = float(hd2d_stage.FLIGHT_Y) + altitude_offset_m
+				var t := (plane_y - r_orig.y) / r_dir.y
+				if t > 0.1 and t < 240.0:
+					var hit := r_orig + r_dir * t
+					return hd2d_stage.DioramaBuilder.ORIGIN_2D + Vector2(hit.x, hit.z) * float(hd2d_stage.px_per_m)
+	return get_global_mouse_position()
+
+
+func _find_best_lock_target() -> Vector2:
+	var best_pos := Vector2.ZERO
+	var best_d := 760.0
+	for w in wagons:
+		if bool(w["alive"]):
+			var d := dragon_pos.distance_to(Vector2(w["pos"]))
+			if d < best_d:
+				best_d = d
+				best_pos = Vector2(w["pos"])
+	for dr in wild_dragons:
+		if not bool(dr["freed"]):
+			var d2 := dragon_pos.distance_to(Vector2(dr["pos"]))
+			if d2 < best_d:
+				best_d = d2
+				best_pos = Vector2(dr["pos"])
+	return best_pos
+
+
 func handle_region_input(event: InputEvent) -> bool:
 	if hd2d_stage != null and hd2d_stage.handle_input(event):
 		return true
@@ -184,11 +233,17 @@ func handle_region_input(event: InputEvent) -> bool:
 		_trigger_midair_splice()
 		return true
 
-	var click_shoot := (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (event as InputEventMouseButton).pressed)
-	if (event.is_action_pressed("knife_attack") or click_shoot) and bolt_cd <= 0.0:
+	var rmb_breath: bool = (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT and (event as InputEventMouseButton).pressed)
+	if (event.is_action_pressed("dragon_command") or rmb_breath) and breath_cd <= 0.0:
+		_trigger_virelai_fire_strafe()
+		return true
+
+	var click_shoot: bool = (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (event as InputEventMouseButton).pressed)
+	var space_shoot: bool = (event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_SPACE)
+	if (event.is_action_pressed("knife_attack") or click_shoot or space_shoot) and bolt_cd <= 0.0:
 		var fire_dir := Vector2.from_angle(dragon_angle)
-		if click_shoot:
-			var m_world := get_global_mouse_position()
+		if click_shoot and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			var m_world := _get_cursor_world_2d()
 			if m_world.distance_squared_to(dragon_pos) > 16.0:
 				fire_dir = (m_world - dragon_pos).normalized()
 		fire_dir = _assist_aim_dir(fire_dir)
@@ -202,16 +257,62 @@ func handle_region_input(event: InputEvent) -> bool:
 	return false
 
 
+func _trigger_virelai_fire_strafe() -> void:
+	breath_cd = 1.65
+	breath_timer = 0.68
+	var aim_dir := _assist_aim_dir(Vector2.from_angle(dragon_angle))
+	var tgt := dragon_pos + aim_dir * 210.0
+	var lock_p := _find_best_lock_target()
+	if lock_p != Vector2.ZERO and dragon_pos.distance_to(lock_p) <= 420.0:
+		tgt = lock_p
+		dragon_angle = (tgt - dragon_pos).angle()
+	breath_target = tgt
+	SoundManager.play_dragon_cry()
+	SoundManager.play_oven_crackle()
+	if director != null:
+		director.trigger_camera_shake(6.8, 0.30)
+
+	# Incinerate nearby incoming enemy bolts mid-air!
+	for i in range(enemy_bolts.size() - 1, -1, -1):
+		var ep := Vector2(enemy_bolts[i]["pos"])
+		if ep.distance_to(dragon_pos) <= 230.0 or ep.distance_to(tgt) <= 150.0:
+			hit_puffs.append({"pos": ep, "t": 0.40})
+			enemy_bolts.remove_at(i)
+
+	# Heavy fiery AoE damage to ballista wagons and sky-nets
+	for w in wagons:
+		if bool(w["alive"]) and (Vector2(w["pos"]).distance_to(tgt) <= 160.0 or Vector2(w["pos"]).distance_to(dragon_pos) <= 190.0):
+			w["hp"] = int(w["hp"]) - 2
+			w["flash"] = 0.30
+			hit_puffs.append({"pos": Vector2(w["pos"]), "t": 0.60})
+			SoundManager.play_hit()
+			if int(w["hp"]) <= 0:
+				w["alive"] = false
+				w["aim_timer"] = 0.0
+				SoundManager.play_knot_cinch()
+				_maybe_trigger_sortie2_climax_splice()
+	for dr in wild_dragons:
+		if not bool(dr["freed"]) and (Vector2(dr["pos"]).distance_to(tgt) <= 165.0 or Vector2(dr["pos"]).distance_to(dragon_pos) <= 190.0):
+			dr["net_hp"] = int(dr["net_hp"]) - 2
+			hit_puffs.append({"pos": Vector2(dr["pos"]), "t": 0.55})
+			if int(dr["net_hp"]) <= 0:
+				dr["freed"] = true
+				GameState.flight_rescued_count += 1
+				SoundManager.play_dragon_purr()
+				if dr["breed"] in ["Crimson Acid-Spitter", "Longwing"]:
+					_longwing_assist_scorch()
+
+
 func _assist_aim_dir(raw_dir: Vector2) -> Vector2:
-	# Subtle 12-degree smart-lead snap toward active wagons/nets so aerial aiming feels snappy rather than finicky
+	# Generous 18-degree smart-lead snap toward active wagons/nets so aerial dogfighting feels crisp & heroic
 	var best_dir := raw_dir
-	var best_score := 0.978  # cos(~12 deg)
+	var best_score := 0.951  # cos(~18 deg)
 	for w in wagons:
 		if not bool(w["alive"]):
 			continue
 		var dvec: Vector2 = Vector2(w["pos"]) - dragon_pos
 		var dlen := dvec.length()
-		if dlen > 20.0 and dlen < 720.0:
+		if dlen > 20.0 and dlen < 780.0:
 			var nd := dvec / dlen
 			var dot := raw_dir.dot(nd)
 			if dot > best_score:
@@ -222,7 +323,7 @@ func _assist_aim_dir(raw_dir: Vector2) -> Vector2:
 			continue
 		var dvec2: Vector2 = Vector2(dr["pos"]) - dragon_pos
 		var dlen2 := dvec2.length()
-		if dlen2 > 20.0 and dlen2 < 720.0:
+		if dlen2 > 20.0 and dlen2 < 780.0:
 			var nd2 := dvec2 / dlen2
 			var dot2 := raw_dir.dot(nd2)
 			if dot2 > best_score:
@@ -232,21 +333,55 @@ func _assist_aim_dir(raw_dir: Vector2) -> Vector2:
 
 
 func _trigger_barrel_dodge() -> void:
-	barrel_timer = 0.30
-	barrel_cd = 0.65
+	barrel_timer = 0.34
+	barrel_cd = 0.58
 	var iv := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if is_hd2d_stage_visible() and hd2d_stage != null and iv.length_squared() > 0.01:
+		iv = iv.rotated(-float(hd2d_stage.get_camera_yaw_rad()))
 	barrel_dir = iv.normalized() if iv.length_squared() > 0.01 else Vector2.from_angle(dragon_angle)
 	SoundManager.play_wing_beat()
+	# Perfect evasion check: dodging near an enemy quarrel or red lock-on grants an updraft surge!
+	var close_threat := false
+	for eb in enemy_bolts:
+		if Vector2(eb["pos"]).distance_to(dragon_pos) <= 95.0:
+			close_threat = true
+			break
+	if not close_threat:
+		for w in wagons:
+			if bool(w["alive"]) and float(w.get("aim_timer", 0.0)) > 0.0 and float(w.get("aim_timer", 0.0)) <= 0.45:
+				close_threat = true
+				break
+	if close_threat:
+		thermal_timer = maxf(thermal_timer, 1.45)
+		breath_cd = maxf(0.0, breath_cd - 1.2)
+		perfect_dodge_flash = 0.65
+		SoundManager.play_chime()
+		hit_puffs.append({"pos": dragon_pos, "t": 0.42})
 
 
 func _fire_crew_bolt(dir: Vector2) -> void:
-	bolt_cd = 0.22
+	var boosted := thermal_timer > 0.0
+	bolt_cd = 0.16 if boosted else 0.19
 	SoundManager.play_bolt()
+	var spd := 860.0 if boosted else 760.0
+	var dmg := 2 if boosted else 1
+	var perp := Vector2(-dir.y, dir.x) * 8.0
+	# Fire twin crisp crossbow quarrels when boosted, or single rapid incendiary quarrel
 	player_bolts.append({
-		"pos": dragon_pos + dir * 28.0,
-		"vel": dir * 740.0,
-		"life": 1.15
+		"pos": dragon_pos + dir * 28.0 + (perp if boosted else Vector2.ZERO),
+		"vel": dir * spd,
+		"life": 1.20,
+		"dmg": dmg,
+		"fire": boosted,
 	})
+	if boosted:
+		player_bolts.append({
+			"pos": dragon_pos + dir * 28.0 - perp,
+			"vel": dir * spd,
+			"life": 1.20,
+			"dmg": 1,
+			"fire": true,
+		})
 
 
 func _trigger_midair_splice() -> void:
@@ -315,8 +450,18 @@ func step_region(delta: float) -> void:
 
 	hurt_timer = maxf(0.0, hurt_timer - delta)
 	bolt_cd = maxf(0.0, bolt_cd - delta)
+	breath_timer = maxf(0.0, breath_timer - delta)
+	breath_cd = maxf(0.0, breath_cd - delta)
+	perfect_dodge_flash = maxf(0.0, perfect_dodge_flash - delta)
 	barrel_cd = maxf(0.0, barrel_cd - delta)
 	thermal_timer = maxf(0.0, thermal_timer - delta)
+	lock_target_pos = _find_best_lock_target()
+
+	# Dynamic 3D climb/dive altitude modulation ([Q] climb high into storm cover, [E] swoop low)
+	var alt_in := (1.0 if Input.is_physical_key_pressed(KEY_Q) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_E) and nearby_sketch_dragon.is_empty() else 0.0)
+	if absf(alt_in) > 0.01:
+		target_altitude_offset_m = clampf(target_altitude_offset_m + alt_in * 4.5 * delta, -1.4, 2.8)
+	altitude_offset_m = lerpf(altitude_offset_m, target_altitude_offset_m, clampf(delta * 6.5, 0.0, 1.0))
 
 	# Drift clouds & check thermal updraft rings
 	for c in clouds:
@@ -346,6 +491,8 @@ func step_region(delta: float) -> void:
 		dragon_vel = barrel_dir * 630.0
 	else:
 		var move_in := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+		if is_hd2d_stage_visible() and hd2d_stage != null and move_in.length_squared() > 0.01:
+			move_in = move_in.rotated(-float(hd2d_stage.get_camera_yaw_rad()))
 		var boosting := (Input.is_action_pressed("sprint") or thermal_timer > 0.0) and move_in.length_squared() > 0.01
 		if boosting:
 			boost_sfx_cd -= delta
@@ -435,15 +582,17 @@ func step_region(delta: float) -> void:
 		var hit := false
 
 		for w in wagons:
-			if bool(w["alive"]) and Vector2(pb["pos"]).distance_to(w["pos"]) < 42.0:
-				w["hp"] = int(w["hp"]) - 1
-				w["flash"] = 0.18
+			if bool(w["alive"]) and Vector2(pb["pos"]).distance_to(w["pos"]) < 48.0:
+				w["hp"] = int(w["hp"]) - int(pb.get("dmg", 1))
+				w["flash"] = 0.22
 				SoundManager.play_hit()
-				hit_puffs.append({"pos": Vector2(w["pos"]), "t": 0.45})
+				hit_puffs.append({"pos": Vector2(w["pos"]), "t": 0.48})
 				if int(w["hp"]) <= 0:
 					w["alive"] = false
 					w["aim_timer"] = 0.0
 					SoundManager.play_knot_cinch()
+					if director != null:
+						director.trigger_camera_shake(5.5, 0.24)
 					_maybe_trigger_sortie2_climax_splice()
 				hit = true
 				break

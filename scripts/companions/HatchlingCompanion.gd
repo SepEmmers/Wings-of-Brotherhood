@@ -189,6 +189,15 @@ func handle_input(event: InputEvent) -> bool:
 			flight_helper.trigger_mounted_flame(self)
 			queue_redraw()
 			return true
+		if event.is_action_pressed("dragon_posture"):
+			flight_helper.trigger_dive_slam(self)
+			queue_redraw()
+			return true
+		var mb_claw := (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT and (event as InputEventMouseButton).pressed)
+		if mb_claw:
+			flight_helper.trigger_claw_grab_or_drop(self)
+			queue_redraw()
+			return true
 		var mb_gust := (event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (event as InputEventMouseButton).pressed)
 		if event.is_action_pressed("knife_attack") or mb_gust:
 			flight_helper.trigger_wing_gust(self)
