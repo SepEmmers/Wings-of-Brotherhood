@@ -595,12 +595,18 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 		for rd_var in conn.get("roads", []):
 			var rd: Rect2 = Rect2(rd_var)
 			var ext_px: float = 4.0 if cid == "C1" else 28.0
-			# Split C2's east-west road around the C2 canal drawbridge (x: 2912..3108) so no flat dirt strip crosses the water
+			# Split C2's east-west road around the C2 canal drawbridge (x: 2912..3108)
+			# and C3's north-south road around the C3 canal drawbridge (y: 4124..4300)
 			var road_pieces: Array[Rect2] = [rd]
 			if cid == "C2" and rd.position.x < 2912.0 and rd.end.x > 3108.0 and rd.size.x > rd.size.y:
 				road_pieces = [
 					Rect2(rd.position.x, rd.position.y, 2912.0 - rd.position.x, rd.size.y),
 					Rect2(3108.0, rd.position.y, rd.end.x - 3108.0, rd.size.y),
+				]
+			elif cid == "C3" and rd.position.y < 4124.0 and rd.end.y > 4300.0 and rd.size.y > rd.size.x:
+				road_pieces = [
+					Rect2(rd.position.x, rd.position.y, rd.size.x, 4124.0 - rd.position.y),
+					Rect2(rd.position.x, 4300.0, rd.size.x, rd.end.y - 4300.0),
 				]
 			for piece in road_pieces:
 				if is_cobble:
@@ -611,10 +617,13 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 					_append_height_ribbon(dirt_st, dirt_rd, 0.04, 0.45, 0.0, ext_px)
 					has_dirt = true
 
-		# Outside-city navigable canal bridges (C2, C7) use lifting Flemish Drawbridges ("Ophaalbruggen")
+		# Outside-city navigable canal bridges (C2, C3, C7) use lifting Flemish Drawbridges ("Ophaalbruggen")
 		if cid == "C2":
 			var c2_h: float = TerrainHeight.sample_height(Vector2(3010.0, 2452.0))
 			Drawbridge3D.build(parent, Vector2(3010.0, 2452.0), 192.0, 112.0, maxf(0.18, c2_h + 0.06), -0.78, true)
+		elif cid == "C3":
+			var c3_h: float = TerrainHeight.sample_height(Vector2(3260.0, 4212.0))
+			Drawbridge3D.build(parent, Vector2(3260.0, 4212.0), 176.0, 120.0, maxf(0.44, c3_h + 0.06), -0.78, false)
 		elif cid != "C6":
 			for br_var in conn.get("bridge_rects", []):
 				var br: Rect2 = Rect2(br_var)

@@ -526,21 +526,23 @@ static func _build_ferry_piers_and_ziplines(root: Node3D, handles: Dictionary) -
 	for pier: Dictionary in GhentMapData.get_ferry_piers():
 		var p_pos: Vector2 = Vector2(pier["pos"])
 		var d_pos: Vector2 = Vector2(pier["dock_pos"])
-		var mid: Vector2 = (p_pos + d_pos) * 0.5
+		# Keep ferry landing decks & skiffs tucked neatly against the quay bank so the center barge lane stays clear
+		var mid: Vector2 = p_pos.lerp(d_pos, 0.24)
+		var skiff_pos: Vector2 = p_pos.lerp(d_pos, 0.44)
 		var span: Vector2 = d_pos - p_pos
 		var horiz: bool = absf(span.x) >= absf(span.y)
-		var pw: float = maxf(1.4, absf(span.x) / PX_PER_M + 0.6) if horiz else 1.55
-		var pd: float = 1.55 if horiz else maxf(1.4, absf(span.y) / PX_PER_M + 0.6)
+		var pw: float = 0.92 if horiz else 1.35
+		var pd: float = 1.35 if horiz else 0.92
 		var deck := HD2DLib.make_textured_box(Vector3(pw, 0.18, pd), TEX_OAK, 0.76, 0.86)
 		deck.position = to_3d(mid, 0.04)
 		root.add_child(deck)
-		for ox: float in [-pw * 0.4, pw * 0.4]:
-			for oz: float in [-pd * 0.4, pd * 0.4]:
+		for ox: float in [-pw * 0.38, pw * 0.38]:
+			for oz: float in [-pd * 0.38, pd * 0.38]:
 				var pile := HD2DLib.make_textured_cylinder(0.10, 0.12, 1.45, TEX_TIMBER, 0.80, 0.90)
 				pile.position = to_3d(mid, -0.45) + Vector3(ox, 0.0, oz)
 				root.add_child(pile)
 		var skiff := Node3D.new()
-		skiff.position = to_3d(d_pos, WATER_Y + 0.08)
+		skiff.position = to_3d(skiff_pos, WATER_Y + 0.08)
 		root.add_child(skiff)
 		var s_hull := HD2DLib.make_textured_box(Vector3(1.15, 0.24, 0.68) if horiz else Vector3(0.68, 0.24, 1.15), TEX_TIMBER, 0.80, 0.86)
 		s_hull.position = Vector3(0.0, 0.10, 0.0)

@@ -358,6 +358,10 @@ static func sample_terrace_mesh_height(global_p2d: Vector2) -> float:
 				h = minf(h, -1.35)
 				break
 
+	# Carve Ghent Rabot West Watergate seam (C3 -> Ghent West Canal) so zero OctoTerrace lips poke into the watergate
+	if Rect2(4920.0, 4110.0, 320.0, 200.0).has_point(global_p2d):
+		h = minf(h, -1.35)
+
 	return h
 
 
