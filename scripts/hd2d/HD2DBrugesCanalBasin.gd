@@ -9,6 +9,7 @@ extends RefCounted
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
+const Drawbridge3D := preload("res://scripts/hd2d/HD2DFlemishDrawbridge.gd")
 
 const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
 const TEX_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
@@ -171,9 +172,10 @@ static func build(parent: Node3D) -> Node3D:
 	#    Starts cleanly east of Port Harbor mouth (x = 924..2360)
 	_add_bank_block(root, Rect2(924.0, CANAL_Y1, 1436.0, 2528.0 - CANAL_Y1), SOUTH_BANK_Y, true, false)
 
-	# 5. Bruges South Gate Stone Bridge (x = 1392..1488, y = 2162..2524, ramps +0.48m flush with Bruges bridge -> 0.00m)
-	#    Leaves west parapet open from y = 2162..2236 so players walk straight onto the Oak Wharf!
-	_build_ramped_stone_bridge(root, 1392.0, 1488.0, 2162.0, 2524.0, NORTH_BANK_Y + 0.08, SOUTH_BANK_Y, CANAL_Y0)
+	# 5. Bruges South Gate Approach Ramps + Lifting Flemish Drawbridge ("Ophaalbrug") over the canal
+	_build_ramped_stone_bridge(root, 1392.0, 1488.0, 2162.0, CANAL_Y0, NORTH_BANK_Y + 0.08, NORTH_BANK_Y + 0.02, CANAL_Y0)
+	_build_ramped_stone_bridge(root, 1392.0, 1488.0, CANAL_Y1, 2524.0, SOUTH_BANK_Y + 0.14, SOUTH_BANK_Y, CANAL_Y1)
+	Drawbridge3D.build(root, Vector2(1440.0, (CANAL_Y0 + CANAL_Y1) * 0.5), CANAL_Y1 - CANAL_Y0, 96.0, 0.24, WATER_Y, false)
 	_add_bridge_lantern(root, Vector2(1484.0, 2236.0), 0.34)
 	_add_bridge_lantern(root, Vector2(1396.0, 2396.0), 0.14)
 	_add_bridge_lantern(root, Vector2(1484.0, 2396.0), 0.14)
@@ -198,8 +200,8 @@ static func build(parent: Node3D) -> Node3D:
 	# 7. Port East Stone Bridge & Towpath Apron (x = 2186..2320, connects Port NE Gate -> C2 Road)
 	#    Cobble road apron on South Bank (y = 2396..2528, h = 0.00m -> +0.20m)
 	_add_solid_rect_box(root, Rect2(2186.0, 2396.0, 174.0, 132.0), SOUTH_BANK_Y - 0.10, SOUTH_BANK_Y + 0.05, TEX_COBBLE, 0.60, 0.88, Color(0.90, 0.90, 0.88), false)
-	# Stone bridge carrying C1 East road across the canal toward Bruges East Moat
-	_build_ramped_stone_bridge(root, 2186.0, 2320.0, 2224.0, 2404.0, NORTH_BANK_Y, SOUTH_BANK_Y, 2224.0)
+	# Lifting Flemish Drawbridge carrying C1 East road across the canal (opens cleanly for river barges)
+	Drawbridge3D.build(root, Vector2(2253.0, (CANAL_Y0 + CANAL_Y1) * 0.5), CANAL_Y1 - CANAL_Y0, 128.0, 0.22, WATER_Y, false)
 	_add_bridge_lantern(root, Vector2(2192.0, 2400.0), 0.06)
 	_add_bridge_lantern(root, Vector2(2314.0, 2400.0), 0.06)
 

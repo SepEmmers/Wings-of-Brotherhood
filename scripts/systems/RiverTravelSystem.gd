@@ -104,20 +104,21 @@ const PIERS: Array[Dictionary] = [
 # Continuous interconnected open-world river legs (global 2D coordinates)
 # Leg k connects PIERS[k] -> PIERS[k + 1] along real canals, moats, fens & borderland rivers.
 const RIVER_LEGS: Array[Array] = [
-	# Leg 0: Port of Bruges (868, 3240) -> Harbor Mouth -> C1 Canal -> Bruges South Gate Wharf (1260, 2310)
+	# Leg 0: Port of Bruges (868, 3240) -> clear west of De Zwaan hull (768) -> C1 Canal -> Bruges South Gate Wharf (1260, 2310)
 	[
 		Vector2(868.0, 3240.0),
-		Vector2(868.0, 2310.0),
+		Vector2(768.0, 3180.0),
+		Vector2(768.0, 2310.0),
 		Vector2(1260.0, 2310.0),
 	],
-	# Leg 1: Bruges South Gate Wharf (1260, 2310) -> C1/C2 Canal -> C2/C3 N-S Canal -> C3 Grand Canal -> Ghent Korenlei (7720, 4820)
+	# Leg 1: Bruges South Gate Wharf (1260, 2310) -> C1/C2 Drawbridges -> C3 Grand Canal -> Ghent West Watergate (Rabot) -> West Canal -> Kraanlei -> Korenlei (7720, 4820)
 	[
 		Vector2(1260.0, 2310.0),
 		Vector2(3010.0, 2310.0),
-		Vector2(3010.0, 4610.0),
-		Vector2(5040.0, 4610.0),
-		Vector2(6480.0, 4610.0),
-		Vector2(7720.0, 4610.0),
+		Vector2(3010.0, 4212.0),
+		Vector2(5040.0, 4212.0),
+		Vector2(7520.0, 4212.0),
+		Vector2(7720.0, 4212.0),
 		Vector2(7720.0, 4820.0),
 	],
 	# Leg 2: Ghent Korenlei (7720, 4820) -> Brabant Reed-Fens Pier (11608, 4458)
@@ -269,6 +270,40 @@ static func on_interact_pier(region_node: Node2D, origin_rid: String) -> void:
 	])
 
 
+static func _smooth_corners(raw_pts: Array[Vector2], fillet_px: float = 72.0) -> Array[Vector2]:
+	if raw_pts.size() < 3:
+		return raw_pts
+	var out: Array[Vector2] = [raw_pts[0]]
+	for i in range(1, raw_pts.size() - 1):
+		var prev_p: Vector2 = raw_pts[i - 1]
+		var cur_p: Vector2 = raw_pts[i]
+		var next_p: Vector2 = raw_pts[i + 1]
+		var v_in: Vector2 = cur_p - prev_p
+		var v_out: Vector2 = next_p - cur_p
+		var l_in: float = v_in.length()
+		var l_out: float = v_out.length()
+		if l_in < 16.0 or l_out < 16.0:
+			out.append(cur_p)
+			continue
+		var d_in: Vector2 = v_in / l_in
+		var d_out: Vector2 = v_out / l_out
+		if d_in.dot(d_out) > 0.96:
+			out.append(cur_p)
+			continue
+		var r: float = minf(fillet_px, minf(l_in * 0.36, l_out * 0.36))
+		var p_start: Vector2 = cur_p - d_in * r
+		var p_end: Vector2 = cur_p + d_out * r
+		for s in range(5):
+			var t: float = float(s) / 4.0
+			var omt: float = 1.0 - t
+			var q: Vector2 = omt * omt * p_start + 2.0 * omt * t * cur_p + t * t * p_end
+			if out[out.size() - 1].distance_squared_to(q) > 4.0:
+				out.append(q)
+	if out[out.size() - 1].distance_squared_to(raw_pts[raw_pts.size() - 1]) > 4.0:
+		out.append(raw_pts[raw_pts.size() - 1])
+	return out
+
+
 static func _build_river_path(orig_idx: int, dest_idx: int) -> Array[Vector2]:
 	var pts: Array[Vector2] = []
 	if orig_idx == dest_idx:
@@ -287,7 +322,7 @@ static func _build_river_path(orig_idx: int, dest_idx: int) -> Array[Vector2]:
 				var v := Vector2(leg[j])
 				if pts.is_empty() or pts[pts.size() - 1].distance_squared_to(v) > 4.0:
 					pts.append(v)
-	return pts
+	return _smooth_corners(pts, 72.0)
 
 
 static func _sample_path(path: Array, cum_len: Array, dist_px: float) -> Dictionary:
@@ -307,20 +342,104 @@ static func _sample_path(path: Array, cum_len: Array, dist_px: float) -> Diction
 	return {"pos": Vector2(path[0]), "dir": Vector2.RIGHT}
 
 
+static var _city_bridges_cache: Array[Rect2] = []
+static var _city_bridges_loaded: bool = false
+
+
+static func _get_city_bridge_rects_global() -> Array[Rect2]:
+	if _city_bridges_loaded:
+		return _city_bridges_cache
+	_city_bridges_loaded = true
+	_city_bridges_cache.clear()
+	# Ghent City inner stone bridges (global coords)
+	var ghent_md = load("res://scripts/regions/GhentCityMapData.gd")
+	if ghent_md != null and ghent_md.has_method("get_bridges"):
+		var goff: Vector2 = Atlas.get_region_offset("ghent_city")
+		for br_v in ghent_md.call("get_bridges"):
+			if br_v is Dictionary and (br_v as Dictionary).has("rect"):
+				var r: Rect2 = Rect2((br_v as Dictionary)["rect"])
+				_city_bridges_cache.append(Rect2(r.position + goff, r.size))
+	# Louvain City inner Dijle bridges (global coords)
+	var louv_md = load("res://scripts/regions/LouvainMapData.gd")
+	if louv_md != null and louv_md.has_method("get_bridges"):
+		var loff: Vector2 = Atlas.get_region_offset("louvain")
+		for br_v in louv_md.call("get_bridges"):
+			if br_v is Dictionary and (br_v as Dictionary).has("rect"):
+				var r: Rect2 = Rect2((br_v as Dictionary)["rect"])
+				_city_bridges_cache.append(Rect2(r.position + loff, r.size))
+	return _city_bridges_cache
+
+
+static func get_city_bridge_vault_state(g2d: Vector2) -> Dictionary:
+	# Returns Venetian-style bridge-vault arc for the Boy & mast-fold factor when passing under a city bridge
+	var best_vault := 0.0
+	var best_fold := 0.0
+	for br: Rect2 in _get_city_bridge_rects_global():
+		var expanded := br.grow(72.0)
+		if not expanded.has_point(g2d):
+			continue
+		var ctr := br.get_center()
+		var half_span := maxf(48.0, minf(br.size.x, br.size.y) * 0.5 + 56.0)
+		var dist := g2d.distance_to(ctr)
+		if dist < half_span:
+			var frac := clampf(1.0 - dist / half_span, 0.0, 1.0)
+			# Smooth bell curve: 0 at approach/exit, 1.0 over bridge crown
+			var arch := sin(frac * PI * 0.5)
+			best_vault = maxf(best_vault, arch * 1.95)
+			best_fold = maxf(best_fold, clampf(frac * 1.45, 0.0, 1.0))
+	return {"active": best_vault > 0.02, "vault_h": best_vault, "mast_fold": best_fold}
+
+
+static func get_drawbridge_open_amount(bridge_center_2d: Vector2) -> float:
+	if not is_voyage_active():
+		return 0.0
+	var cur_2d: Vector2 = Vector2(voyage.get("cur_global_2d", Vector2.ZERO))
+	var d: float = cur_2d.distance_to(bridge_center_2d)
+	if d <= 165.0:
+		return 1.0
+	if d >= 360.0:
+		return 0.0
+	return clampf(1.0 - (d - 165.0) / 195.0, 0.0, 1.0)
+
+
 static func _water_y_for_global_2d(g2d: Vector2) -> float:
-	# Smoothly blend water level toward the nearest river pier's region elevation
-	var best_y: float = -0.32
-	var best_d2: float = INF
-	for p: Dictionary in PIERS:
-		var rid: String = String(p["rid"])
-		var off: Vector2 = Atlas.get_region_offset(rid)
-		var dp: Vector2 = off + Vector2(p["dock_local"])
-		var d2: float = g2d.distance_squared_to(dp)
-		if d2 < best_d2:
-			best_d2 = d2
-			var base_y: float = float(Atlas.get_region_meta(rid).get("base_elevation_m", 0.0))
-			best_y = base_y + float(p["water_y_offset"])
-	return best_y
+	# Exact region & connector water plane elevation (zero abrupt Voronoi jumps)
+	var rid: String = Atlas.get_region_at_global_pos(g2d)
+	match rid:
+		"bruges":
+			return -0.78
+		"bruges_city":
+			return -0.78 if g2d.y >= 2140.0 else -0.42
+		"ghent_city":
+			return -0.02
+		"brabant_fens":
+			return -0.34
+		"louvain":
+			return 0.60
+		"meuse_crossroads":
+			return 2.85
+
+	var conn: Dictionary = Atlas.get_connector_at_global_pos(g2d)
+	if not conn.is_empty():
+		var cid: String = str(conn.get("id", ""))
+		match cid:
+			"C1", "C2":
+				return -0.78
+			"C3":
+				# Smooth ramp from -0.78 up to Ghent's -0.02 approaching the West Watergate lock (x: 4720..5040)
+				if g2d.x >= 4720.0:
+					var t3: float = clampf((g2d.x - 4720.0) / 320.0, 0.0, 1.0)
+					return lerpf(-0.78, -0.02, t3)
+				return -0.78
+			"C6":
+				var t6: float = clampf((g2d.x - 10800.0) / 720.0, 0.0, 1.0)
+				return lerpf(-0.02, -0.34, t6)
+			"C7":
+				var t7: float = clampf((g2d.x - 13680.0) / 720.0, 0.0, 1.0)
+				return lerpf(-0.34, 0.60, t7)
+			"C8", "C9":
+				return 1.80
+	return -0.78
 
 
 static func start_voyage(director: Node, origin_rid: String, dest_rid: String) -> void:

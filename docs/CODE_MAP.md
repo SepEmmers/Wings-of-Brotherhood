@@ -23,11 +23,11 @@
 - `JournalLoreData.gd` (269L) — `JournalLoreData` — Narrative formatting helpers for the Boy's Diary, Field Bestiary, and Kn
 - `KnotCatalog.gd` (70L) — `KnotCatalog` — Canonical knot progression order, gameplay parameters, and pegboard geom
 - `PlaytestPresets.gd` (817L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Chapter/Cutscene Jump Menu
-- `PlaytestPresetsBook2.gd` (607L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
+- `PlaytestPresetsBook2.gd` (608L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
 - `SettingsConfig.gd` (333L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
 
-## `scripts/hd2d/` (65)
+## `scripts/hd2d/` (66)
 - `AnnaSanctuaryCh1HD2DBuilder.gd` (161L) — Procedural 3D diorama builder for Captain Anna's Sanctuary Council Hall
 - `AnnaSanctuaryCh1HD2DStage.gd` (130L) — Runtime HD-2D controller for Captain Anna's Sanctuary Council Hall (`ann
 - `BrabantFarmHD2DLayer.gd` (741L) — HD-2D 3D diorama builder & runtime sync for Brabant Mill Farmstead (Mile
@@ -46,18 +46,19 @@
 - `GhentHD2DArchitecture.gd` (1256L) — Bespoke 3D Architectural Composer & Landmark Builder for The Grand Metro
 - `GhentInteriorsHD2DBuilder.gd` (455L) — Procedural 3D cutaway diorama builder for the 8-Wing Ghent Interior Suit
 - `GhentInteriorsHD2DStage.gd` (309L) — Runtime HD-2D controller for the 8-Wing Ghent Cutaway Interior Suite (`g
-- `HD2DBrugesCanalBasin.gd` (206L) — `HD2DBrugesCanalBasin` — Handcrafted, Watertight 3D HD-2D Architecture for the Bruges–Port Canal
+- `HD2DBrugesCanalBasin.gd` (208L) — `HD2DBrugesCanalBasin` — Handcrafted, Watertight 3D HD-2D Architecture for the Bruges–Port Canal
 - `HD2DBuildingComposer.gd` (766L) — Faithful 3D Architectural Composer for Medieval Flemish Houses & Landmar
 - `HD2DCameraRig.gd` (470L) — Modern 3D third-person / HD-2D diorama camera rig with automatic archite
 - `HD2DCombatRopeFX.gd` (869L) — 3D Combat, Rope Throw, Grapple-Winch, Enemy Telegraph & Sandbox Physics
 - `HD2DDragonRig.gd` (1117L) — `HD2DDragonRig` — Dedicated HD-2D visual rig for the Golden Dragon companion across Stages
+- `HD2DFlemishDrawbridge.gd` (137L) — `HD2DFlemishDrawbridge` — Medieval Flemish Counterweighted Drawbridge ("Ophaalbrug") for outside-c
 - `HD2DFoliageScatter.gd` (1052L) — `HD2DFoliageScatter` — Octopath-Style HD-2D Foliage, Layered Pixel-Art Trees & Rustic Diorama S
 - `HD2DLivingAtmosphere.gd` (1040L) — `HD2DLivingAtmosphere` — Universal HD-2D Living World Atmosphere, Wildlife & Weather Rig
 - `HD2DMeshBatcher.gd` (404L) — Static HD-2D mesh optimization toolkit
 - `HD2DPropCatalog.gd` (361L) — Extended Faithful 3D Prop Catalog for HD-2D Dioramas
 - `HD2DPropFactory.gd` (629L) — 3D Prop Factory for Octopath-Style HD-2D Dioramas
 - `HD2DRegionHost.gd` (1304L) — Shared runtime host for Octopath-style HD-2D 3D dioramas
-- `HD2DRiverBarge.gd` (347L) — `HD2DRiverBarge` — 3D HD-2D River Barge Piers, Continuous Borderland River Channels & Real-
+- `HD2DRiverBarge.gd` (374L) — `HD2DRiverBarge` — 3D HD-2D River Barge Piers, Continuous Borderland River Channels & Real-
 - `HD2DRoadConvoys.gd` (518L) — `HD2DRoadConvoys` — Ambient Wandering Road Travelers & Horse-Drawn Merchant Cart Convoys
 - `HD2DShipBuilder.gd` (653L) — Sculpted 3D Medieval Hanseatic Merchant Cog (*De Zwaan*) builder for Por
 - `HD2DStageBuilder.gd` (1282L) — Reusable Octopath-style HD-2D 3D diorama toolkit for Godot 4.3 (GL Compa
@@ -115,7 +116,7 @@
 - `GhentCityActivities.gd` (1409L) — All interactive district activities, minigame bridges, canonical story t
 - `GhentCityBoats.gd` (368L) — Moving Leie River Cargo Barges & River-Hopping Mechanic for The Grand Me
 - `GhentCityDraw.gd` (1062L) — High-craft, 60-FPS 2D rendering layer for The Grand Metropolis of Ghent
-- `GhentCityMapData.gd` (1464L) — Spatial blueprint and data tables for The Grand Metropolis of Ghent (`gh
+- `GhentCityMapData.gd` (1465L) — Spatial blueprint and data tables for The Grand Metropolis of Ghent (`gh
 - `GhentCityRegion.gd` (968L) — The Grand Metropolis of Ghent (`ghent_city`, 5760 x 4320)
 - `GhentInteriorsDraw.gd` (140L) — Lightweight 2D fallback renderer for the 8-Wing Ghent Cutaway Interior S
 - `GhentInteriorsMapData.gd` (527L) — Spatial blueprint & data tables for the 8-Wing Ghent Cutaway Interior Su
@@ -167,14 +168,14 @@
 - `OrganicCrimeHelper.gd` (538L) — `OrganicCrimeHelper` — GTA-style organic sight/earshot witness, personal grudge, faction infigh
 - `PlayerCombatHelper.gd` (175L) — `PlayerCombatHelper` — Modular combat state & tactical knot effect resolver for PlayerBoy (Book
 - `RageRuntimeBridge.gd` (978L) — GDScript bridge between Godot 4.3 regions/systems and the native C++20
-- `RiverTravelSystem.gd` (469L) — `RiverTravelSystem` — Real-Time Physical & Visual River Barge Travel Across the Unified Open W
+- `RiverTravelSystem.gd` (588L) — `RiverTravelSystem` — Real-Time Physical & Visual River Barge Travel Across the Unified Open W
 - `SandboxPhysicsHelper.gd` (721L) — `SandboxPhysicsHelper` — TOTK-style universal physics, 2-point rope tethering [F], carry/paraboli
 - `WorldClockWeather.gd` (399L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
 ## `scripts/tools/` (14)
 - `AuditGalleryHtml.gd` (501L) — `AuditGalleryHtml` — Shared Rapid-Review + Grid-View HTML gallery generator for CanalNetworkA
-- `CanalNetworkAudit.gd` (1402L) — `CanalNetworkAudit` — Comprehensive Boat Canal Network Audit (--canal-audit / --canal-audit-vi
-- `GameplayWorldAudit.gd` (718L) — `GameplayWorldAudit` — Gameplay & World-Integrity Audit Suite (--world-audit / --world-audit-vi
+- `CanalNetworkAudit.gd` (1093L) — `CanalNetworkAudit` — Comprehensive Boat Canal Network Audit (--canal-audit / --canal-audit-vi
+- `GameplayWorldAudit.gd` (653L) — `GameplayWorldAudit` — Gameplay & World-Integrity Audit Suite (--world-audit / --world-audit-vi
 - `HeadlessSmokeRunner.gd` (935L) — `HeadlessSmokeRunner` — Automated multi-preset & multi-region headless smoke verifier (--smoke-r
 - `SmokeGhentChecks.gd` (98L) — `SmokeGhentChecks` — Headless verification for The Grand Metropolis of Ghent (`ghent_city`, 5
 - `SmokeOpenWorldChecks.gd` (421L) — `SmokeOpenWorldChecks` — Headless verification for the Seamless Connected Open World
@@ -210,8 +211,8 @@
 - `WorldRealmChartDraw.gd` (188L) — `WorldRealmChartDraw` — Renders the interactive Kingdom of Flanders, Brabant & Meuse Realm Chart
 
 ## `scripts/world/` (5)
-- `BorderlandConnectorLayer.gd` (854L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas
-- `WorldAtlasData.gd` (541L) — `WorldAtlasData` — Canonical Unified Open-World Spatial Atlas for Wings of the Brotherhood
+- `BorderlandConnectorLayer.gd` (950L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas
+- `WorldAtlasData.gd` (539L) — `WorldAtlasData` — Canonical Unified Open-World Spatial Atlas for Wings of the Brotherhood
 - `WorldStreamManager.gd` (521L) — `WorldStreamManager` — Seamless 3-Ring Open-World Streaming Manager for Wings of the Brotherhoo
 - `WorldTerraceField.gd` (451L) — `WorldTerraceField` — Octopath-Style Stepped Geological Terrace Relief Field for Medieval Flan
 - `WorldTerrainHeight.gd` (49L) — `WorldTerrainHeight` — 3D Open-World Elevation & Relief Facade for Medieval Flanders, Brabant &

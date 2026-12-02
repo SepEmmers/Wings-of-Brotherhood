@@ -593,6 +593,7 @@ static func apply_preset(scene_id: String, unlock_post_sanctuary: Callable) -> D
 			return {"region": "ghent_interiors", "params": {"wing_id": "tavern", "entry_kind": "door", "hatched_state": true, "force_hd2d": true}}
 		"open_world_free_roam":
 			unlock_post_sanctuary.call(true, true)
+			GameState.carrying_egg = false
 			GameState.reset_book2_state(true)
 			GameState.gold_dragon_name = "Aurelius"
 			GameState.trigger_post_leuven_flip()

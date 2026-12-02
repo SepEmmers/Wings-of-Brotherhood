@@ -149,8 +149,8 @@ static func get_water_rects() -> Array[Rect2]:
 		Rect2(2620.0, 1240.0, 160.0, 1520.0),   # Leie Central Reach (Korenlei W / Graslei E)
 		Rect2(2260.0, 2620.0, 520.0, 140.0),    # Leie South Bend West
 		Rect2(2260.0, 2620.0, 160.0, 1700.0),   # Leie South Reach (Guild-Pit W / Three Towers E -> South Watergate)
-		# East-West Canal Branches (Lieve & Ketelvest)
-		Rect2(1300.0, 1280.0, 1100.0, 104.0),   # West Canal linking Gravensteen Moat to Leie North
+		# East-West Canal Branches (Lieve / Brugse Vaart West -> East Canal)
+		Rect2(0.0, 1280.0, 2400.0, 104.0),      # West Canal (Brugse Vaart / Lieve) entering West Watergate past Gravensteen to Leie North
 		Rect2(2780.0, 1320.0, 2860.0, 96.0),    # East Canal separating Vrijdagmarkt (N) from Brabantpoort & Beguinage (S)
 		# Scheldt Southern Smuggler Canal & Vault Dock Basin (SE)
 		Rect2(2420.0, 3920.0, 3220.0, 120.0),   # Scheldt Canal connecting Leie South to Scheldt Smuggler Docks & Vault
@@ -368,8 +368,9 @@ static func get_walls() -> Array[Dictionary]:
 		{"kind": "wall",      "rect": Rect2(2440.0, 4208.0, 220.0, 32.0)},
 		{"kind": "gatehouse", "rect": Rect2(2660.0, 4188.0, 240.0, 68.0)},  # South Market Gate (Kortrijkpoort)
 		{"kind": "wall",      "rect": Rect2(2900.0, 4208.0, 2780.0, 32.0)},
-		# West Curtain Wall (gap at Brugsepoort y:1400..1640)
-		{"kind": "wall",      "rect": Rect2(80.0, 112.0, 32.0, 1288.0)},
+		# West Curtain Wall (gaps at Rabot West Watergate y:1268..1396 & Brugsepoort y:1400..1640)
+		{"kind": "wall",      "rect": Rect2(80.0, 112.0, 32.0, 1156.0)},
+		{"kind": "watergate", "rect": Rect2(68.0, 1268.0, 56.0, 128.0)},    # West Watergate (Rabot / Brugse Vaart)
 		{"kind": "gatehouse", "rect": Rect2(64.0, 1400.0, 68.0, 240.0)},    # West Gate (Brugsepoort)
 		{"kind": "wall",      "rect": Rect2(80.0, 1640.0, 32.0, 2568.0)},
 		# East Curtain Wall (gaps at East Canal y:1320..1416, Brabantpoort y:1460..1700, Scheldt Canal y:3920..4040)

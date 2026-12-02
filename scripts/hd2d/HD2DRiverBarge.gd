@@ -11,6 +11,7 @@ extends RefCounted
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
 const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
+const Drawbridge3D := preload("res://scripts/hd2d/HD2DFlemishDrawbridge.gd")
 
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
@@ -67,18 +68,21 @@ static func _build_barge_mesh(parent: Node3D, assets) -> Dictionary:
 	stern.position = Vector3(0.0, 0.32, -1.36)
 	root.add_child(stern)
 
-	# River-guild pennant mast (short enough to clear stone bridge arches gracefully)
-	var mast := HD2DLib.make_textured_box(Vector3(0.09, 1.68, 0.09), TEX_TIMBER, 0.88, 0.86)
-	mast.position = Vector3(-0.36, 1.06, 0.52)
-	root.add_child(mast)
+	# River-guild pennant mast mounted on a hinged pivot so it folds cleanly under city stone bridges
+	var mast_pivot := Node3D.new()
+	mast_pivot.position = Vector3(-0.36, 0.36, 0.52)
+	root.add_child(mast_pivot)
+	var mast := HD2DLib.make_textured_box(Vector3(0.09, 1.60, 0.09), TEX_TIMBER, 0.88, 0.86)
+	mast.position = Vector3(0.0, 0.80, 0.0)
+	mast_pivot.add_child(mast)
 	var pennant := HD2DLib.make_color_box(Vector3(0.04, 0.28, 0.64), Color(0.20, 0.42, 0.72), 0.78)
 	pennant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pennant.position = Vector3(-0.36, 1.72, 0.20)
-	root.add_child(pennant)
+	pennant.position = Vector3(0.0, 1.38, -0.32)
+	mast_pivot.add_child(pennant)
 	var trim := HD2DLib.make_color_box(Vector3(0.05, 0.07, 0.64), Color(0.92, 0.74, 0.26), 0.48)
 	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	trim.position = Vector3(-0.36, 1.72, 0.20)
-	root.add_child(trim)
+	trim.position = Vector3(0.0, 1.38, -0.32)
+	mast_pivot.add_child(trim)
 
 	# Cargo cask at aft-left
 	var cask := HD2DLib.make_textured_box(Vector3(0.50, 0.40, 0.48), TEX_OAK, 0.86, 0.86, Color(0.70, 0.52, 0.34))
@@ -117,6 +121,8 @@ static func _build_barge_mesh(parent: Node3D, assets) -> Dictionary:
 		"root": root,
 		"lantern_mat": lmat,
 		"pennant": pennant,
+		"mast_pivot": mast_pivot,
+		"skipper": skipper,
 	}
 
 
@@ -242,8 +248,13 @@ static func get_voyage_boy_pos_3d(t_now: float) -> Vector3:
 	var wy: float = float(RiverTravel.voyage["water_y"])
 	var hop_h: float = float(RiverTravel.voyage.get("hop_height_m", 0.0))
 	var phase: int = int(RiverTravel.voyage.get("phase", 0))
-	var deck_h: float = 0.44 + sin(t_now * 4.0) * 0.055 if phase == RiverTravel.PHASE_SAILING else 0.44
-	return _global_2d_to_3d(b2d, wy + deck_h + hop_h)
+	var bob: float = sin(t_now * 4.0) * 0.055 if phase == RiverTravel.PHASE_SAILING else 0.0
+	var deck_h: float = 0.42 + bob
+	var vault_h: float = 0.0
+	if phase == RiverTravel.PHASE_SAILING:
+		var vs: Dictionary = RiverTravel.get_city_bridge_vault_state(b2d)
+		vault_h = float(vs.get("vault_h", 0.0))
+	return _global_2d_to_3d(b2d, wy + deck_h + hop_h + vault_h)
 
 
 static func get_voyage_focus_3d() -> Vector3:
@@ -266,6 +277,8 @@ static func sync_rig(
 	if root == null or not is_instance_valid(root):
 		return
 
+	Drawbridge3D.sync_all(delta)
+
 	var wc = GameState.world_clock
 	var lantern_gain: float = wc.get_lantern_gain() if wc != null else 0.45
 	var is_rain: bool = wc != null and wc.is_raining()
@@ -274,6 +287,9 @@ static func sync_rig(
 	var sailing: bool = RiverTravel.is_voyage_active()
 	var orig_rid: String = String(RiverTravel.voyage.get("origin_rid", ""))
 	var dest_rid: String = String(RiverTravel.voyage.get("dest_rid", ""))
+	var voyage_p3: Vector3 = Vector3.INF
+	if sailing:
+		voyage_p3 = _global_2d_to_3d(Vector2(RiverTravel.voyage["cur_global_2d"]), float(RiverTravel.voyage["water_y"]))
 
 	# 1. Animate moored barges & quay bell-posts
 	for m: Dictionary in rig.get("moored", []):
@@ -285,7 +301,8 @@ static func sync_rig(
 		var broot: Node3D = b["root"]
 		var bpost: Node3D = m["bell_post"]
 		bpost.visible = near_cam
-		var hide_for_voyage: bool = sailing and (String(m["rid"]) == orig_rid or String(m["rid"]) == dest_rid)
+		var near_voyage: bool = sailing and voyage_p3.is_finite() and (Vector2(dp3.x - voyage_p3.x, dp3.z - voyage_p3.z).length_squared() <= 81.0)
+		var hide_for_voyage: bool = sailing and (String(m["rid"]) == orig_rid or String(m["rid"]) == dest_rid or near_voyage)
 		broot.visible = near_cam and not hide_for_voyage
 		if not broot.visible:
 			continue
@@ -310,6 +327,16 @@ static func sync_rig(
 			vroot.rotation.z = sin(t_now * 3.2) * 0.042
 			(vb["lantern_mat"] as StandardMaterial3D).emission_energy_multiplier = lglow
 			(vb["pennant"] as Node3D).rotation.y = sin(t_now * 6.5) * 0.28
+			var vs: Dictionary = RiverTravel.get_city_bridge_vault_state(g2d)
+			var mfold: float = float(vs.get("mast_fold", 0.0))
+			var mpiv = vb.get("mast_pivot")
+			if mpiv is Node3D:
+				(mpiv as Node3D).rotation.x = -mfold * 1.32
+			var skip = vb.get("skipper")
+			if skip is Sprite3D:
+				# Bargemaster Willem ducks smoothly under city stone bridge arches
+				(skip as Sprite3D).position.y = lerpf(1.04, 0.72, mfold)
+				(skip as Sprite3D).scale.y = lerpf(1.0, 0.76, mfold)
 
 			if int(RiverTravel.voyage.get("phase", 0)) == RiverTravel.PHASE_SAILING:
 				var wacc: float = float(rig.get("wake_acc", 0.0)) + delta

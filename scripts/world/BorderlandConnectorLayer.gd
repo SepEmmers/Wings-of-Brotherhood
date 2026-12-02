@@ -7,6 +7,7 @@ extends Node2D
 ## Barrier (Book I Bruges-Ghent C3), and Region-Exclusive Distant Landmark HLOD Silhouettes.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const Drawbridge3D := preload("res://scripts/hd2d/HD2DFlemishDrawbridge.gd")
 const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
 const TerrainHeight := preload("res://scripts/world/WorldTerrainHeight.gd")
 const TerraceField := preload("res://scripts/world/WorldTerraceField.gd")
@@ -313,8 +314,14 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 		var coastal_canal: bool = cid_w in ["C2", "C3"]
 		for wr_var in conn.get("water_rects", []):
 			var wr: Rect2 = Rect2(wr_var)
-			var wy: float = -0.78 if coastal_canal else clampf(TerrainHeight.sample_height(wr.get_center()) - 0.52, -0.78, 0.35)
-			_append_water_quad(st, wr, wy)
+			if cid_w == "C3" and wr.size.x > wr.size.y and wr.end.x >= 4900.0:
+				# Split C3 East-West canal into flat coastal reach (-0.78m) + smooth lock ramp (-0.78m -> -0.02m) into Ghent West Watergate
+				var ramp_x0: float = 4720.0
+				_append_water_quad(st, Rect2(wr.position.x, wr.position.y, ramp_x0 - wr.position.x, wr.size.y), -0.78)
+				_append_sloped_water_quad_x(st, Rect2(ramp_x0, wr.position.y, wr.end.x - ramp_x0, wr.size.y), -0.78, -0.02)
+			else:
+				var wy: float = -0.78 if coastal_canal else clampf(TerrainHeight.sample_height(wr.get_center()) - 0.52, -0.78, 0.35)
+				_append_water_quad(st, wr, wy)
 			has_water = true
 		# Keep C2 & C7 canal water continuous beneath their arched stone bridges
 		if cid_w == "C2":
@@ -353,6 +360,84 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 		wmi.material_override = water_mat
 		wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(wmi)
+
+	_build_canal_bank_polish(parent)
+
+
+func _append_sloped_water_quad_x(st: SurfaceTool, wr: Rect2, wy_west: float, wy_east: float) -> void:
+	var p00: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.position.x, wr.position.y), wy_west)
+	var p10: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.end.x, wr.position.y), wy_east)
+	var p01: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.position.x, wr.end.y), wy_west)
+	var p11: Vector3 = Atlas.global_2d_to_3d(Vector2(wr.end.x, wr.end.y), wy_east)
+	var up := Vector3.UP
+	st.set_normal(up)
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(p00)
+	st.set_uv(Vector2(1.0, 0.0))
+	st.add_vertex(p10)
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(p11)
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(p00)
+	st.set_uv(Vector2(1.0, 1.0))
+	st.add_vertex(p11)
+	st.set_uv(Vector2(0.0, 1.0))
+	st.add_vertex(p01)
+
+
+func _build_canal_bank_polish(parent: Node3D) -> void:
+	# Dress C2 & C3 canal edges with ashlar stone quay coping walls + oak mooring bollards
+	var quay_st := SurfaceTool.new()
+	quay_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bollard_st := SurfaceTool.new()
+	bollard_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_quays := false
+	var has_bollards := false
+
+	var bank_strips: Array[Dictionary] = [
+		# C2 E-W canal north & south stone quay walls (x: 2320..3100)
+		{"r": Rect2(2320.0, 2224.0, 780.0, 14.0), "y0": -1.35, "y1": 0.42, "bollards": true, "horiz": true},
+		{"r": Rect2(2320.0, 2394.0, 592.0, 14.0), "y0": -1.35, "y1": 0.22, "bollards": false, "horiz": true},
+		# C2 + C3 N-S canal west & east stone quay walls (y: 2516..4292)
+		{"r": Rect2(2908.0, 2516.0, 14.0, 1776.0), "y0": -1.35, "y1": 0.42, "bollards": false, "horiz": false},
+		{"r": Rect2(3098.0, 2516.0, 14.0, 1616.0), "y0": -1.35, "y1": 0.42, "bollards": true, "horiz": false},
+		# C3 E-W Bruges-Ghent Grand Canal north & south quay walls (x: 3100..5040)
+		{"r": Rect2(3100.0, 4120.0, 1940.0, 14.0), "y0": -1.35, "y1": 0.62, "bollards": false, "horiz": true},
+		{"r": Rect2(3100.0, 4290.0, 1940.0, 14.0), "y0": -1.35, "y1": 0.62, "bollards": true, "horiz": true},
+	]
+
+	for bs in bank_strips:
+		var r: Rect2 = bs["r"]
+		var y0: float = float(bs["y0"])
+		var y1: float = float(bs["y1"])
+		var sz := Vector3(r.size.x / Atlas.CANONICAL_PX_PER_M, y1 - y0, r.size.y / Atlas.CANONICAL_PX_PER_M)
+		_append_box_to_st(quay_st, Atlas.global_2d_to_3d(r.get_center(), (y0 + y1) * 0.5), sz, 0.72)
+		has_quays = true
+		if bool(bs["bollards"]):
+			var horiz: bool = bool(bs["horiz"])
+			var span: float = r.size.x if horiz else r.size.y
+			var step_px: float = 280.0
+			var d: float = 120.0
+			while d < span - 80.0:
+				var bp: Vector2 = Vector2(r.position.x + d, r.get_center().y) if horiz else Vector2(r.get_center().x, r.position.y + d)
+				_append_box_to_st(bollard_st, Atlas.global_2d_to_3d(bp, y1 + 0.24), Vector3(0.24, 0.52, 0.24), 0.85)
+				has_bollards = true
+				d += step_px
+
+	if has_quays:
+		var qmi := MeshInstance3D.new()
+		qmi.name = "CanalQuayEmbankments"
+		qmi.mesh = quay_st.commit()
+		qmi.material_override = HD2DLib.make_surface_material(TEX_STONE, 0.72, 0.90, Color(0.84, 0.85, 0.86), false)
+		qmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		parent.add_child(qmi)
+	if has_bollards:
+		var bmi := MeshInstance3D.new()
+		bmi.name = "CanalMooringBollards"
+		bmi.mesh = bollard_st.commit()
+		bmi.material_override = HD2DLib.make_surface_material(TEX_OAK, 0.85, 0.88, Color(0.72, 0.58, 0.42), false)
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		parent.add_child(bmi)
 
 
 func _append_water_quad(st: SurfaceTool, wr: Rect2, wy: float) -> void:
@@ -510,16 +595,27 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 		for rd_var in conn.get("roads", []):
 			var rd: Rect2 = Rect2(rd_var)
 			var ext_px: float = 4.0 if cid == "C1" else 28.0
-			if is_cobble:
-				_append_height_ribbon(cobble_st, rd, 0.04, 0.48, 0.0, ext_px)
-				has_cobble = true
-			else:
-				var dirt_rd: Rect2 = rd.grow_individual(-14.0, 0.0, -14.0, 0.0) if rd.size.y > rd.size.x else rd.grow_individual(0.0, -14.0, 0.0, -14.0)
-				_append_height_ribbon(dirt_st, dirt_rd, 0.04, 0.45, 0.0, ext_px)
-				has_dirt = true
+			# Split C2's east-west road around the C2 canal drawbridge (x: 2912..3108) so no flat dirt strip crosses the water
+			var road_pieces: Array[Rect2] = [rd]
+			if cid == "C2" and rd.position.x < 2912.0 and rd.end.x > 3108.0 and rd.size.x > rd.size.y:
+				road_pieces = [
+					Rect2(rd.position.x, rd.position.y, 2912.0 - rd.position.x, rd.size.y),
+					Rect2(3108.0, rd.position.y, rd.end.x - 3108.0, rd.size.y),
+				]
+			for piece in road_pieces:
+				if is_cobble:
+					_append_height_ribbon(cobble_st, piece, 0.04, 0.48, 0.0, ext_px)
+					has_cobble = true
+				else:
+					var dirt_rd: Rect2 = piece.grow_individual(-14.0, 0.0, -14.0, 0.0) if piece.size.y > piece.size.x else piece.grow_individual(0.0, -14.0, 0.0, -14.0)
+					_append_height_ribbon(dirt_st, dirt_rd, 0.04, 0.45, 0.0, ext_px)
+					has_dirt = true
 
-		# C6 uses a bespoke elevated timber gorge plank bridge; keep arched stone bridges on C1, C3, C7
-		if cid != "C6":
+		# Outside-city navigable canal bridges (C2, C7) use lifting Flemish Drawbridges ("Ophaalbruggen")
+		if cid == "C2":
+			var c2_h: float = TerrainHeight.sample_height(Vector2(3010.0, 2452.0))
+			Drawbridge3D.build(parent, Vector2(3010.0, 2452.0), 192.0, 112.0, maxf(0.18, c2_h + 0.06), -0.78, true)
+		elif cid != "C6":
 			for br_var in conn.get("bridge_rects", []):
 				var br: Rect2 = Rect2(br_var)
 				_append_height_ribbon(stone_br_st, br, 0.14, 0.55, 0.28)

@@ -300,12 +300,10 @@ const BORDERLAND_CONNECTORS: Array[Dictionary] = [
 			Rect2(3200.0, 4340.0, 1840.0, 120.0),
 		],
 		"water_rects": [
-			Rect2(2320.0, 4520.0, 2720.0, 200.0),
-			Rect2(2920.0, 3560.0, 180.0, 960.0),
+			Rect2(2920.0, 3560.0, 180.0, 732.0),
+			Rect2(2920.0, 4132.0, 2120.0, 160.0),
 		],
-		"bridge_rects": [
-			Rect2(3960.0, 4328.0, 220.0, 144.0),
-		],
+		"bridge_rects": [],
 		"story_gate": "book1_ghent_toll_chain",
 	},
 	{

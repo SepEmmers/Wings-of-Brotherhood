@@ -135,7 +135,7 @@ static func sync_rig(
 
 	# 1. Weather-Aware Shop & Market Stall Awnings
 	for n in rig.get("awnings", []):
-		if not (n is Node3D) or not is_instance_valid(n):
+		if not is_instance_valid(n) or not (n is Node3D):
 			continue
 		var p3: Vector3 = (n as Node3D).global_position
 		var dcx := p3.x - cam_focus.x
@@ -155,7 +155,7 @@ static func sync_rig(
 
 	# 2. Hinged Timber Shutters
 	for n in rig.get("shutters", []):
-		if not (n is Node3D) or not is_instance_valid(n):
+		if not is_instance_valid(n) or not (n is Node3D):
 			continue
 		var p3: Vector3 = (n as Node3D).global_position
 		var dcx := p3.x - cam_focus.x
@@ -169,7 +169,7 @@ static func sync_rig(
 	# 3. Warm Bakery / Market Hearth Embers
 	var show_embers: bool = is_dusk_or_night or is_rain or lantern_gain > 0.35
 	for n in rig.get("embers", []):
-		if not (n is Node3D) or not is_instance_valid(n):
+		if not is_instance_valid(n) or not (n is Node3D):
 			continue
 		var p3: Vector3 = (n as Node3D).global_position
 		var dcx := p3.x - cam_focus.x
@@ -192,7 +192,7 @@ static func sync_rig(
 		# Pick a nearby chimney around cam_focus in round-robin order
 		var near_chimneys: Array[Vector3] = []
 		for ch in chimneys:
-			if ch is Node3D and is_instance_valid(ch):
+			if is_instance_valid(ch) and ch is Node3D:
 				var cp: Vector3 = (ch as Node3D).global_position
 				var dx := cp.x - cam_focus.x
 				var dz := cp.z - cam_focus.z

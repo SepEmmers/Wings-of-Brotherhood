@@ -341,7 +341,7 @@ func _collect_meshes_recursive(node: Node, under_barge_root: bool, under_ignore:
 	var nlow := node.name.to_lower()
 	if under_ignore:
 		return
-	if nlow.contains("wildlife") or nlow.contains("atmosphere") or nlow.contains("weather") or nlow.contains("convoy") or nlow == "hlodroot":
+	if nlow.contains("wildlife") or nlow.contains("atmosphere") or nlow.contains("weather") or nlow.contains("convoy") or nlow == "hlodroot" or nlow.contains("flemishdrawbridge"):
 		return
 	var is_barge_root := under_barge_root or (node.name == "HD2DRiverBarges")
 	if node is MeshInstance3D:
