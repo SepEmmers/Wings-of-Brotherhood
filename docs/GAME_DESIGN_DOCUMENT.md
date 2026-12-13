@@ -2,6 +2,7 @@
 
 > **Canonical Vision & Roadmap:** See [`docs/SANDBOX_PIVOT_MASTER_PLAN.md`](SANDBOX_PIVOT_MASTER_PLAN.md) for the deep systemic blueprint, Wave 1–3 shipped status, and Phase 6B campaign roadmap.
 >
+> **Core Manifesto:** **GTA 6–level polish and especially DEPTH over AAA scale, twisted through HD-2D pixel art, dark-medieval fantasy, Zelda-like systemic puzzles, and GTA 6 / RDR2-grade living-world systems.**  
 > **North-Star Pitch:** **Medieval GTA + Zelda-Puzzle Open-World Playthrough** — a seamless dark-medieval action-adventure blending Main Story Capers, Optional Side Missions, and Organic Random Encounters with Zelda-like heist/dungeon puzzle craft, TOTK systemic physics, GTA/RDR2 living-world AI, and post-Louvain burnout farmstead automation.  
 > **Engine:** Godot 4.3 (`GL Compatibility`, GDScript + native C++20 `wotb_rage` GDExtension)  
 > **Setting:** Original Dark-Medieval Dragon Fantasy across 15th-century Flanders, Brabant & the Meuse Borderlands (`Port of Bruges`, `Bruges City`, `Ghent`, `Brabant Fens`, `Louvain`, `Old Heverlee`, `Meuse Crossroads`, `Namur`)  

@@ -1,6 +1,7 @@
 # Wings of the Brotherhood — Canonical Vision, Sandbox Blueprint & Roadmap
 
 > **Status:** Canonical Design & Roadmap Blueprint (Locked via `/grill-me` Alignment — Waves 1–3 Shipped, Phase 6B Next)  
+> **Core Manifesto:** **GTA 6–level polish and especially DEPTH over AAA scale, twisted through HD-2D pixel art, dark-medieval fantasy, Zelda-like systemic puzzles, and GTA 6 / RDR2-grade living-world systems.**  
 > **North-Star Vision:** **"Medieval GTA + Zelda-Puzzle Open-World Playthrough"** — a seamless, original dark-medieval HD-2D open-world action-adventure across 15th-century Flanders, Brabant, and the Meuse Borderlands featuring a **Main Story of Capers & Conspiracies + Optional Side Missions + Organic Random Encounters**.  
 > **Core Pitch:** Begins as an earnest dragon-rider conspiracy tale retrofitted from minute one with **Zelda-like systemic puzzles**, **TOTK physics**, and **GTA/RDR2-style living world & witness AI**, until right after Louvain the burned-out 17-year-old protagonist canonically snaps—*"Fuck it g, fuck all this finding my parents bullshit, I'm too lazy for that shiz. I'm just going to live on a farm with my dragon g."*—opening the seamless borderland open world into a comedic **medieval caper, Zelda-heist & dragon-farm automation playthrough** where petty hustles collide head-on with the grand Devildragon conspiracy.
 
