@@ -17,11 +17,12 @@ var _bolt_pool: Array[MeshInstance3D] = []
 func _on_build_diorama() -> Dictionary:
 	px_per_m = DioramaBuilder.PX_PER_M
 	default_pitch_deg = 36.0
-	default_dist = 17.5
+	default_dist = 14.0
 	default_fov_deg = 38.0
-	vista_pitch_deg = 42.0
-	vista_dist = 25.0
-	min_dist = 7.5
+	vista_pitch_deg = 40.0
+	vista_dist = 18.0
+	min_dist = 6.5
+	max_dist = 20.0
 	world_3d.name = "LouvainCatacombsDiorama3D"
 	return DioramaBuilder.build_diorama(world_3d, region, assets)
 
@@ -46,18 +47,51 @@ func _on_create_dynamic_actors() -> void:
 		_bolt_pool.append(bolt)
 
 
+func on_region_enter(opts: Dictionary = {}) -> void:
+	_last_floor = -1
+	if region != null:
+		var fl: int = clampi(int(region.current_floor), 0, 2)
+		_apply_floor_isolation(fl)
+		_apply_room_camera_bounds(fl)
+		_last_floor = fl
+	super.on_region_enter(opts)
+
+
+func _apply_floor_isolation(active_floor: int) -> void:
+	var floor_roots: Dictionary = _handles.get("floor_roots", {})
+	for k in floor_roots.keys():
+		var fr = floor_roots[k]
+		if fr is Node3D:
+			(fr as Node3D).visible = (int(k) == active_floor)
+
+
+func _apply_room_camera_bounds(active_floor: int) -> void:
+	if has_method("set_interior_room_bounds"):
+		var bounds: Array[Rect2] = MapData.get_chamber_bounds()
+		var b2d: Rect2 = bounds[clampi(active_floor, 0, bounds.size() - 1)]
+		var p0: Vector3 = _to_3d(b2d.position, 0.0)
+		var p1: Vector3 = _to_3d(b2d.end, 0.0)
+		var room_xz := Rect2(minf(p0.x, p1.x), minf(p0.z, p1.z), absf(p1.x - p0.x), absf(p1.z - p0.z))
+		call("set_interior_room_bounds", room_xz)
+
+
 func _on_sync_stage(_delta: float, t_now: float) -> void:
 	if region == null:
 		return
-	var fl: int = int(region.current_floor)
+	var fl: int = clampi(int(region.current_floor), 0, 2)
 	if fl != _last_floor:
 		_last_floor = fl
 		_cam_snapped = false
+		_apply_floor_isolation(fl)
+		_apply_room_camera_bounds(fl)
 
 	_sync_mood(fl)
-	_sync_wing0_nave(t_now)
-	_sync_wing1_catacombs(t_now)
-	_sync_wing2_library()
+	if fl == 0:
+		_sync_wing0_nave(t_now)
+	elif fl == 1:
+		_sync_wing1_catacombs(t_now)
+	else:
+		_sync_wing2_library()
 	_sync_lights(fl, t_now)
 
 

@@ -30,22 +30,68 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 	return Vector3((p2d.x - ORIGIN_2D.x) / PX_PER_M, y, (p2d.y - ORIGIN_2D.y) / PX_PER_M)
 
 
-static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
+static func _configure_dark_interior_env(env_pack: Dictionary, ambient_col: Color) -> void:
+	var env: Environment = env_pack.get("env")
+	if env == null:
+		return
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.015, 0.015, 0.024)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = ambient_col
+	env.fog_sky_affect = 0.0
+	env.fog_light_color = Color(0.02, 0.02, 0.03)
+
+
+static func _add_dark_surround_skirt(parent: Node3D, outer_rect_2d: Rect2, margin_px: float = 2200.0) -> void:
+	var col := Color(0.02, 0.02, 0.03)
+	var x0: float = outer_rect_2d.position.x
+	var y0: float = outer_rect_2d.position.y
+	var x1: float = outer_rect_2d.end.x
+	var y1: float = outer_rect_2d.end.y
+	var total_w: float = outer_rect_2d.size.x + margin_px * 2.0
+	var aprons: Array[Rect2] = [
+		Rect2(x0 - margin_px, y0 - margin_px, total_w, margin_px),
+		Rect2(x0 - margin_px, y1, total_w, margin_px),
+		Rect2(x0 - margin_px, y0, margin_px, outer_rect_2d.size.y),
+		Rect2(x1, y0, margin_px, outer_rect_2d.size.y),
+	]
+	for idx in range(aprons.size()):
+		var m: MeshInstance3D = _add_color_rect(parent, aprons[idx], -1.55, 1.45, col, 0.98)
+		m.name = "InteriorDarkSkirt_%d" % idx
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static func build_diorama(root: Node3D, region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
+	var env_pack: Dictionary = HD2DLib.setup_diorama_environment(
 		root,
-		Color(0.02, 0.02, 0.04),
-		Color(0.04, 0.04, 0.07),
-		Color(0.02, 0.02, 0.04),
+		Color(0.02, 0.02, 0.03),
+		Color(0.03, 0.03, 0.05),
+		Color(0.02, 0.02, 0.03),
 		0.36,
 		Color(0.76, 0.82, 0.98),
-		0.008
+		0.0065
 	)
+	_configure_dark_interior_env(env_pack, Color(0.14, 0.14, 0.19))
+	handles["env_pack"] = env_pack
+
+	var active_floor: int = 0
+	if region_ref != null and "current_floor" in region_ref:
+		active_floor = clampi(int(region_ref.current_floor), 0, 2)
+
+	var floor_roots: Dictionary = {}
+	for fi in range(3):
+		var froot := Node3D.new()
+		froot.name = "FloorRoot_%d" % fi
+		froot.visible = (fi == active_floor)
+		root.add_child(froot)
+		floor_roots[fi] = froot
+	handles["floor_roots"] = floor_roots
 
 	var bounds: Array[Rect2] = MapData.get_chamber_bounds()
-	_build_wing0_nave(root, bounds[0], handles, assets_ref)
-	_build_wing1_catacombs(root, bounds[1], handles, assets_ref)
-	_build_wing2_library(root, bounds[2], handles, assets_ref)
+	_build_wing0_nave(floor_roots[0], bounds[0], handles, assets_ref)
+	_build_wing1_catacombs(floor_roots[1], bounds[1], handles, assets_ref)
+	_build_wing2_library(floor_roots[2], bounds[2], handles, assets_ref)
 	return handles
 
 
@@ -119,8 +165,11 @@ static func _build_stone_cutaway_walls(
 
 
 static func _build_wing0_nave(root: Node3D, b: Rect2, handles: Dictionary, assets_ref) -> void:
-	# Dark diorama plinth
-	_add_color_rect(root, b.grow(42.0), -1.55, 1.45, Color(0.06, 0.06, 0.09), 0.94)
+	# Dark diorama plinth + opaque surround skirt
+	var plinth_r: Rect2 = b.grow(42.0)
+	var plinth := _add_color_rect(root, plinth_r, -1.55, 1.45, Color(0.02, 0.02, 0.03), 0.98)
+	plinth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add_dark_surround_skirt(root, plinth_r, 2200.0)
 	# Nave limestone flagstone floor (y_top = 0.0)
 	_add_box_at_rect(root, b, -0.10, 0.10, TEX_COBBLE, 0.62, Color(0.76, 0.75, 0.80))
 
@@ -227,7 +276,10 @@ static func _build_wing0_nave(root: Node3D, b: Rect2, handles: Dictionary, asset
 
 
 static func _build_wing1_catacombs(root: Node3D, b: Rect2, handles: Dictionary, assets_ref) -> void:
-	_add_color_rect(root, b.grow(42.0), -1.55, 1.45, Color(0.05, 0.05, 0.08), 0.94)
+	var plinth_r: Rect2 = b.grow(42.0)
+	var plinth := _add_color_rect(root, plinth_r, -1.55, 1.45, Color(0.02, 0.02, 0.03), 0.98)
+	plinth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add_dark_surround_skirt(root, plinth_r, 2200.0)
 	_add_box_at_rect(root, b, -0.10, 0.10, TEX_BASALT, 0.60, Color(0.84, 0.84, 0.90))
 	_build_stone_cutaway_walls(root, b, 2.5, 0.38, Color(0.78, 0.78, 0.86), Rect2(), TEX_BASALT)
 
@@ -239,9 +291,9 @@ static func _build_wing1_catacombs(root: Node3D, b: Rect2, handles: Dictionary, 
 
 	# 4 stone pillars
 	for pp: Vector2 in MapData.get_crypt_pillars():
-		var plinth := HD2DLib.make_textured_box(Vector3(0.86, 0.22, 0.86), TEX_STONE, 0.65, 0.88)
-		plinth.position = to_3d(pp, 0.11)
-		root.add_child(plinth)
+		var p_plinth := HD2DLib.make_textured_box(Vector3(0.86, 0.22, 0.86), TEX_STONE, 0.65, 0.88)
+		p_plinth.position = to_3d(pp, 0.11)
+		root.add_child(p_plinth)
 		var shaft := HD2DLib.make_textured_cylinder(0.32, 0.36, 2.25, TEX_STONE, 0.65, 0.88)
 		shaft.position = to_3d(pp, 1.34)
 		root.add_child(shaft)
@@ -357,7 +409,10 @@ static func _build_wing1_catacombs(root: Node3D, b: Rect2, handles: Dictionary, 
 
 
 static func _build_wing2_library(root: Node3D, b: Rect2, handles: Dictionary, assets_ref) -> void:
-	_add_color_rect(root, b.grow(42.0), -1.55, 1.45, Color(0.06, 0.05, 0.07), 0.94)
+	var plinth_r: Rect2 = b.grow(42.0)
+	var plinth := _add_color_rect(root, plinth_r, -1.55, 1.45, Color(0.02, 0.02, 0.03), 0.98)
+	plinth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add_dark_surround_skirt(root, plinth_r, 2200.0)
 	# Warm oak library floor
 	_add_box_at_rect(root, b, -0.10, 0.10, TEX_OAK, 0.70, Color(0.90, 0.82, 0.72))
 	# Flush central crimson/gold carpet runner (<= 0.012m)

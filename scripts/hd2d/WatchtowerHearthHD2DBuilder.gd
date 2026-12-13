@@ -24,17 +24,50 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 	return Vector3((p2d.x - ORIGIN_2D.x) / PX_PER_M, y, (p2d.y - ORIGIN_2D.y) / PX_PER_M)
 
 
+static func _configure_dark_interior_env(env_pack: Dictionary, ambient_col: Color) -> void:
+	var env: Environment = env_pack.get("env")
+	if env == null:
+		return
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.015, 0.015, 0.024)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = ambient_col
+	env.fog_sky_affect = 0.0
+	env.fog_light_color = Color(0.02, 0.02, 0.03)
+
+
+static func _add_dark_surround_skirt(parent: Node3D, outer_rect_2d: Rect2, margin_px: float = 2200.0) -> void:
+	var col := Color(0.02, 0.02, 0.03)
+	var x0: float = outer_rect_2d.position.x
+	var y0: float = outer_rect_2d.position.y
+	var x1: float = outer_rect_2d.end.x
+	var y1: float = outer_rect_2d.end.y
+	var total_w: float = outer_rect_2d.size.x + margin_px * 2.0
+	var aprons: Array[Rect2] = [
+		Rect2(x0 - margin_px, y0 - margin_px, total_w, margin_px),
+		Rect2(x0 - margin_px, y1, total_w, margin_px),
+		Rect2(x0 - margin_px, y0, margin_px, outer_rect_2d.size.y),
+		Rect2(x1, y0, margin_px, outer_rect_2d.size.y),
+	]
+	for idx in range(aprons.size()):
+		var m: MeshInstance3D = _add_color_rect(parent, aprons[idx], -1.48, 1.44, col, 0.98)
+		m.name = "InteriorDarkSkirt_%d" % idx
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 static func build_diorama(root: Node3D, _region_ref, assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
+	var env_pack: Dictionary = HD2DLib.setup_diorama_environment(
 		root,
+		Color(0.02, 0.02, 0.03),
 		Color(0.03, 0.03, 0.05),
-		Color(0.05, 0.05, 0.09),
-		Color(0.03, 0.03, 0.05),
+		Color(0.02, 0.02, 0.03),
 		0.45,
 		Color(0.84, 0.88, 1.0),
-		0.007
+		0.0055
 	)
+	_configure_dark_interior_env(env_pack, Color(0.16, 0.15, 0.20))
+	handles["env_pack"] = env_pack
 
 	_build_plinth_and_floor(root)
 	_build_cutaway_walls(root)
@@ -78,8 +111,11 @@ static func _add_color_rect(
 
 
 static func _build_plinth_and_floor(root: Node3D) -> void:
-	# Dark charcoal diorama plinth under the watchtower room footprint
-	_add_color_rect(root, Rect2(404, 178, 472, 358), -1.48, 1.44, Color(0.08, 0.08, 0.11), 0.94)
+	# Dark charcoal diorama plinth + opaque surround skirt under the watchtower room footprint
+	var plinth_r := Rect2(404, 178, 472, 358)
+	var plinth := _add_color_rect(root, plinth_r, -1.48, 1.44, Color(0.02, 0.02, 0.03), 0.98)
+	plinth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add_dark_surround_skirt(root, plinth_r, 2200.0)
 	_add_box_at_rect(root, Rect2(416, 190, 448, 334), -0.06, 0.06, TEX_STONE, 0.65, Color(0.34, 0.32, 0.36))
 
 	# Warm oak floor: Rect2(440, 212, 400, 288)

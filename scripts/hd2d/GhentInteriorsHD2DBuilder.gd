@@ -28,26 +28,73 @@ static func to_3d(p2d: Vector2, y: float = 0.0) -> Vector3:
 	return Vector3((p2d.x - ORIGIN_2D.x) / PX_PER_M, y, (p2d.y - ORIGIN_2D.y) / PX_PER_M)
 
 
-static func build_diorama(root: Node3D, _region_ref, _assets_ref) -> Dictionary:
+static func _configure_dark_interior_env(env_pack: Dictionary, ambient_col: Color) -> void:
+	var env: Environment = env_pack.get("env")
+	if env == null:
+		return
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.015, 0.015, 0.024)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = ambient_col
+	env.fog_sky_affect = 0.0
+	env.fog_light_color = Color(0.02, 0.02, 0.03)
+
+
+static func _add_dark_surround_skirt(parent: Node3D, outer_rect_2d: Rect2, margin_px: float = 2200.0) -> void:
+	var col := Color(0.02, 0.02, 0.03)
+	var x0: float = outer_rect_2d.position.x
+	var y0: float = outer_rect_2d.position.y
+	var x1: float = outer_rect_2d.end.x
+	var y1: float = outer_rect_2d.end.y
+	var total_w: float = outer_rect_2d.size.x + margin_px * 2.0
+	var aprons: Array[Rect2] = [
+		Rect2(x0 - margin_px, y0 - margin_px, total_w, margin_px),
+		Rect2(x0 - margin_px, y1, total_w, margin_px),
+		Rect2(x0 - margin_px, y0, margin_px, outer_rect_2d.size.y),
+		Rect2(x1, y0, margin_px, outer_rect_2d.size.y),
+	]
+	for idx in range(aprons.size()):
+		var m: MeshInstance3D = _add_color_rect(parent, aprons[idx], -1.40, 1.30, col, 0.98)
+		m.name = "InteriorDarkSkirt_%d" % idx
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static func build_diorama(root: Node3D, region_ref, _assets_ref) -> Dictionary:
 	var handles: Dictionary = {}
-	handles["env_pack"] = HD2DLib.setup_diorama_environment(
+	var env_pack: Dictionary = HD2DLib.setup_diorama_environment(
 		root,
+		Color(0.02, 0.02, 0.03),
 		Color(0.03, 0.03, 0.05),
-		Color(0.05, 0.05, 0.08),
-		Color(0.03, 0.03, 0.05),
+		Color(0.02, 0.02, 0.03),
 		0.42,
 		Color(0.92, 0.86, 0.78),
-		0.006
+		0.0055
 	)
+	_configure_dark_interior_env(env_pack, Color(0.16, 0.15, 0.19))
+	handles["env_pack"] = env_pack
 
-	_build_wing_tavern(root, handles)
-	_build_wing_gravensteen(root, handles)
-	_build_wing_ghent_vault(root, handles)
-	_build_wing_st_bavo(root, handles)
-	_build_wing_belfry(root, handles)
-	_build_wing_vleeshuis(root, handles)
-	_build_wing_foundry(root, handles)
-	_build_wing_beguinage(root, handles)
+	var active_wid: String = "tavern"
+	if region_ref != null and "current_wing_id" in region_ref:
+		active_wid = MapData.normalize_wing_id(String(region_ref.current_wing_id))
+
+	var wing_roots: Dictionary = {}
+	handles["wing_roots"] = wing_roots
+
+	for wid: String in MapData.WING_ORDER:
+		var wroot := Node3D.new()
+		wroot.name = "WingRoot_%s" % wid
+		wroot.visible = (wid == active_wid)
+		root.add_child(wroot)
+		wing_roots[wid] = wroot
+
+	_build_wing_tavern(wing_roots["tavern"], handles)
+	_build_wing_gravensteen(wing_roots["gravensteen"], handles)
+	_build_wing_ghent_vault(wing_roots["ghent_vault"], handles)
+	_build_wing_st_bavo(wing_roots["st_bavo"], handles)
+	_build_wing_belfry(wing_roots["belfry"], handles)
+	_build_wing_vleeshuis(wing_roots["vleeshuis"], handles)
+	_build_wing_foundry(wing_roots["foundry"], handles)
+	_build_wing_beguinage(wing_roots["beguinage"], handles)
 	return handles
 
 
@@ -109,8 +156,12 @@ static func _build_room_shell(
 	var t: float = 30.0
 	var south_lip_h: float = 0.36
 
-	# Dark plinth & floor slab (y_top = 0.0)
-	_add_color_rect(parent, b.grow(40.0), -1.40, 1.30, Color(0.05, 0.05, 0.08), 0.94)
+	# Dark plinth, seamless dark surround skirt & floor slab (y_top = 0.0)
+	var plinth_rect: Rect2 = b.grow(40.0)
+	var plinth_m: MeshInstance3D = _add_color_rect(parent, plinth_rect, -1.40, 1.30, Color(0.02, 0.02, 0.03), 0.98)
+	plinth_m.name = "InteriorPlinth_%s" % wing_id
+	plinth_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add_dark_surround_skirt(parent, plinth_rect, 2200.0)
 	_add_box_at_rect(parent, b, -0.10, 0.10, floor_tex, 0.64, floor_tint)
 
 	# Full-height cutaway N/W/E walls tagged for HD2DRegionHost auto-lowering
@@ -143,7 +194,7 @@ static func _build_room_shell(
 static func _build_wing_tavern(root: Node3D, handles: Dictionary) -> void:
 	var b: Rect2 = _build_room_shell(root, "tavern", TEX_OAK, Color(0.88, 0.74, 0.58), TEX_BRICK, Color(0.84, 0.72, 0.62), 2.55)
 	# Back-room rug under Fence Joris's booth
-	_add_color_rect(root, Rect2(b.end.x - 166.0, b.position.y + 32.0, 144.0, 140.0), 0.0, 0.008, Color(0.42, 0.16, 0.14), 0.92)
+	_add_color_rect(root, Rect2(b.end.x - 166.0, b.position.y + 32.0, 144.0, 140.0), 0.018, 0.008, Color(0.42, 0.16, 0.14), 0.92)
 
 	for f: Dictionary in MapData.get_wing_furniture("tavern"):
 		var fr: Rect2 = Rect2(f["rect"])
@@ -170,9 +221,11 @@ static func _build_wing_gravensteen(root: Node3D, handles: Dictionary) -> void:
 	# Heraldic crimson & gold wall banners along North wall
 	for bx: float in [b.position.x + 220.0, b.position.x + 420.0, b.end.x - 86.0]:
 		var ban: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.78, 1.35, 0.06), Color(0.62, 0.14, 0.16), 0.84)
+		ban.name = "GravensteenWallBanner"
 		ban.position = to_3d(Vector2(bx, b.position.y + 4.0), 1.55)
 		root.add_child(ban)
 		var trim: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.28, 0.52, 0.08), Color(0.88, 0.70, 0.26), 0.45, Color.BLACK, 0.0, 0.55)
+		trim.name = "GravensteenBannerTrim"
 		trim.position = to_3d(Vector2(bx, b.position.y + 6.0), 1.62)
 		root.add_child(trim)
 
@@ -260,21 +313,24 @@ static func _build_wing_st_bavo(root: Node3D, _handles: Dictionary) -> void:
 	var b: Rect2 = _build_room_shell(root, "st_bavo", TEX_COBBLE, Color(0.82, 0.80, 0.84), TEX_STONE, Color(0.72, 0.70, 0.76), 3.15)
 	var cx: float = b.get_center().x
 	# Crimson & gold cathedral runner
-	_add_color_rect(root, Rect2(cx - 42.0, b.position.y + 114.0, 84.0, b.size.y - 124.0), 0.0, 0.008, Color(0.48, 0.13, 0.16), 0.90)
-	_add_color_rect(root, Rect2(cx - 42.0, b.position.y + 114.0, 4.0, b.size.y - 124.0), 0.006, 0.004, Color(0.82, 0.66, 0.26), 0.78)
-	_add_color_rect(root, Rect2(cx + 38.0, b.position.y + 114.0, 4.0, b.size.y - 124.0), 0.006, 0.004, Color(0.82, 0.66, 0.26), 0.78)
+	_add_color_rect(root, Rect2(cx - 42.0, b.position.y + 114.0, 84.0, b.size.y - 124.0), 0.018, 0.008, Color(0.48, 0.13, 0.16), 0.90)
+	_add_color_rect(root, Rect2(cx - 42.0, b.position.y + 114.0, 4.0, b.size.y - 124.0), 0.026, 0.006, Color(0.82, 0.66, 0.26), 0.78)
+	_add_color_rect(root, Rect2(cx + 38.0, b.position.y + 114.0, 4.0, b.size.y - 124.0), 0.026, 0.006, Color(0.82, 0.66, 0.26), 0.78)
 
 	# 4 Stained-glass Gothic lancets + volumetric god-ray beams
 	for wx: float in [b.position.x + 120.0, b.position.x + 250.0, b.end.x - 250.0, b.end.x - 120.0]:
 		var wpos: Vector3 = to_3d(Vector2(wx, b.position.y), 1.85)
 		var frame: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.80, 1.38, 0.07), Color(0.18, 0.16, 0.20), 0.85)
+		frame.name = "StBavoWindowFrame"
 		frame.position = wpos + Vector3(0.0, 0.0, 0.03)
 		root.add_child(frame)
 		var glass: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.62, 1.18, 0.04), Color(0.28, 0.56, 0.90), 0.24, Color(0.48, 0.72, 1.0), 1.55)
+		glass.name = "StBavoWindowGlass"
 		glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		glass.position = wpos + Vector3(0.0, 0.0, 0.065)
 		root.add_child(glass)
 		var inlay: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.26, 0.62, 0.04), Color(0.95, 0.76, 0.30), 0.28, Color(0.98, 0.82, 0.34), 1.65)
+		inlay.name = "StBavoWindowInlay"
 		inlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		inlay.position = wpos + Vector3(0.0, 0.0, 0.085)
 		root.add_child(inlay)
@@ -319,9 +375,11 @@ static func _build_wing_belfry(root: Node3D, handles: Dictionary) -> void:
 	var bell_ctr: Vector2 = MapData.get_belfry_bell_rope_pos() + Vector2(0.0, -76.0)
 	for sx: float in [-1.45, 1.45]:
 		var post: MeshInstance3D = HD2DLib.make_textured_box(Vector3(0.34, 2.85, 0.34), TEX_TIMBER, 0.75, 0.88)
+		post.name = "BelfryBellPost"
 		post.position = to_3d(bell_ctr, 1.425) + Vector3(sx, 0.0, 0.0)
 		root.add_child(post)
 	var beam: MeshInstance3D = HD2DLib.make_textured_box(Vector3(3.45, 0.34, 0.38), TEX_TIMBER, 0.75, 0.88)
+	beam.name = "BelfryBellBeam"
 	beam.position = to_3d(bell_ctr, 2.72)
 	root.add_child(beam)
 
@@ -329,9 +387,11 @@ static func _build_wing_belfry(root: Node3D, handles: Dictionary) -> void:
 	bell_pivot.name = "GreatBellRolandPivot"
 	bell_pivot.position = to_3d(bell_ctr, 2.55)
 	var bell_crown: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.85, 0.28, 0.42), Color(0.46, 0.32, 0.20), 0.82)
+	bell_crown.name = "BelfryBellCrown"
 	bell_crown.position = Vector3(0.0, -0.18, 0.0)
 	bell_pivot.add_child(bell_crown)
 	var bell_body: MeshInstance3D = HD2DLib.make_textured_cylinder(0.42, 0.88, 1.18, TEX_STONE, 0.80, 0.42)
+	bell_body.name = "BelfryBellBody"
 	var bronze_mat := StandardMaterial3D.new()
 	bronze_mat.albedo_color = Color(0.76, 0.58, 0.24)
 	bronze_mat.roughness = 0.36
@@ -344,19 +404,45 @@ static func _build_wing_belfry(root: Node3D, handles: Dictionary) -> void:
 
 	# Hanging pull rope down to player reach
 	var rope_col: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.09, 2.35, 0.09), Color(0.80, 0.68, 0.42), 0.90)
+	rope_col.name = "BelfryBellRope"
 	rope_col.position = to_3d(MapData.get_belfry_bell_rope_pos(), 1.25)
 	root.add_child(rope_col)
 
-	# Rotating iron clockwork gears along West wall
+	# Grounded oak-and-iron clockwork gear housings + rotating gears along West wall
+	# (fixes floating props previously at pos=(272,946) and (272,1150))
 	var gears: Array[Node3D] = []
-	for gpos: Vector2 in [Vector2(b.position.x + 96.0, b.position.y + 114.0), Vector2(b.position.x + 96.0, b.position.y + 318.0)]:
+	var gear_pts: Array[Vector2] = [Vector2(b.position.x + 96.0, b.position.y + 114.0), Vector2(b.position.x + 96.0, b.position.y + 318.0)]
+	for gi in range(gear_pts.size()):
+		var gpos: Vector2 = gear_pts[gi]
+		var housing_base: MeshInstance3D = HD2DLib.make_textured_box(Vector3(1.12, 0.24, 1.56), TEX_TIMBER, 0.78, 0.88)
+		housing_base.name = "BelfryGearHousingBase_%d" % gi
+		housing_base.position = to_3d(gpos, 0.12)
+		root.add_child(housing_base)
+		var cradle: MeshInstance3D = HD2DLib.make_textured_box(Vector3(0.62, 0.52, 1.22), TEX_OAK, 0.80, 0.88, Color(0.76, 0.64, 0.50))
+		cradle.name = "BelfryGearCradle_%d" % gi
+		cradle.position = to_3d(gpos, 0.44)
+		root.add_child(cradle)
+		for sz: float in [-0.66, 0.66]:
+			var stanchion: MeshInstance3D = HD2DLib.make_textured_box(Vector3(0.24, 1.38, 0.24), TEX_TIMBER, 0.80, 0.88)
+			stanchion.name = "BelfryGearStanchion_%d" % gi
+			stanchion.position = to_3d(gpos, 0.69) + Vector3(0.0, 0.0, sz)
+			root.add_child(stanchion)
+		var axle: MeshInstance3D = HD2DLib.make_color_box(Vector3(2.40, 0.14, 0.14), Color(0.24, 0.26, 0.32), 0.44, Color.BLACK, 0.0, 0.74)
+		axle.name = "BelfryGearBeamAxle_%d" % gi
+		axle.position = to_3d(gpos, 1.15) + Vector3(-0.95, 0.0, 0.0)
+		root.add_child(axle)
+
 		var gnode := Node3D.new()
+		gnode.name = "BelfryClockworkGear_%d" % gi
 		gnode.position = to_3d(gpos, 1.15)
 		var rim: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.18, 1.18, 1.18), Color(0.26, 0.28, 0.34), 0.48, Color.BLACK, 0.0, 0.74)
+		rim.name = "BelfryGearRim_%d" % gi
 		gnode.add_child(rim)
 		var spoke: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.22, 1.38, 0.24), Color(0.34, 0.36, 0.42), 0.44, Color.BLACK, 0.0, 0.76)
+		spoke.name = "BelfryGearSpokeA_%d" % gi
 		gnode.add_child(spoke)
 		var spoke2: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.22, 0.24, 1.38), Color(0.34, 0.36, 0.42), 0.44, Color.BLACK, 0.0, 0.76)
+		spoke2.name = "BelfryGearSpokeB_%d" % gi
 		gnode.add_child(spoke2)
 		root.add_child(gnode)
 		gears.append(gnode)
@@ -377,11 +463,17 @@ static func _build_wing_vleeshuis(root: Node3D, _handles: Dictionary) -> void:
 	# Overhead dark-oak ceiling beams with hanging smoked Flemish hams!
 	for ry: float in [b.position.y + 118.0, b.position.y + 260.0]:
 		var rafter: MeshInstance3D = HD2DLib.make_textured_box(Vector3(b.size.x / PX_PER_M, 0.22, 0.24), TEX_TIMBER, 0.78, 0.88)
+		rafter.name = "VleeshuisRafterBeam"
 		rafter.position = to_3d(Vector2(b.get_center().x, ry), 2.58)
 		root.add_child(rafter)
 		for hx: float in [-4.5, -2.2, 0.0, 2.2, 4.5]:
+			var hook: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.05, 0.22, 0.05), Color(0.22, 0.24, 0.28), 0.45, Color.BLACK, 0.0, 0.76)
+			hook.name = "VleeshuisRafterHook"
+			hook.position = to_3d(Vector2(b.get_center().x, ry), 2.48) + Vector3(hx, 0.0, 0.0)
+			root.add_child(hook)
 			var ham: MeshInstance3D = HD2DLib.make_color_box(Vector3(0.28, 0.52, 0.24), Color(0.58, 0.22, 0.18), 0.72)
-			ham.position = to_3d(Vector2(b.get_center().x, ry), 2.22) + Vector3(hx, 0.0, 0.0)
+			ham.name = "VleeshuisRafterHam"
+			ham.position = to_3d(Vector2(b.get_center().x, ry), 2.18) + Vector3(hx, 0.0, 0.0)
 			root.add_child(ham)
 
 	for f: Dictionary in MapData.get_wing_furniture("vleeshuis"):

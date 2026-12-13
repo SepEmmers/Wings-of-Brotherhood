@@ -14,18 +14,20 @@ var _spark_pool: Array[MeshInstance3D] = []
 var _gate1_lift: float = 0.0
 var _gate2_lift: float = 0.0
 var _east_seal_open: float = 0.0
+var _active_chamber: int = -1
 var _conduit_glow: Dictionary = {"plate": 0.0, "gate1": 0.0, "sconce_w": 0.0, "sconce_e": 0.0}
 
 
 func _on_build_diorama() -> Dictionary:
 	px_per_m = DioramaBuilder.PX_PER_M
 	default_pitch_deg = 36.0
-	default_dist = 17.5
+	default_dist = 13.5
 	default_fov_deg = 38.0
 	vista_pitch_deg = 40.0
-	vista_dist = 28.0
-	vista_fov_deg = 42.0
-	max_dist = 36.0
+	vista_dist = 18.0
+	vista_fov_deg = 40.0
+	min_dist = 6.5
+	max_dist = 20.0
 	boy_base_pixel_size = 0.056
 	world_3d.name = "OldHeverleeShrineDiorama3D"
 	return DioramaBuilder.build_diorama(world_3d, region, assets)
@@ -58,6 +60,54 @@ func _on_create_dynamic_actors() -> void:
 		_spark_pool.append(smi)
 
 
+func _resolve_active_chamber() -> int:
+	var px: float = float(region.player.position.x) if (region != null and region.player != null) else 328.0
+	if _active_chamber < 0:
+		if px >= 1087.0:
+			return 2
+		if px >= 553.0:
+			return 1
+		return 0
+	if _active_chamber == 0 and px >= 560.0:
+		return 1
+	if _active_chamber == 1:
+		if px < 544.0:
+			return 0
+		if px >= 1094.0:
+			return 2
+	if _active_chamber == 2 and px < 1078.0:
+		return 1
+	return _active_chamber
+
+
+func _chamber_bounds_2d(ch: int) -> Rect2:
+	var floors: Array[Rect2] = MapData.get_room_floors()
+	return floors[clampi(ch, 0, 2)]
+
+
+func _apply_chamber_isolation(ch: int) -> void:
+	var chamber_roots: Dictionary = _handles.get("chamber_roots", {})
+	for k in chamber_roots.keys():
+		var cr = chamber_roots[k]
+		if cr is Node3D:
+			(cr as Node3D).visible = (int(k) == ch)
+	var t01 = _handles.get("threshold_01")
+	if t01 is Node3D:
+		(t01 as Node3D).visible = (ch == 0 or ch == 1)
+	var t12 = _handles.get("threshold_12")
+	if t12 is Node3D:
+		(t12 as Node3D).visible = (ch == 1 or ch == 2)
+
+
+func _apply_room_camera_bounds(ch: int) -> void:
+	if has_method("set_interior_room_bounds"):
+		var b2d: Rect2 = _chamber_bounds_2d(ch)
+		var p0: Vector3 = _to_3d(b2d.position, 0.0)
+		var p1: Vector3 = _to_3d(b2d.end, 0.0)
+		var room_xz := Rect2(minf(p0.x, p1.x), minf(p0.z, p1.z), absf(p1.x - p0.x), absf(p1.z - p0.z))
+		call("set_interior_room_bounds", room_xz)
+
+
 func on_region_enter(opts: Dictionary = {}) -> void:
 	_gate1_lift = 1.0 if GameState.shrine_gate1_open else 0.0
 	_gate2_lift = 1.0 if GameState.shrine_gate2_open else 0.0
@@ -66,12 +116,21 @@ func on_region_enter(opts: Dictionary = {}) -> void:
 	_conduit_glow["gate1"] = 1.0 if GameState.shrine_gate1_open else 0.0
 	_conduit_glow["sconce_w"] = 1.0 if GameState.shrine_gate2_open else 0.0
 	_conduit_glow["sconce_e"] = 1.0 if GameState.shrine_gate2_open else 0.0
+	_active_chamber = -1
+	_active_chamber = _resolve_active_chamber()
+	_apply_chamber_isolation(_active_chamber)
+	_apply_room_camera_bounds(_active_chamber)
 	super.on_region_enter(opts)
 
 
 func _on_sync_stage(delta: float, t_now: float) -> void:
 	if region == null:
 		return
+	var ch: int = _resolve_active_chamber()
+	if ch != _active_chamber:
+		_active_chamber = ch
+		_apply_chamber_isolation(ch)
+		_apply_room_camera_bounds(ch)
 	_sync_puzzle_props(delta, t_now)
 	_sync_conduits(delta, t_now)
 	_sync_spikes_and_levers()
@@ -271,8 +330,9 @@ func _sync_sparks() -> void:
 
 
 func _sync_lights(t_now: float) -> void:
-	var candidates: Array = [
-		{
+	var candidates: Array = []
+	if _active_chamber == 0:
+		candidates.append({
 			"pos": _to_3d(MapData.RELIEF_POS, 1.35),
 			"color": Color(1.0, 0.80, 0.38),
 			"energy": 2.4,
@@ -280,16 +340,17 @@ func _sync_lights(t_now: float) -> void:
 			"attenuation": 1.45,
 			"flicker_phase": 0.6,
 			"flicker_amp": 0.06,
-		},
-		{
+		})
+		candidates.append({
 			"pos": _to_3d(MapData.PLATE_POS, 1.05),
 			"color": Color(0.98, 0.84, 0.42),
 			"energy": 2.2 if bool(region.plate_pressed) else 1.55,
 			"range": 8.0,
 			"attenuation": 1.5,
 			"flicker_phase": -1.0,
-		},
-		{
+		})
+	elif _active_chamber == 1:
+		candidates.append({
 			"pos": _to_3d(MapData.WATERFALL_POS + Vector2(0, 60), 0.75),
 			"color": Color(0.42, 0.74, 0.96),
 			"energy": 1.65,
@@ -297,8 +358,41 @@ func _sync_lights(t_now: float) -> void:
 			"attenuation": 1.45,
 			"flicker_phase": 1.9,
 			"flicker_amp": 0.05,
-		},
-		{
+		})
+		if bool(region.sconce_w_lit):
+			candidates.append({
+				"pos": _to_3d(MapData.SCONCE_W_POS, 1.15),
+				"color": Color(1.0, 0.76, 0.30),
+				"energy": 2.9,
+				"range": 9.5,
+				"attenuation": 1.4,
+				"flicker_phase": 1.1,
+				"flicker_amp": 0.10,
+				"priority_bias": 2.0,
+			})
+		if bool(region.sconce_e_lit):
+			candidates.append({
+				"pos": _to_3d(MapData.SCONCE_E_POS, 1.15),
+				"color": Color(1.0, 0.76, 0.30),
+				"energy": 2.9,
+				"range": 9.5,
+				"attenuation": 1.4,
+				"flicker_phase": 2.7,
+				"flicker_amp": 0.10,
+				"priority_bias": 2.0,
+			})
+		if not GameState.shrine_secret_chest_open:
+			candidates.append({
+				"pos": _to_3d(MapData.SECRET_CHEST_POS, 0.95),
+				"color": Color(1.0, 0.84, 0.36),
+				"energy": 1.75,
+				"range": 6.5,
+				"attenuation": 1.5,
+				"flicker_phase": 3.4,
+				"flicker_amp": 0.07,
+			})
+	else:
+		candidates.append({
 			"pos": _to_3d(MapData.PEDESTAL_POS, 1.55),
 			"color": Color(1.0, 0.86, 0.36),
 			"energy": 3.0 if GameState.boy_heverlee_relic_found else 2.6,
@@ -307,50 +401,17 @@ func _sync_lights(t_now: float) -> void:
 			"flicker_phase": 2.2,
 			"flicker_amp": 0.06,
 			"priority_bias": 1.6,
-		},
-	]
-	if bool(region.sconce_w_lit):
-		candidates.append({
-			"pos": _to_3d(MapData.SCONCE_W_POS, 1.15),
-			"color": Color(1.0, 0.76, 0.30),
-			"energy": 2.9,
-			"range": 9.5,
-			"attenuation": 1.4,
-			"flicker_phase": 1.1,
-			"flicker_amp": 0.10,
-			"priority_bias": 2.0,
 		})
-	if bool(region.sconce_e_lit):
-		candidates.append({
-			"pos": _to_3d(MapData.SCONCE_E_POS, 1.15),
-			"color": Color(1.0, 0.76, 0.30),
-			"energy": 2.9,
-			"range": 9.5,
-			"attenuation": 1.4,
-			"flicker_phase": 2.7,
-			"flicker_amp": 0.10,
-			"priority_bias": 2.0,
-		})
-	if not GameState.shrine_secret_chest_open:
-		candidates.append({
-			"pos": _to_3d(MapData.SECRET_CHEST_POS, 0.95),
-			"color": Color(1.0, 0.84, 0.36),
-			"energy": 1.75,
-			"range": 6.5,
-			"attenuation": 1.5,
-			"flicker_phase": 3.4,
-			"flicker_amp": 0.07,
-		})
-	if GameState.boy_heverlee_relic_found:
-		candidates.append({
-			"pos": _to_3d(MapData.BACK_STAIRS_RECT.get_center(), 1.45),
-			"color": Color(0.88, 0.94, 1.0),
-			"energy": 2.6,
-			"range": 8.5,
-			"attenuation": 1.4,
-			"flicker_phase": -1.0,
-			"priority_bias": 2.2,
-		})
+		if GameState.boy_heverlee_relic_found:
+			candidates.append({
+				"pos": _to_3d(MapData.BACK_STAIRS_RECT.get_center(), 1.45),
+				"color": Color(0.88, 0.94, 1.0),
+				"energy": 2.6,
+				"range": 8.5,
+				"attenuation": 1.4,
+				"flicker_phase": -1.0,
+				"priority_bias": 2.2,
+			})
 	sync_pooled_lights(candidates, _cam_focus, t_now, 42.0)
 
 

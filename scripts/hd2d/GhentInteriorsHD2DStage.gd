@@ -23,12 +23,12 @@ var _vault_gate_y: float = 0.0
 func _on_build_diorama() -> Dictionary:
 	px_per_m = DioramaBuilder.PX_PER_M
 	default_pitch_deg = 36.0
-	default_dist = 16.5
+	default_dist = 13.5
 	default_fov_deg = 38.0
-	vista_pitch_deg = 42.0
-	vista_dist = 23.5
-	min_dist = 7.5
-	max_dist = 28.0
+	vista_pitch_deg = 40.0
+	vista_dist = 17.5
+	min_dist = 6.5
+	max_dist = 19.5
 	world_3d.name = "GhentInteriorsDiorama3D"
 	return DioramaBuilder.build_diorama(world_3d, region, assets)
 
@@ -85,18 +85,46 @@ func _on_create_dynamic_actors() -> void:
 		_spark_meshes.append(smi)
 
 
+func on_region_enter(opts: Dictionary = {}) -> void:
+	_last_wing_id = ""
+	if region != null:
+		var wid: String = MapData.normalize_wing_id(String(region.current_wing_id))
+		_apply_wing_isolation(wid)
+		_apply_room_camera_bounds(MapData.get_wing_bounds(wid))
+		_last_wing_id = wid
+	super.on_region_enter(opts)
+
+
+func _apply_wing_isolation(active_wid: String) -> void:
+	var wing_roots: Dictionary = _handles.get("wing_roots", {})
+	for k in wing_roots.keys():
+		var wr = wing_roots[k]
+		if wr is Node3D:
+			(wr as Node3D).visible = (String(k) == active_wid)
+
+
+func _apply_room_camera_bounds(bounds_2d: Rect2) -> void:
+	if has_method("set_interior_room_bounds"):
+		var p0: Vector3 = _to_3d(bounds_2d.position, 0.0)
+		var p1: Vector3 = _to_3d(bounds_2d.end, 0.0)
+		var room_xz := Rect2(minf(p0.x, p1.x), minf(p0.z, p1.z), absf(p1.x - p0.x), absf(p1.z - p0.z))
+		call("set_interior_room_bounds", room_xz)
+
+
 func _on_sync_stage(delta: float, t_now: float) -> void:
 	if region == null:
 		return
-	var wid: String = String(region.current_wing_id)
+	var wid: String = MapData.normalize_wing_id(String(region.current_wing_id))
 	if wid != _last_wing_id:
 		_last_wing_id = wid
 		_cam_snapped = false
+		_apply_wing_isolation(wid)
+		_apply_room_camera_bounds(MapData.get_wing_bounds(wid))
 
 	_sync_mood(wid)
 	_sync_mechanisms(delta, wid, t_now)
 	_sync_npcs(t_now)
-	_sync_sandbox_props()
+	_sync_sandbox_props(wid)
 	_sync_fx()
 	_sync_lights(wid, t_now)
 
@@ -212,19 +240,22 @@ func _sync_npcs(t_now: float) -> void:
 			spr.visible = false
 
 
-func _sync_sandbox_props() -> void:
+func _sync_sandbox_props(active_wid: String) -> void:
 	var sp = region.get("sandbox_physics")
 	var props: Array = sp.props if (sp != null and sp.props is Array) else []
+	var cell: Rect2 = MapData.get_wing_cell_rect(active_wid)
 	var slot: int = 0
 	for p: Dictionary in props:
 		if slot >= _sandbox_prop_sprs.size():
 			break
 		if bool(p.get("carried", false)) or bool(p.get("detonated", false)):
 			continue
+		var ppos: Vector2 = Vector2(p.get("pos", Vector2.ZERO))
+		if not cell.has_point(ppos):
+			continue
 		var spr: Sprite3D = _sandbox_prop_sprs[slot]
 		var tname: String = String(p.get("tex", "prop_crate.png"))
 		HD2DLib.apply_sprite3d_frame(spr, assets.get_tex(tname, "prop_crate.png"), tname)
-		var ppos: Vector2 = Vector2(p.get("pos", Vector2.ZERO))
 		var zh: float = float(p.get("z_height", 0.0)) / px_per_m
 		spr.position = _to_3d(ppos, zh)
 		spr.modulate = Color(p.get("tint", Color.WHITE))
