@@ -7,10 +7,13 @@ extends RefCounted
 ## with Hanseatic heraldry, standing shroud/ratline rigging, and fluttering pennant.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
+const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
 
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
 const TEX_SAIL := "res://assets/hd2d/textures/tex_sail_canvas.png"
+const TEX_IRON := "res://assets/hd2d/textures/tex_wrought_iron.png"
 
 const DECK_LOCAL_Y := 0.96  # WATER_Y + 0.08 + 0.96 == DECK_Y
 
@@ -332,19 +335,28 @@ static func _build_sterncastle(ship: Node3D, handles: Dictionary) -> void:
 			step_b.position = Vector3(sx, DECK_LOCAL_Y + 0.22 + u * 0.72, -1.16 - u * 0.40)
 			ship.add_child(step_b)
 
-	# Glowing leaded amber stern cabin windows (aft transom + starboard side)
+	# Glowing diamond-leaded amber stern cabin windows (aft transom + starboard side)
+	var cabin_glass_mat := BuildingComposer._get_leaded_glass_mat(Color(1.0, 0.74, 0.30), 1.20)
 	for wx in [-0.58, 0.58]:
-		var win_frame := HD2DLib.make_color_box(Vector3(0.34, 0.34, 0.08), Color(0.24, 0.17, 0.12), 0.82)
+		var win_frame := HD2DLib.make_textured_box(Vector3(0.36, 0.36, 0.08), TEX_TIMBER, 1.1, 0.84)
+		win_frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		win_frame.position = Vector3(wx, DECK_LOCAL_Y + 0.58, -2.79)
 		ship.add_child(win_frame)
-		var win_glow := HD2DLib.make_color_box(Vector3(0.24, 0.24, 0.10), Color(0.98, 0.76, 0.34), 0.25, Color(1.0, 0.72, 0.28), 1.45)
+		var win_glow := MeshInstance3D.new()
+		win_glow.mesh = MeshBatcher.make_uv_box_mesh(Vector3(0.26, 0.26, 0.10), 1.65)
+		win_glow.material_override = cabin_glass_mat
+		win_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		win_glow.position = Vector3(wx, DECK_LOCAL_Y + 0.58, -2.79)
 		ship.add_child(win_glow)
 
-	var sb_win := HD2DLib.make_color_box(Vector3(0.08, 0.30, 0.34), Color(0.24, 0.17, 0.12), 0.82)
+	var sb_win := HD2DLib.make_textured_box(Vector3(0.08, 0.32, 0.36), TEX_TIMBER, 1.1, 0.84)
+	sb_win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sb_win.position = Vector3(1.06, DECK_LOCAL_Y + 0.58, -2.22)
 	ship.add_child(sb_win)
-	var sb_glow := HD2DLib.make_color_box(Vector3(0.10, 0.22, 0.24), Color(0.98, 0.76, 0.34), 0.25, Color(1.0, 0.72, 0.28), 1.45)
+	var sb_glow := MeshInstance3D.new()
+	sb_glow.mesh = MeshBatcher.make_uv_box_mesh(Vector3(0.10, 0.24, 0.26), 1.65)
+	sb_glow.material_override = cabin_glass_mat
+	sb_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sb_glow.position = Vector3(1.06, DECK_LOCAL_Y + 0.58, -2.22)
 	ship.add_child(sb_glow)
 

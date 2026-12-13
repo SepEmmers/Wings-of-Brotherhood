@@ -12,6 +12,7 @@ extends RefCounted
 ##   3. Spanning Patershol alleys with 3D catenary cords & dyed wool/cloth banner panels.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
 const ShipBuilder := preload("res://scripts/hd2d/HD2DShipBuilder.gd")
 const GhentMapData := preload("res://scripts/regions/GhentCityMapData.gd")
@@ -23,8 +24,10 @@ const MICRO_LOD_DIST := 46.0
 
 const TEX_DIR := "res://assets/hd2d/textures/"
 const TEX_STONE := TEX_DIR + "tex_weir_stone.png"
+const TEX_LIMESTONE := TEX_DIR + "tex_limestone_ashlar.png"
 const TEX_BRICK := TEX_DIR + "tex_flemish_brick.png"
 const TEX_PLASTER := TEX_DIR + "tex_plaster_timber.png"
+const TEX_WATTLE := TEX_DIR + "tex_wattle_plaster.png"
 const TEX_TIMBER := TEX_DIR + "tex_dark_timber.png"
 const TEX_OAK := TEX_DIR + "tex_oak_planks.png"
 const TEX_CLAY_ROOF := TEX_DIR + "tex_clay_roof.png"
@@ -32,6 +35,8 @@ const TEX_SLATE_ROOF := TEX_DIR + "tex_slate_roof.png"
 const TEX_THATCH := TEX_DIR + "tex_straw_thatch.png"
 const TEX_SPEKLAGEN := TEX_DIR + "tex_louvain_speklagen.png"
 const TEX_TRACERY := TEX_DIR + "tex_gothic_tracery.png"
+const TEX_CANVAS := TEX_DIR + "tex_woven_canvas.png"
+const TEX_IRON := TEX_DIR + "tex_wrought_iron.png"
 const TEX_BARK := TEX_DIR + "tex_tree_bark.png"
 const TEX_LEAF := TEX_DIR + "tex_leaf_canopy.png"
 const TEX_DIRT := TEX_DIR + "tex_fen_dirt.png"
@@ -53,7 +58,7 @@ static func _facing_yaw(facing: String) -> float:
 static func _resolve_wall_palette(palette: String) -> Dictionary:
 	match palette:
 		"gobertange_stone":
-			return {"tex": TEX_STONE, "tint": Color(1.04, 0.98, 0.86), "ht": false}
+			return {"tex": TEX_LIMESTONE, "tint": Color(1.02, 0.98, 0.90), "ht": false}
 		"speklagen":
 			return {"tex": TEX_SPEKLAGEN, "tint": Color.WHITE, "ht": false}
 		"tracery":
@@ -61,7 +66,7 @@ static func _resolve_wall_palette(palette: String) -> Dictionary:
 		"soot_brick":
 			return {"tex": TEX_BRICK, "tint": Color(0.74, 0.68, 0.66), "ht": false}
 		"plaster_timber":
-			return {"tex": TEX_PLASTER, "tint": Color(0.98, 0.94, 0.84), "ht": true}
+			return {"tex": TEX_WATTLE, "tint": Color(0.98, 0.94, 0.84), "ht": true}
 		_:
 			return {"tex": TEX_BRICK, "tint": Color.WHITE, "ht": false}
 
@@ -111,12 +116,14 @@ static func _add_window(parent: Node3D, pos: Vector3, win_sz: Vector2, emit_col:
 	wnode.rotation.y = rot_y
 	parent.add_child(wnode)
 
-	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.12, win_sz.y + 0.12, 0.05), Color(0.18, 0.13, 0.09), 0.86)
+	var frame := HD2DLib.make_textured_box(Vector3(win_sz.x + 0.14, win_sz.y + 0.14, 0.06), TEX_TIMBER, 0.95, 0.86)
 	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	frame.position = Vector3(0.0, 0.0, 0.025)
 	wnode.add_child(frame)
 
-	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.03), emit_col.darkened(0.22), 0.26, emit_col, energy, 0.06)
+	var glass := MeshInstance3D.new()
+	glass.mesh = MeshBatcher.make_uv_box_mesh(Vector3(win_sz.x, win_sz.y, 0.03), 1.45)
+	glass.material_override = BuildingComposer._get_leaded_glass_mat(emit_col, clampf(energy * 0.72, 0.35, 0.85))
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	glass.position = Vector3(0.0, 0.0, 0.055)
 	wnode.add_child(glass)
@@ -261,30 +268,30 @@ static func build_oriented_building(root: Node3D, b: Dictionary, handles: Dictio
 
 static func _accent_canal_guildhouse(b: Node3D, w: float, wall_h: float, roof_h: float, d: float, style: String, wall_tex: String) -> void:
 	var fz: float = d * 0.5
-	var crown_tex: String = TEX_STONE if style != "canal_guild_stepped" else wall_tex
-	# Tall sandstone front gable crown rising prominently above the Leie quay
+	var crown_tex: String = TEX_LIMESTONE if style != "canal_guild_stepped" else wall_tex
+	# Tall dressed Gobertange sandstone front gable crown rising prominently above the Leie quay
 	if style == "canal_guild_bell":
-		var base_c := HD2DLib.make_textured_box(Vector3(w * 0.76, roof_h * 0.42, 0.34), crown_tex, 0.78, 0.88, Color(1.04, 0.98, 0.86))
+		var base_c := HD2DLib.make_textured_box(Vector3(w * 0.76, roof_h * 0.42, 0.34), crown_tex, 0.78, 0.88, Color(1.02, 0.98, 0.88))
 		base_c.position = Vector3(0.0, wall_h + roof_h * 0.21, fz - 0.08)
 		b.add_child(base_c)
-		var mid_c := HD2DLib.make_textured_box(Vector3(w * 0.48, roof_h * 0.44, 0.34), crown_tex, 0.78, 0.88, Color(1.04, 0.98, 0.86))
+		var mid_c := HD2DLib.make_textured_box(Vector3(w * 0.48, roof_h * 0.44, 0.34), crown_tex, 0.78, 0.88, Color(1.02, 0.98, 0.88))
 		mid_c.position = Vector3(0.0, wall_h + roof_h * 0.62, fz - 0.08)
 		b.add_child(mid_c)
 		# Curved scroll volutes flanking the bell crown
 		for sx: float in [-w * 0.30, w * 0.30]:
-			var vol := HD2DLib.make_textured_cylinder(0.18, 0.24, 0.32, TEX_STONE, 0.80, 0.88, Color(1.05, 0.99, 0.88))
+			var vol := HD2DLib.make_textured_cylinder(0.18, 0.24, 0.32, TEX_LIMESTONE, 0.80, 0.88, Color(1.04, 0.99, 0.90))
 			vol.rotation.x = PI * 0.5
 			vol.position = Vector3(sx, wall_h + roof_h * 0.48, fz - 0.06)
 			b.add_child(vol)
 	elif style == "canal_guild_neck":
-		var neck := HD2DLib.make_textured_box(Vector3(w * 0.46, roof_h * 0.86, 0.36), crown_tex, 0.78, 0.88, Color(1.02, 0.96, 0.84))
+		var neck := HD2DLib.make_textured_box(Vector3(w * 0.46, roof_h * 0.86, 0.36), crown_tex, 0.78, 0.88, Color(1.02, 0.96, 0.86))
 		neck.position = Vector3(0.0, wall_h + roof_h * 0.43, fz - 0.08)
 		b.add_child(neck)
-		var ped := HD2DLib.make_textured_box(Vector3(w * 0.56, 0.22, 0.42), TEX_STONE, 0.82, 0.88, Color(1.06, 1.00, 0.88))
+		var ped := HD2DLib.make_textured_box(Vector3(w * 0.56, 0.22, 0.42), TEX_LIMESTONE, 0.82, 0.88, Color(1.04, 1.00, 0.90))
 		ped.position = Vector3(0.0, wall_h + roof_h * 0.90, fz - 0.06)
 		b.add_child(ped)
 		for sx: float in [-w * 0.31, w * 0.31]:
-			var claw := HD2DLib.make_textured_box(Vector3(0.24, roof_h * 0.36, 0.26), TEX_STONE, 0.82, 0.88)
+			var claw := HD2DLib.make_textured_box(Vector3(0.24, roof_h * 0.36, 0.26), TEX_LIMESTONE, 0.82, 0.88)
 			claw.position = Vector3(sx, wall_h + roof_h * 0.20, fz - 0.06)
 			b.add_child(claw)
 	else:
@@ -296,7 +303,7 @@ static func _accent_canal_guildhouse(b: Node3D, w: float, wall_h: float, roof_h:
 			var step_b := HD2DLib.make_textured_box(Vector3(sw, sh, 0.34), crown_tex, 0.78, 0.88)
 			step_b.position = Vector3(0.0, sy, fz - 0.08)
 			b.add_child(step_b)
-			var coping := HD2DLib.make_textured_box(Vector3(sw + 0.08, 0.08, 0.38), TEX_STONE, 0.84, 0.90)
+			var coping := HD2DLib.make_textured_box(Vector3(sw + 0.08, 0.08, 0.38), TEX_LIMESTONE, 0.84, 0.90)
 			coping.position = Vector3(0.0, sy + sh * 0.5, fz - 0.08)
 			b.add_child(coping)
 
@@ -316,7 +323,7 @@ static func _accent_patershol_jettied(b: Node3D, w: float, wall_h: float, roof_h
 	var jet_h: float = wall_h * 0.44
 	var jet_y: float = wall_h - jet_h * 0.5
 	# Overhanging cantilevered 2nd story jutting over the narrow Patershol lane
-	var overhang := HD2DLib.make_textured_box(Vector3(w + 0.14, jet_h, 0.28), TEX_PLASTER, 0.66, 0.86, Color(0.96, 0.92, 0.82))
+	var overhang := HD2DLib.make_textured_box(Vector3(w + 0.14, jet_h, 0.28), TEX_WATTLE, 0.62, 0.86, Color(0.96, 0.92, 0.82))
 	overhang.position = Vector3(0.0, jet_y, fz + 0.10)
 	b.add_child(overhang)
 	var bressummer := HD2DLib.make_textured_box(Vector3(w + 0.18, 0.13, 0.32), TEX_TIMBER, 0.84, 0.88)
@@ -337,29 +344,29 @@ static func _accent_patershol_jettied(b: Node3D, w: float, wall_h: float, roof_h
 	var pot := _micro_box(b, Vector3(0.24, 0.26, 0.24), Vector3(-w * 0.28 - 0.08, wall_h + roof_h * 1.16, -d * 0.20), Color(0.62, 0.34, 0.24), 0.86)
 	pot.rotation_degrees.z = 5.5
 
-	# Dyer alley drying pole + draped indigo/crimson broadcloth
+	# Dyer alley drying pole + draped woven indigo broadcloth
 	if is_dyer:
 		var pole := _micro_tex_box(b, Vector3(0.08, 0.08, 0.96), Vector3(w * 0.26, wall_h * 0.82, fz + 0.52), TEX_OAK, 0.85)
 		pole.rotation_degrees.x = -8.0
-		_micro_box(b, Vector3(0.05, 0.72, 0.58), Vector3(w * 0.26, wall_h * 0.82 - 0.38, fz + 0.62), Color(0.20, 0.34, 0.62), 0.88)
+		_micro_tex_box(b, Vector3(0.05, 0.72, 0.58), Vector3(w * 0.26, wall_h * 0.82 - 0.38, fz + 0.62), TEX_CANVAS, 1.35, Color(0.24, 0.38, 0.66))
 
 
 static func _accent_market_arcade(b: Node3D, w: float, wall_h: float, d: float) -> void:
 	var fz: float = d * 0.5
 	var col_h: float = minf(1.48, wall_h * 0.54)
 	var pier_n: int = clampi(int(round(w / 1.15)), 3, 6)
-	# Recessed dark arcade shadow band + proud stone colonnade piers & spandrel beam
+	# Recessed dark arcade shadow band + dressed limestone colonnade piers & spandrel beam
 	var recess := HD2DLib.make_color_box(Vector3(w * 0.90, col_h - 0.08, 0.10), Color(0.14, 0.12, 0.11), 0.94)
 	recess.position = Vector3(0.0, col_h * 0.5, fz + 0.02)
 	b.add_child(recess)
 	for pi in range(pier_n):
 		var px: float = -w * 0.44 + (w * 0.88) * (float(pi) / maxf(1.0, float(pier_n - 1)))
-		var pier := HD2DLib.make_textured_box(Vector3(0.22, col_h, 0.26), TEX_STONE, 0.82, 0.90, Color(0.96, 0.93, 0.86))
+		var pier := HD2DLib.make_textured_box(Vector3(0.22, col_h, 0.26), TEX_LIMESTONE, 0.82, 0.90, Color(0.96, 0.93, 0.86))
 		pier.position = Vector3(px, col_h * 0.5, fz + 0.14)
 		b.add_child(pier)
-		var cap := _micro_tex_box(b, Vector3(0.28, 0.10, 0.30), Vector3(px, col_h - 0.04, fz + 0.14), TEX_STONE, 0.86)
+		var cap := _micro_tex_box(b, Vector3(0.28, 0.10, 0.30), Vector3(px, col_h - 0.04, fz + 0.14), TEX_LIMESTONE, 0.86)
 		cap.visibility_range_end = MICRO_LOD_DIST
-	var lintel := HD2DLib.make_textured_box(Vector3(w * 0.94, 0.22, 0.28), TEX_STONE, 0.80, 0.88, Color(0.98, 0.95, 0.88))
+	var lintel := HD2DLib.make_textured_box(Vector3(w * 0.94, 0.22, 0.28), TEX_LIMESTONE, 0.80, 0.88, Color(0.98, 0.95, 0.88))
 	lintel.position = Vector3(0.0, col_h + 0.09, fz + 0.14)
 	b.add_child(lintel)
 
@@ -378,12 +385,12 @@ static func _accent_cozy_cottage(b: Node3D, w: float, wall_h: float, roof_h: flo
 
 static func _accent_manor_or_cloister(b: Node3D, w: float, wall_h: float, roof_h: float, d: float, is_cloister: bool) -> void:
 	var fz: float = d * 0.5
-	# Carved sandstone cornice stringcourse + twin crest finials
-	var cornice := HD2DLib.make_textured_box(Vector3(w + 0.18, 0.14, d + 0.18), TEX_STONE, 0.82, 0.88, Color(1.02, 0.98, 0.88))
+	# Carved Gobertange sandstone cornice stringcourse + twin crest finials
+	var cornice := HD2DLib.make_textured_box(Vector3(w + 0.18, 0.14, d + 0.18), TEX_LIMESTONE, 0.82, 0.88, Color(1.02, 0.98, 0.88))
 	cornice.position = Vector3(0.0, wall_h - 0.04, 0.0)
 	b.add_child(cornice)
 	for gx: float in [-w * 0.25, w * 0.25]:
-		var spire_f := HD2DLib.make_textured_cylinder(0.03, 0.11, 0.58, TEX_STONE, 0.84, 0.88)
+		var spire_f := HD2DLib.make_textured_cylinder(0.03, 0.11, 0.58, TEX_LIMESTONE, 0.84, 0.88)
 		spire_f.position = Vector3(gx, wall_h + roof_h + 0.28, fz * 0.62)
 		spire_f.visibility_range_end = 56.0
 		b.add_child(spire_f)

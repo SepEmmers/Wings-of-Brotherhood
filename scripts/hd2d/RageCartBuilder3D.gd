@@ -10,6 +10,8 @@ const HorseMount3D := preload("res://scripts/hd2d/RageHorseMount3D.gd")
 
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
+const TEX_BURLAP := "res://assets/hd2d/textures/tex_burlap_weave.png"
+const TEX_IRON := "res://assets/hd2d/textures/tex_wrought_iron.png"
 const PART_WHEEL_FL := 1 << 0
 const PART_WHEEL_FR := 1 << 1
 const PART_WHEEL_RL := 1 << 2
@@ -80,13 +82,23 @@ static func build_vehicle_slot(parent: Node3D) -> Dictionary:
 	var c2 := HD2DLib.make_textured_box(Vector3(0.34, 0.30, 0.34), TEX_OAK, 0.9, 0.86, Color(0.90, 0.84, 0.76))
 	c2.position = Vector3(-0.50, 0.70, 0.16)
 	cargo.add_child(c2)
-	var sack := HD2DLib.make_color_box(Vector3(0.36, 0.22, 0.28), Color(0.76, 0.68, 0.52), 0.92)
-	sack.position = Vector3(-0.14, 0.66, 0.26)
-	sack.rotation_degrees = Vector3(6.0, 18.0, -5.0)
+	var sack := HD2DLib.make_textured_cylinder(0.14, 0.19, 0.34, TEX_BURLAP, 1.35, 0.92, Color(0.96, 0.90, 0.78))
+	sack.position = Vector3(-0.14, 0.68, 0.24)
+	sack.rotation_degrees = Vector3(12.0, 18.0, -8.0)
 	cargo.add_child(sack)
-	var cask := HD2DLib.make_textured_cylinder(0.15, 0.17, 0.38, TEX_OAK, 1.0, 0.84, Color(0.84, 0.72, 0.60))
+	var cask := HD2DLib.make_textured_cylinder(0.14, 0.17, 0.38, TEX_OAK, 1.0, 0.84, Color(0.84, 0.72, 0.60))
 	cask.position = Vector3(-0.54, 0.74, -0.20)
 	cargo.add_child(cask)
+	for hoop_y: float in [0.64, 0.84]:
+		var hoop := HD2DLib.make_textured_cylinder(0.168, 0.168, 0.032, TEX_IRON, 1.4, 0.55)
+		hoop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hoop.position = Vector3(-0.54, hoop_y, -0.20)
+		cargo.add_child(hoop)
+	# Small brass carriage lantern mounted on front splashboard
+	var lamp := HD2DLib.make_color_box(Vector3(0.09, 0.12, 0.09), Color(0.98, 0.80, 0.36), 0.28, Color(1.0, 0.74, 0.26), 1.1)
+	lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lamp.position = Vector3(0.90, 0.78, 0.42)
+	bed_pivot.add_child(lamp)
 	bed_pivot.add_child(cargo)
 
 	# 4 Textured Oak-and-Timber 8-Spoke 3D Wooden Wheels
@@ -198,7 +210,7 @@ static func _make_spoked_wheel(radius: float) -> Node3D:
 	var hub := Node3D.new()
 	for seg_i in range(8):
 		var ang := float(seg_i) * PI / 4.0
-		var rim := HD2DLib.make_textured_box(Vector3(radius * 0.82, 0.065, 0.085), TEX_TIMBER, 0.95, 0.72, Color(0.82, 0.78, 0.74))
+		var rim := HD2DLib.make_textured_box(Vector3(radius * 0.82, 0.068, 0.088), TEX_IRON, 1.35, 0.58)
 		rim.position = Vector3(cos(ang) * radius * 0.92, sin(ang) * radius * 0.92, 0.0)
 		rim.rotation.z = ang + PI * 0.5
 		hub.add_child(rim)
@@ -212,17 +224,52 @@ static func _make_spoked_wheel(radius: float) -> Node3D:
 
 
 static func _make_barge_3d(parent: Node3D) -> Node3D:
+	# Sculpted Flemish canal praam barge with raked bow/stern, recessed hold, thwarts & cargo
 	var b_root := Node3D.new()
 	parent.add_child(b_root)
-	var hull := HD2DLib.make_textured_box(Vector3(1.95, 0.32, 1.05), TEX_OAK, 0.75, 0.84, Color(0.85, 0.76, 0.66))
-	hull.position = Vector3(0.0, 0.17, 0.0)
-	b_root.add_child(hull)
+	# Tarred lower hull + oak deck floor
+	var keel := HD2DLib.make_textured_box(Vector3(1.76, 0.22, 1.02), TEX_TIMBER, 0.80, 0.88, Color(0.66, 0.58, 0.50))
+	keel.position = Vector3(0.0, 0.11, 0.0)
+	b_root.add_child(keel)
+	var floor_deck := HD2DLib.make_textured_box(Vector3(1.62, 0.06, 0.88), TEX_OAK, 0.85, 0.84, Color(0.82, 0.74, 0.64))
+	floor_deck.position = Vector3(0.0, 0.24, 0.0)
+	b_root.add_child(floor_deck)
+	# Sloped bow (+X) and stern (-X) Flemish praam swim-rakes
+	for side: float in [-1.0, 1.0]:
+		var rake := HD2DLib.make_textured_box(Vector3(0.44, 0.16, 0.92), TEX_TIMBER, 0.85, 0.86, Color(0.76, 0.66, 0.56))
+		rake.position = Vector3(side * 0.98, 0.26, 0.0)
+		rake.rotation_degrees.z = side * 26.0
+		b_root.add_child(rake)
+		var deck_cap := HD2DLib.make_textured_box(Vector3(0.32, 0.07, 0.90), TEX_OAK, 0.90, 0.84)
+		deck_cap.position = Vector3(side * 0.98, 0.37, 0.0)
+		b_root.add_child(deck_cap)
+	# Raised side hull strakes & gunwale rub-rails
 	for sz: float in [-0.48, 0.48]:
-		var gun := HD2DLib.make_textured_box(Vector3(1.98, 0.14, 0.09), TEX_TIMBER, 0.85, 0.84)
-		gun.position = Vector3(0.0, 0.38, sz)
+		var strake := HD2DLib.make_textured_box(Vector3(1.88, 0.20, 0.08), TEX_OAK, 0.85, 0.84, Color(0.86, 0.76, 0.64))
+		strake.position = Vector3(0.0, 0.32, sz)
+		b_root.add_child(strake)
+		var gun := HD2DLib.make_textured_box(Vector3(1.94, 0.07, 0.11), TEX_TIMBER, 0.90, 0.86)
+		gun.position = Vector3(0.0, 0.44, sz)
 		b_root.add_child(gun)
-	var tiller := HD2DLib.make_textured_box(Vector3(0.52, 0.06, 0.06), TEX_OAK, 0.9, 0.80)
-	tiller.position = Vector3(-0.86, 0.46, 0.0)
+	# Cross oak thwarts (benches) + stowed cargo barrel & burlap sack
+	for tx: float in [-0.52, 0.54]:
+		var thwart := HD2DLib.make_textured_box(Vector3(0.22, 0.06, 0.90), TEX_OAK, 0.90, 0.84)
+		thwart.position = Vector3(tx, 0.36, 0.0)
+		b_root.add_child(thwart)
+	var b_cask := HD2DLib.make_textured_cylinder(0.15, 0.17, 0.36, TEX_OAK, 1.0, 0.84)
+	b_cask.position = Vector3(-0.14, 0.44, -0.18)
+	b_root.add_child(b_cask)
+	var b_sack := HD2DLib.make_textured_cylinder(0.14, 0.18, 0.30, TEX_BURLAP, 1.35, 0.92)
+	b_sack.position = Vector3(0.16, 0.42, 0.16)
+	b_sack.rotation_degrees = Vector3(10.0, 22.0, -8.0)
+	b_root.add_child(b_sack)
+	# Iron mooring cleat at bow & oak steering tiller at stern
+	var cleat := HD2DLib.make_textured_box(Vector3(0.09, 0.12, 0.09), TEX_IRON, 1.5, 0.55)
+	cleat.position = Vector3(1.06, 0.45, 0.0)
+	b_root.add_child(cleat)
+	var tiller := HD2DLib.make_textured_box(Vector3(0.56, 0.06, 0.06), TEX_OAK, 0.90, 0.82)
+	tiller.position = Vector3(-0.92, 0.48, 0.0)
+	tiller.rotation_degrees.z = -8.0
 	b_root.add_child(tiller)
 	return b_root
 

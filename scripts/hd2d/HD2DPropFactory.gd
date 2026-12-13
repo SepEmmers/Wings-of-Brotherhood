@@ -15,10 +15,16 @@ const TEX_CONIFER := "res://assets/hd2d/textures/tex_conifer_boughs.png"
 const TEX_LEAF := "res://assets/hd2d/textures/tex_leaf_canopy.png"
 const TEX_THATCH := "res://assets/hd2d/textures/tex_straw_thatch.png"
 const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
+const TEX_LIMESTONE := "res://assets/hd2d/textures/tex_limestone_ashlar.png"
 const TEX_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
 const TEX_BRICK := "res://assets/hd2d/textures/tex_flemish_brick.png"
 const TEX_BASALT := "res://assets/hd2d/textures/tex_shrine_basalt.png"
-const TEX_CANVAS := "res://assets/hd2d/textures/tex_sail_canvas.png"
+const TEX_CLIFF_ROCK := "res://assets/hd2d/textures/tex_cliff_rock_strata.png"
+const TEX_CLIFF_EARTH := "res://assets/hd2d/textures/tex_cliff_earth_fluted.png"
+const TEX_CANVAS := "res://assets/hd2d/textures/tex_woven_canvas.png"
+const TEX_SHINGLES := "res://assets/hd2d/textures/tex_wood_shingles.png"
+const TEX_IRON := "res://assets/hd2d/textures/tex_wrought_iron.png"
+const TEX_BURLAP := "res://assets/hd2d/textures/tex_burlap_weave.png"
 const TEX_MOSS := "res://assets/hd2d/textures/tex_fen_moss.png"
 
 static var _tex_cache: Dictionary = {}
@@ -27,6 +33,7 @@ static var _col_mat_cache: Dictionary = {}
 static var _plain_box_cache: Dictionary = {}
 static var _plain_cyl_cache: Dictionary = {}
 static var _sphere_mesh_cache: Dictionary = {}
+static var _rock_mesh_cache: Dictionary = {}
 static var _living_cache: Dictionary = {}
 
 
@@ -84,7 +91,7 @@ static func _load_tex(res_path: String) -> Texture2D:
 	return tex
 
 
-static func _surf_mat(tex_path: String, tint: Color = Color.WHITE, uv_dens: float = 0.85, rough: float = 0.88, triplanar: bool = true) -> StandardMaterial3D:
+static func _surf_mat(tex_path: String, tint: Color = Color.WHITE, uv_dens: float = 0.85, rough: float = 0.88, triplanar: bool = false) -> StandardMaterial3D:
 	var key := "%s|%s|tri|%.2f|%.2f" % [tex_path, tint.to_html(false), uv_dens, rough] if triplanar else "%s|%s|uv|%.2f" % [tex_path, tint.to_html(false), rough]
 	if _surf_mat_cache.has(key):
 		var cached: StandardMaterial3D = _surf_mat_cache[key]
@@ -197,6 +204,112 @@ static func _add_sphere(p: Node3D, r: float, scl: Vector3, pos: Vector3, mat: Ma
 	return mi
 
 
+static func _get_craggy_mesh(variant: int, flat_bottom: bool = true) -> ArrayMesh:
+	var key := "%d|%d" % [variant, 1 if flat_bottom else 0]
+	if _rock_mesh_cache.has(key):
+		return _rock_mesh_cache[key]
+	# Sculpted low-poly faceted rock/foliage cluster with flat crisp normals & world-proportion UVs
+	var rings := 4
+	var segs := 7
+	var v_seed := float(variant) * 1.73
+	var pts: Array = []
+	for ri in range(rings + 1):
+		var phi := (float(ri) / float(rings)) * PI
+		var sp := sin(phi)
+		var cp := cos(phi)
+		var row: Array[Vector3] = []
+		for si in range(segs):
+			var th := (float(si) / float(segs)) * TAU
+			var dir := Vector3(sp * cos(th), cp, sp * sin(th))
+			# Deterministic multi-frequency angular rock facet displacement
+			var disp := 1.0 + 0.18 * sin(th * 3.0 + phi * 2.0 + v_seed) + 0.11 * cos(th * 5.0 - phi * 3.0 + v_seed * 1.4)
+			var pt := dir * disp
+			if flat_bottom and pt.y < -0.52:
+				pt.y = -0.52 + (pt.y + 0.52) * 0.25
+			row.append(pt)
+		pts.append(row)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ri in range(rings):
+		var r0: Array = pts[ri]
+		var r1: Array = pts[ri + 1]
+		for si in range(segs):
+			var sn := (si + 1) % segs
+			var p00: Vector3 = r0[si]
+			var p01: Vector3 = r0[sn]
+			var p10: Vector3 = r1[si]
+			var p11: Vector3 = r1[sn]
+			if ri > 0:
+				var n1 := (p01 - p00).cross(p10 - p00).normalized()
+				var c1 := (p00 + p01 + p10) / 3.0
+				if n1.dot(c1) < 0.0:
+					n1 = -n1
+				var out1 := (p10 - p00).cross(p01 - p00).dot(n1) >= 0.0
+				var uv00 := Vector2(p00.x + p00.z, p00.y) * 0.65
+				var uv01 := Vector2(p01.x + p01.z, p01.y) * 0.65
+				var uv10 := Vector2(p10.x + p10.z, p10.y) * 0.65
+				st.set_normal(n1); st.set_uv(uv00); st.add_vertex(p00)
+				if out1:
+					st.set_normal(n1); st.set_uv(uv01); st.add_vertex(p01)
+					st.set_normal(n1); st.set_uv(uv10); st.add_vertex(p10)
+				else:
+					st.set_normal(n1); st.set_uv(uv10); st.add_vertex(p10)
+					st.set_normal(n1); st.set_uv(uv01); st.add_vertex(p01)
+			if ri < rings - 1:
+				var n2 := (p11 - p01).cross(p10 - p01).normalized()
+				var c2 := (p01 + p11 + p10) / 3.0
+				if n2.dot(c2) < 0.0:
+					n2 = -n2
+				var out2 := (p10 - p01).cross(p11 - p01).dot(n2) >= 0.0
+				var uv01b := Vector2(p01.x + p01.z, p01.y) * 0.65
+				var uv11b := Vector2(p11.x + p11.z, p11.y) * 0.65
+				var uv10b := Vector2(p10.x + p10.z, p10.y) * 0.65
+				st.set_normal(n2); st.set_uv(uv01b); st.add_vertex(p01)
+				if out2:
+					st.set_normal(n2); st.set_uv(uv11b); st.add_vertex(p11)
+					st.set_normal(n2); st.set_uv(uv10b); st.add_vertex(p10)
+				else:
+					st.set_normal(n2); st.set_uv(uv10b); st.add_vertex(p10)
+					st.set_normal(n2); st.set_uv(uv11b); st.add_vertex(p11)
+
+	st.generate_tangents()
+	st.index()
+	var am := st.commit()
+	_rock_mesh_cache[key] = am
+	return am
+
+
+static func _add_craggy(p: Node3D, scl: Vector3, pos: Vector3, mat: Material, variant: int = 0, rot_deg: Vector3 = Vector3.ZERO, shadow: bool = true, flat_bottom: bool = true) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _get_craggy_mesh(variant, flat_bottom)
+	mi.scale = scl
+	mi.material_override = mat
+	mi.position = pos
+	if rot_deg != Vector3.ZERO:
+		mi.rotation_degrees = rot_deg
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.add_child(mi)
+	return mi
+
+
+static func _add_bilged_barrel(p: Node3D, r: float, h: float, pos: Vector3, m_oak: Material, m_iron: Material, rot_deg: Vector3 = Vector3.ZERO) -> void:
+	# Sculpted 3-tier bilged oak stave barrel with recessed top lid & 3 wrought-iron hoops
+	var holder := Node3D.new()
+	holder.position = pos
+	if rot_deg != Vector3.ZERO:
+		holder.rotation_degrees = rot_deg
+	p.add_child(holder)
+	var r_end := r * 0.84
+	var r_mid := r * 1.04
+	var seg_h := h / 3.0
+	_add_cyl(holder, r_mid, r_end, seg_h, Vector3(0.0, -seg_h, 0.0), m_oak, 10)
+	_add_cyl(holder, r_mid, r_mid, seg_h + 0.01, Vector3.ZERO, m_oak, 10)
+	_add_cyl(holder, r_end, r_mid, seg_h, Vector3(0.0, seg_h, 0.0), m_oak, 10)
+	for hoop_spec: Array in [[-h * 0.34, r * 0.96], [0.0, r * 1.06], [h * 0.34, r * 0.96]]:
+		_add_cyl(holder, float(hoop_spec[1]), float(hoop_spec[1]), 0.036, Vector3(0.0, float(hoop_spec[0]), 0.0), m_iron, 10, Vector3.ZERO, false)
+
+
 static func _build_trees_and_foliage(root: Node3D, b: String, sc: float, m_bark: Material, m_oak: Material) -> bool:
 	if "pine" in b:
 		var dark := "dark" in b
@@ -228,25 +341,26 @@ static func _build_trees_and_foliage(root: Node3D, b: String, sc: float, m_bark:
 		return true
 
 	if "lime_tree" in b or "oak_tree" in b or b.ends_with("_tree.png"):
-		var leaf_m := _surf_mat(TEX_LEAF, Color(0.92, 0.98, 0.88), 1.10, 0.88, true)
-		var leaf_hi := _surf_mat(TEX_LEAF, Color(1.08, 1.14, 0.96), 1.10, 0.86, true)
-		_add_cyl(root, 0.14 * sc, 0.23 * sc, 1.06 * sc, Vector3(0.0, 0.53 * sc, 0.0), m_bark, 8)
+		var leaf_m := _surf_mat(TEX_LEAF, Color(0.90, 0.98, 0.86), 1.05, 0.90, true)
+		var leaf_hi := _surf_mat(TEX_LEAF, Color(1.06, 1.12, 0.94), 1.05, 0.88, true)
+		_add_cyl(root, 0.14 * sc, 0.24 * sc, 1.08 * sc, Vector3(0.0, 0.54 * sc, 0.0), m_bark, 8)
 		for ri in range(3):
 			var a := float(ri) * (TAU / 3.0) + 0.2
 			_add_cyl(root, 0.05 * sc, 0.10 * sc, 0.38 * sc, Vector3(cos(a) * 0.19 * sc, 0.11 * sc, sin(a) * 0.19 * sc), m_bark, 6, Vector3(0.0, -rad_to_deg(a), 62.0))
 		_add_cyl(root, 0.06 * sc, 0.10 * sc, 0.52 * sc, Vector3(-0.20 * sc, 1.05 * sc, 0.08 * sc), m_bark, 6, Vector3(12.0, 0.0, 34.0))
 		_add_cyl(root, 0.06 * sc, 0.10 * sc, 0.52 * sc, Vector3(0.20 * sc, 1.08 * sc, -0.06 * sc), m_bark, 6, Vector3(-10.0, 0.0, -34.0))
-		_add_sphere(root, 0.64 * sc, Vector3(1.05, 0.86, 1.02), Vector3(0.0, 1.44 * sc, 0.0), leaf_m)
-		_add_sphere(root, 0.45 * sc, Vector3(1.0, 0.88, 1.0), Vector3(-0.38 * sc, 1.30 * sc, 0.18 * sc), leaf_m)
-		_add_sphere(root, 0.43 * sc, Vector3(1.0, 0.88, 1.0), Vector3(0.36 * sc, 1.32 * sc, -0.14 * sc), leaf_hi)
-		_add_sphere(root, 0.38 * sc, Vector3(1.0, 0.90, 1.0), Vector3(0.04 * sc, 1.76 * sc, 0.06 * sc), leaf_hi)
+		_add_craggy(root, Vector3(0.68 * sc, 0.54 * sc, 0.66 * sc), Vector3(0.0, 1.44 * sc, 0.0), leaf_m, 1, Vector3(0.0, 14.0, 0.0), true, false)
+		_add_craggy(root, Vector3(0.46 * sc, 0.40 * sc, 0.46 * sc), Vector3(-0.38 * sc, 1.32 * sc, 0.18 * sc), leaf_m, 2, Vector3(8.0, 52.0, 0.0), true, false)
+		_add_craggy(root, Vector3(0.44 * sc, 0.38 * sc, 0.44 * sc), Vector3(0.36 * sc, 1.34 * sc, -0.14 * sc), leaf_hi, 3, Vector3(-6.0, 118.0, 0.0), true, false)
+		_add_craggy(root, Vector3(0.40 * sc, 0.36 * sc, 0.40 * sc), Vector3(0.04 * sc, 1.76 * sc, 0.06 * sc), leaf_hi, 0, Vector3(4.0, 200.0, 0.0), true, false)
 		return true
 
 	if "fern" in b or "bush" in b or "reed" in b or "herb" in b:
-		var gm := _surf_mat(TEX_LEAF, Color(0.90, 0.98, 0.86), 1.35, 0.90, true)
-		_add_sphere(root, 0.25 * sc, Vector3(1.12, 0.68, 1.12), Vector3(0.0, 0.15 * sc, 0.0), gm, false)
-		_add_sphere(root, 0.18 * sc, Vector3(1.0, 0.72, 1.0), Vector3(-0.18 * sc, 0.12 * sc, 0.10 * sc), gm, false)
-		_add_sphere(root, 0.17 * sc, Vector3(1.0, 0.72, 1.0), Vector3(0.18 * sc, 0.12 * sc, -0.08 * sc), gm, false)
+		var gm := _surf_mat(TEX_LEAF, Color(0.88, 0.98, 0.84), 1.35, 0.92, true)
+		var gm_hi := _surf_mat(TEX_LEAF, Color(1.02, 1.10, 0.92), 1.35, 0.90, true)
+		_add_craggy(root, Vector3(0.30 * sc, 0.20 * sc, 0.28 * sc), Vector3(0.0, 0.14 * sc, 0.0), gm, 0, Vector3(0.0, 18.0, 0.0), false, true)
+		_add_craggy(root, Vector3(0.20 * sc, 0.16 * sc, 0.20 * sc), Vector3(-0.18 * sc, 0.11 * sc, 0.10 * sc), gm_hi, 2, Vector3(0.0, 96.0, 0.0), false, true)
+		_add_craggy(root, Vector3(0.19 * sc, 0.15 * sc, 0.18 * sc), Vector3(0.18 * sc, 0.11 * sc, -0.08 * sc), gm, 3, Vector3(0.0, 210.0, 0.0), false, true)
 		return true
 
 	if "bramble" in b or "briar" in b or "storm_roots" in b:
@@ -319,37 +433,50 @@ static func _build_sanctuary_and_harbor_props(root: Node3D, b: String, sc: float
 
 	if "tent_" in b:
 		var is_tan := "tan" in b
-		var c_main := _surf_mat(TEX_CANVAS, Color(0.88, 0.82, 0.68) if is_tan else Color(0.44, 0.62, 0.48), 0.85, 0.90)
-		_add_cyl(root, 0.05 * sc, 0.06 * sc, 1.48 * sc, Vector3(0.0, 0.74 * sc, -0.68 * sc), m_timber, 6)
-		_add_cyl(root, 0.05 * sc, 0.06 * sc, 1.48 * sc, Vector3(0.0, 0.74 * sc, 0.68 * sc), m_timber, 6)
-		_add_box(root, Vector3(0.10 * sc, 0.10 * sc, 1.56 * sc), Vector3(0.0, 1.44 * sc, 0.0), m_timber)
+		var c_main := _surf_mat(TEX_CANVAS, Color(0.88, 0.82, 0.68) if is_tan else Color(0.42, 0.60, 0.46), 1.10, 0.90)
+		var c_trim := _surf_mat(TEX_CANVAS, Color(0.74, 0.66, 0.50) if is_tan else Color(0.30, 0.44, 0.34), 1.10, 0.92)
+		_add_cyl(root, 0.05 * sc, 0.06 * sc, 1.50 * sc, Vector3(0.0, 0.75 * sc, -0.68 * sc), m_timber, 6)
+		_add_cyl(root, 0.05 * sc, 0.06 * sc, 1.50 * sc, Vector3(0.0, 0.75 * sc, 0.68 * sc), m_timber, 6)
+		_add_box(root, Vector3(0.10 * sc, 0.10 * sc, 1.62 * sc), Vector3(0.0, 1.44 * sc, 0.0), m_timber)
 		for side: float in [-1.0, 1.0]:
-			var slope := _add_box(root, Vector3(1.12 * sc, 0.07 * sc, 1.44 * sc), Vector3(side * 0.42 * sc, 0.76 * sc, 0.0), c_main, Vector3(0.0, 0.0, -side * 48.0))
-			slope.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		_add_box(root, Vector3(0.48 * sc, 0.78 * sc, 0.06 * sc), Vector3(0.0, 0.40 * sc, 0.64 * sc), _col_mat(Color(0.10, 0.09, 0.11), 0.94))
+			_add_box(root, Vector3(1.16 * sc, 0.07 * sc, 1.46 * sc), Vector3(side * 0.42 * sc, 0.76 * sc, 0.0), c_main, Vector3(0.0, 0.0, -side * 48.0))
+			# Tied-back front doorway canvas flaps + wooden ground pegs
+			_add_box(root, Vector3(0.26 * sc, 0.86 * sc, 0.05 * sc), Vector3(side * 0.36 * sc, 0.43 * sc, 0.66 * sc), c_trim, Vector3(0.0, side * 18.0, -side * 12.0), false)
+			_add_cyl(root, 0.025 * sc, 0.03 * sc, 0.24 * sc, Vector3(side * 0.90 * sc, 0.09 * sc, 0.54 * sc), m_oak, 6, Vector3(0.0, 0.0, side * 24.0), false)
+			_add_cyl(root, 0.025 * sc, 0.03 * sc, 0.24 * sc, Vector3(side * 0.90 * sc, 0.09 * sc, -0.54 * sc), m_oak, 6, Vector3(0.0, 0.0, side * 24.0), false)
+		# Closed rear canvas wall & dark doorway interior
+		_add_box(root, Vector3(0.96 * sc, 0.88 * sc, 0.06 * sc), Vector3(0.0, 0.44 * sc, -0.66 * sc), c_trim)
+		_add_box(root, Vector3(0.52 * sc, 0.80 * sc, 0.06 * sc), Vector3(0.0, 0.40 * sc, 0.62 * sc), _col_mat(Color(0.10, 0.09, 0.11), 0.94), Vector3.ZERO, false)
 		return true
 
 	if "stall_" in b:
 		var is_food := "food" in b
 		for px: float in [-0.52 * sc, 0.52 * sc]:
-			for pz: float in [-0.26 * sc, 0.26 * sc]:
-				_add_box(root, Vector3(0.08 * sc, 1.15 * sc, 0.08 * sc), Vector3(px, 0.57 * sc, pz), m_timber)
+			for pz: float in [-0.28 * sc, 0.28 * sc]:
+				_add_box(root, Vector3(0.08 * sc, 1.18 * sc, 0.08 * sc), Vector3(px, 0.59 * sc, pz), m_timber)
+		# Corner knee-braces supporting awning beams
+		for px: float in [-0.44 * sc, 0.44 * sc]:
+			_add_box(root, Vector3(0.24 * sc, 0.055 * sc, 0.055 * sc), Vector3(px, 0.98 * sc, 0.26 * sc), m_timber, Vector3(0.0, 0.0, -38.0 if px > 0.0 else 38.0), false)
 		_add_box(root, Vector3(1.18 * sc, 0.44 * sc, 0.58 * sc), Vector3(0.0, 0.22 * sc, 0.0), m_timber)
-		_add_box(root, Vector3(1.24 * sc, 0.07 * sc, 0.64 * sc), Vector3(0.0, 0.47 * sc, 0.0), m_oak)
-		var ac_a := Color(0.68, 0.18, 0.16) if is_food else Color(0.18, 0.48, 0.30)
-		var ac_b := Color(0.92, 0.88, 0.78)
+		_add_box(root, Vector3(1.26 * sc, 0.08 * sc, 0.66 * sc), Vector3(0.0, 0.47 * sc, 0.0), m_oak)
+		var ac_a := Color(0.72, 0.20, 0.18) if is_food else Color(0.20, 0.50, 0.32)
+		var ac_b := Color(0.94, 0.90, 0.80)
+		var m_can_a := _surf_mat(TEX_CANVAS, ac_a, 1.25, 0.90)
+		var m_can_b := _surf_mat(TEX_CANVAS, ac_b, 1.25, 0.90)
 		for si in range(4):
-			var sw := 1.28 * sc / 4.0
-			var sx := -0.64 * sc + sw * (float(si) + 0.5)
-			_add_box(root, Vector3(sw + 0.004, 0.06 * sc, 0.74 * sc), Vector3(sx, 1.16 * sc, 0.04 * sc), _col_mat(ac_a if si % 2 == 0 else ac_b, 0.88), Vector3(14.0, 0.0, 0.0))
+			var sw := 1.32 * sc / 4.0
+			var sx := -0.66 * sc + sw * (float(si) + 0.5)
+			var cmat := m_can_a if si % 2 == 0 else m_can_b
+			_add_box(root, Vector3(sw + 0.004, 0.055 * sc, 0.80 * sc), Vector3(sx, 1.18 * sc, 0.05 * sc), cmat, Vector3(15.0, 0.0, 0.0))
+			_add_box(root, Vector3(sw + 0.004, 0.12 * sc, 0.035 * sc), Vector3(sx, 1.02 * sc, 0.44 * sc), cmat, Vector3.ZERO, false)
 		if is_food:
-			_add_cyl(root, 0.12 * sc, 0.12 * sc, 0.09 * sc, Vector3(-0.30 * sc, 0.55 * sc, 0.0), _col_mat(Color(0.88, 0.70, 0.22), 0.82), 10)
-			_add_box(root, Vector3(0.22 * sc, 0.10 * sc, 0.16 * sc), Vector3(0.0, 0.55 * sc, 0.0), _col_mat(Color(0.76, 0.52, 0.24), 0.84))
-			_add_cyl(root, 0.07 * sc, 0.08 * sc, 0.18 * sc, Vector3(0.32 * sc, 0.59 * sc, 0.0), _col_mat(Color(0.64, 0.58, 0.52), 0.86), 8)
+			_add_cyl(root, 0.13 * sc, 0.13 * sc, 0.09 * sc, Vector3(-0.32 * sc, 0.55 * sc, 0.0), _col_mat(Color(0.90, 0.72, 0.24), 0.82), 10, Vector3.ZERO, false)
+			_add_cyl(root, 0.08 * sc, 0.11 * sc, 0.20 * sc, Vector3(0.0, 0.56 * sc, 0.0), m_thatch, 8, Vector3(0.0, 0.0, 90.0), false)
+			_add_cyl(root, 0.06 * sc, 0.09 * sc, 0.19 * sc, Vector3(0.32 * sc, 0.60 * sc, 0.0), _surf_mat(TEX_BRICK, Color(0.84, 0.72, 0.62), 1.5, 0.84), 8, Vector3.ZERO, false)
 		else:
-			_add_cyl(root, 0.13 * sc, 0.13 * sc, 0.09 * sc, Vector3(-0.30 * sc, 0.55 * sc, 0.0), _col_mat(Color(0.72, 0.60, 0.40), 0.90), 10)
-			_add_box(root, Vector3(0.22 * sc, 0.16 * sc, 0.22 * sc), Vector3(0.0, 0.58 * sc, 0.0), m_oak)
-			_add_box(root, Vector3(0.14 * sc, 0.18 * sc, 0.14 * sc), Vector3(0.32 * sc, 0.59 * sc, 0.0), m_iron)
+			_add_cyl(root, 0.14 * sc, 0.14 * sc, 0.09 * sc, Vector3(-0.32 * sc, 0.55 * sc, 0.0), _surf_mat(TEX_BURLAP, Color(0.86, 0.76, 0.54), 1.4, 0.90), 10, Vector3.ZERO, false)
+			_add_box(root, Vector3(0.24 * sc, 0.16 * sc, 0.22 * sc), Vector3(0.0, 0.58 * sc, 0.0), m_oak, Vector3.ZERO, false)
+			_add_cyl(root, 0.08 * sc, 0.10 * sc, 0.18 * sc, Vector3(0.32 * sc, 0.59 * sc, 0.0), m_iron, 8, Vector3.ZERO, false)
 		return true
 
 	if "church_pulpit" in b or "pulpit" in b:
@@ -364,16 +491,26 @@ static func _build_sanctuary_and_harbor_props(root: Node3D, b: String, sc: float
 		return true
 
 	if "hay_bale" in b:
-		_add_box(root, Vector3(0.74 * sc, 0.46 * sc, 0.52 * sc), Vector3(0.0, 0.23 * sc, 0.0), m_thatch)
-		for bx: float in [-0.18 * sc, 0.18 * sc]:
-			_add_box(root, Vector3(0.045 * sc, 0.48 * sc, 0.54 * sc), Vector3(bx, 0.23 * sc, 0.0), m_timber, Vector3.ZERO, false)
+		# Bundled layered straw bale with recessed twin twine straps & loose golden straw ends
+		_add_box(root, Vector3(0.74 * sc, 0.42 * sc, 0.50 * sc), Vector3(0.0, 0.21 * sc, 0.0), m_thatch)
+		_add_box(root, Vector3(0.78 * sc, 0.24 * sc, 0.54 * sc), Vector3(0.0, 0.22 * sc, 0.0), m_thatch, Vector3(0.0, 2.5, 0.0), false)
+		for bx: float in [-0.20 * sc, 0.20 * sc]:
+			_add_box(root, Vector3(0.045 * sc, 0.44 * sc, 0.55 * sc), Vector3(bx, 0.21 * sc, 0.0), m_timber, Vector3.ZERO, false)
 		return true
 
 	if "water_trough" in b:
-		_add_box(root, Vector3(0.96 * sc, 0.32 * sc, 0.44 * sc), Vector3(0.0, 0.16 * sc, 0.0), m_timber)
-		_add_box(root, Vector3(0.84 * sc, 0.05 * sc, 0.34 * sc), Vector3(0.0, 0.31 * sc, 0.0), _col_mat(Color(0.18, 0.48, 0.72), 0.22, Color(0.12, 0.36, 0.56), 0.25), Vector3.ZERO, false)
-		for sx: float in [-0.30 * sc, 0.30 * sc]:
-			_add_box(root, Vector3(0.05 * sc, 0.34 * sc, 0.46 * sc), Vector3(sx, 0.17 * sc, 0.0), m_iron)
+		# Hollow-rimmed oak plank water trough with corner legs, iron bands & recessed shimmering water
+		for lx: float in [-0.42 * sc, 0.42 * sc]:
+			for lz: float in [-0.18 * sc, 0.18 * sc]:
+				_add_box(root, Vector3(0.07 * sc, 0.34 * sc, 0.07 * sc), Vector3(lx, 0.17 * sc, lz), m_timber)
+		_add_box(root, Vector3(0.94 * sc, 0.07 * sc, 0.42 * sc), Vector3(0.0, 0.06 * sc, 0.0), m_timber)
+		for sz: float in [-0.19 * sc, 0.19 * sc]:
+			_add_box(root, Vector3(0.96 * sc, 0.28 * sc, 0.06 * sc), Vector3(0.0, 0.20 * sc, sz), m_oak)
+		for sx: float in [-0.46 * sc, 0.46 * sc]:
+			_add_box(root, Vector3(0.06 * sc, 0.28 * sc, 0.44 * sc), Vector3(sx, 0.20 * sc, 0.0), m_oak)
+		_add_box(root, Vector3(0.84 * sc, 0.04 * sc, 0.31 * sc), Vector3(0.0, 0.27 * sc, 0.0), _col_mat(Color(0.18, 0.48, 0.72), 0.20, Color(0.12, 0.36, 0.56), 0.25), Vector3.ZERO, false)
+		for bx: float in [-0.30 * sc, 0.30 * sc]:
+			_add_box(root, Vector3(0.045 * sc, 0.30 * sc, 0.46 * sc), Vector3(bx, 0.20 * sc, 0.0), m_iron, Vector3.ZERO, false)
 		return true
 
 	if "bed" in b:
@@ -401,7 +538,7 @@ static func build_prop_3d(tex_name: String, pixel_size: float = 0.050, emissive_
 	var m_thatch := _surf_mat(TEX_THATCH, Color(1.0, 0.96, 0.84), 1.05, 0.92)
 	var m_stone := _surf_mat(TEX_STONE, Color(0.84, 0.84, 0.88), 0.80, 0.90)
 	var m_basalt := _surf_mat(TEX_BASALT, Color(0.82, 0.82, 0.88), 0.82, 0.92)
-	var m_iron := _col_mat(Color(0.20, 0.21, 0.25), 0.52, Color.BLACK, 0.0, 0.62)
+	var m_iron := _surf_mat(TEX_IRON, Color(0.86, 0.88, 0.94), 1.30, 0.54)
 	var m_gold := _col_mat(Color(0.86, 0.68, 0.24), 0.36, Color(0.92, 0.74, 0.24), 0.25, 0.68)
 
 	if _build_trees_and_foliage(root, b, sc, m_bark, m_oak):
@@ -415,23 +552,43 @@ static func build_prop_3d(tex_name: String, pixel_size: float = 0.050, emissive_
 		"timber": m_timber,
 		"bark": m_bark,
 		"stone": m_stone,
+		"limestone": _surf_mat(TEX_LIMESTONE, Color(0.98, 0.96, 0.90), 0.85, 0.88),
 		"brick": _surf_mat(TEX_BRICK, Color(0.96, 0.90, 0.86), 0.90, 0.88),
 		"basalt": m_basalt,
-		"leaf": _surf_mat(TEX_LEAF, Color(0.92, 0.98, 0.88), 1.15, 0.88),
-		"burlap": _surf_mat("res://assets/hd2d/textures/tex_burlap_weave.png", Color(0.96, 0.90, 0.78), 1.20, 0.92, true),
+		"leaf": _surf_mat(TEX_LEAF, Color(0.92, 0.98, 0.88), 1.15, 0.88, true),
+		"burlap": _surf_mat(TEX_BURLAP, Color(0.96, 0.90, 0.78), 1.20, 0.92),
+		"canvas": _surf_mat(TEX_CANVAS, Color.WHITE, 1.20, 0.90),
 		"iron": m_iron,
 		"gold": m_gold,
 	}
 	if PropCatalog.build_extended_prop(root, b, sc, cat_mats, emissive_boost):
 		return root
 
-	# Fountains, Wells, Eggs, Cairns & Boulders
-	if "fountain" in b or "spring_well" in b or "well" in b:
-		_add_cyl(root, 0.72 * sc, 0.76 * sc, 0.38 * sc, Vector3(0.0, 0.19 * sc, 0.0), m_stone, 12)
-		_add_cyl(root, 0.58 * sc, 0.58 * sc, 0.32 * sc, Vector3(0.0, 0.22 * sc, 0.0), _col_mat(Color(0.16, 0.44, 0.68), 0.22, Color(0.12, 0.36, 0.56), 0.25), 12, Vector3.ZERO, false)
-		_add_cyl(root, 0.14 * sc, 0.20 * sc, 0.76 * sc, Vector3(0.0, 0.54 * sc, 0.0), m_stone, 10)
-		_add_cyl(root, 0.34 * sc, 0.16 * sc, 0.16 * sc, Vector3(0.0, 0.94 * sc, 0.0), m_stone, 10)
-		_add_cyl(root, 0.09 * sc, 0.12 * sc, 0.36 * sc, Vector3(0.0, 0.52 * sc, 0.0), _col_mat(Color(0.62, 0.84, 0.96), 0.18, Color(0.45, 0.72, 0.88), 0.35), 8, Vector3.ZERO, false)
+	# Fountains vs Rustic Roofed Village Wells
+	if "spring_well" in b or ("well" in b and not ("fountain" in b)):
+		var m_shing := _surf_mat(TEX_SHINGLES, Color(0.94, 0.88, 0.80), 1.15, 0.88)
+		_add_cyl(root, 0.58 * sc, 0.64 * sc, 0.54 * sc, Vector3(0.0, 0.27 * sc, 0.0), m_stone, 10)
+		_add_cyl(root, 0.46 * sc, 0.46 * sc, 0.06 * sc, Vector3(0.0, 0.50 * sc, 0.0), _col_mat(Color(0.12, 0.34, 0.52), 0.20, Color(0.08, 0.24, 0.40), 0.20), 10, Vector3.ZERO, false)
+		for wx: float in [-0.46 * sc, 0.46 * sc]:
+			_add_box(root, Vector3(0.10 * sc, 1.06 * sc, 0.10 * sc), Vector3(wx, 0.96 * sc, 0.0), m_timber)
+		_add_cyl(root, 0.06 * sc, 0.06 * sc, 0.92 * sc, Vector3(0.0, 1.08 * sc, 0.0), m_oak, 8, Vector3(0.0, 0.0, 90.0))
+		_add_cyl(root, 0.09 * sc, 0.09 * sc, 0.22 * sc, Vector3(0.0, 1.08 * sc, 0.0), _surf_mat(TEX_BURLAP, Color(0.84, 0.72, 0.48), 1.4, 0.90), 8, Vector3(0.0, 0.0, 90.0), false)
+		_add_box(root, Vector3(0.16 * sc, 0.05 * sc, 0.05 * sc), Vector3(0.56 * sc, 1.08 * sc, 0.06 * sc), m_iron, Vector3.ZERO, false)
+		# Pitched wood-shingle canopy roof over well
+		for side: float in [-1.0, 1.0]:
+			_add_box(root, Vector3(1.18 * sc, 0.08 * sc, 0.64 * sc), Vector3(0.0, 1.62 * sc, side * 0.22 * sc), m_shing, Vector3(side * 34.0, 0.0, 0.0))
+		_add_box(root, Vector3(1.22 * sc, 0.09 * sc, 0.10 * sc), Vector3(0.0, 1.80 * sc, 0.0), m_timber)
+		return root
+
+	if "fountain" in b:
+		var m_lime := _surf_mat(TEX_LIMESTONE, Color(0.98, 0.96, 0.90), 0.85, 0.88)
+		_add_cyl(root, 0.84 * sc, 0.88 * sc, 0.12 * sc, Vector3(0.0, 0.06 * sc, 0.0), m_lime, 8)
+		_add_cyl(root, 0.72 * sc, 0.76 * sc, 0.36 * sc, Vector3(0.0, 0.26 * sc, 0.0), m_lime, 8)
+		_add_cyl(root, 0.60 * sc, 0.60 * sc, 0.06 * sc, Vector3(0.0, 0.42 * sc, 0.0), _col_mat(Color(0.18, 0.48, 0.72), 0.20, Color(0.12, 0.36, 0.56), 0.25), 10, Vector3.ZERO, false)
+		_add_cyl(root, 0.14 * sc, 0.22 * sc, 0.76 * sc, Vector3(0.0, 0.62 * sc, 0.0), m_lime, 8)
+		_add_cyl(root, 0.38 * sc, 0.16 * sc, 0.18 * sc, Vector3(0.0, 1.02 * sc, 0.0), m_lime, 8)
+		_add_cyl(root, 0.05 * sc, 0.10 * sc, 0.24 * sc, Vector3(0.0, 1.22 * sc, 0.0), m_gold, 8, Vector3.ZERO, false)
+		_add_cyl(root, 0.08 * sc, 0.14 * sc, 0.42 * sc, Vector3(0.0, 0.66 * sc, 0.0), _col_mat(Color(0.62, 0.86, 0.98), 0.18, Color(0.45, 0.72, 0.88), 0.35), 8, Vector3.ZERO, false)
 		return root
 
 	if "dragon_egg_shards" in b:
@@ -449,24 +606,29 @@ static func build_prop_3d(tex_name: String, pixel_size: float = 0.050, emissive_
 		return root
 
 	if "cairn" in b:
-		_add_box(root, Vector3(0.56 * sc, 0.22 * sc, 0.52 * sc), Vector3(0.0, 0.11 * sc, 0.0), m_stone)
-		_add_box(root, Vector3(0.40 * sc, 0.20 * sc, 0.38 * sc), Vector3(0.0, 0.32 * sc, 0.0), m_stone, Vector3(0.0, 18.0, 0.0))
-		_add_box(root, Vector3(0.24 * sc, 0.22 * sc, 0.24 * sc), Vector3(0.0, 0.53 * sc, 0.0), m_stone, Vector3(0.0, -14.0, 0.0))
+		var rm_c := _surf_mat(TEX_CLIFF_ROCK, Color(0.86, 0.86, 0.88), 0.90, 0.90, true)
+		_add_craggy(root, Vector3(0.32 * sc, 0.18 * sc, 0.28 * sc), Vector3(0.0, 0.11 * sc, 0.0), rm_c, 0, Vector3(0.0, 12.0, 0.0))
+		_add_craggy(root, Vector3(0.24 * sc, 0.15 * sc, 0.22 * sc), Vector3(0.0, 0.30 * sc, 0.0), rm_c, 1, Vector3(0.0, 48.0, 0.0))
+		_add_craggy(root, Vector3(0.15 * sc, 0.13 * sc, 0.15 * sc), Vector3(0.0, 0.46 * sc, 0.0), rm_c, 2, Vector3(0.0, -24.0, 0.0))
 		return root
 
 	if "boulder" in b or "cliff_rock" in b or "river_stone" in b or "clay_bank" in b:
-		var rm := _surf_mat(TEX_OAK if "clay" in b else TEX_BASALT, Color(0.66, 0.56, 0.46) if "clay" in b else Color(0.78, 0.80, 0.86), 0.85, 0.88, true)
-		_add_sphere(root, 0.36 * sc, Vector3(1.18, 0.86, 1.08), Vector3(0.0, 0.28 * sc, 0.0), rm)
-		_add_sphere(root, 0.22 * sc, Vector3(1.0, 0.80, 0.95), Vector3(0.20 * sc, 0.18 * sc, 0.12 * sc), rm)
+		# Sculpted angular craggy rock formations (fixes smooth spheres & wood-textured clay banks!)
+		var is_clay := "clay" in b
+		var rock_tex := TEX_CLIFF_EARTH if is_clay else (TEX_BASALT if "shrine" in b else TEX_CLIFF_ROCK)
+		var rm := _surf_mat(rock_tex, Color(0.92, 0.84, 0.74) if is_clay else Color(0.88, 0.90, 0.92), 0.92, 0.90, true)
+		_add_craggy(root, Vector3(0.42 * sc, 0.30 * sc, 0.38 * sc), Vector3(0.0, 0.22 * sc, 0.0), rm, 0, Vector3(0.0, 22.0, 0.0))
+		_add_craggy(root, Vector3(0.24 * sc, 0.20 * sc, 0.24 * sc), Vector3(0.22 * sc, 0.15 * sc, 0.12 * sc), rm, 2, Vector3(6.0, 114.0, -8.0))
 		return root
 
 	# Lanterns, Campfires, Braziers, Sconces, Candelabras
 	if "lantern" in b:
-		_add_cyl(root, 0.11 * sc, 0.14 * sc, 0.10 * sc, Vector3(0.0, 0.05 * sc, 0.0), m_stone, 8)
-		_add_cyl(root, 0.045 * sc, 0.065 * sc, 0.86 * sc, Vector3(0.0, 0.48 * sc, 0.0), m_iron, 8)
-		_add_box(root, Vector3(0.24 * sc, 0.26 * sc, 0.24 * sc), Vector3(0.0, 0.98 * sc, 0.0), m_iron)
-		_add_box(root, Vector3(0.18 * sc, 0.18 * sc, 0.18 * sc), Vector3(0.0, 0.98 * sc, 0.0), _col_mat(Color(1.0, 0.86, 0.48), 0.25, Color(1.0, 0.72, 0.28), maxf(1.2, emissive_boost * 4.0)), Vector3.ZERO, false)
-		_add_cyl(root, 0.02 * sc, 0.19 * sc, 0.14 * sc, Vector3(0.0, 1.18 * sc, 0.0), m_iron, 4, Vector3.ZERO, false)
+		var m_lime_l := _surf_mat(TEX_LIMESTONE, Color(0.92, 0.90, 0.86), 0.95, 0.90)
+		_add_cyl(root, 0.12 * sc, 0.16 * sc, 0.14 * sc, Vector3(0.0, 0.07 * sc, 0.0), m_lime_l, 6)
+		_add_cyl(root, 0.045 * sc, 0.068 * sc, 0.88 * sc, Vector3(0.0, 0.54 * sc, 0.0), m_iron, 6)
+		_add_cyl(root, 0.09 * sc, 0.09 * sc, 0.05 * sc, Vector3(0.0, 0.94 * sc, 0.0), m_iron, 6, Vector3.ZERO, false)
+		_add_cyl(root, 0.14 * sc, 0.11 * sc, 0.22 * sc, Vector3(0.0, 1.07 * sc, 0.0), _col_mat(Color(1.0, 0.86, 0.48), 0.25, Color(1.0, 0.72, 0.28), maxf(1.2, emissive_boost * 4.0)), 6, Vector3.ZERO, false)
+		_add_cyl(root, 0.02 * sc, 0.20 * sc, 0.15 * sc, Vector3(0.0, 1.24 * sc, 0.0), m_iron, 6, Vector3.ZERO, false)
 		return root
 
 	if "campfire" in b:
@@ -502,10 +664,15 @@ static func build_prop_3d(tex_name: String, pixel_size: float = 0.050, emissive_
 		if "dropped_note" in b:
 			_add_box(root, Vector3(0.32 * sc, 0.03 * sc, 0.40 * sc), Vector3(0.0, 0.02 * sc, 0.0), _col_mat(Color(0.92, 0.86, 0.68), 0.85, Color(1.0, 0.88, 0.52), 0.55), Vector3(0.0, 18.0, 0.0), false)
 			return root
-		_add_box(root, Vector3(0.08 * sc, 0.88 * sc, 0.08 * sc), Vector3(-0.24 * sc, 0.44 * sc, 0.0), m_timber)
-		_add_box(root, Vector3(0.08 * sc, 0.88 * sc, 0.08 * sc), Vector3(0.24 * sc, 0.44 * sc, 0.0), m_timber)
-		_add_box(root, Vector3(0.62 * sc, 0.48 * sc, 0.07 * sc), Vector3(0.0, 0.68 * sc, 0.0), m_oak)
-		_add_box(root, Vector3(0.46 * sc, 0.32 * sc, 0.08 * sc), Vector3(0.0, 0.68 * sc, 0.01 * sc), _col_mat(Color(0.88, 0.80, 0.62), 0.90), Vector3.ZERO, false)
+		_add_box(root, Vector3(0.08 * sc, 0.94 * sc, 0.08 * sc), Vector3(-0.26 * sc, 0.47 * sc, 0.0), m_timber)
+		_add_box(root, Vector3(0.08 * sc, 0.94 * sc, 0.08 * sc), Vector3(0.26 * sc, 0.47 * sc, 0.0), m_timber)
+		_add_box(root, Vector3(0.64 * sc, 0.48 * sc, 0.07 * sc), Vector3(0.0, 0.68 * sc, 0.0), m_oak)
+		_add_box(root, Vector3(0.46 * sc, 0.32 * sc, 0.08 * sc), Vector3(0.0, 0.68 * sc, 0.01 * sc), _col_mat(Color(0.90, 0.82, 0.64), 0.90), Vector3.ZERO, false)
+		_add_box(root, Vector3(0.07 * sc, 0.07 * sc, 0.09 * sc), Vector3(0.08 * sc, 0.58 * sc, 0.015 * sc), _col_mat(Color(0.76, 0.18, 0.16), 0.72), Vector3.ZERO, false)
+		# Pitched wood-shingle rain hood above noticeboard
+		var m_shing_n := _surf_mat(TEX_SHINGLES, Color(0.92, 0.86, 0.78), 1.25, 0.88)
+		for side: float in [-1.0, 1.0]:
+			_add_box(root, Vector3(0.76 * sc, 0.05 * sc, 0.22 * sc), Vector3(0.0, 0.98 * sc, side * 0.09 * sc), m_shing_n, Vector3(side * 28.0, 0.0, 0.0), false)
 		return root
 
 	if "foundry_gantry" in b or "crane" in b:
@@ -549,12 +716,14 @@ static func build_prop_3d(tex_name: String, pixel_size: float = 0.050, emissive_
 	if "barrel" in b or "herring_bucket" in b or "water_bucket" in b:
 		var is_bkt := "bucket" in b
 		var bw := 0.20 * sc if is_bkt else 0.26 * sc
-		var bh := 0.34 * sc if is_bkt else 0.58 * sc
-		_add_cyl(root, bw * 0.94, bw, bh, Vector3(0.0, bh * 0.5, 0.0), m_oak, 10)
-		for hy: float in ([0.10, 0.26] if is_bkt else [0.12, 0.30, 0.48]):
-			_add_cyl(root, bw * 1.03, bw * 1.03, 0.04 * sc, Vector3(0.0, hy * sc, 0.0), m_iron, 10, Vector3.ZERO, false)
+		var bh := 0.34 * sc if is_bkt else 0.60 * sc
 		if is_bkt:
-			_add_cyl(root, bw * 0.80, bw * 0.80, 0.04 * sc, Vector3(0.0, bh - 0.03 * sc, 0.0), _col_mat(Color(0.20, 0.50, 0.76), 0.20), 10, Vector3.ZERO, false)
+			_add_cyl(root, bw, bw * 0.82, bh, Vector3(0.0, bh * 0.5, 0.0), m_oak, 10)
+			for hy: float in [0.10, 0.26]:
+				_add_cyl(root, bw * 0.98, bw * 0.98, 0.036 * sc, Vector3(0.0, hy * sc, 0.0), m_iron, 10, Vector3.ZERO, false)
+			_add_cyl(root, bw * 0.84, bw * 0.84, 0.04 * sc, Vector3(0.0, bh - 0.03 * sc, 0.0), _col_mat(Color(0.20, 0.50, 0.76), 0.20), 10, Vector3.ZERO, false)
+		else:
+			_add_bilged_barrel(root, bw, bh, Vector3(0.0, bh * 0.5, 0.0), m_oak, m_iron)
 		return root
 
 	if "cauldron" in b or "stew_pot" in b:
@@ -571,7 +740,10 @@ static func build_prop_3d(tex_name: String, pixel_size: float = 0.050, emissive_
 	if "treasure_chest" in b:
 		var open_c := "open" in b
 		_add_box(root, Vector3(0.66 * sc, 0.28 * sc, 0.44 * sc), Vector3(0.0, 0.14 * sc, 0.0), m_oak)
-		_add_box(root, Vector3(0.68 * sc, 0.14 * sc, 0.46 * sc), Vector3(0.0, 0.35 * sc if not open_c else 0.42 * sc, 0.0 if not open_c else -0.18 * sc), m_oak, Vector3(-55.0 if open_c else 0.0, 0.0, 0.0))
+		for band_x: float in [-0.24 * sc, 0.24 * sc]:
+			_add_box(root, Vector3(0.06 * sc, 0.29 * sc, 0.46 * sc), Vector3(band_x, 0.145 * sc, 0.0), m_iron, Vector3.ZERO, false)
+		# Arched barrel-vault oak chest lid with wrought-iron straps
+		_add_cyl(root, 0.22 * sc, 0.22 * sc, 0.68 * sc, Vector3(0.0, 0.29 * sc if not open_c else 0.42 * sc, 0.0 if not open_c else -0.22 * sc), m_oak, 8, Vector3(0.0, 0.0, 90.0))
 		_add_box(root, Vector3(0.10 * sc, 0.10 * sc, 0.06 * sc), Vector3(0.0, 0.25 * sc, 0.23 * sc), m_gold)
 		if open_c:
 			_add_box(root, Vector3(0.50 * sc, 0.10 * sc, 0.30 * sc), Vector3(0.0, 0.28 * sc, 0.0), m_gold)

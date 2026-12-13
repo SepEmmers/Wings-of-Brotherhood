@@ -5,7 +5,13 @@ extends RefCounted
 ## dye vats, shackles, cages, dungeon mechanisms, and interior furniture so
 ## zero props fall back to generic wooden crates.
 
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
+
 static var _col_cache: Dictionary = {}
+static var _plain_box_cache: Dictionary = {}
+static var _plain_cyl_cache: Dictionary = {}
+static var _sph_cache: Dictionary = {}
+static var _torus_cache: Dictionary = {}
 
 
 static func _col_mat(albedo: Color, rough: float = 0.84, emissive: Color = Color.BLACK, emit_e: float = 0.0, metallic: float = 0.06) -> StandardMaterial3D:
@@ -26,9 +32,19 @@ static func _col_mat(albedo: Color, rough: float = 0.84, emissive: Color = Color
 
 static func _box(p: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, shadow: bool = true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
+	var smat := mat as StandardMaterial3D
+	if smat != null and smat.albedo_texture != null and not smat.uv1_triplanar:
+		mi.mesh = MeshBatcher.make_uv_box_mesh(sz, float(smat.get_meta("uv_dens", 0.85)))
+	else:
+		var bkey := "%.2f|%.2f|%.2f" % [snappedf(sz.x, 0.02), snappedf(sz.y, 0.02), snappedf(sz.z, 0.02)]
+		var bm: BoxMesh = _plain_box_cache.get(bkey)
+		if bm == null:
+			if _plain_box_cache.size() >= 256:
+				_plain_box_cache.clear()
+			bm = BoxMesh.new()
+			bm.size = sz
+			_plain_box_cache[bkey] = bm
+		mi.mesh = bm
 	mi.material_override = mat
 	mi.position = pos
 	if rot_deg != Vector3.ZERO:
@@ -40,13 +56,23 @@ static func _box(p: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg: V
 
 static func _cyl(p: Node3D, rt: float, rb: float, h: float, pos: Vector3, mat: Material, segs: int = 10, rot_deg: Vector3 = Vector3.ZERO, shadow: bool = true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = rt
-	cm.bottom_radius = rb
-	cm.height = h
-	cm.radial_segments = segs
-	cm.rings = 1
-	mi.mesh = cm
+	var smat := mat as StandardMaterial3D
+	if smat != null and smat.albedo_texture != null and not smat.uv1_triplanar:
+		mi.mesh = MeshBatcher.make_uv_cylinder_mesh(rt, rb, h, float(smat.get_meta("uv_dens", 0.85)), segs)
+	else:
+		var ckey := "%.2f|%.2f|%.2f|%d" % [snappedf(rt, 0.02), snappedf(rb, 0.02), snappedf(h, 0.02), segs]
+		var cm: CylinderMesh = _plain_cyl_cache.get(ckey)
+		if cm == null:
+			if _plain_cyl_cache.size() >= 256:
+				_plain_cyl_cache.clear()
+			cm = CylinderMesh.new()
+			cm.top_radius = rt
+			cm.bottom_radius = rb
+			cm.height = h
+			cm.radial_segments = segs
+			cm.rings = 1
+			_plain_cyl_cache[ckey] = cm
+		mi.mesh = cm
 	mi.material_override = mat
 	mi.position = pos
 	if rot_deg != Vector3.ZERO:
@@ -58,11 +84,17 @@ static func _cyl(p: Node3D, rt: float, rb: float, h: float, pos: Vector3, mat: M
 
 static func _sph(p: Node3D, r: float, scl: Vector3, pos: Vector3, mat: Material, shadow: bool = true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = r
-	sm.height = r * 2.0
-	sm.radial_segments = 10
-	sm.rings = 6
+	var skey := "%.2f" % snappedf(r, 0.02)
+	var sm: SphereMesh = _sph_cache.get(skey)
+	if sm == null:
+		if _sph_cache.size() >= 128:
+			_sph_cache.clear()
+		sm = SphereMesh.new()
+		sm.radius = r
+		sm.height = r * 2.0
+		sm.radial_segments = 10
+		sm.rings = 6
+		_sph_cache[skey] = sm
 	mi.mesh = sm
 	mi.scale = scl
 	mi.material_override = mat
@@ -74,11 +106,17 @@ static func _sph(p: Node3D, r: float, scl: Vector3, pos: Vector3, mat: Material,
 
 static func _torus(p: Node3D, ir: float, orad: float, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = ir
-	tm.outer_radius = orad
-	tm.rings = 16
-	tm.ring_segments = 6
+	var tkey := "%.2f|%.2f" % [snappedf(ir, 0.02), snappedf(orad, 0.02)]
+	var tm: TorusMesh = _torus_cache.get(tkey)
+	if tm == null:
+		if _torus_cache.size() >= 128:
+			_torus_cache.clear()
+		tm = TorusMesh.new()
+		tm.inner_radius = ir
+		tm.outer_radius = orad
+		tm.rings = 14
+		tm.ring_segments = 6
+		_torus_cache[tkey] = tm
 	mi.mesh = tm
 	mi.material_override = mat
 	mi.position = pos
@@ -175,10 +213,13 @@ static func build_extended_prop(root: Node3D, b: String, sc: float, mats: Dictio
 
 	# 4. Domed Brick Bread Oven, Flour Sacks, Ale Rack, Cloth Bales, Garrison Rack, Windlass, Tavern Table
 	if "brick_bread_oven" in b:
-		_box(root, Vector3(1.25 * sc, 0.54 * sc, 1.05 * sc), Vector3(-0.14 * sc, 0.27 * sc, 0.0), m_stone)
-		_cyl(root, 0.42 * sc, 0.56 * sc, 0.62 * sc, Vector3(-0.14 * sc, 0.84 * sc, 0.0), m_brick, 12)
-		_box(root, Vector3(0.28 * sc, 0.52 * sc, 0.28 * sc), Vector3(-0.14 * sc, 1.24 * sc, -0.16 * sc), m_brick)
-		_box(root, Vector3(0.40 * sc, 0.32 * sc, 0.08 * sc), Vector3(-0.14 * sc, 0.68 * sc, 0.52 * sc), col_fn.call(Color(0.98, 0.46, 0.12), 0.32, Color(1.0, 0.52, 0.14), 1.8), Vector3.ZERO, false)
+		var m_lime: Material = mats.get("limestone", m_stone)
+		_box(root, Vector3(1.28 * sc, 0.54 * sc, 1.08 * sc), Vector3(-0.14 * sc, 0.27 * sc, 0.0), m_lime)
+		_box(root, Vector3(1.36 * sc, 0.08 * sc, 1.16 * sc), Vector3(-0.14 * sc, 0.56 * sc, 0.0), m_stone)
+		_cyl(root, 0.42 * sc, 0.58 * sc, 0.62 * sc, Vector3(-0.14 * sc, 0.86 * sc, 0.0), m_brick, 12)
+		_box(root, Vector3(0.28 * sc, 0.52 * sc, 0.28 * sc), Vector3(-0.14 * sc, 1.26 * sc, -0.16 * sc), m_brick)
+		_box(root, Vector3(0.36 * sc, 0.07 * sc, 0.36 * sc), Vector3(-0.14 * sc, 1.54 * sc, -0.16 * sc), m_lime)
+		_box(root, Vector3(0.40 * sc, 0.32 * sc, 0.08 * sc), Vector3(-0.14 * sc, 0.70 * sc, 0.52 * sc), col_fn.call(Color(0.98, 0.46, 0.12), 0.32, Color(1.0, 0.52, 0.14), 1.8), Vector3.ZERO, false)
 		_box(root, Vector3(0.56 * sc, 0.50 * sc, 0.52 * sc), Vector3(0.68 * sc, 0.25 * sc, 0.10 * sc), m_oak)
 		for lx: float in [0.54 * sc, 0.80 * sc]:
 			_sph(root, 0.10 * sc, Vector3(1.2, 0.75, 0.9), Vector3(lx, 0.54 * sc, 0.12 * sc), col_fn.call(Color(0.84, 0.62, 0.26), 0.82))
