@@ -1,11 +1,11 @@
 extends Node
 
-## Shared runtime host for Octopath-style HD-2D 3D dioramas.
+## Shared runtime host for Dual-Mode HD-2D dioramas & Over-Shoulder 3D cameras.
 ## Manages the CanvasLayer 1 SubViewport + tilt-shift post-process, persistent &
-## override 2D/HD-2D toggle state ([H] / Settings), rigid follow spherical orbit
-## camera (RMB/MMB/Arrows with Arrow X/Y invert + Scroll zoom + [O] Vista/Reset),
-## PlayerBoy 3D mirroring, projected prompt bubbles, and a 6-slot OmniLight3D pooler
-## compliant with Godot 4.3 GL Compatibility per-surface light caps.
+## override 2D/HD-2D toggle state ([H] / Settings), smooth dual-mode spherical
+## camera (Diorama <-> RDR2/GTA Over-Shoulder 3D via zoom or [P], [O] Vista,
+## Mouse/Arrows orbit, MMB Reset), PlayerBoy 3D mirroring, projected prompt bubbles,
+## and a 6-slot OmniLight3D pooler compliant with Godot 4.3 GL Compatibility.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const DragonRig := preload("res://scripts/hd2d/HD2DDragonRig.gd")
@@ -53,7 +53,8 @@ var min_dist: float = 4.5
 var max_dist: float = 32.0
 var px_per_m: float = 48.0
 var boy_base_pixel_size: float = 0.056
-var camera_collision_enabled: bool = false
+var camera_collision_enabled: bool = true
+var over_shoulder_active: bool = false
 
 var canvas_layer: CanvasLayer
 var viewport_container: SubViewportContainer
@@ -79,6 +80,7 @@ var _weather_arch_rig: Dictionary = {}
 var _pooled_lights: Array[OmniLight3D] = []
 var _cutaway_walls: Array[Node3D] = []
 var _cutaway_entries: Array[Dictionary] = []
+var _fg_occluded_nodes: Dictionary = {}
 var _chunk_particles: Array[GPUParticles3D] = []
 var _chunk_particles_enabled: bool = true
 var _chunk_shadow_casters: Array[Dictionary] = []
@@ -127,6 +129,10 @@ var _last_aa_mode: String = ""
 var _last_cel_mode: String = ""
 var _pill_text_w: float = -1.0
 var _last_pill_txt: String = ""
+var _saved_diorama_dist: float = 15.2
+var _saved_diorama_pitch: float = deg_to_rad(34.5)
+var _shoulder_manual_active: bool = false
+var _last_shoulder_mode_flag: bool = false
 
 
 class _PromptOverlay extends Node2D:
@@ -161,6 +167,11 @@ func setup(region_ref, assets_ref) -> void:
 	_cam_pitch_cur = _cam_pitch
 	_cam_dist = default_dist
 	_cam_dist_cur = _cam_dist
+	_saved_diorama_dist = default_dist
+	_saved_diorama_pitch = _cam_pitch
+	_shoulder_manual_active = false
+	over_shoulder_active = false
+	_last_shoulder_mode_flag = false
 	if DisplayServer.get_name() == "headless":
 		return
 
@@ -239,8 +250,10 @@ func setup(region_ref, assets_ref) -> void:
 	world_3d.add_child(cam_3d)
 
 	_handles = _on_build_diorama()
+	rebuild_camera_occluders()
 	var bake_chunk_sz_s: float = 82.0 if world_3d.name == "GhentCityDiorama3D" else 44.0
 	MeshBatcher.bake_static_diorama_meshes(world_3d, _handles, bake_chunk_sz_s)
+	_cam_rig.mark_queued_free_as_static_baked()
 	_cam_rig.reset_state(default_dist)
 	_init_light_pool()
 	_create_boy_3d_actors()
@@ -264,6 +277,7 @@ func teardown() -> void:
 	_cached_lanterns_src_len = -1
 	_cutaway_walls.clear()
 	_cutaway_entries.clear()
+	_fg_occluded_nodes.clear()
 	if chunk_root_3d != null and is_instance_valid(chunk_root_3d):
 		chunk_root_3d.queue_free()
 	chunk_root_3d = null
@@ -768,6 +782,8 @@ func on_region_exit() -> void:
 	_region_active = false
 	if is_world_chunk:
 		return
+	if _cam_rig != null:
+		_cam_rig.clear_interior_room_bounds()
 	_force_mode = 0
 	_mouse_dragging = false
 	_last_synced_vis = -1
@@ -795,18 +811,73 @@ func clear_hd2d_override() -> void:
 
 func set_wide_vista(wide: bool) -> void:
 	wide_vista = wide
+	_shoulder_manual_active = false
 	_cam_yaw = deg_to_rad(default_yaw_deg)
 	_cam_pitch = deg_to_rad(vista_pitch_deg if wide else default_pitch_deg)
-	_cam_dist = vista_dist if wide else default_dist
+	_cam_dist = minf(vista_dist, _get_effective_max_dist()) if wide else minf(default_dist, _get_effective_max_dist())
+	_saved_diorama_dist = _cam_dist
+	_saved_diorama_pitch = _cam_pitch
+	over_shoulder_active = CameraRig.compute_shoulder_blend(_cam_dist) >= 0.45
 	_cam_snapped = false
 
 
 func set_orbit(yaw_deg: float, pitch_deg: float, dist: float) -> void:
 	_cam_yaw = deg_to_rad(yaw_deg)
 	_cam_pitch = clampf(deg_to_rad(pitch_deg), deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
-	_cam_dist = clampf(dist, min_dist, max_dist)
+	_cam_dist = clampf(dist, _get_effective_min_dist(), _get_effective_max_dist())
 	wide_vista = _cam_dist >= (default_dist + vista_dist) * 0.65
+	_shoulder_manual_active = _cam_dist <= CameraRig.SHOULDER_ENTER_DIST and deg_to_rad(pitch_deg) < deg_to_rad(25.0)
+	over_shoulder_active = CameraRig.compute_shoulder_blend(_cam_dist) >= 0.45
 	snap_camera()
+
+
+func set_interior_room_bounds(room_xz: Rect2) -> void:
+	if _cam_rig == null:
+		return
+	var changed: bool = _cam_rig.set_interior_room_bounds(room_xz)
+	var eff_max: float = _get_effective_max_dist()
+	if _cam_dist > eff_max:
+		_cam_dist = eff_max
+		_cam_dist_cur = minf(_cam_dist_cur, eff_max)
+	if changed:
+		_cam_snapped = false
+		var ppos3 := _to_3d(region.player.position) if (region != null and region.player != null) else Vector3.ZERO
+		_cam_rig.reset_state(_cam_dist, ppos3)
+		_update_camera(1.0)
+
+
+func clear_interior_room_bounds() -> void:
+	if _cam_rig != null:
+		_cam_rig.clear_interior_room_bounds()
+
+
+func toggle_over_shoulder() -> void:
+	var in_shoulder: bool = _shoulder_manual_active or _cam_dist < CameraRig.SHOULDER_ENTER_DIST
+	if not in_shoulder:
+		_saved_diorama_dist = maxf(_cam_dist, CameraRig.SHOULDER_ENTER_DIST + 1.0)
+		_saved_diorama_pitch = maxf(_cam_pitch, deg_to_rad(26.0))
+		wide_vista = false
+		_shoulder_manual_active = true
+		_cam_dist = clampf(CameraRig.SHOULDER_DEFAULT_DIST, _get_effective_min_dist(), _get_effective_max_dist())
+		_cam_pitch = clampf(deg_to_rad(CameraRig.SHOULDER_DEFAULT_PITCH_DEG), deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
+	else:
+		_shoulder_manual_active = false
+		_cam_dist = clampf(_saved_diorama_dist, CameraRig.SHOULDER_ENTER_DIST + 1.0, _get_effective_max_dist())
+		_cam_pitch = clampf(_saved_diorama_pitch, deg_to_rad(24.0), deg_to_rad(max_pitch_deg))
+		wide_vista = _cam_dist >= (default_dist + vista_dist) * 0.65
+	over_shoulder_active = CameraRig.compute_shoulder_blend(_cam_dist) >= 0.45
+	if prompt_overlay != null:
+		prompt_overlay.queue_redraw()
+
+
+func _get_effective_min_dist() -> float:
+	return minf(min_dist, CameraRig.SHOULDER_MIN_DIST)
+
+
+func _get_effective_max_dist() -> float:
+	if _cam_rig != null and _cam_rig.has_interior_room_bounds():
+		return _cam_rig.get_room_max_dist(max_dist)
+	return max_dist
 
 
 func _sync_visibility() -> void:
@@ -874,7 +945,10 @@ func snap_camera() -> void:
 	_cam_dist_cur = _cam_dist
 	if _cam_rig != null:
 		var ppos3 := _to_3d(region.player.position) if (region != null and region.player != null) else Vector3.ZERO
+		var ovr_blk := _cam_rig.has_interior_room_bounds() or bool(aerial_camera_override.get("active", false))
 		_cam_rig.reset_state(_cam_dist, ppos3)
+		if not ovr_blk:
+			over_shoulder_active = _cam_rig.get_shoulder_blend() >= 0.45
 	_cam_snapped = false
 	_update_camera(1.0)
 
@@ -947,6 +1021,10 @@ func handle_input(event: InputEvent) -> bool:
 			if prompt_overlay != null:
 				prompt_overlay.queue_redraw()
 			return true
+		if kev.keycode == KEY_P and is_hd2d_active():
+			toggle_over_shoulder()
+			SoundManager.play_ui_click()
+			return true
 		if kev.keycode == KEY_G and is_hd2d_active():
 			var order: Array[String] = SettingsConfigScript.HD2D_CEL_ORDER
 			var idx := order.find(GameState.hd2d_cel_mode)
@@ -965,18 +1043,44 @@ func handle_input(event: InputEvent) -> bool:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_cam_dist = clampf(_cam_dist - 1.35, min_dist, max_dist)
+			var eff_min := _get_effective_min_dist()
+			var eff_max := _get_effective_max_dist()
+			var prev_dist := _cam_dist
+			var zoom_step := 0.85 if _cam_dist <= CameraRig.SHOULDER_ENTER_DIST + 1.2 else 1.45
+			_cam_dist = clampf(_cam_dist - zoom_step, eff_min, eff_max)
+			if prev_dist > CameraRig.SHOULDER_ENTER_DIST and _cam_dist <= CameraRig.SHOULDER_ENTER_DIST:
+				_saved_diorama_dist = prev_dist
+				_saved_diorama_pitch = _cam_pitch
+			if _cam_dist < CameraRig.SHOULDER_ENTER_DIST:
+				var sb := CameraRig.compute_shoulder_blend(_cam_dist)
+				var max_shoulder_pitch := lerpf(_cam_pitch, deg_to_rad(23.0), sb)
+				if _cam_pitch > max_shoulder_pitch:
+					_cam_pitch = maxf(deg_to_rad(min_pitch_deg), max_shoulder_pitch)
 			wide_vista = _cam_dist >= (default_dist + vista_dist) * 0.65
+			over_shoulder_active = CameraRig.compute_shoulder_blend(_cam_dist) >= 0.45
 			return true
 		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_cam_dist = clampf(_cam_dist + 1.35, min_dist, max_dist)
+			var eff_min := _get_effective_min_dist()
+			var eff_max := _get_effective_max_dist()
+			var prev_dist := _cam_dist
+			var zoom_step := 0.90 if _cam_dist < CameraRig.SHOULDER_ENTER_DIST else 1.45
+			_cam_dist = clampf(_cam_dist + zoom_step, eff_min, eff_max)
+			if prev_dist <= CameraRig.SHOULDER_ENTER_DIST and _cam_dist > CameraRig.SHOULDER_ENTER_DIST:
+				_shoulder_manual_active = false
+				var want_p := maxf(_cam_pitch, deg_to_rad(default_pitch_deg * 0.92))
+				_cam_pitch = clampf(want_p, deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
 			wide_vista = _cam_dist >= (default_dist + vista_dist) * 0.65
+			over_shoulder_active = CameraRig.compute_shoulder_blend(_cam_dist) >= 0.45
 			return true
 		if mb.button_index == MOUSE_BUTTON_MIDDLE and mb.pressed:
 			wide_vista = false
+			_shoulder_manual_active = false
 			_cam_yaw = deg_to_rad(default_yaw_deg)
 			_cam_pitch = deg_to_rad(default_pitch_deg)
-			_cam_dist = default_dist
+			_cam_dist = minf(default_dist, _get_effective_max_dist())
+			_saved_diorama_dist = _cam_dist
+			_saved_diorama_pitch = _cam_pitch
+			over_shoulder_active = false
 			SoundManager.play_ui_click()
 			return true
 
@@ -1302,6 +1406,23 @@ func _update_camera(delta: float) -> void:
 	var is_dlg: bool = bool(focus_pack.get("is_dlg", false))
 	var dist_mult: float = float(focus_pack.get("dist_mult", 1.0))
 
+	var comp_now = region.director.companion if (region != null and region.director != null) else null
+	var is_dragon_mounted: bool = comp_now != null and comp_now.has_method("is_mounted") and bool(comp_now.is_mounted())
+	var rage_b = region.get("rage_bridge")
+	var is_rage_riding: bool = rage_b != null and rage_b.has_method("is_driving") and bool(rage_b.is_driving())
+	var rage_spd_px: float = 0.0
+	if is_rage_riding and rage_b.has_method("get_driven_vehicle_telemetry"):
+		var tel: Dictionary = rage_b.get_driven_vehicle_telemetry()
+		rage_spd_px = float(tel.get("speed", 0.0))
+
+	var is_sprinting: bool = false
+	var is_combat: bool = false
+	if region.player != null:
+		var k_t = region.player.get("knife_timer")
+		var d_t = region.player.get("dodge_timer")
+		is_combat = (k_t != null and float(k_t) > 0.0) or (d_t != null and float(d_t) > 0.0)
+		is_sprinting = Input.is_action_pressed("sprint") and not bool(GameState.carrying_crate) and not is_rage_riding and not is_dragon_mounted
+
 	var blocked: bool = region.ui != null and region.ui.is_blocking_gameplay()
 	if not blocked and (region.ui == null or not region.ui.cutscene_active) and delta < 0.95:
 		var yaw_in := (1.0 if Input.is_key_pressed(KEY_RIGHT) else 0.0) - (1.0 if Input.is_key_pressed(KEY_LEFT) else 0.0)
@@ -1315,26 +1436,90 @@ func _update_camera(delta: float) -> void:
 		if absf(pitch_in) > 0.01:
 			_cam_pitch = clampf(_cam_pitch + pitch_in * delta * 1.15, deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
 
-	var target_dist := _cam_dist * (0.68 if is_dlg else dist_mult)
-	var target_fov := minf(default_fov_deg - 2.0, 34.0) if is_dlg else (vista_fov_deg if wide_vista else default_fov_deg)
-	var target_focus := _to_3d(focus2, focus_y)
+	var eff_max_dist := _get_effective_max_dist()
+	var base_dist := clampf(_cam_dist, _get_effective_min_dist(), eff_max_dist)
 
+	# Dynamic contextual framing: horse/cart gallop pullback + wider FOV, dragon flight, sprint breathing
+	var ctx_dist_mult := dist_mult
+	var ctx_fov_boost := 0.0
+	if is_rage_riding and not is_dragon_mounted:
+		var gallop_t := clampf(rage_spd_px / 240.0, 0.0, 1.0)
+		ctx_dist_mult *= (1.10 + gallop_t * 0.14)
+		ctx_fov_boost += 3.0 + gallop_t * 4.5
+	elif is_dragon_mounted:
+		var alt_px_d: float = float(comp_now.get_altitude_px()) if comp_now.has_method("get_altitude_px") else 0.0
+		ctx_fov_boost += 3.5 + clampf(alt_px_d / 180.0, 0.0, 4.5)
+	elif is_sprinting:
+		ctx_dist_mult *= 1.04
+		ctx_fov_boost += 1.8
+	elif is_combat:
+		ctx_dist_mult *= 0.96
+		ctx_fov_boost += 1.2
+
+	var target_dist := clampf(base_dist * (0.68 if is_dlg else ctx_dist_mult), _get_effective_min_dist(), eff_max_dist * (1.55 if is_dragon_mounted else 1.15))
+
+	# Dual-Mode blend (0 = Tilted Diorama, 1 = Over-Shoulder 3D)
+	var want_shoulder := 0.0 if (is_dlg or is_dragon_mounted) else CameraRig.compute_shoulder_blend(base_dist)
 	var is_snap: bool = (not _cam_snapped or delta >= 0.95)
-	var alpha := 1.0 if is_snap else clampf(delta * 7.5, 0.0, 1.0)
-	var ang_alpha := 1.0 if is_snap else clampf(delta * 10.0, 0.0, 1.0)
+	var shoulder_blend: float = _cam_rig.smooth_shoulder_blend(want_shoulder, delta, is_snap)
+	over_shoulder_active = shoulder_blend >= 0.45
+	if over_shoulder_active != _last_shoulder_mode_flag:
+		_last_shoulder_mode_flag = over_shoulder_active
+		if prompt_overlay != null:
+			prompt_overlay.queue_redraw()
 
-	_cam_focus = target_focus if alpha >= 0.99 else _cam_focus.lerp(target_focus, alpha)
+	var is_interior_locked := _cam_rig.has_interior_room_bounds()
+	var shoulder_fov := CameraRig.SHOULDER_FOV_INDOOR_DEG if is_interior_locked else CameraRig.SHOULDER_FOV_OUTDOOR_DEG
+	var base_diorama_fov := minf(default_fov_deg - 2.0, 34.0) if is_dlg else (vista_fov_deg if wide_vista else default_fov_deg)
+	var target_fov := clampf(lerpf(base_diorama_fov, shoulder_fov, shoulder_blend) + ctx_fov_boost, 28.0, 62.0)
+
+	# Smooth pivot Y & velocity look-ahead (zero micro-jitter when turning or stopping)
+	var p3_raw := _to_3d(focus2, focus_y)
+	var allow_lead := (not is_dlg) and (not blocked)
+	var lead_cap := 0.85 if is_rage_riding else (0.35 if is_interior_locked else -1.0)
+	var lead_v := _cam_rig.compute_velocity_lead(p3_raw, delta, allow_lead, lead_cap)
+	var smooth_y := _cam_rig.smooth_pivot_y(focus_y, delta, is_snap)
+	var target_focus := Vector3(p3_raw.x, smooth_y + shoulder_blend * 0.28, p3_raw.z) + lead_v
+	if is_interior_locked:
+		target_focus = _cam_rig.clamp_interior_focus(target_focus, shoulder_blend)
+
+	var focus_rate := lerpf(CameraRig.FOCUS_SMOOTH_RATE, CameraRig.FOCUS_SHOULDER_RATE, shoulder_blend)
+	var focus_alpha := 1.0 if is_snap else CameraRig.exp_alpha(focus_rate, delta)
+	var ang_alpha := 1.0 if is_snap else CameraRig.exp_alpha(CameraRig.ANGLE_SMOOTH_RATE, delta)
+
+	_cam_focus = target_focus if focus_alpha >= 0.999 else _cam_focus.lerp(target_focus, focus_alpha)
+	if is_interior_locked:
+		_cam_focus = _cam_rig.clamp_interior_focus(_cam_focus, shoulder_blend)
 	_cam_yaw_cur = lerp_angle(_cam_yaw_cur, _cam_yaw, ang_alpha)
 	_cam_pitch_cur = lerpf(_cam_pitch_cur, _cam_pitch, ang_alpha)
-	_cam_dist_cur = lerpf(_cam_dist_cur, target_dist, ang_alpha)
 
-	var horiz := cos(_cam_pitch_cur) * _cam_dist_cur
-	var vert := sin(_cam_pitch_cur) * _cam_dist_cur
-	var offset := Vector3(sin(_cam_yaw_cur) * horiz, vert, cos(_cam_yaw_cur) * horiz)
-	cam_3d.position = _cam_focus + offset
+	var right_offset := CameraRig.SHOULDER_RIGHT_OFFSET_M * shoulder_blend
+	var place: Dictionary = _cam_rig.resolve_camera_placement(
+		_cam_focus,
+		_cam_yaw_cur,
+		_cam_pitch_cur,
+		target_dist,
+		deg_to_rad(max_pitch_deg),
+		delta,
+		is_snap,
+		_cb_ground_y_at_3d,
+		{
+			"shoulder_blend": shoulder_blend,
+			"right_offset_m": right_offset,
+			"skip_collision": is_interior_locked or (not camera_collision_enabled) or is_dragon_mounted,
+			"allow_crane": (not is_interior_locked) and (not is_dragon_mounted),
+		}
+	)
+	_cam_dist_cur = float(place["arm_dist"])
+	cam_3d.position = Vector3(place["cam_pos"])
+	cam_3d.fov = target_fov if is_snap else lerpf(cam_3d.fov, target_fov, focus_alpha)
 
-	cam_3d.fov = target_fov if is_snap else lerpf(cam_3d.fov, target_fov, alpha)
-	cam_3d.look_at(_cam_focus + Vector3(0.0, 0.20, 0.0), Vector3.UP)
+	var right_xz := Vector3(cos(_cam_yaw_cur), 0.0, -sin(_cam_yaw_cur))
+	var fwd_cam_dir := Vector3(-sin(_cam_yaw_cur), 0.0, -cos(_cam_yaw_cur))
+	var s_right_cur := float(place.get("shoulder_right", right_offset))
+	var look_target := _cam_focus + right_xz * s_right_cur + Vector3(0.0, lerpf(0.20, CameraRig.SHOULDER_LOOK_UP_M, shoulder_blend), 0.0) + fwd_cam_dir * (CameraRig.SHOULDER_LOOK_AHEAD_M * shoulder_blend)
+	if cam_3d.position.distance_squared_to(look_target) > 0.002:
+		cam_3d.look_at(look_target, Vector3.UP)
 	_cam_snapped = true
 
 	if region.player.has_method("set_camera_yaw"):
@@ -1343,8 +1528,10 @@ func _update_camera(delta: float) -> void:
 		region.player.set("camera_yaw_rad", _cam_yaw_cur)
 
 	if tilt_mat != null:
-		var want_blur: float = 0.90 if wide_vista else (1.75 if is_dlg else 1.25)
-		var want_band: float = 0.30 if wide_vista else (0.24 if is_dlg else 0.27)
+		var base_blur: float = 0.90 if wide_vista else (1.75 if is_dlg else 1.25)
+		var base_band: float = 0.30 if wide_vista else (0.24 if is_dlg else 0.27)
+		var want_blur: float = lerpf(base_blur, 0.22, shoulder_blend)
+		var want_band: float = lerpf(base_band, 0.42, shoulder_blend)
 		if not is_equal_approx(_last_blur_strength, want_blur):
 			_last_blur_strength = want_blur
 			tilt_mat.set_shader_parameter("blur_strength", want_blur)
@@ -1353,11 +1540,13 @@ func _update_camera(delta: float) -> void:
 			tilt_mat.set_shader_parameter("focus_band", want_band)
 
 	_update_cutaway_walls(delta)
+	_update_foreground_occlusion_fade(delta, shoulder_blend)
 
 
 func _collect_cutaway_walls() -> void:
 	_cutaway_walls.clear()
 	_cutaway_entries.clear()
+	_fg_occluded_nodes.clear()
 	if world_3d == null:
 		return
 	var queue: Array[Node] = [world_3d]
@@ -1380,7 +1569,11 @@ func _update_cutaway_walls(delta: float) -> void:
 	if _cutaway_entries.is_empty():
 		return
 	var cam_dir_2d := Vector2(sin(_cam_yaw_cur), cos(_cam_yaw_cur)).normalized()
-	var step_w := 1.0 if delta >= 0.95 else clampf(delta * 10.0, 0.0, 1.0)
+	var step_w := 1.0 if delta >= 0.95 else CameraRig.exp_alpha(11.0, delta)
+	var is_locked := _cam_rig != null and _cam_rig.has_interior_room_bounds()
+	var room_r: Rect2 = _cam_rig.get_interior_room_bounds() if is_locked else Rect2()
+	var room_ctr_2d := room_r.get_center()
+	var room_span := maxf(room_r.size.x, room_r.size.y) * 0.65 + 4.0
 	for entry: Dictionary in _cutaway_entries:
 		var w_v = entry["node"]
 		if not is_instance_valid(w_v):
@@ -1389,16 +1582,79 @@ func _update_cutaway_walls(delta: float) -> void:
 		if w.is_queued_for_deletion():
 			continue
 		var wdir: Vector2 = entry["dir"]
-		var blocked := wdir.dot(cam_dir_2d) > 0.32
+		var is_active_room := true
+		if is_locked:
+			var wp3 := w.global_position if w.is_inside_tree() else w.position
+			if Vector2(wp3.x, wp3.z).distance_to(room_ctr_2d) > room_span:
+				is_active_room = false
+		var blocked := is_active_room and (wdir.dot(cam_dir_2d) > 0.26)
 		var base_y: float = float(entry["base_y"])
 		var base_sy: float = float(entry["base_sy"])
-		var factor := 0.16 if blocked else 1.0
+		var factor := 0.14 if blocked else 1.0
 		var tgt_sy := base_sy * factor
 		var tgt_y := base_y * factor
 		if absf(w.scale.y - tgt_sy) > 0.0005:
 			w.scale.y = lerpf(w.scale.y, tgt_sy, step_w)
 		if absf(w.position.y - tgt_y) > 0.0005:
 			w.position.y = lerpf(w.position.y, tgt_y, step_w)
+
+
+func _update_foreground_occlusion_fade(delta: float, shoulder_blend: float) -> void:
+	if _cam_rig == null or cam_3d == null:
+		return
+	var next_set: Dictionary = {}
+	var is_locked := _cam_rig.has_interior_room_bounds()
+	if not is_locked and shoulder_blend < 0.60 and not bool(aerial_camera_override.get("active", false)):
+		var hits: Array[MeshInstance3D] = _cam_rig.get_foreground_occluded_meshes(_cam_focus, cam_3d.position, shoulder_blend)
+		for mi: MeshInstance3D in hits:
+			if mi != null and is_instance_valid(mi):
+				next_set[mi.get_instance_id()] = mi
+	var step_f := 1.0 if delta >= 0.95 else CameraRig.exp_alpha(12.0, delta)
+	var to_erase: Array[int] = []
+	for mid_v in _fg_occluded_nodes.keys():
+		var mid: int = int(mid_v)
+		var entry: Dictionary = _fg_occluded_nodes[mid]
+		var mi: MeshInstance3D = entry.get("node") as MeshInstance3D
+		if mi == null or not is_instance_valid(mi) or mi.is_queued_for_deletion():
+			to_erase.append(mid)
+			continue
+		var tgt_t := 0.28 if next_set.has(mid) else 1.0
+		var cur_t := lerpf(float(entry.get("cur_t", 1.0)), tgt_t, step_f)
+		entry["cur_t"] = cur_t
+		if not next_set.has(mid) and cur_t >= 0.985:
+			_restore_foreground_mesh(mi, entry)
+			to_erase.append(mid)
+		else:
+			_apply_foreground_mesh_scale(mi, entry, cur_t)
+	for mid in to_erase:
+		_fg_occluded_nodes.erase(mid)
+	for mid_v in next_set.keys():
+		var mid: int = int(mid_v)
+		if _fg_occluded_nodes.has(mid):
+			continue
+		var mi: MeshInstance3D = next_set[mid]
+		var entry := {
+			"node": mi,
+			"base_sy": mi.scale.y,
+			"base_y": mi.position.y,
+			"aabb_h": mi.mesh.get_aabb().size.y if mi.mesh != null else 2.0,
+			"cur_t": 1.0,
+		}
+		_fg_occluded_nodes[mid] = entry
+
+
+func _apply_foreground_mesh_scale(mi: MeshInstance3D, entry: Dictionary, factor: float) -> void:
+	var base_sy: float = float(entry["base_sy"])
+	var base_y: float = float(entry["base_y"])
+	var h: float = float(entry["aabb_h"]) * base_sy
+	var new_sy := base_sy * clampf(factor, 0.25, 1.0)
+	mi.scale.y = new_sy
+	mi.position.y = base_y - (h * 0.5) * (1.0 - clampf(factor, 0.25, 1.0))
+
+
+func _restore_foreground_mesh(mi: MeshInstance3D, entry: Dictionary) -> void:
+	mi.scale.y = float(entry["base_sy"])
+	mi.position.y = float(entry["base_y"])
 
 
 func _project_world_pt(p2d: Vector2, extra_y: float = 1.65) -> Variant:
@@ -1445,8 +1701,9 @@ func draw_projected_prompts(canvas: Node2D) -> void:
 			canvas.draw_rect(fbox, Color(0.94, 0.78, 0.34, 0.90), false, 1.4)
 			assets.draw_label_shadowed(canvas, Vector2(fbox.position.x + 11.0, fbox.position.y + 16.0), f_txt, font, 11, Color(1.0, 0.92, 0.68), false)
 		var cel_lbl: String = SettingsConfigScript.HD2D_CEL_LABELS.get(GameState.hd2d_cel_mode, "Off (PBR)")
-		var mode_tag := "HD-2D" if GameState.hd2d_cel_mode == "off" else "HD-2D • %s" % cel_lbl
-		var pill_txt := "%s  •  Mouse: Look  •  Scroll: Zoom  •  MMB: Reset  •  Hold [Alt]: Cursor  •  [O] Vista  •  [G] Cel  •  [H] 2D" % mode_tag
+		var cam_mode_lbl := "3D Shoulder" if over_shoulder_active else "HD-2D"
+		var mode_tag := cam_mode_lbl if GameState.hd2d_cel_mode == "off" else "%s • %s" % [cam_mode_lbl, cel_lbl]
+		var pill_txt := "%s  •  Mouse: Look  •  Scroll/[P]: 3D/Diorama  •  MMB: Reset  •  [Alt]: Cursor  •  [O] Vista  •  [G] Cel  •  [H] 2D" % mode_tag
 		if _last_pill_txt != pill_txt or _pill_text_w < 0.0:
 			_last_pill_txt = pill_txt
 			_pill_text_w = font.get_string_size(pill_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
