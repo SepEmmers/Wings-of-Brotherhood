@@ -42,17 +42,69 @@ const DEFAULT_BARKS: Dictionary = {
 		"A black-and-gold dragon, right overhead!",
 		"Clear the lane! That shadow's huge!",
 	],
+	"helped": [
+		"That's the lad who lent a hand earlier—bless him.",
+		"Good heart on that boy, rare enough these days.",
+		"Word travels fast when someone does a fair turn.",
+	],
+	"notoriety": [
+		"Keep your purse tight—watchmen are restless today.",
+		"Trouble's been following that boy down the quay.",
+		"Best not catch the bailiff's eye this afternoon.",
+	],
+	"follow_warn": [
+		"Quit tailing me, boy—find your own lane!",
+		"Are you following me? Back off now!",
+		"Step back, lad—you're crowding my heels!",
+	],
+	"rain_onset": [
+		"Skies just broke—under the eaves, quick!",
+		"Blast this Flemish squall! Run for cover!",
+		"Rain's coming down hard—shelter now!",
+	],
+}
+
+const GOSSIP_EXCHANGES: Dictionary = {
+	"clear": [
+		["Heard wool from Ghent doubled at the market hall.", "Aye, and the weavers still grumble at the toll."],
+		["Barges from Port of Bruges made good tide today.", "About time—the coopers were down to wet oak."],
+		["Quiet cobbles make for an honest day's haul.", "Touch wood, friend—the week's still young."],
+	],
+	"rain": [
+		["My boots are soaked clear through the sole.", "Same here—Flanders mud swallows everything."],
+		["This rain'll swell the canal before dusk.", "Let the bargees worry; I'm staying under eaves."],
+	],
+	"helped": [
+		["Did you hear that lad helped out on the lane earlier?", "Aye—rare to see young folk lend a hand anymore."],
+		["Good turn that boy did—folk are talking warmly.", "Makes a welcome change from brawls and taxes."],
+	],
+	"dragon": [
+		["Swear on the saints, I saw black scales trimmed in gold!", "Hush—speak loud and the Inquisitors'll hear you."],
+		["Wings broad as a barge sail, gliding right past the belfry!", "Keep your eyes down and your lantern lit, friend."],
+	],
+	"notoriety": [
+		["Watchmen doubled patrols after that commotion.", "No wonder—some troublemaker's got the whole ward on edge."],
+		["Heard the bailiff's furious about the mess in the square.", "Best keep clear till tempers cool."],
+	],
+	"tavern": [
+		["First pint's earned after hauling oak all afternoon.", "Pour two—my shoulders ache from the cobbles."],
+		["Warm hearth beats the night mist every time.", "Amen to that—leave the lanes to the watch."],
+	],
 }
 
 var citizens: Array[Dictionary] = []
 var _chatter_cd: float = 4.0
+var _gossip_pair_cd: float = 5.5
 var _dragon_react_cd: float = 0.0
+var _rain_onset_barked: bool = false
 
 
 func setup(region, specs: Array[Dictionary]) -> void:
 	citizens.clear()
 	_chatter_cd = 4.0
+	_gossip_pair_cd = 5.5
 	_dragon_react_cd = 0.0
+	_rain_onset_barked = false
 
 	for i in range(specs.size()):
 		var raw: Dictionary = specs[i]
@@ -111,6 +163,11 @@ func setup(region, specs: Array[Dictionary]) -> void:
 			"hop_t": 0.0,
 			"carrying_lantern": false,
 			"slot_tag": "day",
+			"micro_behavior": "patrol_watch" if role == "guard" else "work_craft",
+			"pending_reply": "",
+			"pending_reply_t": 0.0,
+			"pending_reply_pos": Vector2.INF,
+			"follow_warn_cd": 0.0,
 		}
 		citizens.append(c)
 
@@ -146,14 +203,20 @@ func step(region, delta: float, clock) -> void:
 		return
 	var dt: float = maxf(0.0, delta)
 	_chatter_cd = maxf(0.0, _chatter_cd - dt)
+	_gossip_pair_cd = maxf(0.0, _gossip_pair_cd - dt)
 	_dragon_react_cd = maxf(0.0, _dragon_react_cd - dt)
 
 	var slot: String = clock.get_schedule_slot() if clock != null else "day"
+	var micro_phase: String = clock.get_micro_phase() if (clock != null and clock.has_method("get_micro_phase")) else "midday_peak"
 	var raining: bool = clock != null and bool(clock.is_raining())
 	var is_storm: bool = clock != null and int(clock.get("weather_kind")) >= 3
 	var is_night_time: bool = clock != null and float(clock.get_lantern_gain()) >= 0.45
+	var weather_age: float = float(clock.get("weather_transition_age")) if (clock != null and clock.get("weather_transition_age") != null) else 99.0
+	if not raining:
+		_rain_onset_barked = false
 
 	var oc = region.get("organic_crime")
+	var rb = region.get("rage_bridge")
 	var cols: Array[Rect2] = _read_region_colliders(region)
 	var bounds: Vector2 = _read_region_bounds(region)
 	var ow_mounted: bool = bool(region.get("open_world_mounted"))
@@ -163,9 +226,12 @@ func step(region, delta: float, clock) -> void:
 		var raw_p := Vector2(pnode.position)
 		player_pos = region.to_local_2d(raw_p) if (ow_mounted and region.has_method("to_local_2d")) else raw_p
 
+	var dir_node = region.get("director")
+	var cur_rid: String = str(dir_node.get("current_region_id")) if dir_node != null else ""
+	var district_notoriety: float = float(GameState.get_district_notoriety(cur_rid)) if not cur_rid.is_empty() else 0.0
+
 	var dragon_pos: Vector2 = Vector2.INF
 	var dragon_flyover: bool = false
-	var dir_node = region.get("director")
 	var comp = dir_node.get("companion") if dir_node != null else null
 	if comp != null and comp.has_method("is_companion_enabled") and bool(comp.is_companion_enabled()):
 		if GameState.active_companion_stage >= 3 and GameState.companion_posture != "sling":
@@ -181,9 +247,25 @@ func step(region, delta: float, clock) -> void:
 		var c: Dictionary = citizens[i]
 		c["bark_t"] = maxf(0.0, float(c.get("bark_t", 0.0)) - dt)
 		c["hop_t"] = maxf(0.0, float(c.get("hop_t", 0.0)) - dt)
+		c["follow_warn_cd"] = maxf(0.0, float(c.get("follow_warn_cd", 0.0)) - dt)
 		if float(c["bark_t"]) <= 0.0:
 			c["bark"] = ""
 		c["slot_tag"] = slot
+
+		# Deliver queued 2-NPC call-and-response gossip reply
+		var rep_t: float = float(c.get("pending_reply_t", 0.0))
+		if rep_t > 0.0:
+			rep_t = maxf(0.0, rep_t - dt)
+			c["pending_reply_t"] = rep_t
+			if rep_t <= 0.0 and not str(c.get("pending_reply", "")).is_empty():
+				c["bark"] = str(c["pending_reply"])
+				c["bark_t"] = 2.8
+				c["hop_t"] = 0.22
+				c["pending_reply"] = ""
+				var rpos: Vector2 = Vector2(c.get("pending_reply_pos", Vector2.INF))
+				if rpos.is_finite() and Vector2(c["pos"]).distance_to(rpos) > 3.0:
+					c["dir"] = (rpos - Vector2(c["pos"])).normalized()
+				c["micro_behavior"] = "gossip_talk"
 
 		var cid: String = str(c["id"])
 		var ag: Dictionary = oc.find_agent(cid) if oc != null else {}
@@ -310,13 +392,35 @@ func step(region, delta: float, clock) -> void:
 
 		c["activity"] = activity
 		c["carrying_lantern"] = lantern_on
+		c["micro_behavior"] = _compute_micro_behavior(role, activity, micro_phase, raining, bool(c.get("moving", false)))
 
 		if not ag.is_empty():
 			ag["pos"] = Vector2(c["pos"])
 			ag["dir"] = Vector2(c["dir"])
 
 		var live_pos: Vector2 = Vector2(c["pos"])
-		if dragon_flyover and dragon_pos.is_finite() and _dragon_react_cd <= 0.0 and live_pos.distance_to(dragon_pos) <= 260.0:
+		var social_info: Dictionary = rb.get_actor_social(cid) if (rb != null and rb.has_method("get_actor_social")) else {}
+		var mem_flags: int = int(ag.get("mem_flags", 0)) | int(social_info.get("mem_flags", 0))
+		var follow_alert: bool = bool(social_info.get("follow_alert", false))
+
+		# RDR2-style follow-paranoia warning if player closely shadows citizen > 4.5s
+		if follow_alert and float(c.get("follow_warn_cd", 0.0)) <= 0.0 and player_pos.is_finite() and live_pos.distance_to(player_pos) <= 110.0:
+			var fw_line: String = _pick_bark(c, "follow_warn")
+			if not fw_line.is_empty():
+				c["bark"] = fw_line
+				c["bark_t"] = 2.8
+				c["hop_t"] = 0.26
+				c["dir"] = (player_pos - live_pos).normalized()
+				c["follow_warn_cd"] = 14.0
+		# Instant weather-onset shelter scramble exclamation
+		elif raining and weather_age < 3.5 and not _rain_onset_barked and role != "guard" and player_pos.is_finite() and live_pos.distance_to(player_pos) <= 260.0:
+			var ro_line: String = _pick_bark(c, "rain_onset")
+			if not ro_line.is_empty():
+				c["bark"] = ro_line
+				c["bark_t"] = 2.8
+				c["hop_t"] = 0.28
+				_rain_onset_barked = true
+		elif dragon_flyover and dragon_pos.is_finite() and _dragon_react_cd <= 0.0 and live_pos.distance_to(dragon_pos) <= 260.0:
 			var d_line: String = _pick_bark(c, "dragon")
 			if not d_line.is_empty():
 				c["bark"] = d_line
@@ -325,8 +429,16 @@ func step(region, delta: float, clock) -> void:
 				if live_pos.distance_to(dragon_pos) > 4.0:
 					c["dir"] = (dragon_pos - live_pos).normalized()
 				_dragon_react_cd = randf_range(7.5, 12.0)
+		elif player_pos.is_finite() and _gossip_pair_cd <= 0.0 and not bool(c.get("moving", false)) and float(c["bark_t"]) <= 0.0 and live_pos.distance_to(player_pos) <= 240.0:
+			if _try_start_gossip_exchange(i, live_pos, raining, slot, district_notoriety, mem_flags, rb):
+				_gossip_pair_cd = randf_range(9.5, 15.0)
+				_chatter_cd = maxf(_chatter_cd, 4.5)
 		elif player_pos.is_finite() and _chatter_cd <= 0.0 and float(c["bark_t"]) <= 0.0 and live_pos.distance_to(player_pos) <= 220.0:
 			var b_key: String = "storm" if is_storm else ("rain" if raining else slot)
+			if (mem_flags & 1) != 0 and randf() < 0.45:
+				b_key = "helped"
+			elif district_notoriety >= 30.0 and randf() < 0.45:
+				b_key = "notoriety"
 			var a_line: String = _pick_bark(c, b_key)
 			if not a_line.is_empty():
 				c["bark"] = a_line
@@ -396,7 +508,18 @@ func sync_hd2d(pool_sprs: Array[Sprite3D], lantern_orbs: Array[MeshInstance3D], 
 		var flip_x: bool = view_face.x < -0.1
 
 		if spr != null:
-			var stride_bob := absf(sin(phase * 1.45)) * 0.055 if moving else (sin(t_now * 2.8 + phase) * 0.014 if str(c.get("activity", "")) in ["gossip", "tavern"] else 0.0)
+			var mb: String = str(c.get("micro_behavior", "work_craft"))
+			var stride_bob := 0.0
+			if moving:
+				stride_bob = absf(sin(phase * 1.45)) * 0.055
+			elif mb == "work_craft":
+				stride_bob = absf(sin(t_now * 4.4 + phase)) * 0.024
+			elif mb == "market_hawk":
+				stride_bob = maxf(0.0, sin(t_now * 3.6 + phase)) * 0.032
+			elif mb in ["tavern_toast", "gossip_talk"]:
+				stride_bob = sin(t_now * 2.8 + phase) * 0.018
+			elif mb == "shelter_huddle":
+				stride_bob = -0.025 + sin(t_now * 7.5 + phase) * 0.008
 			var hop_t := float(c.get("hop_t", 0.0))
 			var hop_y := sin(clampf(hop_t / 0.36, 0.0, 1.0) * PI) * 0.16 if hop_t > 0.0 else 0.0
 			spr.visible = true
@@ -470,6 +593,74 @@ func _find_nearby_gossip_target(self_idx: int, cpos: Vector2, player_pos: Vector
 		if pd > 8.0 and pd < best_d:
 			best_pt = player_pos
 	return best_pt
+
+
+func _compute_micro_behavior(role: String, activity: String, micro_phase: String, raining: bool, moving: bool) -> String:
+	if role == "guard":
+		return "patrol_watch"
+	if raining or activity == "shelter":
+		return "shelter_huddle"
+	if activity == "tavern":
+		return "tavern_toast"
+	if activity == "home":
+		return "curfew_hurry" if moving else "lantern_commute"
+	if activity == "gossip":
+		return "gossip_talk"
+	if micro_phase in ["morning_market", "midday_peak"]:
+		return "market_hawk" if role in ["merchant", "vendor", "baker"] else "work_craft"
+	if micro_phase == "dusk_tavern":
+		return "lantern_commute" if moving else "tavern_toast"
+	return "work_craft"
+
+
+func _try_start_gossip_exchange(self_idx: int, cpos: Vector2, raining: bool, slot: String, notoriety: float, mem_flags: int, rb) -> bool:
+	var partner_idx: int = -1
+	var best_d: float = 96.0
+	for j in range(citizens.size()):
+		if j == self_idx:
+			continue
+		var other: Dictionary = citizens[j]
+		if bool(other.get("moving", false)) or float(other.get("bark_t", 0.0)) > 0.0 or float(other.get("pending_reply_t", 0.0)) > 0.0:
+			continue
+		var d: float = cpos.distance_to(Vector2(other["pos"]))
+		if d > 10.0 and d < best_d:
+			best_d = d
+			partner_idx = j
+	if partner_idx < 0:
+		return false
+
+	var topic: String = "clear"
+	if (mem_flags & 4) != 0:
+		topic = "dragon"
+	elif (mem_flags & 1) != 0:
+		topic = "helped"
+	elif notoriety >= 25.0:
+		topic = "notoriety"
+	elif raining:
+		topic = "rain"
+	elif slot == "dusk":
+		topic = "tavern"
+
+	var pairs: Array = GOSSIP_EXCHANGES.get(topic, GOSSIP_EXCHANGES["clear"])
+	if pairs.is_empty():
+		return false
+	var chosen: Array = pairs[randi() % pairs.size()]
+	var a: Dictionary = citizens[self_idx]
+	var b: Dictionary = citizens[partner_idx]
+	var bpos: Vector2 = Vector2(b["pos"])
+	a["dir"] = (bpos - cpos).normalized()
+	b["dir"] = (cpos - bpos).normalized()
+	a["bark"] = str(chosen[0])
+	a["bark_t"] = 2.8
+	a["hop_t"] = 0.22
+	a["micro_behavior"] = "gossip_talk"
+	b["pending_reply"] = str(chosen[1])
+	b["pending_reply_t"] = 2.0
+	b["pending_reply_pos"] = cpos
+	b["micro_behavior"] = "gossip_listen"
+	if rb != null and rb.has_method("propagate_gossip"):
+		rb.propagate_gossip(str(a["id"]), 130.0)
+	return true
 
 
 func _read_region_colliders(region) -> Array[Rect2]:

@@ -143,6 +143,8 @@ void RageEngineCore::begin_region(const std::string& region_id, float bounds_w, 
     euphoria.clear();
     vehicles.clear();
     destruction.clear();
+    brain.clear_region_dynamic_state();
+    brain.set_encounter_region(region_id, 0u);
 }
 
 void RageEngineCore::begin_open_world() {
@@ -159,6 +161,7 @@ void RageEngineCore::begin_open_world() {
     euphoria.clear();
     vehicles.clear();
     destruction.clear();
+    brain.clear_region_dynamic_state();
 }
 
 static void unpack_offset_rects(const float* data, int count_floats, float ox, float oy, std::vector<AABB2>& out) {
@@ -286,10 +289,10 @@ void RageEngineCore::set_bridge_zones(const float* data, int count_floats) {
     env.build_ledges_from_water();
 }
 
-void RageEngineCore::step_simulation(float delta, float /*player_x*/, float /*player_y*/, float /*player_vx*/, float /*player_vy*/) {
+void RageEngineCore::step_simulation(float delta, float player_x, float player_y, float player_vx, float player_vy) {
     const float h = clampf(delta, 0.0f, 0.05f);
     if (h <= 0.0f) return;
-    brain.step(h);
+    brain.step(h, player_x, player_y, player_vx, player_vy, env, euphoria, vehicles);
     vehicles.step(h, env, brain.wetness(), euphoria, destruction);
     destruction.step(h, env, brain.rain_intensity(), euphoria, vehicles);
     euphoria.step(h, env, brain.wetness());
@@ -485,7 +488,9 @@ static void m_get_world_env_state(void*, GDExtensionClassInstancePtr inst, const
         c->brain.wetness(),
         static_cast<float>(c->euphoria.count_active_ragdolls()),
         static_cast<float>(c->destruction.active_splinter_count()),
-        static_cast<float>(c->destruction.active_fire_count())
+        static_cast<float>(c->destruction.active_fire_count()),
+        static_cast<float>(c->brain.get_micro_schedule_slot()),
+        static_cast<float>(c->brain.active_encounter_uid())
     };
     ret_pf32(r_ret, out);
 }
@@ -645,6 +650,85 @@ static void m_set_vehicle_airlifted(void*, GDExtensionClassInstancePtr inst, con
         c->destruction,
         c->euphoria
     );
+}
+
+static void m_emit_acoustic_event(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 5) return;
+    auto* c = RAGE_CORE(inst);
+    c->brain.emit_acoustic_event(
+        static_cast<int32_t>(arg_to_int(args[0])),
+        static_cast<float>(arg_to_float(args[1])),
+        static_cast<float>(arg_to_float(args[2])),
+        static_cast<float>(arg_to_float(args[3])),
+        static_cast<float>(arg_to_float(args[4])),
+        &c->vehicles
+    );
+}
+
+static void m_register_social_actor(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 3) return;
+    RAGE_CORE(inst)->brain.register_social_actor(
+        static_cast<int32_t>(arg_to_int(args[0])),
+        static_cast<int32_t>(arg_to_int(args[1])),
+        static_cast<float>(arg_to_float(args[2]))
+    );
+}
+
+static void m_record_social_action(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 4) return;
+    RAGE_CORE(inst)->brain.record_social_action(
+        static_cast<int32_t>(arg_to_int(args[0])),
+        static_cast<int32_t>(arg_to_int(args[1])),
+        static_cast<float>(arg_to_float(args[2])),
+        static_cast<uint32_t>(arg_to_int(args[3]))
+    );
+}
+
+static void m_propagate_gossip(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    if (argc < 2) { ret_int(r_ret, 0); return; }
+    auto* c = RAGE_CORE(inst);
+    ret_int(r_ret, c->brain.propagate_gossip(
+        static_cast<int32_t>(arg_to_int(args[0])),
+        static_cast<float>(arg_to_float(args[1])),
+        c->euphoria
+    ));
+}
+
+static void m_get_social_snapshot(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr*, GDExtensionInt, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    std::vector<float> out;
+    RAGE_CORE(inst)->brain.pack_social_snapshot(out);
+    ret_pf32(r_ret, out);
+}
+
+static void m_set_encounter_region(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 2) return;
+    RAGE_CORE(inst)->brain.set_encounter_region(
+        arg_to_std_string(args[0]),
+        static_cast<uint32_t>(arg_to_int(args[1]))
+    );
+}
+
+static void m_force_trigger_encounter(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    if (argc < 3) { ret_int(r_ret, 0); return; }
+    ret_int(r_ret, RAGE_CORE(inst)->brain.force_trigger_encounter(
+        static_cast<int32_t>(arg_to_int(args[0])),
+        static_cast<float>(arg_to_float(args[1])),
+        static_cast<float>(arg_to_float(args[2]))
+    ));
+}
+
+static void m_resolve_encounter(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    if (argc < 2) { ret_int(r_ret, 0); return; }
+    ret_int(r_ret, RAGE_CORE(inst)->brain.resolve_encounter(
+        static_cast<int32_t>(arg_to_int(args[0])),
+        static_cast<int32_t>(arg_to_int(args[1]))
+    ) ? 1 : 0);
+}
+
+static void m_get_active_encounter_snapshot(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr*, GDExtensionInt, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    std::vector<float> out;
+    RAGE_CORE(inst)->brain.pack_active_encounter_snapshot(out);
+    ret_pf32(r_ret, out);
 }
 
 // --- Class Lifecycle & Registration ---
@@ -850,6 +934,33 @@ static void initialize_rage(void*, GDExtensionInitializationLevel p_level) {
         {"x", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"y", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"z", GDEXTENSION_VARIANT_TYPE_FLOAT},
         {"heading", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"vx", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"vy", GDEXTENSION_VARIANT_TYPE_FLOAT}
     });
+    reg_method("emit_acoustic_event", &m_emit_acoustic_event, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"kind", GDEXTENSION_VARIANT_TYPE_INT}, {"x", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"y", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"radius", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"intensity", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method("register_social_actor", &m_register_social_actor, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"actor_id", GDEXTENSION_VARIANT_TYPE_INT}, {"faction", GDEXTENSION_VARIANT_TYPE_INT},
+        {"base_mood", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method("record_social_action", &m_record_social_action, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"actor_id", GDEXTENSION_VARIANT_TYPE_INT}, {"action_kind", GDEXTENSION_VARIANT_TYPE_INT},
+        {"delta_mood", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"mem_bit", GDEXTENSION_VARIANT_TYPE_INT}
+    });
+    reg_method("propagate_gossip", &m_propagate_gossip, GDEXTENSION_VARIANT_TYPE_INT, {
+        {"from_actor_id", GDEXTENSION_VARIANT_TYPE_INT}, {"radius", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method("get_social_snapshot", &m_get_social_snapshot, GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY, {});
+    reg_method("set_encounter_region", &m_set_encounter_region, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"region_id", GDEXTENSION_VARIANT_TYPE_STRING}, {"biome_mask", GDEXTENSION_VARIANT_TYPE_INT}
+    });
+    reg_method("force_trigger_encounter", &m_force_trigger_encounter, GDEXTENSION_VARIANT_TYPE_INT, {
+        {"kind", GDEXTENSION_VARIANT_TYPE_INT}, {"x", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"y", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method("resolve_encounter", &m_resolve_encounter, GDEXTENSION_VARIANT_TYPE_INT, {
+        {"uid", GDEXTENSION_VARIANT_TYPE_INT}, {"outcome_state", GDEXTENSION_VARIANT_TYPE_INT}
+    });
+    reg_method("get_active_encounter_snapshot", &m_get_active_encounter_snapshot, GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY, {});
 }
 
 static void deinitialize_rage(void*, GDExtensionInitializationLevel p_level) {

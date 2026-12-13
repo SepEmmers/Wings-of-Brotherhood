@@ -91,7 +91,9 @@ var time_scale: float = 0.085
 var weather_kind: int = Weather.CLEAR
 var weather_timer: float = 110.0
 var wetness: float = 0.0
+var weather_transition_age: float = 99.0
 
+var _prev_weather_kind: int = Weather.CLEAR
 var _sync_cd: float = 0.0
 var _last_bell_slot: int = -1
 
@@ -101,6 +103,8 @@ func reset(start_hour: float = 10.5, start_weather: int = Weather.CLEAR, is_enab
 	day = 1
 	hour = fposmod(start_hour, 24.0)
 	weather_kind = clampi(start_weather, Weather.CLEAR, Weather.STORM)
+	_prev_weather_kind = weather_kind
+	weather_transition_age = 99.0
 	weather_timer = randf_range(95.0, 165.0)
 	wetness = _target_wetness(weather_kind)
 	_sync_cd = 0.0
@@ -123,9 +127,14 @@ func step(delta: float, active_region = null) -> void:
 	wetness = move_toward(wetness, target_w, wet_rate * dt)
 
 	var force_sync: bool = false
+	weather_transition_age = minf(999.0, weather_transition_age + dt)
 	weather_timer -= dt
 	if weather_timer <= 0.0:
-		weather_kind = _pick_next_weather(weather_kind)
+		var next_w: int = _pick_next_weather(weather_kind)
+		if next_w != weather_kind:
+			_prev_weather_kind = weather_kind
+			weather_kind = next_w
+			weather_transition_age = 0.0
 		weather_timer = randf_range(95.0, 165.0)
 		force_sync = true
 
@@ -181,7 +190,11 @@ func cycle_weather(active_region = null) -> int:
 
 
 func set_weather(w_kind: int, active_region = null) -> void:
-	weather_kind = clampi(w_kind, Weather.CLEAR, Weather.STORM)
+	var clamped: int = clampi(w_kind, Weather.CLEAR, Weather.STORM)
+	if clamped != weather_kind:
+		_prev_weather_kind = weather_kind
+		weather_kind = clamped
+		weather_transition_age = 0.0
 	wetness = _target_wetness(weather_kind)
 	weather_timer = randf_range(95.0, 165.0)
 	_sync_cd = SYNC_INTERVAL_SEC
@@ -196,6 +209,20 @@ func get_schedule_slot() -> String:
 	if hour >= 17.5 and hour < 20.5:
 		return "dusk"
 	return "night"
+
+
+func get_micro_phase() -> String:
+	if hour >= 5.0 and hour < 7.0:
+		return "early_dawn"
+	if hour >= 7.0 and hour < 10.5:
+		return "morning_market"
+	if hour >= 10.5 and hour < 14.0:
+		return "midday_peak"
+	if hour >= 14.0 and hour < 17.5:
+		return "afternoon_haul"
+	if hour >= 17.5 and hour < 20.5:
+		return "dusk_tavern"
+	return "curfew_night"
 
 
 func get_phase_name() -> String:

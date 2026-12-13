@@ -15,6 +15,26 @@ const FACTION_MAP := {
 	"smuggler": 4,
 }
 
+const BIOME_CITY := 1 << 0
+const BIOME_ROAD := 1 << 1
+const BIOME_WILDS := 1 << 2
+const BIOME_CANAL := 1 << 3
+const BIOME_PROVING := 1 << 4
+
+const ENC_BROKEN_WHEEL_CART := 0
+const ENC_PICKPOCKET_CHASE := 1
+const ENC_TAVERN_SCUFFLE := 2
+const ENC_RUNAWAY_STEED := 3
+const ENC_ROADSIDE_AMBUSHER := 4
+const ENC_TOWN_CRIER_CROWD := 5
+const ENC_STRANDED_PILGRIM_STORM := 6
+
+const ENC_NONE := 0
+const ENC_ACTIVE := 1
+const ENC_RESOLVED_GOOD := 2
+const ENC_RESOLVED_BAD := 3
+const ENC_EXPIRED := 4
+
 static var _shared_core: RefCounted = null
 static var _load_attempted: bool = false
 
@@ -36,6 +56,15 @@ var _splinters_snap: PackedFloat32Array = PackedFloat32Array()
 var _detached_snap: PackedFloat32Array = PackedFloat32Array()
 var _fires_snap: PackedFloat32Array = PackedFloat32Array()
 var _env_state: PackedFloat32Array = PackedFloat32Array()
+var _social_snap: PackedFloat32Array = PackedFloat32Array()
+var _enc_snap: PackedFloat32Array = PackedFloat32Array()
+var _social_by_actor: Dictionary = {}
+var _active_encounter: Dictionary = {}
+var _fb_social: Dictionary = {}
+var _fb_enc_uid: int = 0
+var _fb_encounter: Dictionary = {}
+var _last_social_greet_id: String = ""
+var _last_social_greet_t: float = 0.0
 var _actor_states: Dictionary = {}
 var _last_water_splashed: Dictionary = {}
 var _last_hoof_beat: int = -1
@@ -85,6 +114,12 @@ func setup_for_region(reg: Node2D, rid: String) -> void:
 	destructibles_meta.clear()
 	_actor_states.clear()
 	_last_water_splashed.clear()
+	_social_by_actor.clear()
+	_social_snap = PackedFloat32Array()
+	_enc_snap = PackedFloat32Array()
+	_clear_active_encounter_runtime()
+	_fb_social.clear()
+	_fb_encounter.clear()
 	driving_vehicle_id = -1
 	_next_actor_id = 100
 	_next_veh_id = 1
@@ -96,6 +131,7 @@ func setup_for_region(reg: Node2D, rid: String) -> void:
 
 	var bounds := _get_region_bounds(reg)
 	core.call("begin_region", rid, bounds.x, bounds.y)
+	set_encounter_region(rid)
 	_upload_colliders_and_water(core, reg)
 	_register_existing_agents(core, reg)
 	_spawn_curated_vehicles_and_props(core, rid)
@@ -117,6 +153,12 @@ func setup_open_world() -> void:
 	destructibles_meta.clear()
 	_actor_states.clear()
 	_last_water_splashed.clear()
+	_social_by_actor.clear()
+	_social_snap = PackedFloat32Array()
+	_enc_snap = PackedFloat32Array()
+	_clear_active_encounter_runtime()
+	_fb_social.clear()
+	_fb_encounter.clear()
 	_bridge_rects.clear()
 	driving_vehicle_id = -1
 	_next_actor_id = 100
@@ -131,6 +173,7 @@ func setup_open_world() -> void:
 func set_active_open_world_region(reg: Node2D, rid: String) -> void:
 	region = reg
 	region_id = rid
+	set_encounter_region(rid)
 
 
 func _pack_rects(rects: Array) -> PackedFloat32Array:
@@ -355,6 +398,7 @@ func register_agent_dict(ag: Dictionary, world_offset: Vector2 = Vector2.ZERO, o
 	var pos := Vector2(ag.get("pos", Vector2.ZERO)) + world_offset
 	var fac := int(FACTION_MAP.get(str(ag.get("faction", "civilian")), 0))
 	core.call("spawn_actor", rid, pos.x, pos.y, fac, float(ag.get("courage", 0.5)), 1.0, int(ag.get("hp", 3)))
+	register_social_actor(rid, fac, float(ag.get("mood", 0.0)))
 	return rid
 
 
@@ -625,15 +669,20 @@ func get_nearest_vehicle_prompt(pos: Vector2) -> Dictionary:
 		var exit_lbl := "Dismount Horse" if cur_k == 3 else "Hop Off Cart/Barge"
 		return {"id": "rage_exit_veh", "name": exit_lbl, "pos": pos, "radius": 48.0, "callback": func(): toggle_drive_nearest()}
 	var core := ensure_core()
-	if core == null or _vehicles_snap.is_empty():
-		return {}
-	var vid := int(core.call("get_nearest_vehicle", pos.x, pos.y, 96.0))
-	if vid < 0:
-		return {}
-	var vpos := _get_vehicle_pos(vid)
-	var kind := int(vehicles_meta.get(vid, {}).get("kind", 0))
-	var label := "Steer Canal Barge" if kind == 2 else ("Mount Saddle Horse" if kind == 3 else "Drive Cargo Wagon")
-	return {"id": "rage_drive_%d" % vid, "name": label, "pos": vpos, "radius": 96.0, "callback": func(): toggle_drive_nearest()}
+	if core != null and not _vehicles_snap.is_empty():
+		var vid := int(core.call("get_nearest_vehicle", pos.x, pos.y, 96.0))
+		var enc_active := not _active_encounter.is_empty() and int(_active_encounter.get("state", ENC_NONE)) == ENC_ACTIVE
+		var skip_broken_cart := enc_active and int(_active_encounter.get("kind", -1)) == ENC_BROKEN_WHEEL_CART and vid == int(_active_encounter.get("veh_id", -1))
+		if vid >= 0 and not skip_broken_cart:
+			var vpos := _get_vehicle_pos(vid)
+			var kind := int(vehicles_meta.get(vid, {}).get("kind", 0))
+			var label := "Steer Canal Barge" if kind == 2 else ("Mount Saddle Horse" if kind == 3 else "Drive Cargo Wagon")
+			return {"id": "rage_drive_%d" % vid, "name": label, "pos": vpos, "radius": 96.0, "callback": func(): toggle_drive_nearest()}
+	# When no usable vehicle is within 96px (or near active broken-cart encounter): offer encounter focal action or RDR2 quick social beat
+	var enc_prompt := _get_active_encounter_prompt(pos)
+	if not enc_prompt.is_empty():
+		return enc_prompt
+	return _get_quick_social_prompt(pos)
 
 
 func _get_vehicle_pos(vid: int) -> Vector2:
@@ -691,7 +740,9 @@ func trigger_shockwave(pos: Vector2, radius: float, impulse: float, ignite: bool
 	var core := ensure_core()
 	if core == null:
 		return 0
-	return int(core.call("trigger_shockwave", pos.x, pos.y, radius, impulse, ignite))
+	var hits := int(core.call("trigger_shockwave", pos.x, pos.y, radius, impulse, ignite))
+	emit_acoustic_event(3, pos, maxf(radius * 1.9, 260.0), clampf(impulse / 220.0, 0.8, 2.2))
+	return hits
 
 
 func apply_directional_gust(origin: Vector2, dir: Vector2, range_px: float, cone_cos: float, impulse: float) -> int:
@@ -699,7 +750,9 @@ func apply_directional_gust(origin: Vector2, dir: Vector2, range_px: float, cone
 	if core == null:
 		return 0
 	var nd := dir.normalized() if dir.length_squared() > 0.01 else Vector2.RIGHT
-	return int(core.call("apply_directional_gust", origin.x, origin.y, nd.x, nd.y, range_px, cone_cos, impulse))
+	var hits := int(core.call("apply_directional_gust", origin.x, origin.y, nd.x, nd.y, range_px, cone_cos, impulse))
+	emit_acoustic_event(4, origin + nd * (range_px * 0.45), maxf(range_px * 1.35, 240.0), 1.35)
+	return hits
 
 
 func set_actor_carried(agent_id: String, active: bool, pos: Vector2, z_px: float, vel: Vector2 = Vector2.ZERO, vz: float = 0.0) -> bool:
@@ -881,6 +934,11 @@ func step(delta: float, mounted_regions_override: Dictionary = {}) -> void:
 	_detached_snap = core.call("get_detached_parts_snapshot")
 	_fires_snap = core.call("get_fire_zones_snapshot")
 	_env_state = core.call("get_world_env_state")
+	if core.has_method("get_social_snapshot"):
+		_social_snap = core.call("get_social_snapshot")
+		_rebuild_social_cache()
+	if core.has_method("get_active_encounter_snapshot"):
+		_enc_snap = core.call("get_active_encounter_snapshot")
 
 	var imp := float(core.call("consume_impact_event"))
 	if imp > 45.0:
@@ -888,10 +946,12 @@ func step(delta: float, mounted_regions_override: Dictionary = {}) -> void:
 			SoundManager.play_ballista()
 		else:
 			SoundManager.play_hit()
+		emit_acoustic_event(2, ppos, clampf(160.0 + imp * 0.7, 160.0, 320.0), clampf(imp / 110.0, 0.7, 2.0))
 		if region != null and region.get("director") != null:
 			region.director.trigger_camera_shake(clampf(imp * 0.05, 3.0, 10.0), 0.24)
 
 	_sync_back_to_region(oc, mounted_regions_override)
+	_step_living_encounters(delta, ppos)
 
 
 func _sync_back_to_region(oc, mounted_regions_override: Dictionary = {}) -> void:
@@ -976,3 +1036,561 @@ func get_splinters_snapshot() -> PackedFloat32Array: return _splinters_snap
 func get_detached_parts_snapshot() -> PackedFloat32Array: return _detached_snap
 func get_fire_zones_snapshot() -> PackedFloat32Array: return _fires_snap
 func get_env_state() -> PackedFloat32Array: return _env_state
+func get_social_snapshot() -> PackedFloat32Array: return _social_snap
+func get_active_encounter_snapshot() -> PackedFloat32Array: return _enc_snap
+
+
+# ==============================================================================
+# Living World Social Matrix, Acoustic Bus & Spatial Random Encounter Director
+# ==============================================================================
+
+func _biome_mask_for_region(rid: String) -> int:
+	match rid:
+		"bruges_city", "ghent_city", "louvain", "bruges":
+			return BIOME_CITY | BIOME_CANAL
+		"meuse_crossroads", "outskirts":
+			return BIOME_ROAD | BIOME_CITY
+		"brabant_fens", "wilds", "old_heverlee":
+			return BIOME_WILDS | BIOME_ROAD
+		"rage_proving_grounds":
+			return BIOME_PROVING
+		_:
+			return 0
+
+
+func set_encounter_region(rid: String, biome_override: int = 0) -> void:
+	var mask := biome_override if biome_override != 0 else _biome_mask_for_region(rid)
+	var core := ensure_core()
+	if core != null and core.has_method("set_encounter_region"):
+		core.call("set_encounter_region", rid, mask)
+
+
+func emit_acoustic_event(kind: int, pos: Vector2, radius: float, intensity: float = 1.0) -> void:
+	var core := ensure_core()
+	if core != null and core.has_method("emit_acoustic_event"):
+		core.call("emit_acoustic_event", kind, pos.x, pos.y, radius, intensity)
+	if region != null and region.get("organic_crime") != null and region.organic_crime.has_method("on_acoustic_chaos"):
+		var local_pos := _to_local_player_pos(pos)
+		region.organic_crime.on_acoustic_chaos(region, kind, local_pos, radius)
+
+
+func register_social_actor(actor_id: int, faction: int, base_mood: float = 0.0) -> void:
+	var core := ensure_core()
+	if core != null and core.has_method("register_social_actor"):
+		core.call("register_social_actor", actor_id, faction, base_mood)
+	else:
+		_fb_social[actor_id] = {"mood": base_mood, "fear": 0.0, "familiarity": 0.0, "mem_flags": 0, "follow_alert": false, "routine_phase": 1}
+
+
+func record_social_action(agent_id: String, action_kind: int, delta_mood: float, mem_bit: int) -> void:
+	var rid := _lookup_actor_id(agent_id)
+	if rid < 0:
+		return
+	var core := ensure_core()
+	if core != null and core.has_method("record_social_action"):
+		core.call("record_social_action", rid, action_kind, delta_mood, mem_bit)
+		if core.has_method("get_social_snapshot"):
+			_social_snap = core.call("get_social_snapshot")
+			_rebuild_social_cache()
+	else:
+		var st: Dictionary = _fb_social.get(rid, {"mood": 0.0, "fear": 0.0, "familiarity": 0.0, "mem_flags": 0, "follow_alert": false, "routine_phase": 1})
+		st["mood"] = clampf(float(st["mood"]) + delta_mood, -1.0, 1.0)
+		st["mem_flags"] = int(st["mem_flags"]) | mem_bit
+		_fb_social[rid] = st
+
+
+func propagate_gossip(agent_id: String, radius: float = 180.0) -> int:
+	var rid := _lookup_actor_id(agent_id)
+	if rid < 0:
+		return 0
+	var core := ensure_core()
+	if core != null and core.has_method("propagate_gossip"):
+		var reached := int(core.call("propagate_gossip", rid, radius))
+		if core.has_method("get_social_snapshot"):
+			_social_snap = core.call("get_social_snapshot")
+			_rebuild_social_cache()
+		return reached
+	return 0
+
+
+func _rebuild_social_cache() -> void:
+	_social_by_actor.clear()
+	var stride := 8
+	var n := _social_snap.size() / stride
+	for i in range(n):
+		var b := i * stride
+		var aid := int(_social_snap[b])
+		_social_by_actor[aid] = {
+			"actor_id": aid,
+			"mood": _social_snap[b + 1],
+			"fear": _social_snap[b + 2],
+			"familiarity": _social_snap[b + 3],
+			"mem_flags": int(_social_snap[b + 4]),
+			"follow_alert": _social_snap[b + 5] >= 0.5,
+			"routine_phase": int(_social_snap[b + 6]),
+			"gossip_cd": _social_snap[b + 7],
+		}
+
+
+func get_actor_social(agent_id: String) -> Dictionary:
+	var rid := _lookup_actor_id(agent_id)
+	if rid < 0:
+		return {}
+	if _social_by_actor.has(rid):
+		return _social_by_actor[rid]
+	return _fb_social.get(rid, {})
+
+
+func force_trigger_encounter(kind: int, pos: Vector2) -> int:
+	_clear_active_encounter_runtime()
+	var core := ensure_core()
+	var uid := 0
+	if core != null and core.has_method("force_trigger_encounter"):
+		uid = int(core.call("force_trigger_encounter", kind, pos.x, pos.y))
+		if core.has_method("get_active_encounter_snapshot"):
+			_enc_snap = core.call("get_active_encounter_snapshot")
+	else:
+		_fb_enc_uid += 1
+		uid = _fb_enc_uid
+		_fb_encounter = {"uid": uid, "kind": kind, "state": ENC_ACTIVE, "pos": pos, "timer": 0.0, "max_timer": 75.0}
+	if uid > 0:
+		_materialize_encounter(uid, kind, pos)
+	return uid
+
+
+func resolve_active_encounter(outcome_state: int = ENC_RESOLVED_GOOD, reason: String = "") -> bool:
+	if _active_encounter.is_empty():
+		return false
+	var uid := int(_active_encounter.get("uid", 0))
+	var kind := int(_active_encounter.get("kind", 0))
+	var epos := Vector2(_active_encounter.get("pos", Vector2.ZERO))
+	var oc = region.get("organic_crime") if region != null else null
+	var rid := region_id
+
+	var core := ensure_core()
+	if core != null and core.has_method("resolve_encounter"):
+		core.call("resolve_encounter", uid, outcome_state)
+		if core.has_method("get_active_encounter_snapshot"):
+			_enc_snap = core.call("get_active_encounter_snapshot")
+	elif not _fb_encounter.is_empty():
+		_fb_encounter["state"] = outcome_state
+
+	if outcome_state == ENC_RESOLVED_GOOD:
+		var coin_reward := 0
+		var thank_line := "Bless you, lad—Flanders needs more like you!"
+		match kind:
+			ENC_BROKEN_WHEEL_CART:
+				coin_reward = 4
+				thank_line = "Axle's straight! Take four groschen, lad!"
+				if not rid.is_empty():
+					GameState.add_district_notoriety(rid, -5.0)
+			ENC_PICKPOCKET_CHASE:
+				coin_reward = 5
+				thank_line = "You stopped the cutpurse! Five groschen for you!"
+				if not rid.is_empty():
+					GameState.add_district_notoriety(rid, -6.0)
+			ENC_TAVERN_SCUFFLE:
+				coin_reward = 2
+				thank_line = "Fair enough, boy—we'll cool our heads over ale."
+				if oc != null:
+					for aid: String in _active_encounter.get("agent_ids", []):
+						var ag: Dictionary = oc.find_agent(aid)
+						if not ag.is_empty():
+							ag["state"] = "normal"
+							ag["bark"] = thank_line
+							ag["bark_t"] = 2.8
+			ENC_RUNAWAY_STEED:
+				coin_reward = 4
+				thank_line = "Easy, lad—you've got calm hands! Four groschen!"
+			ENC_ROADSIDE_AMBUSHER:
+				if reason == "toll":
+					GameState.player_coins = maxi(0, GameState.player_coins - 3)
+					thank_line = "Smart boy. Walk on down the lane."
+				else:
+					coin_reward = 6
+					thank_line = "Keep the coin—we're running!"
+			ENC_TOWN_CRIER_CROWD:
+				if GameState.player_coins >= 1:
+					GameState.player_coins -= 1
+				thank_line = "A generous hand! Hear it all—good fortune on this lad!"
+				if not rid.is_empty():
+					GameState.add_district_notoriety(rid, -4.0)
+			ENC_STRANDED_PILGRIM_STORM:
+				coin_reward = 3
+				thank_line = "Warmth at last! Heaven guard your wings and road, lad."
+		if coin_reward > 0:
+			GameState.player_coins += coin_reward
+		GameState.emit_signal("state_updated")
+		SoundManager.play_chime()
+		if region != null and region.get("ui") != null:
+			region.ui.refresh_hud()
+		if oc != null:
+			var lead_id := str(_active_encounter.get("lead_agent_id", ""))
+			var lead_ag: Dictionary = oc.find_agent(lead_id)
+			if not lead_ag.is_empty():
+				lead_ag["bark"] = thank_line
+				lead_ag["bark_t"] = 3.2
+			if oc.has_method("spread_rumor"):
+				oc.spread_rumor(region, epos, 1, 0.55, 260.0)
+	elif outcome_state == ENC_RESOLVED_BAD:
+		if oc != null and oc.has_method("spread_rumor"):
+			oc.spread_rumor(region, epos, 8, -0.35, 220.0)
+
+	_active_encounter["state"] = outcome_state
+	_active_encounter["cleanup_t"] = 4.5
+	return true
+
+
+func _clear_active_encounter_runtime() -> void:
+	if not _active_encounter.is_empty():
+		var uid := int(_active_encounter.get("uid", 0))
+		if region != null and region.get("organic_crime") != null and region.organic_crime.has_method("remove_encounter_agents"):
+			region.organic_crime.remove_encounter_agents(uid)
+	_active_encounter.clear()
+
+
+func _spawn_enc_agent(uid: int, suffix: String, cname: String, faction: String, tex: String, pos: Vector2, role: String, bark: String, courage: float = 0.45, state: String = "normal") -> Dictionary:
+	if region == null or region.get("organic_crime") == null:
+		return {}
+	var off: Vector2 = _mounted_regions.get(region_id, {}).get("offset", Vector2.ZERO) if open_world_mode else Vector2.ZERO
+	var local_p := pos - off
+	var ag: Dictionary = region.organic_crime.register_agent({
+		"id": "enc_%d_%s" % [uid, suffix],
+		"name": cname,
+		"faction": faction,
+		"tex": tex,
+		"courage": courage,
+		"pos": local_p,
+		"dir": Vector2.DOWN,
+		"hp": 3,
+		"state": state,
+		"bark": bark,
+		"bark_t": 3.8,
+		"encounter_uid": uid,
+		"encounter_role": role,
+	})
+	register_agent_dict(ag, off, region_id if open_world_mode else "")
+	return ag
+
+
+func _materialize_encounter(uid: int, kind: int, pos: Vector2) -> void:
+	var core := ensure_core()
+	var agent_ids: Array[String] = []
+	var prop_ids: Array[int] = []
+	var veh_id: int = -1
+	var lead_id := ""
+	var target_id := ""
+	var prompt_name := "Investigate"
+
+	match kind:
+		ENC_BROKEN_WHEEL_CART:
+			prompt_name = "Right Broken Cart"
+			veh_id = spawn_vehicle(0, pos, 0.25, "merchant")
+			if core != null and veh_id >= 0:
+				core.call("damage_vehicle_part", veh_id, 1)  # PART_WHEEL_FL -> rolling wheel!
+			prop_ids.append(spawn_destructible(1, pos + Vector2(-46.0, 22.0), 95.0, false))
+			prop_ids.append(spawn_destructible(1, pos + Vector2(44.0, 26.0), 95.0, false))
+			var carter := _spawn_enc_agent(uid, "carter", "Stranded Carter", "merchant", "npc_city_cooper", pos + Vector2(0.0, 42.0), "carter", "Curse these cobbles—my axle's jammed!", 0.55)
+			if not carter.is_empty():
+				lead_id = str(carter["id"])
+				agent_ids.append(lead_id)
+			emit_acoustic_event(2, pos, 220.0, 0.9)
+
+		ENC_PICKPOCKET_CHASE:
+			prompt_name = "Stop Pickpocket"
+			var merch := _spawn_enc_agent(uid, "merch", "Robbed Merchant", "merchant", "npc_city_burgher", pos + Vector2(-38.0, 0.0), "victim", "Stop him! He's got my silver!", 0.45)
+			var thief := _spawn_enc_agent(uid, "thief", "Fleet Cutpurse", "smuggler", "npc_city_sailor", pos + Vector2(28.0, -8.0), "thief", "Catch me if you can, fat purse!", 0.35)
+			if not merch.is_empty():
+				lead_id = str(merch["id"])
+				agent_ids.append(lead_id)
+			if not thief.is_empty():
+				target_id = str(thief["id"])
+				agent_ids.append(target_id)
+			emit_acoustic_event(0, pos, 240.0, 1.0)
+
+		ENC_TAVERN_SCUFFLE:
+			prompt_name = "Break Up Scuffle"
+			var b1 := _spawn_enc_agent(uid, "brawler1", "Tipsy Dockhand", "smuggler", "npc_dockhand", pos + Vector2(-24.0, 0.0), "brawler", "That's my groschen, you cheat!", 0.65, "fight_faction")
+			var b2 := _spawn_enc_agent(uid, "brawler2", "Rowdy Cooper", "merchant", "npc_city_cooper", pos + Vector2(24.0, 0.0), "brawler", "Say that again and lose a tooth!", 0.65, "fight_faction")
+			if not b1.is_empty():
+				b1["target_id"] = "merchant"
+				lead_id = str(b1["id"])
+				agent_ids.append(lead_id)
+			if not b2.is_empty():
+				b2["target_id"] = "smuggler"
+				agent_ids.append(str(b2["id"]))
+			emit_acoustic_event(1, pos, 220.0, 1.1)
+
+		ENC_RUNAWAY_STEED:
+			prompt_name = "Calm Runaway Steed"
+			veh_id = spawn_vehicle(3, pos + Vector2(30.0, 0.0), 0.15, "merchant")
+			var hand := _spawn_enc_agent(uid, "stablehand", "Stablehand", "civilian", "npc_villager_herdsman", pos + Vector2(-34.0, 10.0), "owner", "Whoa! Catch that gelding before he bolts!", 0.42)
+			if not hand.is_empty():
+				lead_id = str(hand["id"])
+				agent_ids.append(lead_id)
+			emit_acoustic_event(0, pos, 220.0, 1.1)
+
+		ENC_ROADSIDE_AMBUSHER:
+			prompt_name = "Pay Toll (3g)"
+			prop_ids.append(spawn_destructible(2, pos + Vector2(0.0, -28.0), 85.0, false))
+			prop_ids.append(spawn_destructible(3, pos + Vector2(44.0, -18.0), 75.0, true))
+			var h1 := _spawn_enc_agent(uid, "bandit1", "Roadside Cutthroat", "smuggler", "npc_church_hunter", pos + Vector2(-28.0, 12.0), "bandit", "Empty your pockets, boy—quietly.", 0.62)
+			var h2 := _spawn_enc_agent(uid, "bandit2", "Toll-Waylayer", "smuggler", "npc_city_sailor", pos + Vector2(32.0, 16.0), "bandit", "No silver, no passage down this road.", 0.58)
+			if not h1.is_empty():
+				lead_id = str(h1["id"])
+				agent_ids.append(lead_id)
+			if not h2.is_empty():
+				agent_ids.append(str(h2["id"]))
+
+		ENC_TOWN_CRIER_CROWD:
+			prompt_name = "Tip Town Crier"
+			var news := _compose_town_crier_news()
+			var crier := _spawn_enc_agent(uid, "crier", "Town Crier", "civilian", "npc_louvain_scholar", pos, "crier", news, 0.40)
+			var l1 := _spawn_enc_agent(uid, "listener1", "Fishwife", "civilian", "npc_city_fishwife", pos + Vector2(-32.0, 26.0), "listener", "Did you hear that?!", 0.35)
+			var l2 := _spawn_enc_agent(uid, "listener2", "Apprentice", "civilian", "npc_city_apprentice", pos + Vector2(32.0, 24.0), "listener", "Saints preserve Flanders...", 0.35)
+			if not crier.is_empty():
+				lead_id = str(crier["id"])
+				agent_ids.append(lead_id)
+			if not l1.is_empty():
+				agent_ids.append(str(l1["id"]))
+			if not l2.is_empty():
+				agent_ids.append(str(l2["id"]))
+
+		ENC_STRANDED_PILGRIM_STORM:
+			prompt_name = "Share Tinder"
+			prop_ids.append(spawn_destructible(1, pos + Vector2(28.0, 8.0), 90.0, false))
+			var pilg := _spawn_enc_agent(uid, "pilgrim", "Stranded Pilgrim", "civilian", "npc_city_monk", pos, "pilgrim", "Saints preserve us—my lantern died in this squall!", 0.38)
+			if not pilg.is_empty():
+				lead_id = str(pilg["id"])
+				agent_ids.append(lead_id)
+
+	_active_encounter = {
+		"uid": uid,
+		"kind": kind,
+		"state": ENC_ACTIVE,
+		"pos": pos,
+		"veh_id": veh_id,
+		"prop_ids": prop_ids,
+		"agent_ids": agent_ids,
+		"lead_agent_id": lead_id,
+		"target_agent_id": target_id,
+		"prompt_name": prompt_name,
+		"cleanup_t": -1.0,
+		"flee_dir": Vector2(1.0, 0.15).normalized(),
+	}
+
+
+func _compose_town_crier_news() -> String:
+	var not_v := float(GameState.get_district_notoriety(region_id)) if not region_id.is_empty() else 0.0
+	if not_v >= 25.0:
+		return "Hear ye! Watch captains seek a young troublemaker on the cobbles!"
+	if GameState.active_companion_stage >= 2:
+		return "Hear ye! Travellers swear a black-and-gold winged shadow crossed the belfry!"
+	return "Hear ye! Wool from Ghent and salt from Port of Bruges hold fair weight today!"
+
+
+func _step_living_encounters(delta: float, ppos: Vector2) -> void:
+	_last_social_greet_t = maxf(0.0, _last_social_greet_t - delta)
+	# Detect organically spawned C++ encounter from snapshot
+	if _enc_snap.size() >= 7:
+		var snap_uid := int(_enc_snap[0])
+		var snap_kind := int(_enc_snap[1])
+		var snap_state := int(_enc_snap[2])
+		var snap_pos := Vector2(_enc_snap[3], _enc_snap[4])
+		if snap_state == ENC_ACTIVE and int(_active_encounter.get("uid", 0)) != snap_uid:
+			_clear_active_encounter_runtime()
+			_materialize_encounter(snap_uid, snap_kind, snap_pos)
+		elif snap_state == ENC_EXPIRED and int(_active_encounter.get("uid", 0)) == snap_uid and int(_active_encounter.get("state", 0)) == ENC_ACTIVE:
+			_active_encounter["state"] = ENC_EXPIRED
+			_active_encounter["cleanup_t"] = 2.0
+
+	if _active_encounter.is_empty():
+		return
+
+	var est := int(_active_encounter.get("state", ENC_NONE))
+	if est != ENC_ACTIVE:
+		var ct := float(_active_encounter.get("cleanup_t", 0.0)) - delta
+		_active_encounter["cleanup_t"] = ct
+		if ct <= 0.0:
+			_clear_active_encounter_runtime()
+		return
+
+	var oc = region.get("organic_crime") if region != null else null
+	var kind := int(_active_encounter.get("kind", 0))
+	var epos := Vector2(_active_encounter.get("pos", Vector2.ZERO))
+
+	match kind:
+		ENC_BROKEN_WHEEL_CART:
+			# Check if crates were smashed by player
+			var smashed := 0
+			for pid: int in _active_encounter.get("prop_ids", []):
+				if _is_destructible_broken(pid):
+					smashed += 1
+			if smashed >= 2:
+				if oc != null:
+					oc.report_crime(region, "theft", _to_local_player_pos(epos), str(_active_encounter.get("lead_agent_id", "")), 28.0)
+				resolve_active_encounter(ENC_RESOLVED_BAD, "crates_smashed")
+
+		ENC_PICKPOCKET_CHASE:
+			if oc != null:
+				var tid := str(_active_encounter.get("target_agent_id", ""))
+				var thief: Dictionary = oc.find_agent(tid)
+				if not thief.is_empty():
+					if is_actor_ragdolling(tid) or int(thief.get("hp", 3)) <= 1 or float(thief.get("stun_t", 0.0)) > 0.0 or bool(thief.get("in_water", false)):
+						resolve_active_encounter(ENC_RESOLVED_GOOD, "thief_stopped")
+					else:
+						var fdir := Vector2(_active_encounter.get("flee_dir", Vector2.RIGHT))
+						thief["pos"] = Vector2(thief["pos"]) + fdir * 52.0 * delta
+						thief["dir"] = fdir
+						if Vector2(thief["pos"]).distance_to(_to_local_player_pos(epos)) > 420.0:
+							resolve_active_encounter(ENC_RESOLVED_BAD, "thief_escaped")
+
+		ENC_RUNAWAY_STEED:
+			var vid := int(_active_encounter.get("veh_id", -1))
+			if vid >= 0 and driving_vehicle_id == vid:
+				var hpos := _get_vehicle_pos(vid)
+				if hpos.distance_to(epos) <= 95.0:
+					resolve_active_encounter(ENC_RESOLVED_GOOD, "steed_returned")
+				elif hpos.distance_to(epos) > 340.0:
+					if oc != null:
+						oc.report_crime(region, "theft", _to_local_player_pos(hpos), str(_active_encounter.get("lead_agent_id", "")), 30.0)
+					resolve_active_encounter(ENC_RESOLVED_BAD, "steed_stolen")
+
+		ENC_ROADSIDE_AMBUSHER:
+			if oc != null:
+				var dragon_scare := GameState.active_companion_stage >= 2 and GameState.companion_posture != "sling" and ppos.distance_to(epos) <= 150.0
+				var all_neutralized := true
+				for aid: String in _active_encounter.get("agent_ids", []):
+					var ag: Dictionary = oc.find_agent(aid)
+					if not ag.is_empty() and int(ag.get("hp", 0)) > 0 and not bool(ag.get("in_water", false)) and not is_actor_ragdolling(aid):
+						all_neutralized = false
+				if dragon_scare or all_neutralized:
+					resolve_active_encounter(ENC_RESOLVED_GOOD, "ambush_broken")
+
+		ENC_STRANDED_PILGRIM_STORM:
+			# Auto-resolve if a FireZone is burning right beside the pilgrim!
+			var fstride := 5
+			for fi in range(_fires_snap.size() / fstride):
+				var fb := fi * fstride
+				if Vector2(_fires_snap[fb], _fires_snap[fb + 1]).distance_to(epos) <= 95.0 and _fires_snap[fb + 3] > 0.1:
+					resolve_active_encounter(ENC_RESOLVED_GOOD, "fire_lit")
+					break
+
+
+func _is_destructible_broken(pid: int) -> bool:
+	var stride := 8
+	for i in range(_props_snap.size() / stride):
+		var b := i * stride
+		if int(_props_snap[b]) == pid:
+			return _props_snap[b + 5] < 0.5
+	return false
+
+
+func _get_active_encounter_prompt(pos: Vector2) -> Dictionary:
+	if _active_encounter.is_empty() or int(_active_encounter.get("state", ENC_NONE)) != ENC_ACTIVE:
+		return {}
+	var kind := int(_active_encounter.get("kind", 0))
+	var focal := Vector2(_active_encounter.get("pos", Vector2.ZERO))
+	if kind == ENC_PICKPOCKET_CHASE and region != null and region.get("organic_crime") != null:
+		var thief: Dictionary = region.organic_crime.find_agent(str(_active_encounter.get("target_agent_id", "")))
+		if not thief.is_empty():
+			focal = Vector2(thief["pos"])
+	var off: Vector2 = _mounted_regions.get(region_id, {}).get("offset", Vector2.ZERO) if open_world_mode else Vector2.ZERO
+	var focal_local := focal - off if (open_world_mode and kind != ENC_PICKPOCKET_CHASE) else focal
+	if pos.distance_to(focal_local) > 76.0:
+		return {}
+	var uid := int(_active_encounter.get("uid", 0))
+	var pname := str(_active_encounter.get("prompt_name", "Help"))
+	return {
+		"id": "rage_enc_%d" % uid,
+		"name": pname,
+		"pos": focal_local,
+		"radius": 76.0,
+		"callback": func(): _interact_active_encounter(),
+	}
+
+
+func _interact_active_encounter() -> void:
+	if _active_encounter.is_empty() or int(_active_encounter.get("state", ENC_NONE)) != ENC_ACTIVE:
+		return
+	var kind := int(_active_encounter.get("kind", 0))
+	if kind == ENC_PICKPOCKET_CHASE:
+		var tid := str(_active_encounter.get("target_agent_id", ""))
+		var aid := _lookup_actor_id(tid)
+		var core := ensure_core()
+		if core != null and aid >= 0:
+			core.call("apply_actor_impulse", aid, 110.0, -40.0, 52.0)
+		resolve_active_encounter(ENC_RESOLVED_GOOD, "intercepted")
+	elif kind == ENC_ROADSIDE_AMBUSHER:
+		if GameState.player_coins >= 3:
+			resolve_active_encounter(ENC_RESOLVED_GOOD, "toll")
+		else:
+			if region != null and region.get("organic_crime") != null:
+				for aid_s: String in _active_encounter.get("agent_ids", []):
+					var ag: Dictionary = region.organic_crime.find_agent(aid_s)
+					if not ag.is_empty():
+						ag["state"] = "brawl_player"
+						ag["bark"] = "Empty pockets? Then bleed!"
+						ag["bark_t"] = 2.6
+	else:
+		resolve_active_encounter(ENC_RESOLVED_GOOD, "helped")
+
+
+func _get_quick_social_prompt(pos: Vector2) -> Dictionary:
+	if region == null or region.get("organic_crime") == null or not region.organic_crime.has_method("find_nearest_social_npc"):
+		return {}
+	var ag: Dictionary = region.organic_crime.find_nearest_social_npc(pos, 54.0)
+	if ag.is_empty():
+		return {}
+	var aid := str(ag["id"])
+	var cname := str(ag.get("name", "Townsfolk"))
+	var st := str(ag.get("state", "normal"))
+	var mode := "greet"
+	var lbl := "Greet " + cname
+	if st in ["brawl_player", "pursue_player"] or int(ag.get("antag_strikes", 0)) > 0:
+		mode = "defuse"
+		lbl = "Defuse " + cname
+	elif aid == _last_social_greet_id and _last_social_greet_t > 0.0:
+		mode = "antagonize"
+		lbl = "Press " + cname
+	return {
+		"id": "rage_social_%s" % aid,
+		"name": lbl,
+		"pos": Vector2(ag["pos"]),
+		"radius": 54.0,
+		"callback": func(): _do_quick_social(aid, mode),
+	}
+
+
+func _do_quick_social(agent_id: String, mode: String) -> void:
+	if region == null or region.get("organic_crime") == null:
+		return
+	region.organic_crime.social_interact(region, agent_id, mode)
+	if mode == "greet":
+		_last_social_greet_id = agent_id
+		_last_social_greet_t = 6.0
+	else:
+		_last_social_greet_id = ""
+		_last_social_greet_t = 0.0
+
+
+func get_encounter_actors_render_list() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if _active_encounter.is_empty() or region == null or region.get("organic_crime") == null:
+		return out
+	var oc = region.get("organic_crime")
+	var off: Vector2 = _mounted_regions.get(region_id, {}).get("offset", Vector2.ZERO) if open_world_mode else Vector2.ZERO
+	for aid: String in _active_encounter.get("agent_ids", []):
+		if is_actor_ragdolling(aid):
+			continue
+		var ag: Dictionary = oc.find_agent(aid)
+		if ag.is_empty() or bool(ag.get("in_water", false)) or int(ag.get("hp", 0)) <= 0:
+			continue
+		out.append({
+			"id": aid,
+			"pos": Vector2(ag["pos"]) + off,
+			"dir": Vector2(ag.get("dir", Vector2.DOWN)),
+			"tex": str(ag.get("tex", "npc_city_burgher")),
+			"moving": str(ag.get("state", "normal")) != "normal" or str(ag.get("encounter_role", "")) == "thief",
+		})
+	return out

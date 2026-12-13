@@ -296,4 +296,102 @@ static func verify(main, fail_cb: Callable) -> bool:
 		return false
 	br_core.call("set_vehicle_controls", br_cart_v, -2, 0.0, 0.0, true)
 	br_rb.toggle_drive_nearest()
+
+	# 9. Acoustic Event Bus + Social Memory + Gossip Contagion + Greet/Antagonize/Defuse
+	var br_reg = main.active_region
+	var br_oc = br_reg.get("organic_crime") if br_reg != null else null
+	if br_oc == null or br_oc.agents.size() < 2:
+		fail_cb.call("Bruges City missing OrganicCrimeHelper agents for Living World social test.")
+		return false
+	var a_soc: Dictionary = br_oc.agents[0]
+	var b_soc: Dictionary = br_oc.agents[1]
+	var a_id := str(a_soc["id"])
+	var b_id := str(b_soc["id"])
+	b_soc["pos"] = Vector2(a_soc["pos"]) + Vector2(36.0, 0.0)
+	br_rb.step(0.02)
+
+	br_rb.emit_acoustic_event(1, Vector2(a_soc["pos"]), 220.0, 1.0)
+	var r_greet: Dictionary = br_oc.social_interact(br_reg, a_id, "greet")
+	if not bool(r_greet.get("ok", false)) or float(r_greet.get("mood", 0.0)) <= 0.0:
+		fail_cb.call("OrganicCrimeHelper greet failed or did not raise mood (%s)." % str(r_greet))
+		return false
+	br_oc.social_interact(br_reg, a_id, "antagonize")
+	br_oc.social_interact(br_reg, a_id, "antagonize")
+	var r_ant3: Dictionary = br_oc.social_interact(br_reg, a_id, "antagonize")
+	if not (str(r_ant3.get("state", "")) in ["brawl_player", "flee_to_guard"]):
+		fail_cb.call("3x antagonize did not escalate agent state (got %s)." % str(r_ant3))
+		return false
+	a_soc["state"] = "brawl_player"
+	var r_def: Dictionary = br_oc.social_interact(br_reg, a_id, "defuse")
+	if not bool(r_def.get("ok", false)) or str(a_soc.get("state", "")) != "normal":
+		fail_cb.call("Defuse did not calm brawling agent back to normal (%s)." % str(r_def))
+		return false
+
+	br_rb.record_social_action(a_id, 3, 0.50, 1)  # SOCIAL_HELP + MEM_HELPED
+	var gossip_cnt: int = br_rb.propagate_gossip(a_id, 140.0)
+	var b_social: Dictionary = br_rb.get_actor_social(b_id)
+	if gossip_cnt <= 0 or (int(b_social.get("mem_flags", 0)) & 1) == 0:
+		fail_cb.call("C++ WorldBrain propagate_gossip did not transfer MEM_HELPED to neighbor (cnt=%d, b_social=%s)." % [gossip_cnt, str(b_social)])
+		return false
+
+	# 10. Spatial Random Encounter Director (BROKEN_WHEEL_CART + PICKPOCKET_CHASE)
+	var coins_before: int = GameState.player_coins
+	var enc1_uid: int = br_rb.force_trigger_encounter(0, Vector2(1260.0, 1420.0))
+	br_rb.step(0.02)
+	var enc1_snap: PackedFloat32Array = br_rb.get_active_encounter_snapshot()
+	if enc1_uid <= 0 or enc1_snap.size() < 7 or int(enc1_snap[0]) != enc1_uid or int(enc1_snap[2]) != 1:
+		fail_cb.call("force_trigger_encounter(BROKEN_WHEEL_CART) did not activate in C++ WorldBrain (snap=%s)." % str(enc1_snap))
+		return false
+	if br_rb.get_encounter_actors_render_list().is_empty():
+		fail_cb.call("BROKEN_WHEEL_CART encounter did not materialize HD-2D renderable actors.")
+		return false
+	if not br_rb.resolve_active_encounter(2, "helped"):
+		fail_cb.call("resolve_active_encounter(BROKEN_WHEEL_CART) returned false.")
+		return false
+	var enc1_after: PackedFloat32Array = br_rb.get_active_encounter_snapshot()
+	if enc1_after.size() < 7 or int(enc1_after[2]) != 2 or GameState.player_coins <= coins_before:
+		fail_cb.call("BROKEN_WHEEL_CART resolution did not set RESOLVED_GOOD or award coins (snap=%s coins=%d->%d)." % [str(enc1_after), coins_before, GameState.player_coins])
+		return false
+
+	var coins_before2: int = GameState.player_coins
+	var enc2_uid: int = br_rb.force_trigger_encounter(1, Vector2(1540.0, 1460.0))
+	br_rb.step(0.02)
+	if enc2_uid <= enc1_uid:
+		fail_cb.call("force_trigger_encounter(PICKPOCKET_CHASE) did not allocate incremented uid (%d)." % enc2_uid)
+		return false
+	var enc2_prompt: Dictionary = br_rb.get_nearest_vehicle_prompt(Vector2(1568.0, 1452.0))
+	if str(enc2_prompt.get("name", "")) != "Stop Pickpocket":
+		fail_cb.call("Expected encounter prompt 'Stop Pickpocket', got '%s'." % str(enc2_prompt.get("name", "")))
+		return false
+	(enc2_prompt["callback"] as Callable).call()
+	br_rb.step(0.02)
+	if GameState.player_coins <= coins_before2:
+		fail_cb.call("PICKPOCKET_CHASE resolution did not reward coins.")
+		return false
+
+	# 11. RageHD2DRenderer MultiMesh Optimization & Node Budget Verification
+	var renderer_script = load("res://scripts/hd2d/RageHD2DRenderer.gd")
+	if renderer_script == null:
+		fail_cb.call("Failed to load RageHD2DRenderer.gd.")
+		return false
+	var rconsts: Dictionary = renderer_script.get_script_constant_map()
+	if int(rconsts.get("MAX_SPLINTER_SLOTS", 0)) != 96 or int(rconsts.get("MAX_RAIN_SLOTS", 0)) != 72 or int(rconsts.get("MAX_ENC_ACTOR_SLOTS", 0)) < 8:
+		fail_cb.call("RageHD2DRenderer constants missing expected MultiMesh / encounter pool budgets (%s)." % str(rconsts.keys()))
+		return false
+	if DisplayServer.get_name() != "headless":
+		var test_world := Node3D.new()
+		var test_rig: Dictionary = renderer_script.build_rig(test_world, main.assets)
+		var test_root: Node3D = test_rig.get("root", null)
+		var sp_ok: bool = test_rig.get("splinters_mmi", null) is MultiMeshInstance3D
+		var rn_ok: bool = test_rig.get("rain_mmi", null) is MultiMeshInstance3D
+		var enc_cnt: int = (test_rig.get("enc_actors", []) as Array).size()
+		var direct_kids: int = test_root.get_child_count() if test_root != null else 999
+		test_world.free()
+		if not sp_ok or not rn_ok:
+			fail_cb.call("RageHD2DRenderer did not build MultiMeshInstance3D for splinters and rain.")
+			return false
+		if enc_cnt < 8 or direct_kids >= 110:
+			fail_cb.call("RageHD2DRenderer failed node budget or encounter actor pool check (direct_kids=%d enc_pool=%d)." % [direct_kids, enc_cnt])
+			return false
+
 	return true

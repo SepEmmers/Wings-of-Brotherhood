@@ -142,6 +142,56 @@ enum WeatherKind : int32_t {
     WEATHER_STORM = 3
 };
 
+enum AcousticKind : int32_t {
+    ACOUSTIC_SHOUT = 0,
+    ACOUSTIC_BRAWL = 1,
+    ACOUSTIC_CRASH = 2,
+    ACOUSTIC_BLAST = 3,
+    ACOUSTIC_DRAGON_ROAR = 4,
+    ACOUSTIC_BELL_TOLL = 5,
+    ACOUSTIC_WHISTLE = 6
+};
+
+constexpr uint32_t MEM_HELPED      = 1u << 0;
+constexpr uint32_t MEM_WRONGED     = 1u << 1;
+constexpr uint32_t MEM_SAW_DRAGON  = 1u << 2;
+constexpr uint32_t MEM_SAW_CRIME   = 1u << 3;
+constexpr uint32_t MEM_GREETED     = 1u << 4;
+constexpr uint32_t MEM_ANTAGONIZED = 1u << 5;
+
+enum SocialActionKind : int32_t {
+    SOCIAL_GREET = 0,
+    SOCIAL_ANTAGONIZE = 1,
+    SOCIAL_DEFUSE = 2,
+    SOCIAL_HELP = 3,
+    SOCIAL_CRIME_WITNESS = 4
+};
+
+enum EncounterKind : int32_t {
+    ENC_BROKEN_WHEEL_CART = 0,
+    ENC_PICKPOCKET_CHASE = 1,
+    ENC_TAVERN_SCUFFLE = 2,
+    ENC_RUNAWAY_STEED = 3,
+    ENC_ROADSIDE_AMBUSHER = 4,
+    ENC_TOWN_CRIER_CROWD = 5,
+    ENC_STRANDED_PILGRIM_STORM = 6,
+    ENC_KIND_COUNT = 7
+};
+
+enum EncounterState : int32_t {
+    ENC_NONE = 0,
+    ENC_ACTIVE = 1,
+    ENC_RESOLVED_GOOD = 2,
+    ENC_RESOLVED_BAD = 3,
+    ENC_EXPIRED = 4
+};
+
+constexpr uint32_t BIOME_CITY    = 1u << 0;
+constexpr uint32_t BIOME_ROAD    = 1u << 1;
+constexpr uint32_t BIOME_WILDS   = 1u << 2;
+constexpr uint32_t BIOME_CANAL   = 1u << 3;
+constexpr uint32_t BIOME_PROVING = 1u << 4;
+
 struct ChunkEnvData {
     std::vector<AABB2> static_cols;
     std::vector<AABB2> water_zones;

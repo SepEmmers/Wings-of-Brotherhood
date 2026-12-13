@@ -2,7 +2,21 @@ class_name OrganicCrimeHelper
 extends RefCounted
 
 ## GTA-style organic sight/earshot witness, personal grudge, faction infighting,
-## and burning-panic simulation with zero star meters and zero stealth game-overs.
+## RDR2-style quick social loop (Greet / Antagonize / Defuse), rumor contagion,
+## acoustic chaos reactivity, and burning-panic simulation.
+
+const MEM_HELPED := 1 << 0
+const MEM_WRONGED := 1 << 1
+const MEM_SAW_DRAGON := 1 << 2
+const MEM_SAW_CRIME := 1 << 3
+const MEM_GREETED := 1 << 4
+const MEM_ANTAGONIZED := 1 << 5
+
+const SOCIAL_GREET := 0
+const SOCIAL_ANTAGONIZE := 1
+const SOCIAL_DEFUSE := 2
+const SOCIAL_HELP := 3
+const SOCIAL_CRIME_WITNESS := 4
 
 var agents: Array[Dictionary] = []
 var _next_uid: int = 1
@@ -53,6 +67,7 @@ func _ingest_array(arr_v: Variant, default_faction: String, def_courage: float, 
 			"id": aid,
 			"name": nm,
 			"faction": faction,
+			"tex": tex,
 			"courage": courage,
 			"greed": greed,
 			"state": "normal",
@@ -67,6 +82,15 @@ func _ingest_array(arr_v: Variant, default_faction: String, def_courage: float, 
 			"target_id": "",
 			"bark": "",
 			"bark_t": 0.0,
+			"mood": float(d.get("mood", 0.0)),
+			"mem_flags": int(d.get("mem_flags", 0)),
+			"antag_strikes": 0,
+			"social_cd": 0.0,
+			"follow_warn_cd": 0.0,
+			"rubberneck_t": 0.0,
+			"rubberneck_pos": Vector2.ZERO,
+			"encounter_uid": int(d.get("encounter_uid", 0)),
+			"encounter_role": str(d.get("encounter_role", "")),
 			"ref_dict": d,
 		})
 
@@ -78,6 +102,7 @@ func register_agent(spec: Dictionary) -> Dictionary:
 		"id": aid,
 		"name": str(spec.get("name", "Citizen")),
 		"faction": str(spec.get("faction", "civilian")),
+		"tex": str(spec.get("tex", "")),
 		"courage": float(spec.get("courage", 0.4)),
 		"greed": float(spec.get("greed", 0.4)),
 		"state": str(spec.get("state", "normal")),
@@ -90,12 +115,29 @@ func register_agent(spec: Dictionary) -> Dictionary:
 		"attack_cd": 0.0,
 		"chase_lose_t": 0.0,
 		"target_id": "",
-		"bark": "",
-		"bark_t": 0.0,
+		"bark": str(spec.get("bark", "")),
+		"bark_t": float(spec.get("bark_t", 0.0)),
+		"mood": float(spec.get("mood", 0.0)),
+		"mem_flags": int(spec.get("mem_flags", 0)),
+		"antag_strikes": 0,
+		"social_cd": 0.0,
+		"follow_warn_cd": 0.0,
+		"rubberneck_t": 0.0,
+		"rubberneck_pos": Vector2.ZERO,
+		"encounter_uid": int(spec.get("encounter_uid", 0)),
+		"encounter_role": str(spec.get("encounter_role", "")),
 		"ref_dict": spec.get("ref_dict", null),
 	}
 	agents.append(ag)
 	return ag
+
+
+func remove_encounter_agents(enc_uid: int) -> void:
+	if enc_uid <= 0:
+		return
+	for i in range(agents.size() - 1, -1, -1):
+		if int(agents[i].get("encounter_uid", 0)) == enc_uid:
+			agents.remove_at(i)
 
 
 func find_agent(agent_id: String) -> Dictionary:
@@ -135,6 +177,11 @@ func report_crime(region: Node2D, kind: String, crime_pos: Vector2, victim_id: S
 		if not can_see and not can_hear and str(ag["id"]) != victim_id:
 			continue
 		witnesses += 1
+		ag["mem_flags"] = int(ag.get("mem_flags", 0)) | (MEM_SAW_DRAGON if kind == "dragon_menace" else MEM_SAW_CRIME)
+		ag["mood"] = clampf(float(ag.get("mood", 0.0)) - 0.35, -1.0, 1.0)
+		var rb = region.get("rage_bridge")
+		if rb != null and rb.has_method("record_social_action"):
+			rb.record_social_action(str(ag["id"]), SOCIAL_CRIME_WITNESS, -0.35, MEM_SAW_DRAGON if kind == "dragon_menace" else MEM_SAW_CRIME)
 		var fac := str(ag["faction"])
 		if str(ag["id"]) == victim_id or fac == "merchant":
 			GameState.add_npc_grudge(str(ag["id"]), 45.0)
@@ -181,6 +228,221 @@ func bribe_or_intimidate_witness(region: Node2D, agent_id: String) -> bool:
 	if region != null and region.ui != null:
 		region.ui.refresh_hud()
 	return true
+
+
+func find_nearest_social_npc(pos: Vector2, max_dist: float = 54.0) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d := max_dist
+	for ag: Dictionary in agents:
+		if bool(ag.get("in_water", false)) or int(ag.get("hp", 0)) <= 0 or float(ag.get("stun_t", 0.0)) > 0.0:
+			continue
+		if int(ag.get("encounter_uid", 0)) > 0:
+			continue
+		var st := str(ag.get("state", "normal"))
+		if not (st in ["normal", "brawl_player", "pursue_player"]):
+			continue
+		var fac := str(ag.get("faction", "civilian"))
+		if fac == "inquisitor" and st != "normal":
+			continue
+		var d := pos.distance_to(Vector2(ag["pos"]))
+		if d <= best_d:
+			best_d = d
+			best = ag
+	return best
+
+
+func social_interact(region: Node2D, agent_id: String, mode: String = "greet") -> Dictionary:
+	var ag := find_agent(agent_id)
+	if ag.is_empty():
+		return {"ok": false, "mode": mode, "state": ""}
+	if bool(ag.get("in_water", false)) or int(ag.get("hp", 0)) <= 0:
+		return {"ok": false, "mode": mode, "state": str(ag.get("state", ""))}
+
+	var rb = region.get("rage_bridge") if region != null else null
+	var ppos: Vector2 = region.get_player_local_pos() if (region != null and region.has_method("get_player_local_pos")) else (Vector2(region.player.position) if (region != null and region.get("player") != null) else Vector2(ag["pos"]))
+	var apos := Vector2(ag["pos"])
+	if apos.distance_to(ppos) > 2.0:
+		ag["dir"] = (ppos - apos).normalized()
+
+	var fac := str(ag.get("faction", "civilian"))
+	var rid := str(region.director.current_region_id) if (region != null and region.get("director") != null) else ""
+	var notoriety := float(GameState.get_district_notoriety(rid)) if not rid.is_empty() else 0.0
+	var wc = GameState.world_clock
+	var is_raining := wc != null and bool(wc.is_raining())
+	var is_night := wc != null and bool(wc.is_night())
+	var dragon_out := GameState.active_companion_stage >= 2 and GameState.companion_posture != "sling"
+	var mem := int(ag.get("mem_flags", 0))
+	var cur_mood := float(ag.get("mood", 0.0))
+
+	match mode:
+		"greet":
+			var new_mood := clampf(cur_mood + 0.25, -1.0, 1.0)
+			ag["mood"] = new_mood
+			ag["mem_flags"] = mem | MEM_GREETED
+			ag["social_cd"] = 2.4
+			var grudge := float(GameState.get_npc_grudge(agent_id))
+			if grudge > 0.0 and grudge < 35.0:
+				GameState.add_npc_grudge(agent_id, -8.0)
+			var line := "Good day to you, lad."
+			if (mem & MEM_HELPED) != 0:
+				line = "Good to see you again—folk haven't forgotten your help."
+			elif dragon_out:
+				line = "Saints keep us... mind that black-and-gold winged shadow!"
+			elif is_raining:
+				line = "Foul Flemish rain—keep your cloak dry, lad."
+			elif is_night:
+				line = "Keep to the lantern light tonight, boy."
+			elif notoriety >= 30.0:
+				line = "Watch your step round here—the watch is jumpy."
+			elif fac == "watch":
+				line = "Keep the peace and move along, lad."
+			elif fac == "merchant":
+				line = "Fair coin and dry goods—good day, young friend."
+			ag["bark"] = line
+			ag["bark_t"] = 2.8
+			if rb != null and rb.has_method("record_social_action"):
+				rb.record_social_action(agent_id, SOCIAL_GREET, 0.25, MEM_GREETED)
+			_sync_social_bark_to_ref(ag, true)
+			return {"ok": true, "mode": "greet", "state": str(ag["state"]), "mood": new_mood, "bark": line}
+
+		"antagonize":
+			var new_mood := clampf(cur_mood - 0.40, -1.0, 1.0)
+			ag["mood"] = new_mood
+			ag["mem_flags"] = mem | MEM_ANTAGONIZED
+			var strikes := int(ag.get("antag_strikes", 0)) + 1
+			ag["antag_strikes"] = strikes
+			ag["social_cd"] = 1.6
+			if rb != null and rb.has_method("record_social_action"):
+				rb.record_social_action(agent_id, SOCIAL_ANTAGONIZE, -0.40, MEM_ANTAGONIZED)
+			var line := ""
+			if strikes == 1:
+				line = "Watch your tongue, boy." if fac == "watch" else "Mind your manners—keep walking!"
+			elif strikes == 2:
+				line = "One more word and you'll taste cobbles!"
+				if rb != null and rb.has_method("emit_acoustic_event"):
+					rb.emit_acoustic_event(0, apos, 160.0, 0.9)
+			else:
+				if float(ag.get("courage", 0.4)) >= 0.45 or fac in ["watch", "merchant", "inquisitor"]:
+					ag["state"] = "brawl_player"
+					ag["chase_lose_t"] = 7.0
+					line = "That's it—come here, you little whelp!"
+					if rb != null and rb.has_method("emit_acoustic_event"):
+						rb.emit_acoustic_event(1, apos, 210.0, 1.1)
+				else:
+					ag["state"] = "flee_to_guard"
+					line = "Watchmen! This boy's looking for blood!"
+			ag["bark"] = line
+			ag["bark_t"] = 2.8
+			_sync_social_bark_to_ref(ag, true)
+			return {"ok": true, "mode": "antagonize", "state": str(ag["state"]), "mood": new_mood, "strikes": strikes, "bark": line}
+
+		"defuse":
+			var st := str(ag.get("state", "normal"))
+			var can_defuse := (cur_mood > -0.82) or (GameState.dragon_bond >= 20) or (int(ag.get("antag_strikes", 0)) <= 3)
+			if can_defuse and (st in ["brawl_player", "pursue_player"] or cur_mood < 0.0 or int(ag.get("antag_strikes", 0)) > 0):
+				ag["state"] = "normal"
+				ag["chase_lose_t"] = 0.0
+				ag["antag_strikes"] = 0
+				ag["mood"] = clampf(maxf(cur_mood + 0.35, -0.10), -1.0, 1.0)
+				ag["social_cd"] = 2.5
+				var line := "Alright—move along then, no more trouble."
+				ag["bark"] = line
+				ag["bark_t"] = 2.6
+				if rb != null and rb.has_method("record_social_action"):
+					rb.record_social_action(agent_id, SOCIAL_DEFUSE, 0.35, 0)
+				_sync_social_bark_to_ref(ag, false)
+				return {"ok": true, "mode": "defuse", "state": "normal", "mood": float(ag["mood"]), "bark": line}
+			var fail_line := "Too late for soft words now!"
+			ag["bark"] = fail_line
+			ag["bark_t"] = 2.2
+			_sync_social_bark_to_ref(ag, false)
+			return {"ok": false, "mode": "defuse", "state": st, "mood": cur_mood, "bark": fail_line}
+
+	return {"ok": false, "mode": mode, "state": str(ag.get("state", "normal"))}
+
+
+func on_acoustic_chaos(region: Node2D, kind: int, pos: Vector2, radius: float) -> int:
+	if region == null or radius <= 1.0:
+		return 0
+	var reacted := 0
+	var barked := 0
+	for ag: Dictionary in agents:
+		if bool(ag.get("in_water", false)) or int(ag.get("hp", 0)) <= 0 or float(ag.get("stun_t", 0.0)) > 0.0:
+			continue
+		if str(ag.get("state", "normal")) != "normal":
+			continue
+		var apos := Vector2(ag["pos"])
+		var d := apos.distance_to(pos)
+		if d > radius:
+			continue
+		reacted += 1
+		var fac := str(ag.get("faction", "civilian"))
+		var to_ev := (pos - apos).normalized() if d > 2.0 else Vector2.DOWN
+		if kind == 1:  # ACOUSTIC_BRAWL -> nearby folk rubberneck
+			if fac in ["watch", "inquisitor"] and d <= radius * 0.85:
+				ag["dir"] = to_ev
+				if barked < 2 and float(ag.get("bark_t", 0.0)) <= 0.0:
+					ag["bark"] = "Break it up! What's that ruckus?!"
+					ag["bark_t"] = 2.6
+					barked += 1
+			else:
+				ag["rubberneck_t"] = 4.2
+				ag["rubberneck_pos"] = pos
+				ag["dir"] = to_ev
+				if barked < 2 and float(ag.get("bark_t", 0.0)) <= 0.0:
+					ag["bark"] = "A scuffle in the lane—stand back!"
+					ag["bark_t"] = 2.4
+					barked += 1
+		elif kind in [2, 3, 4]:  # CRASH, BLAST, DRAGON_ROAR
+			ag["dir"] = to_ev if fac in ["watch", "inquisitor"] else -to_ev
+			if kind == 4:
+				ag["mem_flags"] = int(ag.get("mem_flags", 0)) | MEM_SAW_DRAGON
+			if barked < 2 and float(ag.get("bark_t", 0.0)) <= 0.0:
+				if kind == 4:
+					ag["bark"] = "Merciful saints—hear that roar!"
+				elif kind == 3:
+					ag["bark"] = "Powder keg! Take cover!"
+				else:
+					ag["bark"] = "Watch the timber—clear the road!"
+				ag["bark_t"] = 2.6
+				barked += 1
+		_sync_social_bark_to_ref(ag, true)
+	return reacted
+
+
+func spread_rumor(region: Node2D, origin_pos: Vector2, mem_bit: int, mood_delta: float, radius: float = 240.0) -> int:
+	var reached := 0
+	var seed_id := ""
+	var best_d := radius
+	for ag: Dictionary in agents:
+		if bool(ag.get("in_water", false)) or int(ag.get("hp", 0)) <= 0:
+			continue
+		var d := Vector2(ag["pos"]).distance_to(origin_pos)
+		if d <= radius:
+			ag["mem_flags"] = int(ag.get("mem_flags", 0)) | mem_bit
+			ag["mood"] = clampf(float(ag.get("mood", 0.0)) + mood_delta * 0.45, -1.0, 1.0)
+			reached += 1
+			if d < best_d:
+				best_d = d
+				seed_id = str(ag["id"])
+	if region != null and not seed_id.is_empty():
+		var rb = region.get("rage_bridge")
+		if rb != null and rb.has_method("record_social_action"):
+			rb.record_social_action(seed_id, SOCIAL_HELP if (mem_bit & MEM_HELPED) != 0 else SOCIAL_CRIME_WITNESS, mood_delta, mem_bit)
+		if rb != null and rb.has_method("propagate_gossip"):
+			rb.propagate_gossip(seed_id, radius)
+	return reached
+
+
+func _sync_social_bark_to_ref(ag: Dictionary, do_hop: bool) -> void:
+	var rd = ag.get("ref_dict", null)
+	if rd is Dictionary:
+		rd["dir"] = Vector2(ag["dir"])
+		if float(ag.get("bark_t", 0.0)) > 0.0:
+			rd["bark"] = str(ag["bark"])
+			rd["bark_t"] = float(ag["bark_t"])
+		if do_hop and rd.has("hop_t"):
+			rd["hop_t"] = maxf(float(rd["hop_t"]), 0.24)
 
 
 func trigger_faction_hit(_region: Node2D, attacker_faction: String, victim_faction: String, epicenter: Vector2) -> bool:
@@ -311,6 +573,10 @@ func step(delta: float, region: Node2D) -> void:
 		var ag: Dictionary = agents[idx]
 		ag["bark_t"] = maxf(0.0, float(ag["bark_t"]) - delta)
 		ag["attack_cd"] = maxf(0.0, float(ag["attack_cd"]) - delta)
+		ag["social_cd"] = maxf(0.0, float(ag.get("social_cd", 0.0)) - delta)
+		ag["follow_warn_cd"] = maxf(0.0, float(ag.get("follow_warn_cd", 0.0)) - delta)
+		if float(ag.get("rubberneck_t", 0.0)) > 0.0:
+			ag["rubberneck_t"] = maxf(0.0, float(ag["rubberneck_t"]) - delta)
 		if bool(ag["in_water"]) or int(ag["hp"]) <= 0:
 			_sync_to_ref(ag, region)
 			continue
@@ -324,7 +590,13 @@ func step(delta: float, region: Node2D) -> void:
 		if st == "normal":
 			if ag["ref_dict"] is Dictionary and (ag["ref_dict"] as Dictionary).has("pos"):
 				ag["pos"] = Vector2(ag["ref_dict"]["pos"])
-				ag["dir"] = Vector2(ag["ref_dict"].get("dir", ag["dir"]))
+				if float(ag.get("rubberneck_t", 0.0)) > 0.0:
+					var rpos := Vector2(ag.get("rubberneck_pos", apos))
+					if apos.distance_to(rpos) > 4.0:
+						ag["dir"] = (rpos - apos).normalized()
+						ag["ref_dict"]["dir"] = ag["dir"]
+				else:
+					ag["dir"] = Vector2(ag["ref_dict"].get("dir", ag["dir"]))
 			continue
 		# Throttle distant active witnesses/agents beyond 1100px from player
 		if apos.distance_squared_to(ppos) > AGENT_ACTIVE_DIST_SQ and ((frame_i + idx) % 6 != 0):

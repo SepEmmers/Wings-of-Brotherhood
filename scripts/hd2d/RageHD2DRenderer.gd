@@ -4,9 +4,10 @@ extends RefCounted
 ## - 6-part camera-space jointed Euphoria pixel puppets (leg_l/leg_r split) + landing dust
 ## - Delegates 14-part articulated Draft Horse, spoked breakable wagons, 3D reins,
 ##   and 32-slot DetachedPart pool to RageCartBuilder3D.gd
-## - Organic multi-stage destructible stalls/crates/fences/kegs w/ ground wreckage
-##   & 96 multi-shape flat-settling wood splinters
-## - 72 slim diagonal coastal rain streaks
+## - Shared-material multi-stage destructible stalls/crates/fences/kegs w/ ground wreckage
+## - Batched 96-instance MultiMeshInstance3D wood/ember splinters (1 draw call)
+## - Batched 72-instance MultiMeshInstance3D coastal rain streaks (1 draw call)
+## - 8-slot Dynamic Random Encounter Actor Sprite3D pool synced from RageRuntimeBridge
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const CartBuilder := preload("res://scripts/hd2d/RageCartBuilder3D.gd")
@@ -18,9 +19,81 @@ const MAX_PROP_SLOTS := 24
 const MAX_SPLINTER_SLOTS := 96
 const MAX_FIRE_SLOTS := 16
 const MAX_RAIN_SLOTS := 72
+const MAX_ENC_ACTOR_SLOTS := 8
+
+const SPLINTER_COLORS: Array[Color] = [
+	Color(0.52, 0.34, 0.18),
+	Color(0.64, 0.47, 0.27),
+	Color(0.36, 0.23, 0.13),
+	Color(0.84, 0.78, 0.66),
+	Color(0.95, 0.46, 0.14),
+]
 
 static var _atlas_cache: Dictionary = {}
 static var _limb_mat_cache: Dictionary = {}
+static var _prop_res_cache: Dictionary = {}
+
+
+static func _ensure_prop_res_cache() -> Dictionary:
+	if not _prop_res_cache.is_empty():
+		return _prop_res_cache
+	var oak_ref := HD2DLib.make_textured_box(Vector3(0.55, 0.52, 0.55), "res://assets/hd2d/textures/tex_oak_planks.png", 0.9, 0.85)
+	var oak_wreck_ref := HD2DLib.make_textured_box(Vector3(0.95, 0.08, 0.26), "res://assets/hd2d/textures/tex_oak_planks.png", 0.9, 0.90, Color(0.76, 0.68, 0.58))
+	var keg_ref := HD2DLib.make_textured_cylinder(0.22, 0.24, 0.56, "res://assets/hd2d/textures/tex_oak_planks.png", 1.0, 0.84, Color(0.95, 0.48, 0.36))
+	var make_mat := func(col: Color, rough: float = 0.88, metal: float = 0.0) -> StandardMaterial3D:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.roughness = rough
+		m.metallic = metal
+		return m
+	var make_box := func(sz: Vector3) -> BoxMesh:
+		var bm := BoxMesh.new()
+		bm.size = sz
+		return bm
+	_prop_res_cache = {
+		"mat_oak": oak_ref.material_override,
+		"mat_oak_wreck": oak_wreck_ref.material_override,
+		"mat_keg": keg_ref.material_override,
+		"mat_post": make_mat.call(Color(0.36, 0.23, 0.12), 0.86),
+		"mat_awning_r": make_mat.call(Color(0.78, 0.22, 0.18), 0.88),
+		"mat_awning_w": make_mat.call(Color(0.92, 0.86, 0.72), 0.88),
+		"mat_fence_post": make_mat.call(Color(0.40, 0.26, 0.14), 0.88),
+		"mat_fence_rail": make_mat.call(Color(0.52, 0.35, 0.18), 0.88),
+		"mat_iron": make_mat.call(Color(0.18, 0.18, 0.20), 0.45, 0.55),
+		"mat_scrap": make_mat.call(Color(0.82, 0.74, 0.62), 0.94),
+		"mat_scorch": make_mat.call(Color(0.12, 0.10, 0.10), 0.96),
+		"mat_stave": make_mat.call(Color(0.24, 0.16, 0.10), 0.90),
+		"m_crate": oak_ref.mesh,
+		"m_keg": keg_ref.mesh,
+		"m_stall_counter": make_box.call(Vector3(1.15, 0.48, 0.62)),
+		"m_stall_post": make_box.call(Vector3(0.07, 1.05, 0.07)),
+		"m_stall_stripe": make_box.call(Vector3(0.24, 0.08, 0.78)),
+		"m_fence_post": make_box.call(Vector3(0.10, 0.66, 0.10)),
+		"m_fence_rail": make_box.call(Vector3(0.92, 0.09, 0.07)),
+		"m_keg_band": make_box.call(Vector3(0.46, 0.05, 0.46)),
+		"m_stall_w_plank": oak_wreck_ref.mesh,
+		"m_stall_w_post": make_box.call(Vector3(0.08, 0.52, 0.08)),
+		"m_stall_w_scrap": make_box.call(Vector3(0.46, 0.03, 0.36)),
+		"m_crate_w_slat": make_box.call(Vector3(0.48, 0.05, 0.14)),
+		"m_fence_w_stump": make_box.call(Vector3(0.10, 0.24, 0.10)),
+		"m_fence_w_rail": make_box.call(Vector3(0.86, 0.08, 0.07)),
+		"m_keg_w_scorch": make_box.call(Vector3(0.62, 0.02, 0.62)),
+		"m_keg_w_stave": make_box.call(Vector3(0.40, 0.04, 0.10)),
+	}
+	oak_ref.free()
+	oak_wreck_ref.free()
+	keg_ref.free()
+	return _prop_res_cache
+
+
+static func _make_shared_mi(mesh: Mesh, mat: Material, pos: Vector3, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	if rot_deg != Vector3.ZERO:
+		mi.rotation_degrees = rot_deg
+	return mi
 
 
 static func build_rig(world_3d: Node3D, assets) -> Dictionary:
@@ -46,10 +119,13 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 		"arm_l": Vector3(0.0, -0.11, 0.02),
 		"arm_r": Vector3(0.0, -0.11, -0.02),
 	}
+	var puppets_group := Node3D.new()
+	puppets_group.name = "PuppetsPool"
+	root.add_child(puppets_group)
 	for _pi in range(MAX_PUPPET_SLOTS):
 		var p_root := Node3D.new()
 		p_root.visible = false
-		root.add_child(p_root)
+		puppets_group.add_child(p_root)
 		var shadow := HD2DLib.make_contact_shadow(0.36, 0.22, 0.50, 0.03)
 		p_root.add_child(shadow)
 		var dust := MeshInstance3D.new()
@@ -75,61 +151,66 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 
 	# 2. Multi-Part Breakable 3D Horse-Carts, Canal Barges & Detached Part Pool
 	var vehicles: Array[Dictionary] = []
+	var veh_group := Node3D.new()
+	veh_group.name = "VehiclesPool"
+	root.add_child(veh_group)
 	for _vi in range(MAX_VEH_SLOTS):
-		vehicles.append(CartBuilder.build_vehicle_slot(root))
-	var detached_pool := CartBuilder.build_detached_pool(root, 32)
+		vehicles.append(CartBuilder.build_vehicle_slot(veh_group))
+	var detached_group := Node3D.new()
+	detached_group.name = "DetachedPartsPool"
+	root.add_child(detached_group)
+	var detached_pool := CartBuilder.build_detached_pool(detached_group, 32)
 
-	# 3. Sculpted 3D Destructibles + Persistent Broken Ground Wreckage
+	# 3. Sculpted 3D Destructibles + Persistent Broken Ground Wreckage (shared meshes/materials!)
+	var res := _ensure_prop_res_cache()
 	var props: Array[Dictionary] = []
+	var props_group := Node3D.new()
+	props_group.name = "DestructiblesPool"
+	root.add_child(props_group)
 	for _di in range(MAX_PROP_SLOTS):
 		var d_root := Node3D.new()
 		d_root.visible = false
-		root.add_child(d_root)
-		var stall := _make_stall_3d(d_root)
-		var crate := HD2DLib.make_textured_box(Vector3(0.55, 0.52, 0.55), "res://assets/hd2d/textures/tex_oak_planks.png", 0.9, 0.85)
-		crate.position = Vector3(0.0, 0.26, 0.0)
+		props_group.add_child(d_root)
+		var stall := _make_stall_3d(d_root, res)
+		var crate := _make_shared_mi(res["m_crate"], res["mat_oak"], Vector3(0.0, 0.26, 0.0))
 		d_root.add_child(crate)
-		var fence := _make_fence_3d(d_root)
-		var keg := _make_keg_3d(d_root)
-		var stall_wreck := _make_stall_wreck_3d(d_root)
-		var crate_wreck := _make_crate_wreck_3d(d_root)
-		var fence_wreck := _make_fence_wreck_3d(d_root)
-		var keg_wreck := _make_keg_wreck_3d(d_root)
+		var fence := _make_fence_3d(d_root, res)
+		var keg := _make_keg_3d(d_root, res)
+		var stall_wreck := _make_stall_wreck_3d(d_root, res)
+		var crate_wreck := _make_crate_wreck_3d(d_root, res)
+		var fence_wreck := _make_fence_wreck_3d(d_root, res)
+		var keg_wreck := _make_keg_wreck_3d(d_root, res)
 		props.append({
 			"root": d_root,
 			"stall": stall, "crate": crate, "fence": fence, "keg": keg,
 			"stall_wreck": stall_wreck, "crate_wreck": crate_wreck, "fence_wreck": fence_wreck, "keg_wreck": keg_wreck,
 		})
 
-	# 4. 96 Multi-Shape Natural Wood & Scorch Splinters (no bright pink blocks!)
-	var splinters: Array[MeshInstance3D] = []
-	var smeshes: Array[BoxMesh] = []
-	for sz: Vector3 in [
-		Vector3(0.32, 0.035, 0.075),
-		Vector3(0.22, 0.028, 0.050),
-		Vector3(0.26, 0.042, 0.060),
-		Vector3(0.18, 0.025, 0.095),
-	]:
-		var bm := BoxMesh.new()
-		bm.size = sz
-		smeshes.append(bm)
-	var smats := [
-		HD2DLib.make_color_box(Vector3(0.1, 0.1, 0.1), Color(0.52, 0.34, 0.18), 0.88).material_override,
-		HD2DLib.make_color_box(Vector3(0.1, 0.1, 0.1), Color(0.64, 0.47, 0.27), 0.88).material_override,
-		HD2DLib.make_color_box(Vector3(0.1, 0.1, 0.1), Color(0.36, 0.23, 0.13), 0.88).material_override,
-		HD2DLib.make_color_box(Vector3(0.1, 0.1, 0.1), Color(0.84, 0.78, 0.66), 0.92).material_override,
-		HD2DLib.make_color_box(Vector3(0.1, 0.1, 0.1), Color(0.95, 0.46, 0.14), 0.72, Color(1.0, 0.52, 0.14), 0.9).material_override,
-	]
-	for si in range(MAX_SPLINTER_SLOTS):
-		var smi := MeshInstance3D.new()
-		smi.mesh = smeshes[si % smeshes.size()]
-		smi.material_override = smats[si % 3]
-		smi.visible = false
-		root.add_child(smi)
-		splinters.append(smi)
+	# 4. Batched 96-Instance MultiMesh Wood & Scorch Splinters (replaces 96 MeshInstance3Ds!)
+	var splinter_mm := MultiMesh.new()
+	splinter_mm.transform_format = MultiMesh.TRANSFORM_3D
+	splinter_mm.use_colors = true
+	splinter_mm.instance_count = MAX_SPLINTER_SLOTS
+	splinter_mm.visible_instance_count = 0
+	var splinter_box := BoxMesh.new()
+	splinter_box.size = Vector3(0.26, 0.032, 0.068)
+	splinter_mm.mesh = splinter_box
+	var splinter_mat := StandardMaterial3D.new()
+	splinter_mat.vertex_color_use_as_albedo = true
+	splinter_mat.roughness = 0.86
+	var splinter_mmi := MultiMeshInstance3D.new()
+	splinter_mmi.name = "SplinterMultiMesh"
+	splinter_mmi.multimesh = splinter_mm
+	splinter_mmi.material_override = splinter_mat
+	splinter_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	splinter_mmi.visible = false
+	root.add_child(splinter_mmi)
 
 	# 5. 16-Slot Live FirePool (soft char decal + layered orange/crimson flame tongues + rain-steam)
 	var fires: Array[Dictionary] = []
+	var fires_group := Node3D.new()
+	fires_group.name = "FiresPool"
+	root.add_child(fires_group)
 	var f_char_m := CylinderMesh.new()
 	f_char_m.top_radius = 0.46
 	f_char_m.bottom_radius = 0.48
@@ -169,7 +250,7 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 	for _fi in range(MAX_FIRE_SLOTS):
 		var f_root := Node3D.new()
 		f_root.visible = false
-		root.add_child(f_root)
+		fires_group.add_child(f_root)
 		var cmi := MeshInstance3D.new()
 		cmi.mesh = f_char_m
 		cmi.material_override = f_char_mat
@@ -207,25 +288,44 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 		fires.append({"root": f_root, "core": emi, "steam": st_arr})
 
 	# 6. 32-Slot Cobble/Mud Hoofprint & Wheel-Rut Pool
-	var tracks := HorseMount3D.build_track_pool(root, 32)
+	var tracks_group := Node3D.new()
+	tracks_group.name = "TracksPool"
+	root.add_child(tracks_group)
+	var tracks := HorseMount3D.build_track_pool(tracks_group, 32)
 
-	# 7. 72 Slim Diagonal Coastal Rain Streaks
-	var rain: Array[MeshInstance3D] = []
+	# 7. Batched 72-Instance MultiMesh Coastal Rain Streaks (replaces 72 MeshInstance3Ds!)
+	var rain_mm := MultiMesh.new()
+	rain_mm.transform_format = MultiMesh.TRANSFORM_3D
+	rain_mm.instance_count = MAX_RAIN_SLOTS
+	rain_mm.visible_instance_count = 0
 	var rmesh := BoxMesh.new()
 	rmesh.size = Vector3(0.012, 0.95, 0.012)
+	rain_mm.mesh = rmesh
 	var rmat := StandardMaterial3D.new()
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	rmat.albedo_color = Color(0.78, 0.88, 0.98, 0.34)
-	for _ri in range(MAX_RAIN_SLOTS):
-		var rmi := MeshInstance3D.new()
-		rmi.mesh = rmesh
-		rmi.material_override = rmat
-		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		rmi.rotation_degrees = Vector3(0.0, 0.0, 15.0)
-		rmi.visible = false
-		root.add_child(rmi)
-		rain.append(rmi)
+	var rain_mmi := MultiMeshInstance3D.new()
+	rain_mmi.name = "RainMultiMesh"
+	rain_mmi.multimesh = rain_mm
+	rain_mmi.material_override = rmat
+	rain_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rain_mmi.visible = false
+	root.add_child(rain_mmi)
+
+	# 8. 8-Slot Dynamic Random Encounter Actor Sprite3D Pool
+	var enc_actors: Array[Dictionary] = []
+	var enc_group := Node3D.new()
+	enc_group.name = "EncounterActorsPool"
+	root.add_child(enc_group)
+	for _ei in range(MAX_ENC_ACTOR_SLOTS):
+		var espr := HD2DLib.make_sprite3d(fb_tex, "npc_city_burgher_0.png", 0.048, true, 0.0, true, false)
+		espr.visible = false
+		enc_group.add_child(espr)
+		var eshad := HD2DLib.make_contact_shadow(0.32, 0.20, 0.44, 0.025)
+		eshad.visible = false
+		enc_group.add_child(eshad)
+		enc_actors.append({"spr": espr, "shadow": eshad})
 
 	return {
 		"root": root,
@@ -233,115 +333,87 @@ static func build_rig(world_3d: Node3D, assets) -> Dictionary:
 		"vehicles": vehicles,
 		"detached": detached_pool,
 		"props": props,
-		"splinters": splinters,
-		"splinter_mats": smats,
+		"splinters_mmi": splinter_mmi,
 		"fires": fires,
 		"tracks": tracks,
-		"rain": rain,
+		"rain_mmi": rain_mmi,
+		"enc_actors": enc_actors,
 	}
 
 
-static func _make_stall_3d(parent: Node3D) -> Node3D:
+static func _make_stall_3d(parent: Node3D, res: Dictionary) -> Node3D:
 	var s_root := Node3D.new()
 	parent.add_child(s_root)
-	var counter := HD2DLib.make_textured_box(Vector3(1.15, 0.48, 0.62), "res://assets/hd2d/textures/tex_oak_planks.png", 0.85, 0.86)
-	counter.position = Vector3(0.0, 0.24, 0.0)
-	s_root.add_child(counter)
+	s_root.add_child(_make_shared_mi(res["m_stall_counter"], res["mat_oak"], Vector3(0.0, 0.24, 0.0)))
 	for px: float in [-0.50, 0.50]:
 		for pz: float in [-0.25, 0.25]:
-			var post := HD2DLib.make_color_box(Vector3(0.07, 1.05, 0.07), Color(0.36, 0.23, 0.12), 0.86)
-			post.position = Vector3(px, 0.52, pz)
-			s_root.add_child(post)
+			s_root.add_child(_make_shared_mi(res["m_stall_post"], res["mat_post"], Vector3(px, 0.52, pz)))
 	for si in range(5):
-		var col := Color(0.78, 0.22, 0.18) if si % 2 == 0 else Color(0.92, 0.86, 0.72)
-		var stripe := HD2DLib.make_color_box(Vector3(0.24, 0.08, 0.78), col, 0.88)
-		stripe.position = Vector3(-0.48 + si * 0.24, 1.06, 0.0)
-		stripe.rotation_degrees = Vector3(12.0, 0.0, 0.0)
-		s_root.add_child(stripe)
+		var mat: Material = res["mat_awning_r"] if si % 2 == 0 else res["mat_awning_w"]
+		s_root.add_child(_make_shared_mi(res["m_stall_stripe"], mat, Vector3(-0.48 + si * 0.24, 1.06, 0.0), Vector3(12.0, 0.0, 0.0)))
 	return s_root
 
 
-static func _make_fence_3d(parent: Node3D) -> Node3D:
+static func _make_fence_3d(parent: Node3D, res: Dictionary) -> Node3D:
 	var f_root := Node3D.new()
 	parent.add_child(f_root)
 	for px: float in [-0.36, 0.36]:
-		var post := HD2DLib.make_color_box(Vector3(0.10, 0.66, 0.10), Color(0.40, 0.26, 0.14), 0.88)
-		post.position = Vector3(px, 0.33, 0.0)
-		f_root.add_child(post)
+		f_root.add_child(_make_shared_mi(res["m_fence_post"], res["mat_fence_post"], Vector3(px, 0.33, 0.0)))
 	for ry: float in [0.24, 0.48]:
-		var rail := HD2DLib.make_color_box(Vector3(0.92, 0.09, 0.07), Color(0.52, 0.35, 0.18), 0.88)
-		rail.position = Vector3(0.0, ry, 0.0)
-		f_root.add_child(rail)
+		f_root.add_child(_make_shared_mi(res["m_fence_rail"], res["mat_fence_rail"], Vector3(0.0, ry, 0.0)))
 	return f_root
 
 
-static func _make_keg_3d(parent: Node3D) -> Node3D:
+static func _make_keg_3d(parent: Node3D, res: Dictionary) -> Node3D:
 	var k_root := Node3D.new()
 	parent.add_child(k_root)
-	var body := HD2DLib.make_textured_cylinder(0.22, 0.24, 0.56, "res://assets/hd2d/textures/tex_oak_planks.png", 1.0, 0.84, Color(0.95, 0.48, 0.36))
-	body.position = Vector3(0.0, 0.28, 0.0)
-	k_root.add_child(body)
+	k_root.add_child(_make_shared_mi(res["m_keg"], res["mat_keg"], Vector3(0.0, 0.28, 0.0)))
 	for by: float in [0.14, 0.42]:
-		var band := HD2DLib.make_color_box(Vector3(0.46, 0.05, 0.46), Color(0.18, 0.18, 0.20), 0.45, Color.BLACK, 0.0, 0.55)
-		band.position = Vector3(0.0, by, 0.0)
-		k_root.add_child(band)
+		k_root.add_child(_make_shared_mi(res["m_keg_band"], res["mat_iron"], Vector3(0.0, by, 0.0)))
 	return k_root
 
 
-static func _make_stall_wreck_3d(parent: Node3D) -> Node3D:
+static func _make_stall_wreck_3d(parent: Node3D, res: Dictionary) -> Node3D:
 	var w := Node3D.new()
 	parent.add_child(w)
-	var p1 := HD2DLib.make_textured_box(Vector3(0.95, 0.08, 0.26), "res://assets/hd2d/textures/tex_oak_planks.png", 0.9, 0.90, Color(0.76, 0.68, 0.58))
-	p1.position = Vector3(-0.12, 0.05, 0.08)
-	p1.rotation_degrees = Vector3(4.0, 16.0, -5.0)
-	w.add_child(p1)
-	var post := HD2DLib.make_color_box(Vector3(0.08, 0.52, 0.08), Color(0.34, 0.21, 0.11), 0.88)
-	post.position = Vector3(-0.42, 0.08, -0.18)
-	post.rotation_degrees = Vector3(24.0, 12.0, 74.0)
-	w.add_child(post)
-	var scrap := HD2DLib.make_color_box(Vector3(0.46, 0.03, 0.36), Color(0.82, 0.74, 0.62), 0.94)
-	scrap.position = Vector3(0.24, 0.04, -0.06)
-	scrap.rotation_degrees = Vector3(0.0, -28.0, 3.0)
-	w.add_child(scrap)
+	w.add_child(_make_shared_mi(res["m_stall_w_plank"], res["mat_oak_wreck"], Vector3(-0.12, 0.05, 0.08), Vector3(4.0, 16.0, -5.0)))
+	w.add_child(_make_shared_mi(res["m_stall_w_post"], res["mat_post"], Vector3(-0.42, 0.08, -0.18), Vector3(24.0, 12.0, 74.0)))
+	w.add_child(_make_shared_mi(res["m_stall_w_scrap"], res["mat_scrap"], Vector3(0.24, 0.04, -0.06), Vector3(0.0, -28.0, 3.0)))
 	return w
 
 
-static func _make_crate_wreck_3d(parent: Node3D) -> Node3D:
+static func _make_crate_wreck_3d(parent: Node3D, res: Dictionary) -> Node3D:
 	var w := Node3D.new()
 	parent.add_child(w)
 	for i in range(3):
-		var slat := HD2DLib.make_textured_box(Vector3(0.48, 0.05, 0.14), "res://assets/hd2d/textures/tex_oak_planks.png", 0.9, 0.90)
-		slat.position = Vector3(-0.12 + float(i) * 0.12, 0.03 + float(i) * 0.015, (float(i) - 1.0) * 0.14)
-		slat.rotation_degrees = Vector3(0.0, float(i) * 38.0 - 25.0, float(i) * 6.0)
-		w.add_child(slat)
+		w.add_child(_make_shared_mi(
+			res["m_crate_w_slat"],
+			res["mat_oak"],
+			Vector3(-0.12 + float(i) * 0.12, 0.03 + float(i) * 0.015, (float(i) - 1.0) * 0.14),
+			Vector3(0.0, float(i) * 38.0 - 25.0, float(i) * 6.0)
+		))
 	return w
 
 
-static func _make_fence_wreck_3d(parent: Node3D) -> Node3D:
+static func _make_fence_wreck_3d(parent: Node3D, res: Dictionary) -> Node3D:
 	var w := Node3D.new()
 	parent.add_child(w)
-	var stump := HD2DLib.make_color_box(Vector3(0.10, 0.24, 0.10), Color(0.38, 0.24, 0.13), 0.88)
-	stump.position = Vector3(-0.34, 0.12, 0.0)
-	stump.rotation_degrees = Vector3(0.0, 0.0, 12.0)
-	w.add_child(stump)
-	var rail := HD2DLib.make_color_box(Vector3(0.86, 0.08, 0.07), Color(0.50, 0.33, 0.17), 0.90)
-	rail.position = Vector3(0.12, 0.05, 0.08)
-	rail.rotation_degrees = Vector3(4.0, 22.0, -4.0)
-	w.add_child(rail)
+	w.add_child(_make_shared_mi(res["m_fence_w_stump"], res["mat_fence_post"], Vector3(-0.34, 0.12, 0.0), Vector3(0.0, 0.0, 12.0)))
+	w.add_child(_make_shared_mi(res["m_fence_w_rail"], res["mat_fence_rail"], Vector3(0.12, 0.05, 0.08), Vector3(4.0, 22.0, -4.0)))
 	return w
 
 
-static func _make_keg_wreck_3d(parent: Node3D) -> Node3D:
+static func _make_keg_wreck_3d(parent: Node3D, res: Dictionary) -> Node3D:
 	var w := Node3D.new()
 	parent.add_child(w)
-	var scorch := HD2DLib.make_color_box(Vector3(0.62, 0.02, 0.62), Color(0.12, 0.10, 0.10), 0.96)
-	scorch.position = Vector3(0.0, 0.015, 0.0)
-	w.add_child(scorch)
+	w.add_child(_make_shared_mi(res["m_keg_w_scorch"], res["mat_scorch"], Vector3(0.0, 0.015, 0.0)))
 	for si in range(2):
-		var stave := HD2DLib.make_color_box(Vector3(0.40, 0.04, 0.10), Color(0.24, 0.16, 0.10), 0.90)
-		stave.position = Vector3((float(si) - 0.5) * 0.28, 0.03, (0.5 - float(si)) * 0.16)
-		stave.rotation_degrees = Vector3(0.0, 28.0 + float(si) * 52.0, 0.0)
-		w.add_child(stave)
+		w.add_child(_make_shared_mi(
+			res["m_keg_w_stave"],
+			res["mat_stave"],
+			Vector3((float(si) - 0.5) * 0.28, 0.03, (0.5 - float(si)) * 0.16),
+			Vector3(0.0, 28.0 + float(si) * 52.0, 0.0)
+		))
 	return w
 
 
@@ -423,6 +495,7 @@ static func sync_rig(rig: Dictionary, host, to_3d_cb: Callable, ground_y_cb: Cal
 	_sync_fires(rig, bridge, to_3d_cb, ground_y_cb, px_per_m, rain_i, t_now)
 	HorseMount3D.update_tracks(rig["tracks"], 0.016, track_pts, to_3d_cb, ground_y_cb)
 	_sync_rain(rig, host, rain_i, t_now)
+	_sync_encounter_actors(rig, host, bridge, to_3d_cb, ground_y_cb, t_now)
 
 
 static func _collect_visible_npc_sprites(host) -> Array[Sprite3D]:
@@ -579,40 +652,35 @@ static func _sync_destructibles_and_splinters(rig: Dictionary, bridge, to_3d_cb:
 	for rem_p in range(pi, pslots.size()):
 		(pslots[rem_p]["root"] as Node3D).visible = false
 
-	var sslots: Array = rig["splinters"]
-	var smats: Array = rig["splinter_mats"]
-	var ssnap: PackedFloat32Array = bridge.get_splinters_snapshot()
-	var sstride := 8
-	var scount := ssnap.size() / sstride
-	var si := 0
-	for i in range(scount):
-		if si >= sslots.size():
-			break
-		var b := i * sstride
-		var pos2 := Vector2(ssnap[b], ssnap[b + 1])
-		var z_px := ssnap[b + 2]
-		var rot := ssnap[b + 3]
-		var sc := ssnap[b + 4]
-		var life_r := ssnap[b + 5]
-		var mat_k := int(ssnap[b + 6])
-		var smi: MeshInstance3D = sslots[si]
-		si += 1
-		smi.visible = true
-		smi.position = to_3d_cb.call(pos2, float(ground_y_cb.call(pos2)) + z_px / px_per_m)
-		if z_px <= 2.2:
-			smi.rotation = Vector3(0.06, rot, 0.04)
-		else:
-			smi.rotation = Vector3(rot * 0.7, rot, rot * 0.5)
-		var fsc := sc * minf(1.0, life_r * 3.0)
-		smi.scale = Vector3(fsc, fsc, fsc)
-		var sm_idx := i % 3
-		if mat_k == 3:
-			sm_idx = 4 if (i % 2 == 0) else 2
-		elif mat_k == 0 and (i % 5 == 0):
-			sm_idx = 3
-		smi.material_override = smats[sm_idx]
-	for rem_s in range(si, sslots.size()):
-		(sslots[rem_s] as MeshInstance3D).visible = false
+	# Batched MultiMesh splinters (1 draw call instead of 96!)
+	var splinter_mmi: MultiMeshInstance3D = rig.get("splinters_mmi", null)
+	if splinter_mmi != null and splinter_mmi.multimesh != null:
+		var mm: MultiMesh = splinter_mmi.multimesh
+		var ssnap: PackedFloat32Array = bridge.get_splinters_snapshot()
+		var sstride := 8
+		var scount := mini(ssnap.size() / sstride, MAX_SPLINTER_SLOTS)
+		mm.visible_instance_count = scount
+		splinter_mmi.visible = scount > 0
+		for i in range(scount):
+			var b := i * sstride
+			var pos2 := Vector2(ssnap[b], ssnap[b + 1])
+			var z_px := ssnap[b + 2]
+			var rot := ssnap[b + 3]
+			var sc := ssnap[b + 4]
+			var life_r := ssnap[b + 5]
+			var mat_k := int(ssnap[b + 6])
+			var p3: Vector3 = to_3d_cb.call(pos2, float(ground_y_cb.call(pos2)) + z_px / px_per_m)
+			var euler := Vector3(0.06, rot, 0.04) if z_px <= 2.2 else Vector3(rot * 0.7, rot, rot * 0.5)
+			var fsc := sc * minf(1.0, life_r * 3.0)
+			var aspect := Vector3(1.15 if (i % 2 == 0) else 0.85, 1.0, 0.85 if (i % 3 == 0) else 1.2)
+			var xf := Transform3D(Basis.from_euler(euler).scaled(aspect * fsc), p3)
+			mm.set_instance_transform(i, xf)
+			var sm_idx := i % 3
+			if mat_k == 3:
+				sm_idx = 4 if (i % 2 == 0) else 2
+			elif mat_k == 0 and (i % 5 == 0):
+				sm_idx = 3
+			mm.set_instance_color(i, SPLINTER_COLORS[sm_idx])
 
 
 static func _sync_fires(rig: Dictionary, bridge, to_3d_cb: Callable, ground_y_cb: Callable, px_per_m: float, rain_i: float, t_now: float) -> void:
@@ -641,18 +709,67 @@ static func _sync_fires(rig: Dictionary, bridge, to_3d_cb: Callable, ground_y_cb
 			if stmi.visible:
 				var lift := fmod(t_now * 1.6 + float(si) * 0.5, 1.0)
 				stmi.position = Vector3((float(si) - 0.5) * 0.25, 0.25 + lift * 0.95, 0.0)
+	for rem_f in range(fcnt, fslots.size()):
+		(fslots[rem_f]["root"] as Node3D).visible = false
 
 
 static func _sync_rain(rig: Dictionary, host, rain_i: float, t_now: float) -> void:
-	var rain_slots: Array = rig["rain"]
+	var rain_mmi: MultiMeshInstance3D = rig.get("rain_mmi", null)
+	if rain_mmi == null or rain_mmi.multimesh == null:
+		return
 	var show := rain_i > 0.08
+	var active_cnt := mini(int(ceilf(rain_i * float(MAX_RAIN_SLOTS))), MAX_RAIN_SLOTS) if show else 0
+	rain_mmi.visible = active_cnt > 0
+	rain_mmi.multimesh.visible_instance_count = active_cnt
+	if active_cnt <= 0:
+		return
 	var focus: Vector3 = host.get("_cam_focus")
-	for i in range(rain_slots.size()):
-		var rmi: MeshInstance3D = rain_slots[i]
-		rmi.visible = show and i < int(ceilf(rain_i * float(rain_slots.size())))
-		if rmi.visible:
-			var fi := float(i)
-			var rx := fmod(fi * 2.93, 18.0) - 9.0
-			var rz := fmod(fi * 4.71, 14.0) - 7.0
-			var ry := 7.0 - fmod(t_now * (13.0 + rain_i * 5.0) + fi * 0.77, 7.6)
-			rmi.position = focus + Vector3(rx, ry, rz)
+	var rain_basis := Basis.from_euler(Vector3(0.0, 0.0, deg_to_rad(15.0)))
+	var mm: MultiMesh = rain_mmi.multimesh
+	for i in range(active_cnt):
+		var fi := float(i)
+		var rx := fmod(fi * 2.93, 18.0) - 9.0
+		var rz := fmod(fi * 4.71, 14.0) - 7.0
+		var ry := 7.0 - fmod(t_now * (13.0 + rain_i * 5.0) + fi * 0.77, 7.6)
+		mm.set_instance_transform(i, Transform3D(rain_basis, focus + Vector3(rx, ry, rz)))
+
+
+static func _sync_encounter_actors(rig: Dictionary, host, bridge, to_3d_cb: Callable, ground_y_cb: Callable, t_now: float) -> void:
+	var slots: Array = rig.get("enc_actors", [])
+	if slots.is_empty():
+		return
+	var actors: Array = bridge.get_encounter_actors_render_list() if bridge.has_method("get_encounter_actors_render_list") else []
+	var yaw: float = float(host.get("_cam_yaw_cur"))
+	var assets = host.get("assets")
+	var tex_dict = assets.get("tex") if assets != null else null
+	var used := mini(actors.size(), slots.size())
+	for i in range(used):
+		var a: Dictionary = actors[i]
+		var slot: Dictionary = slots[i]
+		var spr: Sprite3D = slot["spr"]
+		var shad: MeshInstance3D = slot["shadow"]
+		var p2 := Vector2(a.get("pos", Vector2.ZERO))
+		var gy: float = float(ground_y_cb.call(p2))
+		var p3: Vector3 = to_3d_cb.call(p2, gy)
+		var moving := bool(a.get("moving", false))
+		var anim_f := (int(t_now * 6.5) % 2) if moving else (int(t_now * 2.1 + float(i)) % 2)
+		var prefix := str(a.get("tex", "npc_city_burgher"))
+		var fname := "%s_%d.png" % [prefix, anim_f]
+		if tex_dict is Dictionary and not tex_dict.has(fname):
+			var fall0 := "%s_0.png" % prefix
+			fname = fall0 if tex_dict.has(fall0) else "npc_city_burgher_0.png"
+		var tex_res: Texture2D = assets.get_tex(fname, "npc_city_burgher_0.png") if assets != null else null
+		var dir2 := Vector2(a.get("dir", Vector2.DOWN))
+		var flip_x := dir2.rotated(yaw).x < -0.1
+		var bob := absf(sin(t_now * 7.0 + float(i))) * 0.055 if moving else sin(t_now * 2.5 + float(i)) * 0.014
+		spr.visible = true
+		spr.flip_h = flip_x
+		spr.position = p3 + Vector3(0.0, bob, 0.0)
+		if tex_res != null:
+			HD2DLib.apply_sprite3d_frame(spr, tex_res, fname)
+		shad.visible = true
+		shad.position = Vector3(p3.x, gy + 0.025, p3.z)
+	for rem in range(used, slots.size()):
+		var slot_r: Dictionary = slots[rem]
+		(slot_r["spr"] as Sprite3D).visible = false
+		(slot_r["shadow"] as MeshInstance3D).visible = false
