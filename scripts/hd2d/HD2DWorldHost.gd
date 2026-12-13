@@ -18,6 +18,7 @@ const WeatherArch := preload("res://scripts/hd2d/HD2DWeatherArchitecture.gd")
 const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
 const RiverBarge3D := preload("res://scripts/hd2d/HD2DRiverBarge.gd")
 const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const SettingsConfigScript := preload("res://scripts/data/SettingsConfig.gd")
 const RegionHostScript := preload("res://scripts/hd2d/HD2DRegionHost.gd")
 const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
@@ -540,6 +541,17 @@ func _apply_cel_to_subtree(root_n: Node, cel_idx: int) -> void:
 			continue
 		for ch in n.get_children():
 			queue.append(ch)
+		if n is MultiMeshInstance3D:
+			var mmi := n as MultiMeshInstance3D
+			if not mmi.has_meta("_hd2d_cel_captured"):
+				mmi.set_meta("_hd2d_orig_override", mmi.material_override)
+				mmi.set_meta("_hd2d_cel_captured", true)
+			var orig_m = mmi.get_meta("_hd2d_orig_override", null)
+			if cel_idx <= 0:
+				mmi.material_override = orig_m
+			elif orig_m is StandardMaterial3D and _is_cel_eligible_mat(orig_m as StandardMaterial3D):
+				mmi.material_override = _get_or_make_cel_mat(orig_m as StandardMaterial3D, cel_idx)
+			continue
 		if not (n is MeshInstance3D) or (n is Sprite3D) or n.name == "ContactShadow":
 			continue
 		var mi := n as MeshInstance3D
@@ -872,6 +884,7 @@ func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> v
 					rope_tip_3d = boy_p3
 	WaterWildlife.sync_rig(_water_wildlife_rig, delta, t_now, _cam_focus, boy_p3, boy_vis, rope_active, rope_tip_3d, mounted_regions)
 	WeatherArch.sync_rig(_weather_arch_rig, delta, t_now, _cam_focus, get_tree())
+	MeshBatcher.sync_weather_shutter_multimeshes(get_tree(), float(_weather_arch_rig.get("shutter_blend", 0.0)))
 	RiverBarge3D.sync_rig(_river_barge_rig, delta, t_now, _cam_focus)
 
 	# Distance-tiered chunk updates, Ring-1 shadow pruning & GPU particle culling:
@@ -879,7 +892,7 @@ func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> v
 	var force_full: bool = delta >= 0.045 or _chunk_step_counter <= 2
 	var comp_sh = director.get("companion") if director != null else null
 	var shadow_extended: bool = wide_vista or bool(aerial_camera_override.get("active", false)) or (comp_sh != null and comp_sh.has_method("is_mounted") and bool(comp_sh.is_mounted()))
-	var shadow_cutoff_m: float = 120.0 if shadow_extended else 52.0
+	var shadow_cutoff_m: float = 82.0 if shadow_extended else 52.0
 	var chunk_idx: int = 0
 	for rid: String in mounted_regions:
 		var entry = _registered_chunks.get(rid)
@@ -1040,7 +1053,7 @@ func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: D
 			var comp = director.get("companion") if director != null else null
 			var flying: bool = comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted())
 			var aerial_on: bool = bool(aerial_camera_override.get("active", false))
-			var want_sd: float = 240.0 if aerial_on else (115.0 if (flying or wide_vista) else 40.0)
+			var want_sd: float = 240.0 if aerial_on else (88.0 if (flying or wide_vista) else 40.0)
 			if not is_equal_approx(sun.directional_shadow_max_distance, want_sd):
 				sun.directional_shadow_max_distance = want_sd
 
@@ -1070,8 +1083,8 @@ func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: D
 				var ld: Dictionary = ld_v
 				if bulbs_dirty:
 					var bulb = ld.get("bulb")
-					if bulb is MeshInstance3D and is_instance_valid(bulb):
-						(bulb as MeshInstance3D).visible = bulbs_on
+					if bulb is GeometryInstance3D and is_instance_valid(bulb):
+						(bulb as GeometryInstance3D).visible = bulbs_on
 				if gather_lights and near_chunk:
 					ld["energy"] = float(ld.get("base_energy", ld.get("energy", 2.0))) * lgain
 					_light_candidates_buf.append(ld)

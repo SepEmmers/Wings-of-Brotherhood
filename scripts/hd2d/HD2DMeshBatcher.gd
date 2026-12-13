@@ -3,7 +3,10 @@ extends RefCounted
 ## Static HD-2D mesh optimization toolkit:
 ## 1. 2D disjoint rectangle clipping so overlapping ground/wall slabs never Z-fight.
 ## 2. Cached meter-scaled UV Box/Cylinder meshes (replacing expensive triplanar 6-tap lookups).
-## 3. Spatial chunk batching of static MeshInstance3D nodes into merged ArrayMeshes.
+## 3. Canonical texture deduplication & coarse material pooling across StageBuilder / PropFactory.
+## 4. Zero-cost baked vertex AO (foundation/plinth seams, undersides/soffits, under-eave tuck).
+## 5. MultiMesh instancing for weather shutters + full textured local pivot baking for awnings & rigid ships/wagons/barges.
+## 6. Spatial chunk batching of static MeshInstance3D nodes into merged ArrayMeshes.
 
 static var _box_mesh_cache: Dictionary = {}
 static var _cyl_mesh_cache: Dictionary = {}
@@ -11,15 +14,31 @@ static var _vcol_matte_mat: StandardMaterial3D = null
 static var _vcol_metal_mat: StandardMaterial3D = null
 static var _vcol_tex_mat_cache: Dictionary = {}
 static var _emissive_mat_cache: Dictionary = {}
+static var _tex_rid_to_canon: Dictionary = {}
+static var _tex_sig_to_canon: Dictionary = {}
+static var _shutter_base_mesh: ArrayMesh = null
 static var last_bake_stats: Dictionary = {}
 
 const MAX_MESH_CACHE_ENTRIES := 512
 const MAX_MAT_CACHE_ENTRIES := 256
 const MICRO_VIS_RANGE_M := 58.0
 const MICRO_VIS_MARGIN_M := 10.0
-const SHUTTER_VIS_RANGE_M := 46.0
+const SHUTTER_VIS_RANGE_M := 76.0
 const AWNING_VIS_RANGE_M := 66.0
 const HALO_VIS_RANGE_M := 58.0
+const SHUTTER_BASE_SIZE := Vector3(0.16, 0.60, 0.045)
+
+const RIGID_HANDLE_KEYS := {
+	"ship": true,
+	"scheldt_cog": true,
+	"tax_wagon_node": true,
+	"barge_nodes": true,
+	"ferry_skiffs": true,
+	"gravensteen_drawbridge_pivot": true,
+	"crane_jib_pivot": true,
+	"belfry_bell_pivot": true,
+	"vault_breach_wall": true,
+}
 
 
 static func _qdim(v: float) -> float:
@@ -34,9 +53,93 @@ static func _qcol_key(c: Color) -> String:
 	]
 
 
+static func _qcol_coarse(c: Color) -> String:
+	return "%d_%d_%d" % [
+		int(roundf(clampf(c.r, 0.0, 1.0) * 5.0)),
+		int(roundf(clampf(c.g, 0.0, 1.0) * 5.0)),
+		int(roundf(clampf(c.b, 0.0, 1.0) * 5.0)),
+	]
+
+
+static func _bucket_roughness(r: float) -> float:
+	if r >= 0.72:
+		return 0.88
+	if r >= 0.45:
+		return 0.58
+	return 0.30
+
+
+static func _bucket_metallic(m: float) -> float:
+	if m < 0.22:
+		return 0.04
+	if m < 0.55:
+		return 0.40
+	return 0.72
+
+
+static func _bucket_emit_energy(e: float) -> float:
+	if e < 0.85:
+		return 0.55
+	if e < 1.85:
+		return 1.45
+	return 2.35
+
+
 static func _cap_cache(cache: Dictionary, limit: int = MAX_MESH_CACHE_ENTRIES) -> void:
 	if cache.size() >= limit:
 		cache.clear()
+
+
+## Deduplicates identical ImageTextures loaded independently by HD2DStageBuilder and
+## HD2DPropFactory using a fast cached 9-pixel content fingerprint (zero circular preloads).
+static func canonicalize_texture(tex: Texture2D) -> Texture2D:
+	if tex == null:
+		return null
+	var rid_id: int = tex.get_rid().get_id()
+	if _tex_rid_to_canon.has(rid_id):
+		var cached = _tex_rid_to_canon[rid_id]
+		if cached is Texture2D:
+			return cached as Texture2D
+	if not tex.resource_path.is_empty():
+		var pkey := "path|" + tex.resource_path
+		if _tex_sig_to_canon.has(pkey):
+			var ptex: Texture2D = _tex_sig_to_canon[pkey]
+			_tex_rid_to_canon[rid_id] = ptex
+			return ptex
+		_tex_sig_to_canon[pkey] = tex
+		_tex_rid_to_canon[rid_id] = tex
+		return tex
+	var img: Image = tex.get_image()
+	if img == null or img.is_empty():
+		_tex_rid_to_canon[rid_id] = tex
+		return tex
+	var w: int = img.get_width()
+	var h: int = img.get_height()
+	var mx: int = w >> 1
+	var my: int = h >> 1
+	var qx: int = w >> 2
+	var qy: int = h >> 2
+	var sig := "%dx%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d" % [
+		w, h, int(img.get_format()),
+		img.get_pixel(0, 0).to_rgba32(),
+		img.get_pixel(w - 1, 0).to_rgba32(),
+		img.get_pixel(0, h - 1).to_rgba32(),
+		img.get_pixel(w - 1, h - 1).to_rgba32(),
+		img.get_pixel(mx, my).to_rgba32(),
+		img.get_pixel(qx, qy).to_rgba32(),
+		img.get_pixel(w - 1 - qx, qy).to_rgba32(),
+		img.get_pixel(qx, h - 1 - qy).to_rgba32(),
+		img.get_pixel(w - 1 - qx, h - 1 - qy).to_rgba32(),
+	]
+	if _tex_sig_to_canon.has(sig):
+		var canon: Texture2D = _tex_sig_to_canon[sig]
+		_tex_rid_to_canon[rid_id] = canon
+		return canon
+	_cap_cache(_tex_sig_to_canon, MAX_MAT_CACHE_ENTRIES)
+	_cap_cache(_tex_rid_to_canon, MAX_MESH_CACHE_ENTRIES)
+	_tex_sig_to_canon[sig] = tex
+	_tex_rid_to_canon[rid_id] = tex
+	return tex
 
 
 static func _get_vcol_material(is_metal: bool) -> StandardMaterial3D:
@@ -44,45 +147,45 @@ static func _get_vcol_material(is_metal: bool) -> StandardMaterial3D:
 		if _vcol_metal_mat == null:
 			_vcol_metal_mat = StandardMaterial3D.new()
 			_vcol_metal_mat.roughness = 0.48
-			_vcol_metal_mat.metallic = 0.62
+			_vcol_metal_mat.metallic = 0.65
 			_vcol_metal_mat.vertex_color_use_as_albedo = true
 			_vcol_metal_mat.vertex_color_is_srgb = true
 		return _vcol_metal_mat
 	if _vcol_matte_mat == null:
 		_vcol_matte_mat = StandardMaterial3D.new()
-		_vcol_matte_mat.roughness = 0.86
-		_vcol_matte_mat.metallic = 0.05
+		_vcol_matte_mat.roughness = 0.88
+		_vcol_matte_mat.metallic = 0.04
 		_vcol_matte_mat.vertex_color_use_as_albedo = true
 		_vcol_matte_mat.vertex_color_is_srgb = true
 	return _vcol_matte_mat
 
 
 ## Returns a canonical batching key for a StandardMaterial3D so identical or tint-only
-## variant materials across builders can share a single draw call.
+## variant materials across StageBuilder / PropFactory / BuildingComposer share one draw call.
 static func get_material_batch_key(smat: StandardMaterial3D) -> String:
 	if smat == null:
 		return ""
-	var atex_id: int = smat.albedo_texture.get_rid().get_id() if smat.albedo_texture != null else 0
-	var ntex_id: int = smat.normal_texture.get_rid().get_id() if (smat.normal_enabled and smat.normal_texture != null) else 0
-	var qr: float = snappedf(smat.roughness, 0.08)
-	var qm: float = snappedf(smat.metallic, 0.10)
-	var qns: float = snappedf(smat.normal_scale, 0.15) if ntex_id != 0 else 0.0
-	var base := "%d|%d|%.2f|%.2f|%.2f|%d|%d|%d" % [
+	var atex := canonicalize_texture(smat.albedo_texture)
+	var ntex := canonicalize_texture(smat.normal_texture) if (smat.normal_enabled and smat.normal_texture != null) else null
+	var atex_id: int = atex.get_rid().get_id() if atex != null else 0
+	var ntex_id: int = ntex.get_rid().get_id() if ntex != null else 0
+	var qr: float = _bucket_roughness(smat.roughness)
+	var qm: float = _bucket_metallic(smat.metallic)
+	var base := "%d|%d|%.2f|%.2f|%d|%d|%d" % [
 		atex_id,
 		ntex_id,
 		qr,
 		qm,
-		qns,
 		int(smat.cull_mode),
 		int(smat.texture_filter),
 		int(smat.shading_mode),
 	]
 	if smat.emission_enabled and smat.emission_energy_multiplier > 0.01:
-		base += "|e:%s:%.1f" % [_qcol_key(smat.emission), snappedf(smat.emission_energy_multiplier, 0.2)]
+		base += "|e:%s:%.2f" % [_qcol_coarse(smat.emission), _bucket_emit_energy(smat.emission_energy_multiplier)]
 	if smat.uv1_triplanar:
-		base += "|tri:%.2f,%.2f,%.2f" % [snappedf(smat.uv1_scale.x, 0.05), snappedf(smat.uv1_scale.y, 0.05), snappedf(smat.uv1_scale.z, 0.05)]
+		base += "|tri:%.2f,%.2f,%.2f" % [snappedf(smat.uv1_scale.x, 0.10), snappedf(smat.uv1_scale.y, 0.10), snappedf(smat.uv1_scale.z, 0.10)]
 	elif not smat.uv1_scale.is_equal_approx(Vector3.ONE):
-		base += "|uvs:%.2f,%.2f" % [snappedf(smat.uv1_scale.x, 0.05), snappedf(smat.uv1_scale.y, 0.05)]
+		base += "|uvs:%.2f,%.2f" % [snappedf(smat.uv1_scale.x, 0.10), snappedf(smat.uv1_scale.y, 0.10)]
 	return base
 
 
@@ -94,64 +197,67 @@ static func get_pooled_vcol_material(smat: StandardMaterial3D) -> StandardMateri
 	var key := "vtex|" + get_material_batch_key(smat)
 	if _vcol_tex_mat_cache.has(key):
 		return _vcol_tex_mat_cache[key]
+	var atex := canonicalize_texture(smat.albedo_texture)
+	var ntex := canonicalize_texture(smat.normal_texture) if (smat.normal_enabled and smat.normal_texture != null) else null
 	var pooled := StandardMaterial3D.new()
-	pooled.albedo_texture = smat.albedo_texture
+	pooled.albedo_texture = atex
 	pooled.albedo_color = Color.WHITE
 	pooled.vertex_color_use_as_albedo = true
 	pooled.vertex_color_is_srgb = true
 	pooled.texture_filter = smat.texture_filter
 	pooled.cull_mode = smat.cull_mode
 	pooled.shading_mode = smat.shading_mode
-	pooled.roughness = snappedf(smat.roughness, 0.08)
-	pooled.metallic = snappedf(smat.metallic, 0.10)
+	pooled.roughness = _bucket_roughness(smat.roughness)
+	pooled.metallic = _bucket_metallic(smat.metallic)
+	pooled.uv1_triplanar = smat.uv1_triplanar
+	pooled.uv1_world_triplanar = smat.uv1_world_triplanar
 	pooled.uv1_scale = smat.uv1_scale
-	if smat.normal_enabled and smat.normal_texture != null:
+	if ntex != null:
 		pooled.normal_enabled = true
-		pooled.normal_texture = smat.normal_texture
-		pooled.normal_scale = snappedf(smat.normal_scale, 0.15)
+		pooled.normal_texture = ntex
+		pooled.normal_scale = 1.10
 	_cap_cache(_vcol_tex_mat_cache, MAX_MAT_CACHE_ENTRIES)
 	_vcol_tex_mat_cache[key] = pooled
 	return pooled
 
 
-static func _qcol_coarse(c: Color) -> String:
-	return "%d_%d_%d" % [
-		int(roundf(clampf(c.r, 0.0, 1.0) * 8.0)),
-		int(roundf(clampf(c.g, 0.0, 1.0) * 8.0)),
-		int(roundf(clampf(c.b, 0.0, 1.0) * 8.0)),
-	]
-
-
 static func _get_pooled_emissive_material(smat: StandardMaterial3D) -> StandardMaterial3D:
-	var atex_id: int = smat.albedo_texture.get_rid().get_id() if smat.albedo_texture != null else 0
-	var key := "emit|%d|%s|%s|%.1f|%d" % [
+	# Preserve runtime-animated dusk window materials & emission-textured materials verbatim
+	# so HD2DWeatherArchitecture can smoothly animate emission_energy_multiplier on all baked windows.
+	if smat.emission_texture != null or smat.has_meta("dynamic_emissive") or smat.has_meta("dusk_window_bucket"):
+		return smat
+	var atex := canonicalize_texture(smat.albedo_texture)
+	var atex_id: int = atex.get_rid().get_id() if atex != null else 0
+	var qe: float = _bucket_emit_energy(smat.emission_energy_multiplier)
+	var key := "emit|%d|%s|%s|%.2f|%d" % [
 		atex_id,
 		_qcol_coarse(smat.albedo_color),
 		_qcol_coarse(smat.emission),
-		snappedf(smat.emission_energy_multiplier, 0.5),
+		qe,
 		int(smat.cull_mode),
 	]
 	if _emissive_mat_cache.has(key):
 		return _emissive_mat_cache[key]
+	var ntex := canonicalize_texture(smat.normal_texture) if (smat.normal_enabled and smat.normal_texture != null) else null
 	var pooled := StandardMaterial3D.new()
-	pooled.albedo_texture = smat.albedo_texture
+	pooled.albedo_texture = atex
 	pooled.albedo_color = smat.albedo_color
 	pooled.vertex_color_use_as_albedo = smat.vertex_color_use_as_albedo
 	pooled.vertex_color_is_srgb = smat.vertex_color_is_srgb
 	pooled.texture_filter = smat.texture_filter
 	pooled.cull_mode = smat.cull_mode
 	pooled.shading_mode = smat.shading_mode
-	pooled.roughness = snappedf(smat.roughness, 0.12)
-	pooled.metallic = snappedf(smat.metallic, 0.15)
+	pooled.roughness = _bucket_roughness(smat.roughness)
+	pooled.metallic = _bucket_metallic(smat.metallic)
 	pooled.uv1_triplanar = smat.uv1_triplanar
 	pooled.uv1_scale = smat.uv1_scale
-	if smat.normal_enabled and smat.normal_texture != null:
+	if ntex != null:
 		pooled.normal_enabled = true
-		pooled.normal_texture = smat.normal_texture
-		pooled.normal_scale = snappedf(smat.normal_scale, 0.15)
+		pooled.normal_texture = ntex
+		pooled.normal_scale = 1.10
 	pooled.emission_enabled = true
 	pooled.emission = smat.emission
-	pooled.emission_energy_multiplier = snappedf(smat.emission_energy_multiplier, 0.5)
+	pooled.emission_energy_multiplier = qe
 	_cap_cache(_emissive_mat_cache, MAX_MAT_CACHE_ENTRIES)
 	_emissive_mat_cache[key] = pooled
 	return pooled
@@ -166,6 +272,45 @@ static func _get_cached_surface_arrays(mesh: Mesh, surf_idx: int, cache: Diction
 	return arrays
 
 
+## Computes subtle zero-cost Octopath HD-2D baked vertex ambient occlusion for static diorama meshes:
+##   - Foundation / plinth ground-seam crease darkening in the bottom ~0.36m of vertical faces
+##   - Under-eave / soffit underside darkening on downward-facing normals
+##   - Top-of-wall under-eave shadow tuck on tall architectural walls
+## Skips flat ground/road slabs so terrain stays bright and clean; returns Color.WHITE when unshaded.
+static func _compute_vertex_ao_color(v_world: Vector3, n_world: Vector3, waabb: AABB) -> Color:
+	var sy: float = waabb.size.y
+	if sy < 0.32 or waabb.end.y <= 0.12:
+		return Color.WHITE
+	var ao: float = 1.0
+
+	# 1. Foundation / plinth seam crevice darkening (bottom ~0.36m of vertical/angled walls & props)
+	if absf(n_world.y) < 0.72 and waabb.position.y >= -0.35 and waabb.position.y <= 0.48:
+		var h_base: float = v_world.y - waabb.position.y
+		if h_base < 0.36:
+			var bt: float = clampf(h_base / 0.36, 0.0, 1.0)
+			var ease_b: float = bt * (2.0 - bt)
+			ao *= lerpf(0.77, 1.0, ease_b)
+
+	# 2. Underside / roof-soffit / jetty-overhang darkening on downward-facing faces
+	if n_world.y < -0.20:
+		var uk: float = clampf((-n_world.y - 0.20) / 0.80, 0.0, 1.0)
+		ao *= lerpf(1.0, 0.74, uk)
+
+	# 3. Subtle top-of-wall eave-shadow tuck on tall walls (>= 1.45m)
+	if sy >= 1.45 and absf(n_world.y) < 0.65:
+		var h_top: float = waabb.end.y - v_world.y
+		if h_top < 0.30:
+			var et: float = clampf(h_top / 0.30, 0.0, 1.0)
+			ao *= lerpf(0.86, 1.0, et)
+
+	if ao >= 0.998:
+		return Color.WHITE
+	ao = clampf(ao, 0.68, 1.0)
+	var dark: float = 1.0 - ao
+	# Warm-umber medieval crevice tint (avoids flat muddy grey while preserving sunlit colors)
+	return Color(1.0 - dark, 1.0 - dark * 1.04, 1.0 - dark * 1.11, 1.0)
+
+
 static func _append_mesh_with_color(
 	st: SurfaceTool,
 	mesh: Mesh,
@@ -174,7 +319,9 @@ static func _append_mesh_with_color(
 	col: Color,
 	include_uv: bool,
 	include_tangents: bool,
-	arrays_cache: Dictionary
+	arrays_cache: Dictionary,
+	bake_ao: bool = false,
+	waabb: AABB = AABB()
 ) -> void:
 	var arrays: Array = _get_cached_surface_arrays(mesh, surf_idx, arrays_cache)
 	if arrays.is_empty():
@@ -197,29 +344,75 @@ static func _append_mesh_with_color(
 	var has_uvs: bool = include_uv and not uvs.is_empty()
 	var has_tangs: bool = include_tangents and tangs.size() >= verts.size() * 4
 	var has_src_cols: bool = not src_cols.is_empty()
+	var sy: float = waabb.size.y
+	var do_ao: bool = bake_ao and sy >= 0.32 and waabb.end.y > 0.12
+	var y_min: float = waabb.position.y
+	var y_max: float = waabb.end.y
+	var do_base_ao: bool = do_ao and y_min >= -0.35 and y_min <= 0.48
+	var do_eave_ao: bool = do_ao and sy >= 1.45
 
 	if indices.is_empty():
 		for i in range(verts.size()):
-			st.set_color(src_cols[i] * col if (has_src_cols and i < src_cols.size()) else col)
+			var v_w: Vector3 = xf * verts[i]
+			var n_w: Vector3 = (n_mat * norms[i]).normalized() if (has_norms and i < norms.size()) else Vector3.UP
+			var c_out: Color = src_cols[i] * col if (has_src_cols and i < src_cols.size()) else col
+			if do_ao:
+				var ao: float = 1.0
+				var abs_ny: float = absf(n_w.y)
+				if do_base_ao and abs_ny < 0.72:
+					var h_b: float = v_w.y - y_min
+					if h_b < 0.36:
+						var bt: float = clampf(h_b * 2.77778, 0.0, 1.0)
+						ao *= 0.77 + 0.23 * (bt * (2.0 - bt))
+				if n_w.y < -0.20:
+					ao *= 1.0 - 0.26 * clampf((-n_w.y - 0.20) * 1.25, 0.0, 1.0)
+				if do_eave_ao and abs_ny < 0.65:
+					var h_t: float = y_max - v_w.y
+					if h_t < 0.30:
+						ao *= 0.86 + 0.14 * clampf(h_t * 3.33333, 0.0, 1.0)
+				if ao < 0.998:
+					var dark: float = 1.0 - maxf(ao, 0.68)
+					c_out = Color(c_out.r * (1.0 - dark), c_out.g * (1.0 - dark * 1.04), c_out.b * (1.0 - dark * 1.11), c_out.a)
+			st.set_color(c_out)
 			if include_uv:
 				st.set_uv(uvs[i] if (has_uvs and i < uvs.size()) else Vector2.ZERO)
-			st.set_normal((n_mat * norms[i]).normalized() if (has_norms and i < norms.size()) else Vector3.UP)
+			st.set_normal(n_w)
 			if has_tangs:
 				var ti: int = i * 4
 				var tdir: Vector3 = (t_mat * Vector3(tangs[ti], tangs[ti + 1], tangs[ti + 2])).normalized()
 				st.set_tangent(Plane(tdir.x, tdir.y, tdir.z, tangs[ti + 3]))
-			st.add_vertex(xf * verts[i])
+			st.add_vertex(v_w)
 	else:
 		for idx in indices:
-			st.set_color(src_cols[idx] * col if (has_src_cols and idx < src_cols.size()) else col)
+			var v_w: Vector3 = xf * verts[idx]
+			var n_w: Vector3 = (n_mat * norms[idx]).normalized() if (has_norms and idx < norms.size()) else Vector3.UP
+			var c_out: Color = src_cols[idx] * col if (has_src_cols and idx < src_cols.size()) else col
+			if do_ao:
+				var ao: float = 1.0
+				var abs_ny: float = absf(n_w.y)
+				if do_base_ao and abs_ny < 0.72:
+					var h_b: float = v_w.y - y_min
+					if h_b < 0.36:
+						var bt: float = clampf(h_b * 2.77778, 0.0, 1.0)
+						ao *= 0.77 + 0.23 * (bt * (2.0 - bt))
+				if n_w.y < -0.20:
+					ao *= 1.0 - 0.26 * clampf((-n_w.y - 0.20) * 1.25, 0.0, 1.0)
+				if do_eave_ao and abs_ny < 0.65:
+					var h_t: float = y_max - v_w.y
+					if h_t < 0.30:
+						ao *= 0.86 + 0.14 * clampf(h_t * 3.33333, 0.0, 1.0)
+				if ao < 0.998:
+					var dark: float = 1.0 - maxf(ao, 0.68)
+					c_out = Color(c_out.r * (1.0 - dark), c_out.g * (1.0 - dark * 1.04), c_out.b * (1.0 - dark * 1.11), c_out.a)
+			st.set_color(c_out)
 			if include_uv:
 				st.set_uv(uvs[idx] if (has_uvs and idx < uvs.size()) else Vector2.ZERO)
-			st.set_normal((n_mat * norms[idx]).normalized() if (has_norms and idx < norms.size()) else Vector3.UP)
+			st.set_normal(n_w)
 			if has_tangs:
 				var ti: int = idx * 4
 				var tdir: Vector3 = (t_mat * Vector3(tangs[ti], tangs[ti + 1], tangs[ti + 2])).normalized()
 				st.set_tangent(Plane(tdir.x, tdir.y, tdir.z, tangs[ti + 3]))
-			st.add_vertex(xf * verts[idx])
+			st.add_vertex(v_w)
 
 
 static func subtract_rect_2d(subject: Rect2, clipper: Rect2) -> Array[Rect2]:
@@ -355,17 +548,50 @@ static func make_uv_cylinder_mesh(
 	return am
 
 
-static func _collect_excluded_from_handles(val, dyn_nodes: Dictionary, dyn_mats: Dictionary) -> void:
+## Merges an array of static MeshInstance3D nodes that all share one ShaderMaterial
+## (e.g. world-space HD2DTerrainSplat ground slabs or water planes) into 1 MeshInstance3D.
+static func merge_shared_shader_meshes(parent: Node3D, meshes: Array[MeshInstance3D], shared_mat: Material, node_name: String, cast_sh: int = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF) -> MeshInstance3D:
+	if meshes.is_empty():
+		return null
+	if meshes.size() == 1:
+		var single: MeshInstance3D = meshes[0]
+		single.name = node_name
+		single.cast_shadow = cast_sh
+		return single
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for mi: MeshInstance3D in meshes:
+		if mi == null or mi.mesh == null:
+			continue
+		st.append_from(mi.mesh, 0, mi.transform)
+		mi.queue_free()
+	var merged_am := st.commit()
+	var out_mi := MeshInstance3D.new()
+	out_mi.name = node_name
+	out_mi.mesh = merged_am
+	out_mi.material_override = shared_mat
+	out_mi.cast_shadow = cast_sh
+	parent.add_child(out_mi)
+	return out_mi
+
+
+static func _collect_excluded_from_handles(val, dyn_nodes: Dictionary, dyn_roots: Dictionary, dyn_mats: Dictionary, rigid_pivots: Array[Node3D], cur_key: String = "") -> void:
 	if val is Node:
-		_mark_subtree_excluded(val as Node, dyn_nodes)
+		var n := val as Node
+		dyn_roots[n] = true
+		_mark_subtree_excluded(n, dyn_nodes)
+		if n is Node3D and not (n is MeshInstance3D):
+			if RIGID_HANDLE_KEYS.has(cur_key) or bool(n.get_meta("batch_rigid_pivot", false)):
+				if not rigid_pivots.has(n as Node3D):
+					rigid_pivots.append(n as Node3D)
 	elif val is Material:
 		dyn_mats[val] = true
 	elif val is Dictionary:
 		for k in (val as Dictionary).keys():
-			_collect_excluded_from_handles((val as Dictionary)[k], dyn_nodes, dyn_mats)
+			_collect_excluded_from_handles((val as Dictionary)[k], dyn_nodes, dyn_roots, dyn_mats, rigid_pivots, str(k))
 	elif val is Array:
 		for item in (val as Array):
-			_collect_excluded_from_handles(item, dyn_nodes, dyn_mats)
+			_collect_excluded_from_handles(item, dyn_nodes, dyn_roots, dyn_mats, rigid_pivots, cur_key)
 
 
 static func _mark_subtree_excluded(n: Node, dyn_nodes: Dictionary) -> void:
@@ -412,17 +638,102 @@ static func _apply_subtree_vis_range(root_n: Node, end_m: float, margin_m: float
 	return count
 
 
-static func _bake_local_pivot_children(pivot: Node3D, vis_end_m: float, vis_margin_m: float, arrays_cache: Dictionary) -> int:
-	# Merge static opaque MeshInstance3D children under an animated pivot (e.g. multi-stripe
-	# weather awning) into 1 local MeshInstance3D so pivot rotation/scale animation stays identical
-	# while collapsing 6-12 stripe/valance draw calls down to 1.
-	var items: Array[Dictionary] = []
+static func _resolve_batch_mode_and_mat(smat: StandardMaterial3D) -> Dictionary:
+	# mode: 0 = direct append_from, 1 = untextured vcol, 2 = textured vcol
+	if smat.albedo_texture == null and not smat.normal_enabled and not smat.emission_enabled:
+		return {"mode": 1, "mat": _get_vcol_material(smat.metallic >= 0.30), "vcol": smat.albedo_color}
+	if smat.albedo_texture != null and not smat.emission_enabled:
+		return {"mode": 2, "mat": get_pooled_vcol_material(smat), "vcol": smat.albedo_color}
+	if smat.emission_enabled and smat.emission_energy_multiplier > 0.01:
+		return {"mode": 0, "mat": _get_pooled_emissive_material(smat), "vcol": Color.WHITE}
+	return {"mode": 0, "mat": smat, "vcol": Color.WHITE}
+
+
+static func _commit_surface_group(
+	chunk_mesh: ArrayMesh,
+	mgroup: Dictionary,
+	arrays_cache: Dictionary,
+	freed_meshes: Dictionary,
+	bake_ao: bool
+) -> int:
+	var items: Array = mgroup["items"]
+	if items.is_empty():
+		return 0
+	var smat: StandardMaterial3D = mgroup["mat"]
+	var mode: int = int(mgroup.get("mode", 0))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(smat)
+	var all_boxes := true
+	var include_uv: bool = (mode == 2)
+	var all_have_tangents: bool = include_uv and smat.normal_enabled
+	if all_have_tangents:
+		for item_chk: Dictionary in items:
+			var chk_mi: MeshInstance3D = item_chk["mi"]
+			var chk_arr: Array = _get_cached_surface_arrays(chk_mi.mesh, int(item_chk["surf_idx"]), arrays_cache)
+			var tv = chk_arr[Mesh.ARRAY_TANGENT] if chk_arr.size() > Mesh.ARRAY_TANGENT else null
+			var vv = chk_arr[Mesh.ARRAY_VERTEX] if chk_arr.size() > Mesh.ARRAY_VERTEX else null
+			if not (tv is PackedFloat32Array) or not (vv is PackedVector3Array) or (tv as PackedFloat32Array).size() < (vv as PackedVector3Array).size() * 4:
+				all_have_tangents = false
+				break
+
+	var newly_freed: int = 0
+	for item: Dictionary in items:
+		var mi: MeshInstance3D = item["mi"]
+		var sidx: int = int(item["surf_idx"])
+		var xf: Transform3D = item["xform"]
+		var waabb: AABB = item["waabb"]
+		if all_boxes and not (mi.mesh is BoxMesh):
+			if not (mi.mesh is ArrayMesh and mi.mesh.surface_get_array_len(sidx) == 24):
+				all_boxes = false
+		if mode == 1:
+			_append_mesh_with_color(st, mi.mesh, sidx, xf, item["vcol"], false, false, arrays_cache, bake_ao, waabb)
+		elif mode == 2:
+			_append_mesh_with_color(st, mi.mesh, sidx, xf, item["vcol"], true, all_have_tangents, arrays_cache, bake_ao, waabb)
+		else:
+			st.append_from(mi.mesh, sidx, xf)
+		if not freed_meshes.has(mi):
+			freed_meshes[mi] = true
+			newly_freed += 1
+			mi.queue_free()
+
+	if not all_boxes:
+		st.index()
+	if include_uv and smat.normal_enabled and not all_have_tangents:
+		st.generate_tangents()
+	st.commit(chunk_mesh)
+	return newly_freed
+
+
+## Merges static opaque MeshInstance3D children (untextured, textured+normal, or emissive)
+## inside an animated pivot (weather awnings, bobbing ships, barges, wagons, drawbridges, cranes)
+## into 1-2 local MeshInstance3Ds while skipping any separately-registered child handle roots.
+static func _bake_local_pivot_subtree(
+	pivot: Node3D,
+	dyn_roots: Dictionary,
+	dyn_mats: Dictionary,
+	arrays_cache: Dictionary,
+	vis_end_m: float,
+	vis_margin_m: float,
+	force_no_shadow: bool,
+	bake_ao: bool = false
+) -> int:
+	if pivot == null or not is_instance_valid(pivot) or pivot.is_queued_for_deletion():
+		return 0
+	var groups_by_sh: Dictionary = {0: {}, 1: {}}
+	var counts_by_sh: Dictionary = {0: 0, 1: 0}
 	var stack: Array = [{"node": pivot, "xf": Transform3D.IDENTITY}]
 	while not stack.is_empty():
 		var pair: Dictionary = stack.pop_back()
 		var cur: Node = pair["node"]
 		var cur_xf: Transform3D = pair["xf"]
 		for ch in cur.get_children():
+			if ch == null or ch.is_queued_for_deletion():
+				continue
+			if dyn_roots.has(ch) or ch.has_meta("cutaway_dir"):
+				continue
+			if ch.is_in_group("hd2d_weather_shutter") or ch.is_in_group("hd2d_weather_awning") or ch.is_in_group("hd2d_hearth_ember"):
+				continue
 			var next_xf: Transform3D = cur_xf
 			if ch is Node3D:
 				if not (ch as Node3D).visible:
@@ -430,63 +741,240 @@ static func _bake_local_pivot_children(pivot: Node3D, vis_end_m: float, vis_marg
 				next_xf = cur_xf * (ch as Node3D).transform
 			if ch is MeshInstance3D:
 				var mi := ch as MeshInstance3D
-				if mi.mesh != null and mi.mesh.get_surface_count() == 1 and next_xf.basis.determinant() > 0.0:
-					var mat: Material = mi.material_override
-					if mat == null:
-						mat = mi.mesh.surface_get_material(0)
-					if mat is StandardMaterial3D:
-						var smat := mat as StandardMaterial3D
-						if smat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and smat.billboard_mode == BaseMaterial3D.BILLBOARD_DISABLED and smat.albedo_texture == null and not smat.normal_enabled and not smat.emission_enabled:
-							items.append({"mi": mi, "xf": next_xf, "col": smat.albedo_color, "is_metal": smat.metallic >= 0.30})
-							continue
+				if mi.get_child_count() == 0 and mi.mesh != null and mi.mesh.get_surface_count() > 0 and next_xf.basis.determinant() > 0.0:
+					var surf_count: int = mi.mesh.get_surface_count()
+					var laabb := _transform_aabb(next_xf, mi.mesh.get_aabb())
+					var all_ok := true
+					var surf_mats: Array[StandardMaterial3D] = []
+					for s in range(surf_count):
+						var mat: Material = mi.material_override
+						if mat == null:
+							mat = mi.get_surface_override_material(s)
+						if mat == null:
+							mat = mi.mesh.surface_get_material(s)
+						if mat is StandardMaterial3D and not dyn_mats.has(mat):
+							var smat := mat as StandardMaterial3D
+							if smat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and smat.billboard_mode == BaseMaterial3D.BILLBOARD_DISABLED:
+								surf_mats.append(smat)
+								continue
+						all_ok = false
+						break
+					if all_ok and surf_mats.size() == surf_count:
+						var sh: int = 0 if force_no_shadow else int(mi.cast_shadow)
+						if sh == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+							if laabb.size.length() < 0.78 and laabb.size.y < 0.65:
+								sh = 0
+						var sh_key: int = 1 if sh == GeometryInstance3D.SHADOW_CASTING_SETTING_ON else 0
+						counts_by_sh[sh_key] = int(counts_by_sh[sh_key]) + 1
+						var md: Dictionary = groups_by_sh[sh_key]
+						for s in range(surf_count):
+							var resolved := _resolve_batch_mode_and_mat(surf_mats[s])
+							var tmat: StandardMaterial3D = resolved["mat"]
+							var mid: int = tmat.get_instance_id()
+							if not md.has(mid):
+								md[mid] = {"mat": tmat, "mode": int(resolved["mode"]), "items": []}
+							md[mid]["items"].append({
+								"mi": mi,
+								"surf_idx": s,
+								"xform": next_xf,
+								"vcol": resolved["vcol"],
+								"waabb": laabb,
+							})
+						# Still traverse children of this MeshInstance3D if any exist
+						for gch in mi.get_children():
+							stack.append({"node": gch, "xf": next_xf})
+						continue
 			stack.append({"node": ch, "xf": next_xf})
-	if items.size() < 2:
+
+	var total_items: int = int(counts_by_sh[0]) + int(counts_by_sh[1])
+	if total_items < 2:
 		return 0
-	var by_metal: Dictionary = {}
-	for it: Dictionary in items:
-		var mk: int = 1 if bool(it["is_metal"]) else 0
-		if not by_metal.has(mk):
-			by_metal[mk] = []
-		by_metal[mk].append(it)
-	var merged_mesh := ArrayMesh.new()
-	for mk in by_metal.keys():
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		st.set_material(_get_vcol_material(mk == 1))
-		for it: Dictionary in by_metal[mk]:
-			var mi: MeshInstance3D = it["mi"]
-			_append_mesh_with_color(st, mi.mesh, 0, it["xf"], it["col"], false, false, arrays_cache)
-			mi.queue_free()
-		st.commit(merged_mesh)
-	var baked_mi := MeshInstance3D.new()
-	baked_mi.name = "BakedPivotMesh"
-	baked_mi.mesh = merged_mesh
-	baked_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	baked_mi.visibility_range_end = vis_end_m
-	baked_mi.visibility_range_end_margin = vis_margin_m
-	baked_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-	pivot.add_child(baked_mi)
-	return items.size() - 1
+
+	var freed_meshes: Dictionary = {}
+	var baked_count: int = 0
+	var created_nodes: int = 0
+	for sh_key in [1, 0]:
+		var md: Dictionary = groups_by_sh[sh_key]
+		if md.is_empty():
+			continue
+		var merged_mesh := ArrayMesh.new()
+		var has_surf := false
+		for mid in md.keys():
+			var n_freed := _commit_surface_group(merged_mesh, md[mid], arrays_cache, freed_meshes, bake_ao)
+			baked_count += n_freed
+			has_surf = true
+		if has_surf:
+			var baked_mi := MeshInstance3D.new()
+			baked_mi.name = "BakedPivotMesh_%s" % ("Shd" if sh_key == 1 else "NoShd")
+			baked_mi.mesh = merged_mesh
+			baked_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if sh_key == 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if vis_end_m > 0.0:
+				baked_mi.visibility_range_end = vis_end_m
+				baked_mi.visibility_range_end_margin = vis_margin_m
+				baked_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+			pivot.add_child(baked_mi)
+			created_nodes += 1
+	return maxi(0, baked_count - created_nodes)
+
+
+static func _get_shutter_base_mesh() -> ArrayMesh:
+	if _shutter_base_mesh == null:
+		_shutter_base_mesh = make_uv_box_mesh(SHUTTER_BASE_SIZE, 1.15)
+	return _shutter_base_mesh
+
+
+static func _build_weather_shutter_multimeshes(batch_root: Node3D, shutter_entries: Array[Dictionary]) -> int:
+	if shutter_entries.is_empty():
+		return 0
+	var by_mat: Dictionary = {}
+	for e: Dictionary in shutter_entries:
+		var tmat: StandardMaterial3D = e["mat"]
+		var mid: int = tmat.get_instance_id()
+		if not by_mat.has(mid):
+			by_mat[mid] = {"mat": tmat, "entries": []}
+		by_mat[mid]["entries"].append(e)
+
+	var base_mesh := _get_shutter_base_mesh()
+	var inv_base := Vector3(1.0 / SHUTTER_BASE_SIZE.x, 1.0 / SHUTTER_BASE_SIZE.y, 1.0 / SHUTTER_BASE_SIZE.z)
+	var collapsed: int = 0
+	var idx_mm: int = 0
+	for mid in by_mat.keys():
+		var grp: Dictionary = by_mat[mid]
+		var list: Array = grp["entries"]
+		if list.is_empty():
+			continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = base_mesh
+		mm.instance_count = list.size()
+		var anim_entries: Array[Dictionary] = []
+		anim_entries.resize(list.size())
+		for i in range(list.size()):
+			var e: Dictionary = list[i]
+			var hinge_xf: Transform3D = e["hinge_xf"]
+			var leaf_pos: Vector3 = e["leaf_pos"]
+			var leaf_sz: Vector3 = e["leaf_sz"]
+			var side: float = float(e["side"])
+			var scl := Vector3(leaf_sz.x * inv_base.x, leaf_sz.y * inv_base.y, leaf_sz.z * inv_base.z)
+			var init_ang: float = -side * 0.10
+			var rot_b := Basis(Vector3.UP, init_ang)
+			var inst_xf: Transform3D = hinge_xf * Transform3D(rot_b * Basis.from_scale(scl), rot_b * leaf_pos)
+			mm.set_instance_transform(i, inst_xf)
+			mm.set_instance_color(i, e["col"])
+			anim_entries[i] = {
+				"hinge_xf": hinge_xf,
+				"leaf_pos": leaf_pos,
+				"scl": scl,
+				"side": side,
+			}
+			var hinge_node: Node = e["hinge"]
+			if is_instance_valid(hinge_node):
+				if hinge_node.is_in_group("hd2d_weather_shutter"):
+					hinge_node.remove_from_group("hd2d_weather_shutter")
+				hinge_node.queue_free()
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "WeatherShuttersMM_%d" % idx_mm
+		idx_mm += 1
+		mmi.multimesh = mm
+		mmi.material_override = grp["mat"]
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = SHUTTER_VIS_RANGE_M
+		mmi.visibility_range_end_margin = 10.0
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		mmi.set_meta("weather_shutter_entries", anim_entries)
+		mmi.set_meta("weather_shutter_blend", 0.0)
+		mmi.add_to_group("hd2d_weather_shutter_mm")
+		batch_root.add_child(mmi)
+		collapsed += maxi(0, list.size() - 1)
+	return collapsed
+
+
+## Updates all instanced weather shutter MultiMeshInstance3Ds across mounted chunks ONLY when
+## shutter_blend has shifted meaningfully (zero per-frame overhead during steady clear weather!).
+static func sync_weather_shutter_multimeshes(tree: SceneTree, shutter_blend: float) -> void:
+	if tree == null:
+		return
+	var nodes := tree.get_nodes_in_group("hd2d_weather_shutter_mm")
+	if nodes.is_empty():
+		return
+	for n in nodes:
+		if not is_instance_valid(n) or not (n is MultiMeshInstance3D):
+			continue
+		var mmi := n as MultiMeshInstance3D
+		if mmi.multimesh == null:
+			continue
+		var last_b: float = float(mmi.get_meta("weather_shutter_blend", -99.0))
+		if absf(shutter_blend - last_b) < 0.015:
+			continue
+		mmi.set_meta("weather_shutter_blend", shutter_blend)
+		var entries = mmi.get_meta("weather_shutter_entries", [])
+		if not (entries is Array):
+			continue
+		var mm: MultiMesh = mmi.multimesh
+		var ang_mag: float = 0.10 + shutter_blend * 1.28
+		var rot_pos := Basis(Vector3.UP, ang_mag)
+		var rot_neg := Basis(Vector3.UP, -ang_mag)
+		var arr: Array = entries as Array
+		for i in range(mini(arr.size(), mm.instance_count)):
+			var e: Dictionary = arr[i]
+			var side: float = float(e["side"])
+			var rot_b: Basis = rot_neg if side > 0.0 else rot_pos
+			var hinge_xf: Transform3D = e["hinge_xf"]
+			var leaf_pos: Vector3 = e["leaf_pos"]
+			var scl: Vector3 = e["scl"]
+			mm.set_instance_transform(i, hinge_xf * Transform3D(rot_b * Basis.from_scale(scl), rot_b * leaf_pos))
 
 
 static func _gather_static_meshes(
 	node: Node,
 	parent_xform: Transform3D,
 	dyn_nodes: Dictionary,
+	dyn_roots: Dictionary,
 	dyn_mats: Dictionary,
 	out_items: Array[Dictionary],
+	shutter_entries: Array[Dictionary],
 	empty_prop_holders: Array[Sprite3D],
 	stats: Dictionary,
 	arrays_cache: Dictionary
 ) -> void:
 	if dyn_nodes.has(node) or node.has_meta("cutaway_dir"):
 		return
-	if node.is_in_group("hd2d_weather_shutter") or node.is_in_group("hd2d_hearth_ember"):
+	if node.is_in_group("hd2d_weather_shutter"):
+		if node is Node3D and (node as Node3D).visible:
+			var hinge := node as Node3D
+			var hinge_xf := parent_xform * hinge.transform
+			var leaf_mi: MeshInstance3D = null
+			var child_cnt: int = hinge.get_child_count()
+			if child_cnt == 1 and hinge.get_child(0) is MeshInstance3D:
+				leaf_mi = hinge.get_child(0) as MeshInstance3D
+			if leaf_mi != null and leaf_mi.visible and leaf_mi.mesh != null and leaf_mi.mesh.get_surface_count() == 1 and hinge_xf.basis.determinant() > 0.0:
+				var mat: Material = leaf_mi.material_override
+				if mat == null:
+					mat = leaf_mi.mesh.surface_get_material(0)
+				if mat is StandardMaterial3D and not dyn_mats.has(mat):
+					var smat := mat as StandardMaterial3D
+					if smat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and smat.billboard_mode == BaseMaterial3D.BILLBOARD_DISABLED and not smat.emission_enabled:
+						var pooled_mat: StandardMaterial3D = get_pooled_vcol_material(smat) if smat.albedo_texture != null else _get_vcol_material(smat.metallic >= 0.30)
+						var sz: Vector3 = leaf_mi.mesh.get_aabb().size * leaf_mi.scale
+						shutter_entries.append({
+							"hinge": hinge,
+							"hinge_xf": hinge_xf,
+							"leaf_pos": leaf_mi.position,
+							"leaf_sz": sz,
+							"side": float(hinge.get_meta("side", 1.0)),
+							"col": smat.albedo_color,
+							"mat": pooled_mat,
+						})
+						return
 		stats["weather_culled"] = int(stats["weather_culled"]) + _apply_subtree_vis_range(node, SHUTTER_VIS_RANGE_M, 6.0, true)
+		return
+	if node.is_in_group("hd2d_hearth_ember"):
+		stats["weather_culled"] = int(stats["weather_culled"]) + _apply_subtree_vis_range(node, 48.0, 6.0, true)
 		return
 	if node.is_in_group("hd2d_weather_awning"):
 		if node is Node3D:
-			stats["merged_nodes"] = int(stats["merged_nodes"]) + _bake_local_pivot_children(node as Node3D, AWNING_VIS_RANGE_M, 8.0, arrays_cache)
+			stats["merged_nodes"] = int(stats["merged_nodes"]) + _bake_local_pivot_subtree(node as Node3D, dyn_roots, dyn_mats, arrays_cache, AWNING_VIS_RANGE_M, 8.0, true, false)
 		stats["weather_culled"] = int(stats["weather_culled"]) + _apply_subtree_vis_range(node, AWNING_VIS_RANGE_M, 8.0, true)
 		return
 	var cur_xform := parent_xform
@@ -504,9 +992,9 @@ static func _gather_static_meshes(
 			var orig_sh: int = int(mi.cast_shadow)
 			var sh: int = orig_sh
 			if sh == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
-				if waabb.end.y <= -0.50 or (waabb.size.y <= 0.12 and waabb.end.y <= 0.06):
+				if waabb.end.y <= 0.08:
 					sh = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				elif waabb.size.length() < 0.60 and waabb.size.y < 0.50:
+				elif waabb.size.length() < 1.05 and waabb.size.y < 0.95:
 					sh = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var all_eligible := true
 			var surf_mats: Array[StandardMaterial3D] = []
@@ -537,6 +1025,10 @@ static func _gather_static_meshes(
 						"waabb": waabb,
 					})
 			else:
+				# Strip shadows from flat ground ShaderMaterial slabs (e.g. HD2DTerrainSplat)
+				if sh != orig_sh and waabb.end.y <= 0.08:
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					stats["shadows_culled"] = int(stats["shadows_culled"]) + 1
 				# Small unbatched transparent static meshes (lantern halos, small glass accents) cull at mid-range
 				if mi.visibility_range_end <= 0.0 and waabb.size.length() < 1.5:
 					mi.visibility_range_end = HALO_VIS_RANGE_M
@@ -554,7 +1046,7 @@ static func _gather_static_meshes(
 				spr.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 	for ch in node.get_children():
-		_gather_static_meshes(ch, cur_xform, dyn_nodes, dyn_mats, out_items, empty_prop_holders, stats, arrays_cache)
+		_gather_static_meshes(ch, cur_xform, dyn_nodes, dyn_roots, dyn_mats, out_items, shutter_entries, empty_prop_holders, stats, arrays_cache)
 
 
 static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, chunk_size_m: float = 28.0) -> void:
@@ -562,8 +1054,10 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 		return
 	var t0_usec: int = Time.get_ticks_usec()
 	var dyn_nodes: Dictionary = {}
+	var dyn_roots: Dictionary = {}
 	var dyn_mats: Dictionary = {}
-	_collect_excluded_from_handles(handles, dyn_nodes, dyn_mats)
+	var rigid_pivots: Array[Node3D] = []
+	_collect_excluded_from_handles(handles, dyn_nodes, dyn_roots, dyn_mats, rigid_pivots)
 
 	var stats: Dictionary = {
 		"candidates": 0,
@@ -573,26 +1067,48 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 		"mat_deduped": 0,
 		"shadows_culled": 0,
 		"weather_culled": 0,
+		"shutters_instanced": 0,
+		"pivots_collapsed": 0,
 		"bake_ms": 0.0,
 	}
 
 	var arrays_cache: Dictionary = {}
+	# Locally bake static children of rigid animated pivots (ships, barges, skiffs, wagons, drawbridges, cranes)
+	for piv: Node3D in rigid_pivots:
+		if is_instance_valid(piv) and not piv.is_queued_for_deletion():
+			var collapsed_p := _bake_local_pivot_subtree(piv, dyn_roots, dyn_mats, arrays_cache, 0.0, 0.0, false, true)
+			stats["pivots_collapsed"] = int(stats["pivots_collapsed"]) + collapsed_p
+			stats["merged_nodes"] = int(stats["merged_nodes"]) + collapsed_p
+
 	var candidates: Array[Dictionary] = []
+	var shutter_entries: Array[Dictionary] = []
 	var prop_holders: Array[Sprite3D] = []
 	for ch in world_3d.get_children():
-		_gather_static_meshes(ch, Transform3D.IDENTITY, dyn_nodes, dyn_mats, candidates, prop_holders, stats, arrays_cache)
+		_gather_static_meshes(ch, Transform3D.IDENTITY, dyn_nodes, dyn_roots, dyn_mats, candidates, shutter_entries, prop_holders, stats, arrays_cache)
 
 	stats["candidates"] = candidates.size()
+
+	var batch_root := Node3D.new()
+	batch_root.name = "StaticBatchedChunks"
+	world_3d.add_child(batch_root)
+
+	if not shutter_entries.is_empty():
+		var sh_collapsed := _build_weather_shutter_multimeshes(batch_root, shutter_entries)
+		stats["shutters_instanced"] = shutter_entries.size()
+		stats["merged_nodes"] = int(stats["merged_nodes"]) + sh_collapsed
+
 	if candidates.is_empty():
+		stats["bake_ms"] = float(Time.get_ticks_usec() - t0_usec) * 0.001
 		last_bake_stats = stats
 		return
 
 	# Group giant backdrop slabs separately from spatial chunks so vast meadows/seabeds
 	# never inflate architectural chunk AABBs. Split spatial chunks into Macro vs Micro-Detail
-	# (< 0.85m AABB, culled cleanly at MICRO_VIS_RANGE_M).
+	# (< 1.05m AABB, zero shadow casting, culled cleanly at MICRO_VIS_RANGE_M).
 	var chunk_groups: Dictionary = {}
 	var seen_orig_mats: Dictionary = {}
 	var seen_target_mats: Dictionary = {}
+	var mat_resolve_cache: Dictionary = {}
 	for item: Dictionary in candidates:
 		var waabb: AABB = item["waabb"]
 		var sh: int = int(item["shadow"])
@@ -603,7 +1119,10 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 			is_backdrop = true
 			ckey = "backdrop_%d" % sh
 		else:
-			is_micro = waabb.size.length() < 0.85
+			is_micro = (waabb.size.length() < 1.05 and waabb.size.y < 0.95)
+			if is_micro:
+				sh = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				item["shadow"] = sh
 			var ctr := waabb.get_center()
 			var cx: int = int(floor(ctr.x / chunk_size_m))
 			var cz: int = int(floor(ctr.z / chunk_size_m))
@@ -618,20 +1137,18 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 			}
 		chunk_groups[ckey]["total"] = int(chunk_groups[ckey]["total"]) + 1
 		var smat: StandardMaterial3D = item["mat"]
-		seen_orig_mats[smat.get_instance_id()] = true
+		var smat_id: int = smat.get_instance_id()
+		seen_orig_mats[smat_id] = true
 
-		var mode: int = 0  # 0 = direct append_from, 1 = untextured vcol, 2 = textured vcol
-		var target_mat: StandardMaterial3D = smat
-		if smat.albedo_texture == null and not smat.normal_enabled and not smat.emission_enabled:
-			mode = 1
-			target_mat = _get_vcol_material(smat.metallic >= 0.30)
-			item["vcol"] = smat.albedo_color
-		elif smat.albedo_texture != null and not smat.emission_enabled and not smat.uv1_triplanar:
-			mode = 2
-			target_mat = get_pooled_vcol_material(smat)
-			item["vcol"] = smat.albedo_color
-		elif smat.emission_enabled and smat.emission_energy_multiplier > 0.01:
-			target_mat = _get_pooled_emissive_material(smat)
+		var resolved: Dictionary
+		if mat_resolve_cache.has(smat_id):
+			resolved = mat_resolve_cache[smat_id]
+		else:
+			resolved = _resolve_batch_mode_and_mat(smat)
+			mat_resolve_cache[smat_id] = resolved
+		var mode: int = int(resolved["mode"])
+		var target_mat: StandardMaterial3D = resolved["mat"]
+		item["vcol"] = resolved["vcol"]
 
 		seen_target_mats[target_mat.get_instance_id()] = true
 		var mid: int = target_mat.get_instance_id()
@@ -642,10 +1159,6 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 
 	stats["mat_deduped"] = maxi(0, seen_orig_mats.size() - seen_target_mats.size())
 
-	var batch_root := Node3D.new()
-	batch_root.name = "StaticBatchedChunks"
-	world_3d.add_child(batch_root)
-
 	var freed_meshes: Dictionary = {}
 	var merged_nodes: int = int(stats["merged_nodes"])
 	var chunks_created: int = 0
@@ -655,7 +1168,6 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 		var cdata: Dictionary = chunk_groups[ckey]
 		var mats_dict: Dictionary = cdata["mats"]
 		if int(cdata["total"]) < 2:
-			# Still apply optimized shadow-culling & micro visibility range on singleton meshes
 			for mid in mats_dict.keys():
 				for item: Dictionary in mats_dict[mid]["items"]:
 					var smi: MeshInstance3D = item["mi"]
@@ -669,53 +1181,13 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 
 		var chunk_mesh := ArrayMesh.new()
 		var has_surface := false
+		var do_chunk_ao: bool = not bool(cdata.get("is_backdrop", false))
 		for mid in mats_dict.keys():
 			var mgroup: Dictionary = mats_dict[mid]
 			var items: Array = mgroup["items"]
 			if items.is_empty():
 				continue
-			var smat: StandardMaterial3D = mgroup["mat"]
-			var mode: int = int(mgroup.get("mode", 0))
-			var st := SurfaceTool.new()
-			st.begin(Mesh.PRIMITIVE_TRIANGLES)
-			st.set_material(smat)
-			var all_boxes := true
-			var include_uv: bool = (mode == 2)
-			var all_have_tangents: bool = include_uv and smat.normal_enabled
-			if all_have_tangents:
-				for item_chk: Dictionary in items:
-					var chk_mi: MeshInstance3D = item_chk["mi"]
-					var chk_arr: Array = _get_cached_surface_arrays(chk_mi.mesh, int(item_chk["surf_idx"]), arrays_cache)
-					var tv = chk_arr[Mesh.ARRAY_TANGENT] if chk_arr.size() > Mesh.ARRAY_TANGENT else null
-					var vv = chk_arr[Mesh.ARRAY_VERTEX] if chk_arr.size() > Mesh.ARRAY_VERTEX else null
-					if not (tv is PackedFloat32Array) or not (vv is PackedVector3Array) or (tv as PackedFloat32Array).size() < (vv as PackedVector3Array).size() * 4:
-						all_have_tangents = false
-						break
-
-			for item: Dictionary in items:
-				var mi: MeshInstance3D = item["mi"]
-				var sidx: int = int(item["surf_idx"])
-				var xf: Transform3D = item["xform"]
-				if all_boxes and not (mi.mesh is BoxMesh):
-					if not (mi.mesh is ArrayMesh and mi.mesh.surface_get_array_len(sidx) == 24):
-						all_boxes = false
-				if mode == 1:
-					_append_mesh_with_color(st, mi.mesh, sidx, xf, item["vcol"], false, false, arrays_cache)
-				elif mode == 2:
-					_append_mesh_with_color(st, mi.mesh, sidx, xf, item["vcol"], true, all_have_tangents, arrays_cache)
-				else:
-					st.append_from(mi.mesh, sidx, xf)
-				if not freed_meshes.has(mi):
-					freed_meshes[mi] = true
-					merged_nodes += 1
-					mi.queue_free()
-
-			# Pure box surfaces already have hard-edge unique verts; skip O(N log N) st.index()
-			if not all_boxes:
-				st.index()
-			if include_uv and smat.normal_enabled and not all_have_tangents:
-				st.generate_tangents()
-			st.commit(chunk_mesh)
+			merged_nodes += _commit_surface_group(chunk_mesh, mgroup, arrays_cache, freed_meshes, do_chunk_ao)
 			has_surface = true
 			surfaces_created += 1
 
@@ -729,7 +1201,6 @@ static func bake_static_diorama_meshes(world_3d: Node3D, handles: Dictionary, ch
 				chunk_mi.visibility_range_end_margin = MICRO_VIS_MARGIN_M
 				chunk_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 			else:
-				# Macro & backdrop chunks stay visible (0.0 = unlimited) while region is mounted.
 				chunk_mi.visibility_range_end = 0.0
 			batch_root.add_child(chunk_mi)
 			chunks_created += 1

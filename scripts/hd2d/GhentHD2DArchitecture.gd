@@ -123,7 +123,9 @@ static func _add_window(parent: Node3D, pos: Vector3, win_sz: Vector2, emit_col:
 
 	var glass := MeshInstance3D.new()
 	glass.mesh = MeshBatcher.make_uv_box_mesh(Vector3(win_sz.x, win_sz.y, 0.03), 1.45)
-	glass.material_override = BuildingComposer._get_leaded_glass_mat(emit_col, clampf(energy * 0.72, 0.35, 0.85))
+	var pooled_col: Color = Color(1.0, 0.74, 0.34) if (emit_col.r >= 0.85 and emit_col.g >= 0.55) else emit_col
+	var pooled_e: float = 0.65 if energy < 1.35 else 0.85
+	glass.material_override = BuildingComposer._get_leaded_glass_mat(pooled_col, pooled_e)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	glass.position = Vector3(0.0, 0.0, 0.055)
 	wnode.add_child(glass)
@@ -1137,7 +1139,6 @@ static func build_guild_pit_arena(root: Node3D, handles: Dictionary) -> void:
 		flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		flame.position = Vector3(c2.x * 0.90, 0.94, c2.y * 0.90)
 		arena.add_child(flame)
-	handles["guild_pit_arena"] = arena
 
 
 static func build_kraanlei_crane(root: Node3D, pos2: Vector2, handles: Dictionary) -> void:
@@ -1217,6 +1218,7 @@ static func build_scheldt_cog(root: Node3D, handles: Dictionary) -> void:
 	var sail = tmp_handles.get("ship_sail")
 	if sail is Node3D:
 		(sail as Node3D).scale = Vector3(1.0, 0.34, 1.0)
+	cog_anchor.set_meta("batch_rigid_pivot", true)
 	handles["scheldt_cog"] = cog_anchor
 
 

@@ -111,9 +111,11 @@ func _make_chicken_3d() -> Node3D:
 	body.position = Vector3(0.0, 0.18, 0.0)
 	ch.add_child(body)
 	var comb := HD2DLib.make_color_box(Vector3(0.08, 0.09, 0.12), Color(0.86, 0.20, 0.18), 0.78)
+	comb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	comb.position = Vector3(0.0, 0.33, 0.08)
 	ch.add_child(comb)
 	var beak := HD2DLib.make_color_box(Vector3(0.06, 0.05, 0.08), Color(0.96, 0.72, 0.20), 0.78)
+	beak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	beak.position = Vector3(0.0, 0.24, 0.18)
 	ch.add_child(beak)
 	ch.visible = false
@@ -373,6 +375,10 @@ func _sync_lighting_and_forge(t_now: float) -> void:
 			if fmat != null:
 				fmat.emission_energy_multiplier = forge_pulse
 
+	var halos_mm = _handles.get("lantern_halos_mm")
+	if halos_mm is GeometryInstance3D and is_instance_valid(halos_mm):
+		(halos_mm as GeometryInstance3D).visible = gain > 0.08
+
 	var candidates: Array = []
 	var specs = _handles.get("lantern_specs", [])
 	if specs is Array:
@@ -381,8 +387,8 @@ func _sync_lighting_and_forge(t_now: float) -> void:
 				continue
 			var ld: Dictionary = ld_v
 			var bulb = ld.get("bulb")
-			if bulb is MeshInstance3D:
-				(bulb as MeshInstance3D).visible = gain > 0.08
+			if bulb is GeometryInstance3D and is_instance_valid(bulb):
+				(bulb as GeometryInstance3D).visible = gain > 0.08
 			if gain > 0.06:
 				candidates.append({
 					"pos": Vector3(ld["pos"]),

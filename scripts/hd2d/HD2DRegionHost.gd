@@ -187,7 +187,8 @@ func setup(region_ref, assets_ref) -> void:
 				(sun_n as Node).queue_free()
 			_handles.erase("env_pack")
 		rebuild_camera_occluders()
-		MeshBatcher.bake_static_diorama_meshes(chunk_root_3d, _handles, 44.0)
+		var bake_chunk_sz: float = 82.0 if (chunk_region_id == "ghent_city" or chunk_root_3d.name == "GhentCityDiorama3D") else 44.0
+		MeshBatcher.bake_static_diorama_meshes(chunk_root_3d, _handles, bake_chunk_sz)
 		if _cam_rig != null:
 			_cam_rig.mark_queued_free_as_static_baked()
 		TerrainSplat.apply_chunk_transform(chunk_root_3d, chunk_root_3d.position, _chunk_scale)
@@ -238,7 +239,8 @@ func setup(region_ref, assets_ref) -> void:
 	world_3d.add_child(cam_3d)
 
 	_handles = _on_build_diorama()
-	MeshBatcher.bake_static_diorama_meshes(world_3d, _handles, 44.0)
+	var bake_chunk_sz_s: float = 82.0 if world_3d.name == "GhentCityDiorama3D" else 44.0
+	MeshBatcher.bake_static_diorama_meshes(world_3d, _handles, bake_chunk_sz_s)
 	_cam_rig.reset_state(default_dist)
 	_init_light_pool()
 	_create_boy_3d_actors()
@@ -681,6 +683,17 @@ func _apply_cel_3d_materials(cel_idx: int) -> void:
 			continue
 		for ch in n.get_children():
 			queue.append(ch)
+		if n is MultiMeshInstance3D:
+			var mmi := n as MultiMeshInstance3D
+			if not mmi.has_meta("_hd2d_cel_captured"):
+				mmi.set_meta("_hd2d_orig_override", mmi.material_override)
+				mmi.set_meta("_hd2d_cel_captured", true)
+			var orig_m = mmi.get_meta("_hd2d_orig_override", null)
+			if cel_idx <= 0:
+				mmi.material_override = orig_m
+			elif orig_m is StandardMaterial3D and _is_cel_eligible_mat(orig_m as StandardMaterial3D):
+				mmi.material_override = _get_or_make_cel_mat(orig_m as StandardMaterial3D, cel_idx)
+			continue
 		if not (n is MeshInstance3D) or (n is Sprite3D) or n.name == "ContactShadow":
 			continue
 		var mi := n as MeshInstance3D
@@ -1023,6 +1036,7 @@ func step(delta: float, t_now: float) -> void:
 	LivingAtmos.sync_rig(_living_atmos_rig, delta, t_now, rid_now, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, _cb_ground_y_at_3d, assets, ep_dict)
 	if LivingAtmos.is_exterior_region(rid_now):
 		WeatherArch.sync_rig(_weather_arch_rig, delta, t_now, _cam_focus, get_tree())
+		MeshBatcher.sync_weather_shutter_multimeshes(get_tree(), float(_weather_arch_rig.get("shutter_blend", 0.0)))
 	CombatRopeFX.sync_sandbox_fx(_sandbox_fx_rig, region, _cb_to_3d, _cb_ground_y_at, px_per_m, t_now)
 	RageHD2DRenderer.sync_rig(_rage_fx_rig, self, _cb_to_3d, _cb_ground_y_at, px_per_m, t_now)
 	if prompt_overlay != null:

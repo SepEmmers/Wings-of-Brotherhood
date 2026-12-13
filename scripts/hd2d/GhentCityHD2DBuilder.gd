@@ -167,11 +167,12 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 
 	# Deep Leie & Scheldt riverbed under the entire Flanders valley
 	var bed_rect := Rect2(0.0, 0.0, 5760.0, 4320.0) if is_ow else Rect2(-2400.0, -2000.0, 10560.0, 8320.0)
-	_add_slab(root, bed_rect, -1.65, 0.40, TEX_PEAT, 0.42, Color(0.30, 0.36, 0.40))
+	var bed_slab := _add_slab(root, bed_rect, -1.65, 0.40, TEX_PEAT, 0.42, Color(0.30, 0.36, 0.40))
+	bed_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	var splat_mat: ShaderMaterial = _build_splat_material(water_rects)
 
-	# Surrounding Flanders countryside meadows (flush at y_top = 0.0, splat-blended)
+	# Surrounding Flanders countryside meadows + intra-muros ground slabs merged into 1 draw call (0 shadow casters)
 	var outer_meadows: Array = [
 		Rect2(0.0, 0.0, 5760.0, 80.0),
 		Rect2(0.0, 4240.0, 5760.0, 80.0),
@@ -183,15 +184,21 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 		Rect2(-2400.0, 80.0, 2480.0, 4160.0),
 		Rect2(5680.0, 80.0, 2480.0, 4160.0),
 	]
+	var splat_slabs: Array[MeshInstance3D] = []
 	for mr: Rect2 in MeshBatcher.make_disjoint_rects(outer_meadows, water_rects):
 		var m_slab := _add_slab(root, mr, 0.0, 1.68, TEX_MOSS, 0.46)
 		m_slab.material_override = splat_mat
+		m_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		splat_slabs.append(m_slab)
 
 	# Intra-muros splat-blended terrain slabs clipped cleanly around all 13 rivers, canals & moats
 	var city_land := MeshBatcher.make_disjoint_rects([Rect2(80.0, 80.0, 5600.0, 4160.0)], water_rects)
 	for land_r: Rect2 in city_land:
 		var c_slab := _add_slab(root, land_r, 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56)
 		c_slab.material_override = splat_mat
+		c_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		splat_slabs.append(c_slab)
+	MeshBatcher.merge_shared_shader_meshes(root, splat_slabs, splat_mat, "GhentTerrainSplatMesh", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 	# Stone quay embankment rims lining the Leie & main canals
 	var quay_rims: Array = [
@@ -204,9 +211,14 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 	]
 	var clean_rims := MeshBatcher.make_disjoint_rects(quay_rims, water_and_bridges)
 	for qr: Rect2 in clean_rims:
-		_add_slab(root, qr, 0.025, 1.70, TEX_STONE, 0.66, Color(0.88, 0.88, 0.92))
+		var rim_mi := _add_slab(root, qr, 0.025, 1.70, TEX_STONE, 0.66, Color(0.88, 0.88, 0.92))
+		rim_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	# Animated shader water planes for Leie, canals, Gravensteen moat & Scheldt basin
+	# Animated shader water planes merged per shared water ShaderMaterial (13 rects -> 2 draw calls)
+	var canal_waters: Array[MeshInstance3D] = []
+	var moat_waters: Array[MeshInstance3D] = []
+	var canal_water_mat: Material = null
+	var moat_water_mat: Material = null
 	for wr: Rect2 in water_rects:
 		var is_moat: bool = wr.position.x < 1310.0 and wr.position.y < 1390.0
 		var deep_c := Color(0.03, 0.11, 0.16) if is_moat else Color(0.04, 0.13, 0.21)
@@ -215,6 +227,16 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 		var water := HD2DLib.make_water_plane(Vector2(wr.size.x / PX_PER_M, wr.size.y / PX_PER_M), deep_c, crest_c, foam_c)
 		water.position = to_3d(wr.get_center(), WATER_Y)
 		root.add_child(water)
+		if is_moat:
+			moat_water_mat = water.material_override
+			moat_waters.append(water)
+		else:
+			canal_water_mat = water.material_override
+			canal_waters.append(water)
+	if not canal_waters.is_empty():
+		MeshBatcher.merge_shared_shader_meshes(root, canal_waters, canal_water_mat, "GhentCanalWaterMesh", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	if not moat_waters.is_empty():
+		MeshBatcher.merge_shared_shader_meshes(root, moat_waters, moat_water_mat, "GhentMoatWaterMesh", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 	# Disjoint specialized ground aprons ONLY for timber wharves, soot-brick foundry pads & arena sand
 	var overlay_blockers: Array = []
@@ -227,12 +249,15 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 		var pr: Rect2 = pl["rect"]
 		var clean_pl := MeshBatcher.make_disjoint_rects([pr], overlay_blockers)
 		for seg: Rect2 in clean_pl:
+			var apron_mi: MeshInstance3D = null
 			if style == "soot_brick":
-				_add_slab(root, seg, 0.018, 0.036, TEX_BRICK, 0.62, Color(0.72, 0.64, 0.60))
+				apron_mi = _add_slab(root, seg, 0.018, 0.036, TEX_BRICK, 0.62, Color(0.72, 0.64, 0.60))
 			elif style == "arena_sand":
-				_add_slab(root, seg, 0.018, 0.036, TEX_DIRT, 0.52, Color(1.06, 0.92, 0.70))
+				apron_mi = _add_slab(root, seg, 0.018, 0.036, TEX_DIRT, 0.52, Color(1.06, 0.92, 0.70))
 			elif style == "dock_timber":
-				_add_slab(root, seg, 0.018, 0.036, TEX_OAK, 0.64, Color(0.88, 0.82, 0.74))
+				apron_mi = _add_slab(root, seg, 0.018, 0.036, TEX_OAK, 0.64, Color(0.88, 0.82, 0.74))
+			if apron_mi != null:
+				apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		overlay_blockers.append_array(clean_pl)
 
 	# 3D treeline horizon perimeter ridges framing the 160m x 120m metropolis
@@ -715,15 +740,17 @@ static func _build_props_hitching_and_lanterns(root: Node3D, handles: Dictionary
 			if hp_v is Vector2:
 				_build_hitching_post(root, Vector2(hp_v))
 
-	# 6. Chimney Smoke Plumes
+	# 6. Chimney Smoke Tips (uses shared pooled HD2DWeatherArchitecture curling smoke instead of 13 GPUParticles3Ds)
 	for cp: Vector2 in GhentMapData.get_chimney_positions():
-		var smk := HD2DLib.make_smoke_particles(Vector3(0.20, 0.14, 0.20), 6)
-		smk.position = to_3d(cp, 4.10)
-		root.add_child(smk)
+		var ch_tip := Node3D.new()
+		ch_tip.position = to_3d(cp, 4.10)
+		ch_tip.add_to_group("hd2d_chimney_tip")
+		root.add_child(ch_tip)
 
-	# 7. 50 City Lantern Posts (true 3D PropFactory iron lanterns + pooled light specs)
+	# 7. 50 City Lantern Posts (true 3D PropFactory iron lanterns + 1 instanced MultiMesh for all 50 glow halos)
 	var lspecs: Array = []
 	var lpts: Array[Vector2] = GhentMapData.get_lantern_positions()
+	var halo_positions: Array[Vector3] = []
 	for li in range(lpts.size()):
 		var lp: Vector2 = lpts[li]
 		var gy_l: float = ground_y_at(lp)
@@ -731,11 +758,10 @@ static func _build_props_hitching_and_lanterns(root: Node3D, handles: Dictionary
 		lpost.position = to_3d(lp, gy_l)
 		root.add_child(lpost)
 		var flame_y: float = gy_l + 0.96
-		var halo := HD2DLib.make_soft_glow_halo(to_3d(lp, flame_y), 0.46, Color(1.0, 0.76, 0.34), 0.28)
-		root.add_child(halo)
+		halo_positions.append(to_3d(lp, flame_y))
 		lspecs.append({
 			"pos": to_3d(lp, flame_y + 0.08),
-			"bulb": halo,
+			"bulb": null,
 			"color": Color(1.0, 0.78, 0.38),
 			"energy": 2.45,
 			"range": 11.2,
@@ -743,6 +769,27 @@ static func _build_props_hitching_and_lanterns(root: Node3D, handles: Dictionary
 			"flicker_phase": float(li) * 1.15,
 			"flicker_amp": 0.07,
 		})
+	if not halo_positions.is_empty():
+		var halo_proto := HD2DLib.make_soft_glow_halo(Vector3.ZERO, 0.46, Color(1.0, 0.76, 0.34), 0.28)
+		var mm_halos := MultiMesh.new()
+		mm_halos.transform_format = MultiMesh.TRANSFORM_3D
+		mm_halos.mesh = halo_proto.mesh
+		mm_halos.instance_count = halo_positions.size()
+		for hi in range(halo_positions.size()):
+			mm_halos.set_instance_transform(hi, Transform3D(Basis.IDENTITY, halo_positions[hi]))
+		var halos_mmi := MultiMeshInstance3D.new()
+		halos_mmi.name = "GhentLanternHalosMM"
+		halos_mmi.multimesh = mm_halos
+		halos_mmi.material_override = halo_proto.material_override
+		halos_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halos_mmi.visibility_range_end = 78.0
+		halos_mmi.visibility_range_end_margin = 10.0
+		halos_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		halos_mmi.visible = false
+		root.add_child(halos_mmi)
+		halo_proto.free()
+		handles["lantern_halos_mm"] = halos_mmi
+		lspecs[0]["bulb"] = halos_mmi
 	handles["lantern_specs"] = lspecs
 
 
