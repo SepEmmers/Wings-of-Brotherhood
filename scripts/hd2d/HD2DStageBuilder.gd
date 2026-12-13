@@ -573,25 +573,25 @@ static func apply_environment_mood(
 	var tilt_mat: ShaderMaterial = env_pack.get("tilt_mat") as ShaderMaterial
 	if tilt_mat != null:
 		var grade: Dictionary = CameraRig.compute_diorama_grade(rich_sun_col, rich_sun_energy, _last_water_wetness, fog_off)
-		var cur_w: float = float(tilt_mat.get_shader_parameter("warmth"))
+		var cur_w_v = tilt_mat.get_shader_parameter("warmth")
 		var want_w: float = float(grade["warmth"])
-		if absf(cur_w - want_w) > 0.004:
+		if cur_w_v == null or absf(float(cur_w_v) - want_w) > 0.004:
 			tilt_mat.set_shader_parameter("warmth", want_w)
-		var cur_bl: float = float(tilt_mat.get_shader_parameter("bloom_lift"))
+		var cur_bl_v = tilt_mat.get_shader_parameter("bloom_lift")
 		var want_bl: float = float(grade["bloom_lift"])
-		if absf(cur_bl - want_bl) > 0.006:
+		if cur_bl_v == null or absf(float(cur_bl_v) - want_bl) > 0.006:
 			tilt_mat.set_shader_parameter("bloom_lift", want_bl)
-		var cur_vig: float = float(tilt_mat.get_shader_parameter("vignette_strength"))
+		var cur_vig_v = tilt_mat.get_shader_parameter("vignette_strength")
 		var want_vig: float = float(grade["vignette_strength"])
-		if absf(cur_vig - want_vig) > 0.008:
+		if cur_vig_v == null or absf(float(cur_vig_v) - want_vig) > 0.008:
 			tilt_mat.set_shader_parameter("vignette_strength", want_vig)
-		var cur_blur: float = float(tilt_mat.get_shader_parameter("blur_strength"))
+		var cur_blur_v = tilt_mat.get_shader_parameter("blur_strength")
 		var blur_cap: float = float(grade["blur_cap"])
-		if cur_blur > blur_cap + 0.08 and blur_cap > 0.05:
+		if cur_blur_v != null and float(cur_blur_v) > blur_cap + 0.08 and blur_cap > 0.05:
 			tilt_mat.set_shader_parameter("blur_strength", blur_cap)
-		var cur_band: float = float(tilt_mat.get_shader_parameter("focus_band"))
+		var cur_band_v = tilt_mat.get_shader_parameter("focus_band")
 		var want_band: float = float(grade["focus_band"])
-		if cur_band < want_band - 0.01 and not fog_off:
+		if not fog_off and (cur_band_v == null or float(cur_band_v) < want_band - 0.01):
 			tilt_mat.set_shader_parameter("focus_band", want_band)
 
 
