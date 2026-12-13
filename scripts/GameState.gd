@@ -42,6 +42,7 @@ signal knot_changed(knot_id: String)
 signal settings_changed
 signal item_acquired(item_name: String)
 signal landmark_discovered(landmark_id: String)
+signal caper_updated(caper_id: String, stage: int)
 
 var suppress_item_banner: bool = false
 
@@ -172,6 +173,9 @@ var last_campfire_pos: Vector2 = Vector2.ZERO
 var discovered_realm_nodes: Array[String] = ["bruges_port"]
 var discovered_landmarks: Array[String] = []
 var lit_wayside_stops: Array[String] = []
+var caper_flags: Dictionary = {}
+var active_caper_id: String = ""
+var caper_stage: Dictionary = {}
 var book2_started: bool = false
 var anna_sortie1_done: bool = false
 var anna_sortie2_done: bool = false
@@ -307,6 +311,9 @@ func reset_prologue(chosen_name: String) -> void:
 	discovered_wilds_landmarks.clear()
 	discovered_landmarks.clear()
 	lit_wayside_stops.clear()
+	caper_flags.clear()
+	active_caper_id = ""
+	caper_stage.clear()
 	cut_wilds_brambles.clear()
 	active_wilds_zone = "Crash Ravine"
 	last_safe_fire_pos = Vector2(240, 1890)
@@ -406,6 +413,9 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 		discovered_realm_nodes.assign(["bruges_port"])
 	discovered_landmarks.clear()
 	lit_wayside_stops.clear()
+	caper_flags.clear()
+	active_caper_id = ""
+	caper_stage.clear()
 	book2_started = from_book1_finale
 	anna_sortie1_done = false
 	anna_sortie2_done = false
@@ -538,6 +548,115 @@ func load_discovered_landmarks(save_path: String = "user://wotb_landmarks.cfg") 
 	deserialize_discovered_landmarks({
 		"discovered_landmarks": cfg.get_value("landmarks", "discovered", []),
 		"lit_wayside_stops": cfg.get_value("landmarks", "lit_stops", []),
+	})
+	return true
+
+
+func is_caper_complete(caper_id: String) -> bool:
+	var cid := caper_id.strip_edges()
+	if cid.is_empty():
+		return false
+	if bool(caper_flags.get("complete:" + cid, false)):
+		return true
+	return int(caper_stage.get(cid, 0)) >= 100
+
+
+func get_caper_stage(caper_id: String) -> int:
+	var cid := caper_id.strip_edges()
+	if cid.is_empty():
+		return 0
+	if bool(caper_flags.get("complete:" + cid, false)):
+		return 100
+	return int(caper_stage.get(cid, 0))
+
+
+func set_caper_stage(caper_id: String, stage: int, make_active: bool = true) -> void:
+	var cid := caper_id.strip_edges()
+	if cid.is_empty():
+		return
+	var clamped_stage := maxi(0, stage)
+	if is_caper_complete(cid) and clamped_stage < 100:
+		return
+	caper_stage[cid] = clamped_stage
+	if clamped_stage >= 100:
+		caper_flags["complete:" + cid] = true
+		if active_caper_id == cid:
+			active_caper_id = ""
+	elif make_active and clamped_stage > 0:
+		active_caper_id = cid
+	emit_signal("caper_updated", cid, clamped_stage)
+	emit_signal("state_updated")
+
+
+func set_caper_flag(caper_id: String, flag_key: String, value: Variant = true) -> void:
+	var cid := caper_id.strip_edges()
+	var fk := flag_key.strip_edges()
+	if cid.is_empty() or fk.is_empty():
+		return
+	caper_flags[cid + ":" + fk] = value
+	emit_signal("state_updated")
+
+
+func get_caper_flag(caper_id: String, flag_key: String, default_val: Variant = false) -> Variant:
+	var cid := caper_id.strip_edges()
+	var fk := flag_key.strip_edges()
+	if cid.is_empty() or fk.is_empty():
+		return default_val
+	return caper_flags.get(cid + ":" + fk, default_val)
+
+
+func complete_caper(caper_id: String) -> bool:
+	var cid := caper_id.strip_edges()
+	if cid.is_empty() or is_caper_complete(cid):
+		return false
+	caper_stage[cid] = 100
+	caper_flags["complete:" + cid] = true
+	if active_caper_id == cid:
+		active_caper_id = ""
+	emit_signal("caper_updated", cid, 100)
+	emit_signal("state_updated")
+	return true
+
+
+func serialize_caper_state() -> Dictionary:
+	return {
+		"active_caper_id": active_caper_id,
+		"caper_stage": caper_stage.duplicate(true),
+		"caper_flags": caper_flags.duplicate(true),
+	}
+
+
+func deserialize_caper_state(data: Dictionary) -> void:
+	active_caper_id = str(data.get("active_caper_id", "")).strip_edges()
+	caper_stage.clear()
+	var raw_st: Variant = data.get("caper_stage", {})
+	if raw_st is Dictionary:
+		for k in (raw_st as Dictionary).keys():
+			caper_stage[str(k)] = int((raw_st as Dictionary)[k])
+	caper_flags.clear()
+	var raw_fl: Variant = data.get("caper_flags", {})
+	if raw_fl is Dictionary:
+		for k in (raw_fl as Dictionary).keys():
+			caper_flags[str(k)] = (raw_fl as Dictionary)[k]
+	emit_signal("state_updated")
+
+
+func save_caper_state(save_path: String = "user://wotb_capers.cfg") -> bool:
+	var cfg := ConfigFile.new()
+	cfg.set_value("capers", "active_caper_id", active_caper_id)
+	cfg.set_value("capers", "caper_stage", caper_stage.duplicate(true))
+	cfg.set_value("capers", "caper_flags", caper_flags.duplicate(true))
+	return cfg.save(save_path) == OK
+
+
+func load_caper_state(save_path: String = "user://wotb_capers.cfg") -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(save_path) != OK:
+		return false
+	deserialize_caper_state({
+		"active_caper_id": cfg.get_value("capers", "active_caper_id", ""),
+		"caper_stage": cfg.get_value("capers", "caper_stage", {}),
+		"caper_flags": cfg.get_value("capers", "caper_flags", {}),
 	})
 	return true
 

@@ -185,6 +185,42 @@ const PRESETS: Array = [
 		"summary": "Explore the Meuse borderland: Gilded Boar Inn, Stone Toll-Bridge, Lord Van Dalen's Manor & prize cattle pastures, 12 scheduled routine NPCs, passing convoys, and live clock/weather ([N] +3h, [B] Weather).",
 		"kit": "Stage 4 Aurelius • Live Day/Night & Weather • 12 Routine NPCs • 180 Gr",
 	},
+	{
+		"id": "book2_caper_copper_boiler",
+		"chapter": "ch6",
+		"kind": "scene",
+		"tag": "6.9",
+		"title": "Caper I: Copper Boiler & Blood-Barge Heist",
+		"label": "Caper 6.9: Copper Boiler & Blood-Barge Heist",
+		"region": "brabant_fens",
+		"location": "Brabant Reed-Fens — East Weir Barge Dock",
+		"summary": "Flagship Main Story Caper: seize the copper boiler from an Inquisitor Blood-Barge by pulling the weir sluice rope-winch, sneaking your compressed hatchling under the culvert grate, or igniting oil barrels in pure chaos — uncovering the Sacred Blood Reliquary!",
+		"kit": "Main Caper • Weir Winch / Culvert / Chaos • Unlocks Boiler Still",
+	},
+	{
+		"id": "book2_caper_prize_bull",
+		"chapter": "ch6",
+		"kind": "scene",
+		"tag": "6.10",
+		"title": "Side Caper: Lord Van Dalen's Prize Bull",
+		"label": "Caper 6.10: Lord Van Dalen's Prize Bull Heist",
+		"region": "meuse_crossroads",
+		"location": "Meuse Crossroads — Van Dalen Dairy Pasture",
+		"summary": "Optional Side Caper: crack Lord Van Dalen's north paddock latch by rope, flame, or hands, and tow or dragon-airlift his champion Flemish Bull west across the Meuse Toll-Bridge.",
+		"kit": "Side Caper • Stage 2 Dragon Airlift / Rope Tow • Unlocks Brewery Hand",
+	},
+	{
+		"id": "book2_caper_bruges_moonshine",
+		"chapter": "ch6",
+		"kind": "scene",
+		"tag": "6.11",
+		"title": "Side Caper: Bruges Canal Moonshine Run",
+		"label": "Caper 6.11: Bruges Canal Moonshine Run",
+		"region": "bruges_city",
+		"location": "Walled City of Bruges — South Gate to Kraanrei Quay",
+		"summary": "Optional Side Caper: smuggle an untaxed cask of Brabant Fen-Moonshine from Bruges's South Port Gate past toll-watch patrols via night alleys, canal barges, or watergate winches to Fence Pieter.",
+		"kit": "Side Caper • Canal Barge / Night Stealth • Unlocks Smuggling Route",
+	},
 	# --- SANDBOX SHOWCASES, PHYSICS ARENAS & BONUS ARCHIVE ---
 	{
 		"id": "open_world_free_roam",
@@ -605,4 +641,34 @@ static func apply_preset(scene_id: String, unlock_post_sanctuary: Callable) -> D
 			GameState.hd2d_mode_enabled = true
 			GameState.world_clock.reset(10.5, 0, true)
 			return {"region": "ghent_city", "params": {"spawn": Vector2(5460.0, 1580.0), "facing": Vector2.RIGHT, "hatched_state": true, "force_hd2d": true}}
+		"book2_caper_copper_boiler":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.active_companion_stage = 1
+			GameState.player_coins = 50
+			GameState.hd2d_mode_enabled = true
+			GameState.world_clock.reset(10.5, 0, true)
+			return {"region": "brabant_fens", "params": {"spawn": Vector2(1620.0, 640.0), "facing": Vector2.RIGHT, "hatched_state": true, "start_copper_caper": true, "force_hd2d": true}}
+		"book2_caper_prize_bull":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.add_hoard_value(260, "Noble Silver Flagon")
+			GameState.player_coins = 80
+			GameState.hd2d_mode_enabled = true
+			GameState.world_clock.reset(11.5, 0, true)
+			return {"region": "meuse_crossroads", "params": {"spawn": Vector2(470.0, 660.0), "facing": Vector2.UP, "hatched_state": true, "start_bull_caper": true, "force_hd2d": true}}
+		"book2_caper_bruges_moonshine":
+			unlock_post_sanctuary.call(true, true)
+			GameState.reset_book2_state(true)
+			GameState.gold_dragon_name = "Aurelius"
+			GameState.trigger_post_leuven_flip()
+			GameState.active_companion_stage = 1
+			GameState.player_coins = 65
+			GameState.hd2d_mode_enabled = true
+			GameState.world_clock.reset(20.5, 0, true)
+			return {"region": "bruges_city", "params": {"spawn": Vector2(1410.0, 1920.0), "facing": Vector2.UP, "skip_intro": true, "hatched_state": true, "start_moonshine_caper": true, "force_hd2d": true}}
 	return {}

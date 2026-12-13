@@ -9,14 +9,25 @@ extends "res://scripts/regions/RegionBase.gd"
 const MapData := preload("res://scripts/regions/MeuseCrossroadsMapData.gd")
 const StageScript := preload("res://scripts/hd2d/MeuseCrossroadsHD2DStage.gd")
 const LivingWorldRoutineHelperScript := preload("res://scripts/systems/LivingWorldRoutineHelper.gd")
+const WorldCaperDirectorScript := preload("res://scripts/systems/WorldCaperDirector.gd")
+const MeuseBuilderScript := preload("res://scripts/hd2d/MeuseCrossroadsHD2DBuilder.gd")
+const HD2DLibScript := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 
 const WORLD_SIZE := MapData.WORLD_SIZE
 const BRIDGE_RECT := MapData.BRIDGE_RECT
+const CAPER_BULL_POS := Vector2(1684.0, 1020.0)
+const CAPER_LATCH_POS := Vector2(1702.0, 916.0)
+const CAPER_BRIDGE_CLEAR_X := 940.0
 
 var static_colliders: Array[Rect2] = []
 var living_routines = null
 var convoy_veh_ids: Array[int] = []
 var hd2d_stage = null
+var _bull_gate_bar_3d: Node3D = null
+var _bull_glow_3d: MeshInstance3D = null
+var _bull_caper_3d_root: Node3D = null
+var _bull_caper_2d: Node2D = null
+var _bull_warn_cd: float = 0.0
 
 
 func _ready() -> void:
@@ -102,6 +113,7 @@ func _build_interactables() -> void:
 		{"id": "mc_smith", "citizen_id": "smith_godefroid", "name": "Talk to Smith Godefroid", "pos": Vector2(464.0, 904.0), "radius": 68.0, "callback": _on_talk_smith},
 		{"id": "mc_toll_captain", "citizen_id": "toll_captain_boudewijn", "name": "Talk to Toll-Captain Boudewijn", "pos": Vector2(1020.0, 720.0), "radius": 72.0, "callback": _on_talk_toll_captain},
 		{"id": "mc_namur_sign", "name": "Read Namur Highroad Milestone", "pos": MapData.NAMUR_SIGN_POS, "radius": 70.0, "callback": _on_read_namur_sign},
+		{"id": "mc_paddock_latch", "name": "Unbolt Noble Pasture Paddock Latch", "pos": CAPER_LATCH_POS, "radius": 76.0, "callback": _on_open_paddock_latch},
 	]
 
 
@@ -148,6 +160,11 @@ func enter_region(opts: Dictionary = {}) -> void:
 	SoundManager.set_ambience(get_ambience_track())
 	if hd2d_stage != null:
 		hd2d_stage.on_region_enter(opts)
+	if bool(opts.get("start_bull_caper", false)) and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_PRIZE_BULL):
+		if GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL) < 1:
+			GameState.set_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL, 1)
+		if ui != null:
+			ui.show_dialogue(WorldCaperDirectorScript.get_prize_bull_dialogue("hook"))
 
 
 func exit_region() -> void:
@@ -187,8 +204,17 @@ func init_sandbox_systems(region_id: String) -> void:
 		{"id": "mc_hay_bridge", "kind": "hay_bale", "name": "Dry Bridge Hay Bale", "tex": "prop_hay_bale.png", "pos": Vector2(952.0, 796.0), "weight": 1.0, "flammable": true},
 		{"id": "mc_hay_smithy", "kind": "hay_bale", "name": "Wheelwright Hay Bale", "tex": "prop_hay_bale.png", "pos": Vector2(362.0, 892.0), "weight": 1.0, "flammable": true},
 	]
+	if GameState.post_leuven_flipped and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_PRIZE_BULL):
+		sandbox_specs.append({
+			"id": "mc_prize_bull", "kind": "livestock", "animal_kind": "cow",
+			"name": "Lord Van Dalen's Prize Bull", "tex": "animal_cow_0.png",
+			"pos": CAPER_BULL_POS, "weight": 2.0, "flammable": false,
+			"owner_faction": "watch", "owner_id": "bailiff_vandalen",
+			"tint": Color(1.0, 0.92, 0.68),
+		})
 	for spec: Dictionary in sandbox_specs:
 		_spawn_sandbox_prop(spec)
+	_ensure_bull_caper_visuals()
 
 	# Spawn live RAGE horses, passing Merchant Cargo Wagon, and destructible roadside props
 	convoy_veh_ids.clear()
@@ -207,6 +233,7 @@ func step_region(delta: float) -> void:
 	if living_routines != null:
 		living_routines.step(self, delta, GameState.get("world_clock"))
 	_step_convoy_wagons()
+	_step_prize_bull_caper(delta)
 
 	if director != null and director.camera != null and player != null:
 		director.camera.position = director.camera.position.lerp(player.position, minf(1.0, delta * 8.0))
@@ -307,6 +334,11 @@ func _on_exit_west_heverlee() -> void:
 func _on_talk_innkeeper() -> void:
 	if ui == null:
 		return
+	if GameState.post_leuven_flipped and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_PRIZE_BULL):
+		if GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL) == 0:
+			GameState.set_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL, 1)
+			ui.show_dialogue(WorldCaperDirectorScript.get_prize_bull_dialogue("hook"))
+			return
 	ui.show_dialogue([
 		{"speaker": "Innkeeper Hendrick", "portrait": "portrait_hendrick.png", "text": "Welcome to The Gilded Boar, lad—last warm hearth before Van Dalen's toll-men skin your purse on the bridge."},
 		{"speaker": "Innkeeper Hendrick", "portrait": "portrait_hendrick.png", "text": "That bay gelding hitched by the west wall? His drover drank away his saddle-debt last fortnight. Ride him if your boots are tired."},
@@ -373,3 +405,164 @@ func _draw() -> void:
 	if living_routines != null:
 		living_routines.draw_2d(self, assets)
 	draw_interact_bubble_if_active(font)
+
+
+func is_interactable_active(id: String) -> bool:
+	if id == "mc_paddock_latch":
+		return GameState.post_leuven_flipped and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_PRIZE_BULL) and GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL) < 2
+	return true
+
+
+func on_rope_cast_hit(tip_pos: Vector2, _knot_id: String) -> void:
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_PRIZE_BULL):
+		return
+	var local_tip := to_local_2d(tip_pos)
+	if local_tip.distance_to(CAPER_LATCH_POS) <= 95.0 and GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL) < 2:
+		_on_open_paddock_latch()
+
+
+func find_dragon_command_target(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> Dictionary:
+	if GameState.post_leuven_flipped and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_PRIZE_BULL):
+		var ppos := get_player_local_pos() if player != null else origin
+		if GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL) < 2 and (origin.distance_to(CAPER_LATCH_POS) <= 105.0 or ppos.distance_to(CAPER_LATCH_POS) <= 105.0 or target_pos.distance_to(CAPER_LATCH_POS) <= 95.0):
+			return {"kind": "ember_puff", "target_pos": CAPER_LATCH_POS, "stand_pos": CAPER_LATCH_POS + Vector2(0.0, -28.0)}
+	return {}
+
+
+func on_dragon_command(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> bool:
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_PRIZE_BULL):
+		return false
+	if GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL) < 2 and (origin.distance_to(CAPER_LATCH_POS) <= 105.0 or target_pos.distance_to(CAPER_LATCH_POS) <= 95.0):
+		_on_open_paddock_latch()
+		return true
+	return false
+
+
+func _on_open_paddock_latch() -> void:
+	var cid := WorldCaperDirectorScript.CAPER_PRIZE_BULL
+	if GameState.is_caper_complete(cid) or GameState.get_caper_stage(cid) >= 2:
+		return
+	GameState.set_caper_stage(cid, 2)
+	SoundManager.play_cage_break()
+	SoundManager.play_chime()
+	if organic_crime != null:
+		organic_crime.report_crime(self, "theft", CAPER_LATCH_POS, "bailiff_vandalen", 18.0)
+	if ui != null:
+		ui.show_dialogue(WorldCaperDirectorScript.get_prize_bull_dialogue("latch_open"))
+		ui.refresh_hud()
+
+
+func _ensure_bull_caper_visuals() -> void:
+	if _bull_caper_2d == null or not is_instance_valid(_bull_caper_2d):
+		_bull_caper_2d = Node2D.new()
+		_bull_caper_2d.name = "BullCaper2D"
+		_bull_caper_2d.z_index = 9
+		_bull_caper_2d.draw.connect(_draw_bull_caper_2d)
+		add_child(_bull_caper_2d)
+	if hd2d_stage == null or hd2d_stage.get("world_3d") == null:
+		return
+	var w3d: Node3D = hd2d_stage.get("world_3d")
+	if _bull_caper_3d_root != null and is_instance_valid(_bull_caper_3d_root) and _bull_caper_3d_root.get_parent() == w3d:
+		return
+	_bull_caper_3d_root = Node3D.new()
+	_bull_caper_3d_root.name = "BullCaper3D"
+	w3d.add_child(_bull_caper_3d_root)
+
+	_bull_gate_bar_3d = Node3D.new()
+	_bull_gate_bar_3d.position = MeuseBuilderScript.to_3d(Vector2(1662.0, 916.0), MeuseBuilderScript.ground_y_at(CAPER_LATCH_POS))
+	_bull_caper_3d_root.add_child(_bull_gate_bar_3d)
+	var bar_mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(2.2, 0.72, 0.14)
+	bar_mi.mesh = bm
+	bar_mi.position = Vector3(1.1, 0.44, 0.0)
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color(0.46, 0.30, 0.16)
+	bar_mi.material_override = bmat
+	_bull_gate_bar_3d.add_child(bar_mi)
+
+	_bull_glow_3d = HD2DLibScript.make_glow_bulb(Vector3.ZERO, 0.22, Color(1.0, 0.84, 0.30), 1.7)
+	_bull_caper_3d_root.add_child(_bull_glow_3d)
+
+
+func _step_prize_bull_caper(delta: float) -> void:
+	_bull_warn_cd = maxf(0.0, _bull_warn_cd - delta)
+	var cid := WorldCaperDirectorScript.CAPER_PRIZE_BULL
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(cid):
+		if _bull_caper_3d_root != null and is_instance_valid(_bull_caper_3d_root):
+			_bull_caper_3d_root.visible = false
+		if _bull_caper_2d != null and is_instance_valid(_bull_caper_2d):
+			_bull_caper_2d.visible = false
+		return
+	var cst := GameState.get_caper_stage(cid)
+	var p_loc := get_player_local_pos()
+	if cst == 0 and p_loc.x >= 1450.0:
+		GameState.set_caper_stage(cid, 1)
+		cst = 1
+	if sandbox_physics != null:
+		var bull := sandbox_physics.find_prop("mc_prize_bull")
+		if not bull.is_empty():
+			if bool(bull.get("detonated", false)):
+				_complete_prize_bull_caper("airlift", true)
+				return
+			if cst < 2 and sandbox_physics.carried_prop_id == "mc_prize_bull":
+				sandbox_physics.carried_prop_id = ""
+				bull["carried"] = false
+				bull["pos"] = CAPER_BULL_POS
+				if player != null:
+					player.set_carry_prop("", "")
+				if _bull_warn_cd <= 0.0 and ui != null:
+					_bull_warn_cd = 3.5
+					ui.show_dialogue([
+						{"speaker": GameState.player_name, "portrait": GameState.get_boy_portrait(false), "text": "Pasture paddock gate is latched tight! Unbolt or yank the north gate latch first, or let a bigger dragon airlift him straight over the fence."}
+					])
+			var bpos := p_loc if sandbox_physics.carried_prop_id == "mc_prize_bull" else Vector2(bull.get("pos", CAPER_BULL_POS))
+			if cst >= 2 and bpos.x <= CAPER_BRIDGE_CLEAR_X:
+				_complete_prize_bull_caper("bridge_tow", false)
+				return
+			if _bull_glow_3d != null:
+				_bull_glow_3d.visible = true
+				_bull_glow_3d.position = MeuseBuilderScript.to_3d(bpos, MeuseBuilderScript.ground_y_at(bpos) + 0.72)
+	if _bull_caper_3d_root != null and is_instance_valid(_bull_caper_3d_root):
+		_bull_caper_3d_root.visible = is_hd2d_stage_visible()
+		if _bull_gate_bar_3d != null:
+			var target_ang := -1.35 if cst >= 2 else 0.0
+			_bull_gate_bar_3d.rotation.y = lerpf(_bull_gate_bar_3d.rotation.y, target_ang, minf(1.0, delta * 6.0))
+	if _bull_caper_2d != null and is_instance_valid(_bull_caper_2d):
+		_bull_caper_2d.visible = not is_hd2d_stage_visible()
+		if _bull_caper_2d.visible:
+			_bull_caper_2d.queue_redraw()
+
+
+func _complete_prize_bull_caper(approach: String, cow_already_added: bool) -> void:
+	var cid := WorldCaperDirectorScript.CAPER_PRIZE_BULL
+	if GameState.is_caper_complete(cid):
+		return
+	if sandbox_physics != null:
+		var bull := sandbox_physics.find_prop("mc_prize_bull")
+		if not bull.is_empty():
+			bull["detonated"] = true
+			bull["carried"] = false
+		if sandbox_physics.carried_prop_id == "mc_prize_bull":
+			sandbox_physics.carried_prop_id = ""
+			if player != null:
+				player.set_carry_prop("", "")
+	var livestock_arg := "" if cow_already_added else "cow"
+	WorldCaperDirectorScript.award_caper_completion(cid, approach, livestock_arg)
+	SoundManager.play_chime()
+	SoundManager.play_dragon_purr()
+	if ui != null:
+		var beat := "complete_airlift" if approach == "airlift" else "complete"
+		ui.show_dialogue(WorldCaperDirectorScript.get_prize_bull_dialogue(beat))
+		ui.refresh_hud()
+
+
+func _draw_bull_caper_2d() -> void:
+	if _bull_caper_2d == null or not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_PRIZE_BULL):
+		return
+	var open := GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_PRIZE_BULL) >= 2
+	if open:
+		_bull_caper_2d.draw_line(Vector2(1660.0, 916.0), Vector2(1660.0, 848.0), Color(0.56, 0.36, 0.18), 5.0)
+	else:
+		_bull_caper_2d.draw_line(Vector2(1660.0, 916.0), Vector2(1744.0, 916.0), Color(0.56, 0.36, 0.18), 5.0)
+		_bull_caper_2d.draw_circle(CAPER_LATCH_POS, 7.0, Color(0.95, 0.78, 0.28))

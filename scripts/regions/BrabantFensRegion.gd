@@ -12,6 +12,9 @@ const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueDa
 const FarmCatalogScript := preload("res://scripts/data/FarmCatalog.gd")
 const FarmHomesteadManagerScript := preload("res://scripts/systems/FarmHomesteadManager.gd")
 const FarmLivestockHoardHelperScript := preload("res://scripts/systems/FarmLivestockHoardHelper.gd")
+const WorldCaperDirectorScript := preload("res://scripts/systems/WorldCaperDirector.gd")
+const HD2DLibScript := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const BrabantDioramaScript := preload("res://scripts/hd2d/BrabantFensHD2DBuilder.gd")
 
 const WORLD_SIZE := Vector2(2160, 1440)
 const KESTREL_LANDING_POS := Vector2(228, 708)
@@ -25,6 +28,11 @@ const BRIAR_POS := Vector2(1078, 860)
 const CACHE_POS := Vector2(1078, 924)
 const GOLD_RELIC_POS := Vector2(590, 392)
 const EAST_SIGN_POS := Vector2(2016, 616)
+const CAPER_BARGE_POS := Vector2(1804.0, 488.0)
+const CAPER_WEIR_WINCH_POS := Vector2(1704.0, 554.0)
+const CAPER_CULVERT_POS := Vector2(1916.0, 574.0)
+const CAPER_BOILER_POS := Vector2(1934.0, 488.0)
+const CAPER_MILL_YARD_POS := Vector2(960.0, 620.0)
 
 const SLUICE_WALL_SEGMENTS: Array[Rect2] = [
 	Rect2(1352, 240, 52, 406),
@@ -82,6 +90,16 @@ var fx_particles: Array[Dictionary] = []
 var hd2d_stage = null
 var farm_mgr = FarmHomesteadManagerScript.new()
 var livestock_mgr = FarmLivestockHoardHelperScript.new()
+var caper_catchpoles: Array[Dictionary] = []
+var _caper_barge_grounded: bool = false
+var _caper_approach: String = ""
+var _caper_3d_root: Node3D = null
+var _caper_barge_3d: Node3D = null
+var _caper_winch_wheel_3d: Node3D = null
+var _caper_boiler_glow_3d: MeshInstance3D = null
+var _caper_guard_3d: Array[Sprite3D] = []
+var _caper_2d_layer: Node2D = null
+var _caper_bolted_warn_cd: float = 0.0
 
 
 func _ready() -> void:
@@ -118,6 +136,9 @@ func _ready() -> void:
 		{"id": "bf_farm_sign", "name": "Farmstead Travel Post (Roam Flanders)", "pos": FarmCatalogScript.TRAVEL_POST_POS, "radius": 68.0, "callback": _on_farm_travel_post},
 		{"id": "bf_seed_shed", "name": "Farmstead Seed & Harvest Ledger", "pos": FarmCatalogScript.SEED_SHED_POS, "radius": 74.0, "callback": _on_open_seed_ledger},
 		{"id": "bf_hoard_alcove", "name": "Dragon's Hoard Roost", "pos": FarmCatalogScript.HOARD_ALCOVE_POS, "radius": 72.0, "callback": _on_interact_hoard_alcove},
+		{"id": "bf_caper_winch", "name": "Pull Weir Sluice Rope-Winch", "pos": CAPER_WEIR_WINCH_POS, "radius": 76.0, "callback": _on_pull_weir_winch},
+		{"id": "bf_caper_culvert", "name": "Inspect Dock Culvert Grate", "pos": CAPER_CULVERT_POS, "radius": 72.0, "callback": _on_inspect_caper_culvert},
+		{"id": "bf_boiler_turnin", "name": "Crack Open Copper Boiler Crate", "pos": CAPER_MILL_YARD_POS, "radius": 115.0, "callback": _on_deliver_copper_boiler},
 	]
 	for pi in range(FarmCatalogScript.PLOT_POSITIONS.size()):
 		var plot_idx: int = pi
@@ -302,6 +323,11 @@ func enter_region(opts: Dictionary = {}) -> void:
 		GameState.farm_rest_cooldown_t = 0.0
 		farm_mgr.sync_on_enter(self)
 		livestock_mgr.sync_on_enter(self)
+		_setup_copper_boiler_caper_entities()
+		if bool(opts.get("start_copper_caper", false)) and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+			if GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER) < 1:
+				GameState.set_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER, 1)
+			ui.show_dialogue(WorldCaperDirectorScript.get_copper_boiler_start_dialogue())
 	_sync_campfire_label()
 	if bool(opts.get("cutscene_hatch", false)) and not GameState.brabant_hatched:
 		GameState.carrying_egg = true
@@ -431,6 +457,7 @@ func step_region(delta: float) -> void:
 	_step_particles(delta)
 	farm_mgr.step(self, delta)
 	livestock_mgr.step(self, delta)
+	_step_copper_boiler_caper(delta)
 	if vent_crawl_t > 0.0:
 		vent_crawl_t = maxf(0.0, vent_crawl_t - delta)
 		var vprog := 1.0 - (vent_crawl_t / VENT_CRAWL_DUR)
@@ -806,10 +833,34 @@ func is_interactable_active(id: String) -> bool:
 		return not cairn_relic_claimed
 	if id in ["bf_kestrel_mail", "bf_farm_sign", "bf_seed_shed", "bf_hoard_alcove"] or id.begins_with("farm_plot_") or id.begins_with("farm_pen_"):
 		return GameState.post_leuven_flipped
+	if id in ["bf_caper_winch", "bf_caper_culvert"]:
+		return GameState.post_leuven_flipped and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER) and GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER) < 2
+	if id == "bf_boiler_turnin":
+		return GameState.post_leuven_flipped and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER) and GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER) >= 2
 	return true
 
 
 func _on_read_kestrel_mail() -> void:
+	if GameState.post_leuven_flipped:
+		var cid := WorldCaperDirectorScript.CAPER_COPPER_BOILER
+		if not GameState.is_caper_complete(cid) and GameState.get_caper_stage(cid) == 0:
+			GameState.set_caper_stage(cid, 1)
+			GameState.anna_dispatches_read += 1
+			_setup_copper_boiler_caper_entities()
+			var disp := WorldCaperDirectorScript.get_anna_copper_boiler_dispatch(false)
+			SoundManager.play_journal()
+			ui.show_parchment_note(str(disp["title"]), str(disp["body"]), str(disp["seal"]), func():
+				if ui != null:
+					ui.show_dialogue(WorldCaperDirectorScript.get_copper_boiler_start_dialogue())
+			)
+			return
+		if GameState.is_caper_complete(cid) and not bool(GameState.get_caper_flag(cid, "followup_read", false)):
+			GameState.set_caper_flag(cid, "followup_read", true)
+			GameState.anna_dispatches_read += 1
+			var fdisp := WorldCaperDirectorScript.get_anna_copper_boiler_dispatch(true)
+			SoundManager.play_journal()
+			ui.show_parchment_note(str(fdisp["title"]), str(fdisp["body"]), str(fdisp["seal"]))
+			return
 	var note: Dictionary = BurnoutDialogueDataScript.get_anna_kestrel_dispatch(GameState.anna_dispatches_read)
 	GameState.anna_dispatches_read += 1
 	SoundManager.play_journal()
@@ -861,6 +912,12 @@ func get_vent_return_pos() -> Vector2:
 func find_dragon_command_target(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> Dictionary:
 	var ppos := get_player_local_pos() if player != null else origin
 	if GameState.post_leuven_flipped:
+		if not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+			var cst := GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER)
+			if cst < 2 and (origin.distance_to(CAPER_CULVERT_POS) <= 96.0 or ppos.distance_to(CAPER_CULVERT_POS) <= 96.0 or target_pos.distance_to(CAPER_CULVERT_POS) <= 90.0):
+				return {"kind": "vent_crawl", "target_pos": CAPER_CULVERT_POS, "stand_pos": CAPER_CULVERT_POS + Vector2(0.0, 24.0)}
+			if cst < 2 and _stage >= 2 and (origin.distance_to(CAPER_BOILER_POS) <= 135.0 or ppos.distance_to(CAPER_BOILER_POS) <= 135.0 or target_pos.distance_to(CAPER_BOILER_POS) <= 125.0):
+				return {"kind": "ember_puff", "target_pos": CAPER_BOILER_POS, "stand_pos": CAPER_BOILER_POS + Vector2(0.0, 32.0)}
 		var farm_tgt := farm_mgr.find_dragon_farm_target(origin, target_pos, ppos)
 		if not farm_tgt.is_empty():
 			return farm_tgt
@@ -885,6 +942,38 @@ func find_dragon_command_target(origin: Vector2, target_pos: Vector2, _aim: Vect
 
 func on_dragon_command(origin: Vector2, target_pos: Vector2, _aim: Vector2, _stage: int) -> bool:
 	_last_command_kind = ""
+	if GameState.post_leuven_flipped and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+		var cid := WorldCaperDirectorScript.CAPER_COPPER_BOILER
+		var cst := GameState.get_caper_stage(cid)
+		if cst < 2 and (origin.distance_to(CAPER_CULVERT_POS) <= 96.0 or target_pos.distance_to(CAPER_CULVERT_POS) <= 90.0):
+			if GameState.active_companion_stage <= 1:
+				_last_command_kind = "vent_crawl"
+				_unlock_copper_boiler("culvert")
+				return true
+			if ui != null:
+				ui.show_dialogue([
+					{"speaker": GameState.gold_dragon_name, "portrait": GameState.get_hatchling_portrait(), "telepathic": true, "text": "That culvert grate under the barge dock is too tight at my current size — compress me smaller first, or yank the weir sluice across the bridge!"}
+				])
+			return false
+		if cst >= 2 and _stage >= 2 and sandbox_physics != null:
+			var bp := sandbox_physics.find_prop("cb_copper_boiler")
+			if not bp.is_empty() and not bool(bp.get("detonated", false)):
+				var bpos := Vector2(bp.get("pos", CAPER_BOILER_POS))
+				if bpos.distance_to(target_pos) <= 115.0 or bpos.distance_to(origin) <= 115.0:
+					_last_command_kind = "ember_puff"
+					bp["carried"] = false
+					bp["pos"] = CAPER_MILL_YARD_POS + Vector2(18.0, 12.0)
+					_spawn_fx(bpos, Color(1.0, 0.86, 0.36), 18)
+					_spawn_fx(CAPER_MILL_YARD_POS, Color(1.0, 0.86, 0.36), 18)
+					SoundManager.play_wing_beat()
+					SoundManager.play_dragon_cry()
+					_complete_copper_boiler_caper()
+					return true
+		if cst < 2 and _stage >= 2 and (origin.distance_to(CAPER_BOILER_POS) <= 135.0 or target_pos.distance_to(CAPER_BOILER_POS) <= 125.0):
+			_last_command_kind = "ember_puff"
+			sandbox_physics.ignite_at(self, CAPER_BOILER_POS + Vector2(12.0, -8.0), 92.0)
+			_unlock_copper_boiler("chaos")
+			return true
 	if GameState.post_leuven_flipped and farm_mgr.apply_dragon_ember(self, origin, target_pos):
 		_last_command_kind = "ember_puff"
 		return true
@@ -1009,3 +1098,333 @@ func _draw() -> void:
 	if is_hd2d_stage_visible():
 		return
 	BrabantFensDrawScript.draw_region_entities(self, Time.get_ticks_msec() * 0.001)
+
+
+func init_sandbox_systems(region_id: String) -> void:
+	super.init_sandbox_systems(region_id)
+	_setup_copper_boiler_caper_entities()
+
+
+func on_rope_cast_hit(tip_pos: Vector2, _knot_id: String) -> void:
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+		return
+	var local_tip := to_local_2d(tip_pos)
+	if local_tip.distance_to(CAPER_WEIR_WINCH_POS) <= 95.0 and GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER) < 2:
+		_on_pull_weir_winch()
+
+
+func _setup_copper_boiler_caper_entities() -> void:
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+		caper_catchpoles.clear()
+		if _caper_3d_root != null and is_instance_valid(_caper_3d_root):
+			_caper_3d_root.visible = false
+		return
+	if sandbox_physics != null:
+		if sandbox_physics.find_prop("cb_barge_oil").is_empty():
+			sandbox_physics.spawn_prop({"id": "cb_barge_oil", "kind": "oil_keg", "name": "Inquisitor Lamp-Oil Cask", "tex": "prop_barrel.png", "pos": Vector2(1956.0, 476.0), "weight": 1.3, "flammable": true, "explosive": true, "tint": Color(0.98, 0.70, 0.34)})
+		if sandbox_physics.find_prop("cb_barge_keg").is_empty():
+			sandbox_physics.spawn_prop({"id": "cb_barge_keg", "kind": "powder_keg", "name": "Barge Powder Keg", "tex": "prop_barrel.png", "pos": Vector2(1896.0, 514.0), "weight": 1.3, "flammable": true, "explosive": true, "tint": Color(1.0, 0.54, 0.38)})
+		if sandbox_physics.find_prop("cb_copper_boiler").is_empty():
+			sandbox_physics.spawn_prop({"id": "cb_copper_boiler", "kind": "crate", "name": "Gilded Copper Boiler Crate", "tex": "prop_crate.png", "pos": CAPER_BOILER_POS, "weight": 1.4, "flammable": false, "shiny_value": 25, "tint": Color(1.0, 0.74, 0.32)})
+	if caper_catchpoles.is_empty():
+		var defs := [
+			{"id": "bf_catchpole_1", "name": "Weir Catchpole Sergeant", "pos": Vector2(1906.0, 444.0), "dir": Vector2.LEFT, "tex": "npc_city_guard_0.png", "hp": 3, "stun": 0.0},
+			{"id": "bf_catchpole_2", "name": "Weir Dock Arbalester", "pos": Vector2(1962.0, 528.0), "dir": Vector2.DOWN, "tex": "npc_city_guard_0.png", "hp": 2, "stun": 0.0},
+		]
+		for d: Dictionary in defs:
+			caper_catchpoles.append(d)
+			if organic_crime != null:
+				organic_crime.register_agent({
+					"id": str(d["id"]),
+					"name": str(d["name"]),
+					"faction": "inquisitor",
+					"tex": str(d["tex"]),
+					"courage": 0.78,
+					"greed": 0.15,
+					"pos": Vector2(d["pos"]),
+					"dir": Vector2(d["dir"]),
+					"hp": int(d["hp"]),
+					"ref_dict": d,
+				})
+	_ensure_caper_visuals()
+
+
+func _ensure_caper_visuals() -> void:
+	if _caper_2d_layer == null or not is_instance_valid(_caper_2d_layer):
+		_caper_2d_layer = Node2D.new()
+		_caper_2d_layer.name = "CopperBoilerCaper2D"
+		_caper_2d_layer.z_index = 9
+		_caper_2d_layer.draw.connect(_draw_caper_2d)
+		add_child(_caper_2d_layer)
+	if hd2d_stage == null or hd2d_stage.get("world_3d") == null:
+		return
+	var w3d: Node3D = hd2d_stage.get("world_3d")
+	if _caper_3d_root != null and is_instance_valid(_caper_3d_root) and _caper_3d_root.get_parent() == w3d:
+		_caper_3d_root.visible = true
+		return
+	_caper_3d_root = Node3D.new()
+	_caper_3d_root.name = "CopperBoilerCaper3D"
+	w3d.add_child(_caper_3d_root)
+
+	# Inquisitor Blood-Barge moored in east weir channel
+	_caper_barge_3d = Node3D.new()
+	_caper_barge_3d.position = BrabantDioramaScript.to_3d(CAPER_BARGE_POS, 0.05)
+	_caper_3d_root.add_child(_caper_barge_3d)
+	var hull_mi := MeshInstance3D.new()
+	var hull_m := BoxMesh.new()
+	hull_m.size = Vector3(1.85, 0.42, 4.4)
+	hull_mi.mesh = hull_m
+	var hull_mat := StandardMaterial3D.new()
+	hull_mat.albedo_color = Color(0.24, 0.15, 0.10)
+	hull_mi.material_override = hull_mat
+	_caper_barge_3d.add_child(hull_mi)
+	var canopy_mi := MeshInstance3D.new()
+	var can_m := BoxMesh.new()
+	can_m.size = Vector3(1.55, 0.72, 2.2)
+	canopy_mi.mesh = can_m
+	canopy_mi.position = Vector3(0.0, 0.56, -0.25)
+	var can_mat := StandardMaterial3D.new()
+	can_mat.albedo_color = Color(0.56, 0.14, 0.14)
+	canopy_mi.material_override = can_mat
+	_caper_barge_3d.add_child(canopy_mi)
+
+	# Weir Sluice Rope-Winch post + wheel
+	var winch_root := Node3D.new()
+	winch_root.position = BrabantDioramaScript.to_3d(CAPER_WEIR_WINCH_POS, BrabantDioramaScript.ground_y_at(CAPER_WEIR_WINCH_POS))
+	_caper_3d_root.add_child(winch_root)
+	var post_mi := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.14
+	pm.bottom_radius = 0.18
+	pm.height = 1.15
+	post_mi.mesh = pm
+	post_mi.position = Vector3(0.0, 0.57, 0.0)
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color(0.42, 0.28, 0.16)
+	post_mi.material_override = pmat
+	winch_root.add_child(post_mi)
+	_caper_winch_wheel_3d = Node3D.new()
+	_caper_winch_wheel_3d.position = Vector3(0.0, 0.92, 0.22)
+	winch_root.add_child(_caper_winch_wheel_3d)
+	var wheel_mi := MeshInstance3D.new()
+	var wm := TorusMesh.new()
+	wm.inner_radius = 0.20
+	wm.outer_radius = 0.28
+	wheel_mi.mesh = wm
+	wheel_mi.rotation_degrees.x = 90.0
+	var wmat := StandardMaterial3D.new()
+	wmat.albedo_color = Color(0.76, 0.58, 0.24)
+	wheel_mi.material_override = wmat
+	_caper_winch_wheel_3d.add_child(wheel_mi)
+
+	# Culvert Grate frame on east dock
+	var grate_mi := MeshInstance3D.new()
+	var gm := BoxMesh.new()
+	gm.size = Vector3(0.95, 0.34, 0.55)
+	grate_mi.mesh = gm
+	grate_mi.position = BrabantDioramaScript.to_3d(CAPER_CULVERT_POS, BrabantDioramaScript.ground_y_at(CAPER_CULVERT_POS) + 0.16)
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = Color(0.22, 0.24, 0.28)
+	grate_mi.material_override = gmat
+	_caper_3d_root.add_child(grate_mi)
+
+	# Copper Boiler golden highlight beacon
+	_caper_boiler_glow_3d = HD2DLibScript.make_glow_bulb(Vector3.ZERO, 0.22, Color(1.0, 0.78, 0.26), 1.8)
+	_caper_3d_root.add_child(_caper_boiler_glow_3d)
+
+	# Catchpole sprites
+	_caper_guard_3d.clear()
+	for cp: Dictionary in caper_catchpoles:
+		var gtex: Texture2D = assets.get_tex(str(cp["tex"]), "npc_city_guard_0.png") if assets != null else null
+		var gspr := HD2DLibScript.make_sprite3d(gtex, str(cp["tex"]), 0.052, true, 0.0, true, true, 0.34, 0.22)
+		_caper_3d_root.add_child(gspr)
+		_caper_guard_3d.append(gspr)
+
+
+func _on_pull_weir_winch() -> void:
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+		return
+	if GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER) >= 2:
+		return
+	_caper_barge_grounded = true
+	SoundManager.play_door()
+	SoundManager.play_cage_break()
+	_spawn_fx(CAPER_WEIR_WINCH_POS, Color(0.96, 0.82, 0.38), 16)
+	_spawn_fx(CAPER_BARGE_POS, Color(0.64, 0.82, 0.94), 22)
+	# Grounded barge jolts guards away from the dock
+	for i in range(caper_catchpoles.size()):
+		caper_catchpoles[i]["pos"] = Vector2(2040.0, 410.0 + float(i) * 90.0)
+		caper_catchpoles[i]["stun"] = 8.0
+	_unlock_copper_boiler("sluice")
+
+
+func _on_inspect_caper_culvert() -> void:
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+		return
+	if GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER) >= 2:
+		return
+	if GameState.active_companion_stage <= 1:
+		_unlock_copper_boiler("culvert")
+	elif ui != null:
+		ui.show_dialogue([
+			{"speaker": GameState.gold_dragon_name, "portrait": GameState.get_hatchling_portrait(), "telepathic": true, "text": "A tight timber culvert straight under the boiler clamp! Shrink me down to hatchling size so I can squeeze inside, or yank that weir sluice across the bridge."}
+		])
+
+
+func _unlock_copper_boiler(approach: String) -> void:
+	var cid := WorldCaperDirectorScript.CAPER_COPPER_BOILER
+	if GameState.is_caper_complete(cid) or GameState.get_caper_stage(cid) >= 2:
+		return
+	_caper_approach = approach
+	GameState.set_caper_flag(cid, "approach", approach)
+	GameState.set_caper_stage(cid, 2)
+	SoundManager.play_chime()
+	_spawn_fx(CAPER_BOILER_POS, Color(1.0, 0.86, 0.34), 20)
+	if approach == "chaos":
+		for g: Dictionary in caper_catchpoles:
+			g["stun"] = 12.0
+			g["pos"] = Vector2(g["pos"]) + Vector2(60.0, -40.0)
+	if ui != null:
+		ui.show_dialogue(WorldCaperDirectorScript.get_copper_boiler_approach_dialogue(approach))
+		ui.refresh_hud()
+
+
+func _on_deliver_copper_boiler() -> void:
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+		return
+	var cst := GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_COPPER_BOILER)
+	if cst < 2:
+		return
+	var carrying_boiler: bool = sandbox_physics != null and str(sandbox_physics.carried_prop_id) == "cb_copper_boiler"
+	var bp := sandbox_physics.find_prop("cb_copper_boiler") if sandbox_physics != null else {}
+	var boiler_near := (not bp.is_empty()) and Vector2(bp.get("pos", Vector2.INF)).distance_to(CAPER_MILL_YARD_POS) <= 185.0
+	if carrying_boiler or boiler_near or cst >= 3:
+		_complete_copper_boiler_caper()
+	elif ui != null:
+		ui.show_dialogue([
+			{"speaker": GameState.gold_dragon_name, "portrait": GameState.get_hatchling_portrait(), "telepathic": true, "text": "The boiler clamp is already popped at the east weir dock — grab, rope-tow, or have me airlift the Copper Boiler Crate back here to the mill yard!"}
+		])
+
+
+func _complete_copper_boiler_caper() -> void:
+	var cid := WorldCaperDirectorScript.CAPER_COPPER_BOILER
+	if GameState.is_caper_complete(cid):
+		return
+	if sandbox_physics != null:
+		var bp := sandbox_physics.find_prop("cb_copper_boiler")
+		if not bp.is_empty():
+			bp["detonated"] = true
+			bp["carried"] = false
+		if sandbox_physics.carried_prop_id == "cb_copper_boiler":
+			sandbox_physics.carried_prop_id = ""
+			if player != null:
+				player.set_carry_prop("", "")
+	var approach := _caper_approach if _caper_approach != "" else str(GameState.get_caper_flag(cid, "approach", "sluice"))
+	WorldCaperDirectorScript.award_caper_completion(cid, approach)
+	caper_catchpoles.clear()
+	if _caper_3d_root != null and is_instance_valid(_caper_3d_root):
+		_caper_3d_root.visible = false
+	SoundManager.play_chime()
+	SoundManager.play_dragon_purr()
+	_spawn_fx(CAPER_MILL_YARD_POS, Color(1.0, 0.88, 0.36), 28)
+	if ui != null:
+		ui.show_dialogue(WorldCaperDirectorScript.get_copper_boiler_twist_dialogue(approach))
+		ui.refresh_hud()
+
+
+func _step_copper_boiler_caper(delta: float) -> void:
+	_caper_bolted_warn_cd = maxf(0.0, _caper_bolted_warn_cd - delta)
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+		if _caper_3d_root != null and is_instance_valid(_caper_3d_root):
+			_caper_3d_root.visible = false
+		if _caper_2d_layer != null and is_instance_valid(_caper_2d_layer):
+			_caper_2d_layer.visible = false
+		return
+	var cid := WorldCaperDirectorScript.CAPER_COPPER_BOILER
+	var cst := GameState.get_caper_stage(cid)
+	var p_loc := get_player_local_pos()
+	if cst == 0 and p_loc.x >= 1640.0:
+		GameState.set_caper_stage(cid, 1)
+		cst = 1
+	if cst < 2 and sandbox_physics != null:
+		if sandbox_physics.carried_prop_id == "cb_copper_boiler":
+			var bp_drop := sandbox_physics.find_prop("cb_copper_boiler")
+			if not bp_drop.is_empty():
+				sandbox_physics.carried_prop_id = ""
+				bp_drop["carried"] = false
+				bp_drop["pos"] = CAPER_BOILER_POS
+				if player != null:
+					player.set_carry_prop("", "")
+				if _caper_bolted_warn_cd <= 0.0 and ui != null:
+					_caper_bolted_warn_cd = 4.0
+					ui.show_dialogue([
+						{"speaker": GameState.player_name, "portrait": GameState.get_boy_portrait(false), "text": "Bolted down with a heavy brass dock-clamp! Need to ground the barge at the weir winch, send small dragon claws under the culvert, or blast those oil barrels!"}
+					])
+		var oil_p := sandbox_physics.find_prop("cb_barge_oil")
+		var keg_p := sandbox_physics.find_prop("cb_barge_keg")
+		var blown := (not oil_p.is_empty() and bool(oil_p.get("detonated", false))) or (not keg_p.is_empty() and bool(keg_p.get("detonated", false)))
+		var fire_near := false
+		for fp: Dictionary in sandbox_physics.fire_patches:
+			if Vector2(fp.get("pos", Vector2.ZERO)).distance_to(CAPER_BOILER_POS) <= 95.0:
+				fire_near = true
+				break
+		var all_guards_cleared := not caper_catchpoles.is_empty()
+		for g: Dictionary in caper_catchpoles:
+			var gp := Vector2(g.get("pos", Vector2.ZERO))
+			if int(g.get("hp", 1)) > 0 and float(g.get("stun", 0.0)) <= 0.0 and gp.distance_to(CAPER_BOILER_POS) < 190.0:
+				all_guards_cleared = false
+				break
+		if blown or fire_near or all_guards_cleared:
+			_unlock_copper_boiler("chaos")
+	elif cst >= 2 and sandbox_physics != null:
+		var bp := sandbox_physics.find_prop("cb_copper_boiler")
+		if not bp.is_empty() and not bool(bp.get("detonated", false)):
+			var bpos := p_loc if sandbox_physics.carried_prop_id == "cb_copper_boiler" else Vector2(bp.get("pos", CAPER_BOILER_POS))
+			if bpos.distance_to(CAPER_MILL_YARD_POS) <= 145.0:
+				_complete_copper_boiler_caper()
+				return
+
+	# Sync 3D & 2D visuals
+	if _caper_3d_root != null and is_instance_valid(_caper_3d_root):
+		_caper_3d_root.visible = is_hd2d_stage_visible()
+		if _caper_barge_3d != null:
+			var target_y := -0.22 if _caper_barge_grounded else (0.05 + sin(Time.get_ticks_msec() * 0.002) * 0.04)
+			var target_rot := 0.14 if _caper_barge_grounded else 0.0
+			_caper_barge_3d.position.y = lerpf(_caper_barge_3d.position.y, target_y, minf(1.0, delta * 4.0))
+			_caper_barge_3d.rotation.z = lerpf(_caper_barge_3d.rotation.z, target_rot, minf(1.0, delta * 4.0))
+		if _caper_winch_wheel_3d != null and _caper_barge_grounded:
+			_caper_winch_wheel_3d.rotation.z = lerpf(_caper_winch_wheel_3d.rotation.z, PI * 0.85, minf(1.0, delta * 5.0))
+		if _caper_boiler_glow_3d != null and sandbox_physics != null:
+			var bp2 := sandbox_physics.find_prop("cb_copper_boiler")
+			if not bp2.is_empty() and not bool(bp2.get("detonated", false)):
+				var b2 := p_loc if sandbox_physics.carried_prop_id == "cb_copper_boiler" else Vector2(bp2.get("pos", CAPER_BOILER_POS))
+				_caper_boiler_glow_3d.visible = true
+				_caper_boiler_glow_3d.position = BrabantDioramaScript.to_3d(b2, BrabantDioramaScript.ground_y_at(b2) + 0.65)
+			else:
+				_caper_boiler_glow_3d.visible = false
+		for gi in range(mini(_caper_guard_3d.size(), caper_catchpoles.size())):
+			var g: Dictionary = caper_catchpoles[gi]
+			var spr: Sprite3D = _caper_guard_3d[gi]
+			var alive := int(g.get("hp", 1)) > 0
+			spr.visible = alive
+			if alive:
+				var gp := Vector2(g.get("pos", Vector2.ZERO))
+				spr.position = BrabantDioramaScript.to_3d(gp, BrabantDioramaScript.ground_y_at(gp))
+	if _caper_2d_layer != null and is_instance_valid(_caper_2d_layer):
+		_caper_2d_layer.visible = not is_hd2d_stage_visible()
+		if _caper_2d_layer.visible:
+			_caper_2d_layer.queue_redraw()
+
+
+func _draw_caper_2d() -> void:
+	if _caper_2d_layer == null or not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+		return
+	var barge_col := Color(0.32, 0.20, 0.14) if _caper_barge_grounded else Color(0.24, 0.15, 0.10)
+	_caper_2d_layer.draw_rect(Rect2(CAPER_BARGE_POS - Vector2(28, 62), Vector2(56, 124)), barge_col)
+	_caper_2d_layer.draw_rect(Rect2(CAPER_BARGE_POS - Vector2(22, 34), Vector2(44, 68)), Color(0.62, 0.16, 0.16))
+	_caper_2d_layer.draw_circle(CAPER_WEIR_WINCH_POS, 14.0, Color(0.74, 0.56, 0.22))
+	_caper_2d_layer.draw_rect(Rect2(CAPER_CULVERT_POS - Vector2(16, 10), Vector2(32, 20)), Color(0.22, 0.24, 0.28))
+	for g: Dictionary in caper_catchpoles:
+		if int(g.get("hp", 1)) > 0:
+			var gp := Vector2(g["pos"])
+			_caper_2d_layer.draw_circle(gp, 11.0, Color(0.64, 0.18, 0.16))

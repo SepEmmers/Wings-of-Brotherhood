@@ -3,6 +3,7 @@ extends PanelContainer
 const RealmChartData := preload("res://scripts/data/WorldRealmChartData.gd")
 const RealmChartDraw := preload("res://scripts/ui/WorldRealmChartDraw.gd")
 const WorldAtlas := preload("res://scripts/world/WorldAtlasData.gd")
+const WorldCaperDirectorScript := preload("res://scripts/systems/WorldCaperDirector.gd")
 
 ## Cartographic Connected World Map, Frontier Survey & Kingdom Realm Chart [M].
 ## Mode 0: Interconnected Coastal Bruges (Port, Walled City, Outskirts, Sanctuary, Pines).
@@ -30,6 +31,8 @@ var hovered_node_id: String = ""
 var selected_node_id: String = ""
 var hovered_landmark_id: String = ""
 var selected_landmark_id: String = ""
+var hovered_caper_id: String = ""
+var selected_caper_id: String = ""
 
 const LANDMARK_REALM_NORM_POS: Dictionary = {
 	"c2_zwin_postmill": Vector2(0.242, 0.278),
@@ -215,6 +218,8 @@ func set_view_mode(new_mode: int) -> void:
 		hovered_node_id = ""
 	hovered_landmark_id = ""
 	selected_landmark_id = ""
+	hovered_caper_id = ""
+	selected_caper_id = ""
 	SoundManager.play_ui_click()
 	refresh()
 
@@ -230,6 +235,9 @@ func _on_canvas_mouse_exited() -> void:
 		changed = true
 	if hovered_landmark_id != "":
 		hovered_landmark_id = ""
+		changed = true
+	if hovered_caper_id != "":
+		hovered_caper_id = ""
 		changed = true
 	if changed and visible and (view_mode == 0 or view_mode == 2):
 		refresh()
@@ -293,6 +301,11 @@ func _format_landmark_note(lid: String) -> String:
 
 
 func _format_realm_notes() -> String:
+	var inspect_caper := hovered_caper_id if hovered_caper_id != "" else selected_caper_id
+	if inspect_caper != "":
+		var cp_note := WorldCaperDirectorScript.format_map_parchment_note(inspect_caper)
+		if cp_note != "":
+			return cp_note
 	var inspect_lm := hovered_landmark_id if hovered_landmark_id != "" else selected_landmark_id
 	if inspect_lm != "":
 		var lm_note := _format_landmark_note(inspect_lm)
@@ -329,8 +342,11 @@ func refresh() -> void:
 		b.modulate = Color(1.08, 0.94, 0.62) if bi == view_mode else Color(0.84, 0.80, 0.72)
 	if view_mode == 0:
 		m_title.text = "CONNECTED WORLD CHART — BRUGES TO BROTHERHOOD SANCTUARY"
+		var inspect_cp0 := hovered_caper_id if hovered_caper_id != "" else selected_caper_id
 		var inspect_lm0 := hovered_landmark_id if hovered_landmark_id != "" else selected_landmark_id
-		if inspect_lm0 != "":
+		if inspect_cp0 != "":
+			map_notes_label.text = WorldCaperDirectorScript.format_map_parchment_note(inspect_cp0)
+		elif inspect_lm0 != "":
 			map_notes_label.text = _format_landmark_note(inspect_lm0)
 		else:
 			var charted_cnt: int = GameState.get_discovered_landmark_count()
@@ -377,15 +393,27 @@ func _sync_travel_button() -> void:
 		return
 	var target_nid := selected_node_id
 	var target_rid := _region_id_for_realm_node(target_nid)
+	var caper_title := ""
+	if target_rid == "" and selected_caper_id != "":
+		var cp := WorldCaperDirectorScript.get_caper(selected_caper_id)
+		if not cp.is_empty():
+			target_rid = str(cp.get("region_id", ""))
+			caper_title = str(cp.get("short_title", target_rid))
 	var show_t := (view_mode == 2 and GameState.free_travel_unlocked and target_rid != "")
 	travel_btn.visible = show_t
 	if show_t:
-		var node := RealmChartData.get_node_by_id(target_nid)
-		travel_btn.text = "Fly / Travel to %s" % str(node.get("name", target_rid))
+		if caper_title != "":
+			travel_btn.text = "Fly / Travel to %s (%s)" % [_region_display_name(target_rid), caper_title]
+		else:
+			var node := RealmChartData.get_node_by_id(target_nid)
+			travel_btn.text = "Fly / Travel to %s" % str(node.get("name", target_rid))
 
 
 func _on_travel_pressed() -> void:
 	var target_rid := _region_id_for_realm_node(selected_node_id)
+	if target_rid == "" and selected_caper_id != "":
+		var cp := WorldCaperDirectorScript.get_caper(selected_caper_id)
+		target_rid = str(cp.get("region_id", ""))
 	if target_rid != "" and GameState.free_travel_unlocked:
 		emit_signal("travel_requested", target_rid)
 
@@ -531,6 +559,7 @@ class ForestMapCanvas extends Control:
 			var sel: String = str(panel_ref.selected_node_id) if panel_ref != null else ""
 			RealmChartDraw.draw_realm_chart(self, font, w, h, rid, hov, sel)
 			_draw_realm_borderland_landmarks(font, w, h)
+			_draw_caper_pins_for_mode(font, 2, w, h)
 		var ov := _ensure_label_overlay()
 		ov.commands = _pending_labels.duplicate()
 		ov.queue_redraw()
@@ -704,6 +733,96 @@ class ForestMapCanvas extends Control:
 		var total_lm: int = WorldAtlas.BORDERLAND_LANDMARKS.size()
 		_draw_ink_text(font, Vector2(w - 208.0, 30.0), "Landmarks Charted: %d / %d" % [charted_cnt, total_lm], 10, Color(0.24, 0.16, 0.10))
 
+	func _caper_canvas_pos(caper: Dictionary, vm: int, w: float, h: float) -> Vector2:
+		if not WorldCaperDirectorScript.is_caper_visible_on_map(caper):
+			return Vector2(-1000.0, -1000.0)
+		if vm == 0:
+			return Vector2(caper.get("world_mode0_pos", Vector2(-1000.0, -1000.0)))
+		if vm == 2:
+			var r_node := RealmChartData.get_node_by_id(str(caper.get("realm_node_id", "")))
+			if r_node.is_empty():
+				return Vector2(-1000.0, -1000.0)
+			var norm := Vector2(r_node["pos"]) + Vector2(caper.get("realm_pin_offset", Vector2.ZERO))
+			var rect := Rect2(20.0, 18.0, w - 40.0, h - 36.0)
+			return rect.position + Vector2(norm.x * rect.size.x, norm.y * rect.size.y)
+		return Vector2(-1000.0, -1000.0)
+
+	func _hit_test_caper(local_pos: Vector2, vm: int, w: float, h: float) -> String:
+		if vm != 0 and vm != 2:
+			return ""
+		var best_id := ""
+		var best_d := 14.0
+		for cp: Dictionary in WorldCaperDirectorScript.get_all_capers():
+			var pt := _caper_canvas_pos(cp, vm, w, h)
+			if pt.x < 0.0:
+				continue
+			var d := local_pos.distance_to(pt)
+			if d < best_d:
+				best_d = d
+				best_id = str(cp.get("id", ""))
+		return best_id
+
+	func _draw_wax_seal_caper_pin(font: Font, pt: Vector2, caper: Dictionary, is_focus: bool) -> void:
+		var cid := str(caper.get("id", ""))
+		var is_main := str(caper.get("kind", "side")) == "main"
+		var is_done := GameState.is_caper_complete(cid)
+		var is_active := (not is_done) and GameState.get_caper_stage(cid) > 0
+		var wax_col := Color(0.84, 0.62, 0.16) if is_main else Color(0.36, 0.44, 0.56)
+		var rim_col := Color(0.98, 0.88, 0.46) if is_main else Color(0.76, 0.80, 0.86)
+		if is_done:
+			wax_col = Color(0.42, 0.48, 0.36, 0.86)
+			rim_col = Color(0.72, 0.82, 0.58)
+		elif is_active and not is_main:
+			wax_col = Color(0.76, 0.48, 0.18)
+			rim_col = Color(0.96, 0.78, 0.40)
+
+		var seal_r := 8.5 if is_main else 7.5
+		if is_focus:
+			draw_circle(pt, seal_r + 4.0, Color(0.98, 0.82, 0.30, 0.36))
+			draw_arc(pt, seal_r + 4.0, 0.0, TAU, 20, Color(0.72, 0.46, 0.10), 1.7)
+		draw_circle(pt + Vector2(1.4, 1.6), seal_r, Color(0.14, 0.09, 0.05, 0.42))
+		for li in range(8):
+			var ang := float(li) * (TAU / 8.0)
+			draw_circle(pt + Vector2(cos(ang), sin(ang)) * (seal_r * 0.66), seal_r * 0.42, wax_col.darkened(0.16))
+		draw_circle(pt, seal_r, wax_col)
+		draw_arc(pt, seal_r - 1.2, 0.0, TAU, 18, rim_col, 1.2)
+		var glyph := str(caper.get("seal_code", "*")) if not is_done else "✓"
+		var use_f := _ink_font(font)
+		_pending_labels.append({
+			"font": use_f,
+			"pos": pt + Vector2(-3.5, 3.6),
+			"text": glyph,
+			"sz": 9,
+			"col": Color(0.16, 0.09, 0.04) if is_main and not is_done else Color(0.98, 0.94, 0.84),
+			"shadow": false,
+		})
+
+	func _draw_caper_pins_for_mode(font: Font, vm: int, w: float, h: float) -> void:
+		var hov_cp: String = str(panel_ref.hovered_caper_id) if panel_ref != null else ""
+		var sel_cp: String = str(panel_ref.selected_caper_id) if panel_ref != null else ""
+		var any_drawn := false
+		var focus_badge: Dictionary = {}
+		for cp: Dictionary in WorldCaperDirectorScript.get_all_capers():
+			var pt := _caper_canvas_pos(cp, vm, w, h)
+			if pt.x < 0.0:
+				continue
+			any_drawn = true
+			var cid := str(cp.get("id", ""))
+			var is_focus := (cid == hov_cp or cid == sel_cp)
+			_draw_wax_seal_caper_pin(font, pt, cp, is_focus)
+			if is_focus:
+				focus_badge = {"pos": pt, "label": str(cp.get("short_title", cid)), "is_main": str(cp.get("kind", "")) == "main"}
+		if vm == 2 and any_drawn:
+			_draw_ink_text(font, Vector2(w - 252.0, 44.0), "Wax Seals: Gold = Main Caper | Slate = Side", 10, Color(0.32, 0.20, 0.10))
+		if not focus_badge.is_empty():
+			var bp: Vector2 = Vector2(focus_badge["pos"]) + Vector2(0.0, -18.0)
+			bp.x = clampf(bp.x, 86.0, w - 86.0)
+			bp.y = clampf(bp.y, 26.0, h - 26.0)
+			var is_m: bool = bool(focus_badge.get("is_main", false))
+			var fill_c := Color(0.95, 0.84, 0.48) if is_m else Color(0.84, 0.86, 0.90)
+			var bord_c := Color(0.46, 0.28, 0.06) if is_m else Color(0.22, 0.28, 0.36)
+			_draw_ink_badge(font, bp, str(focus_badge["label"]), fill_c, bord_c, Color(0.14, 0.09, 0.05))
+
 	func _gui_input(event: InputEvent) -> void:
 		if panel_ref == null:
 			return
@@ -711,18 +830,29 @@ class ForestMapCanvas extends Control:
 		if vm != 0 and vm != 2:
 			return
 		if event is InputEventMouseMotion:
-			var hit_lm := _hit_test_landmark(event.position, vm, size.x, size.y)
+			var hit_cp := _hit_test_caper(event.position, vm, size.x, size.y)
+			var hit_lm := "" if hit_cp != "" else _hit_test_landmark(event.position, vm, size.x, size.y)
 			var next_hov := ""
-			if vm == 2 and hit_lm == "":
+			if vm == 2 and hit_cp == "" and hit_lm == "":
 				var hit := RealmChartDraw.hit_test_node(event.position, size.x, size.y)
 				next_hov = str(hit.get("id", ""))
-			if hit_lm != panel_ref.hovered_landmark_id or next_hov != panel_ref.hovered_node_id:
+			if hit_cp != panel_ref.hovered_caper_id or hit_lm != panel_ref.hovered_landmark_id or next_hov != panel_ref.hovered_node_id:
+				panel_ref.hovered_caper_id = hit_cp
 				panel_ref.hovered_landmark_id = hit_lm
 				panel_ref.hovered_node_id = next_hov
 				panel_ref.refresh()
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			var hit_cp := _hit_test_caper(event.position, vm, size.x, size.y)
+			if hit_cp != "":
+				panel_ref.selected_caper_id = "" if hit_cp == panel_ref.selected_caper_id else hit_cp
+				panel_ref.selected_landmark_id = ""
+				panel_ref.selected_node_id = ""
+				SoundManager.play_ui_click()
+				panel_ref.refresh()
+				return
 			var hit_lm := _hit_test_landmark(event.position, vm, size.x, size.y)
 			if hit_lm != "":
+				panel_ref.selected_caper_id = ""
 				panel_ref.selected_landmark_id = "" if hit_lm == panel_ref.selected_landmark_id else hit_lm
 				panel_ref.selected_node_id = ""
 				SoundManager.play_ui_click()
@@ -731,11 +861,13 @@ class ForestMapCanvas extends Control:
 			if vm == 2:
 				var hit := RealmChartDraw.hit_test_node(event.position, size.x, size.y)
 				var cid := str(hit.get("id", ""))
+				panel_ref.selected_caper_id = ""
 				panel_ref.selected_landmark_id = ""
 				panel_ref.selected_node_id = "" if (cid == "" or cid == panel_ref.selected_node_id) else cid
 				SoundManager.play_ui_click()
 				panel_ref.refresh()
-			elif panel_ref.selected_landmark_id != "":
+			elif panel_ref.selected_landmark_id != "" or panel_ref.selected_caper_id != "":
+				panel_ref.selected_caper_id = ""
 				panel_ref.selected_landmark_id = ""
 				SoundManager.play_ui_click()
 				panel_ref.refresh()
@@ -865,8 +997,9 @@ class ForestMapCanvas extends Control:
 		_draw_ink_text(font, Vector2(674, 92), "Watchtower", 9, Color(0.14, 0.34, 0.18))
 		_draw_ink_text(font, Vector2(674, 104), "Hearth", 9, Color(0.14, 0.34, 0.18))
 
-		# 4b. Discovered coastal borderland landmarks (C2 & C4 woodcut ink-stamps)
+		# 4b. Discovered coastal borderland landmarks & caper wax-seal pins
 		_draw_borderland_landmarks_for_mode(font, 0, w, h)
+		_draw_caper_pins_for_mode(font, 0, w, h)
 
 		# 5. Live Pulsing Player Pin
 		var pin := _player_pin_world_map()

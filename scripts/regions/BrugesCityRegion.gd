@@ -11,6 +11,8 @@ const BrugesCityDrawScript := preload("res://scripts/regions/BrugesCityDraw.gd")
 const BrugesCityHD2DStageScript := preload("res://scripts/hd2d/BrugesCityHD2DStage.gd")
 const PlayerCombatHelperScript := preload("res://scripts/systems/PlayerCombatHelper.gd")
 const LivingWorldRoutineScript := preload("res://scripts/systems/LivingWorldRoutineHelper.gd")
+const WorldCaperDirectorScript := preload("res://scripts/systems/WorldCaperDirector.gd")
+const HD2DLibScript := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 
 const NPC_JORIS_POS := Vector2(1448, 1210)
 const NPC_BEATRIJS_POS := Vector2(2288, 1360)
@@ -21,6 +23,8 @@ const PRIEST_START_POS := Vector2(2240, 492)
 const INQUISITOR_POS := Vector2(496, 496)
 const SOUTH_GATE_EXIT_POS := Vector2(1440, 2016)
 const EAST_OUTSKIRTS_GATE_POS := Vector2(2736, 1304)
+const CAPER_CASK_START_POS := Vector2(1372.0, 1872.0)
+const CAPER_FENCE_POS := Vector2(424.0, 1488.0)
 
 var static_colliders: Array[Rect2] = []
 var sight_blockers: Array[Rect2] = []
@@ -61,6 +65,11 @@ var city_cam_focus_pos: Vector2 = Vector2.ZERO
 var city_cam_focus_t: float = 0.0
 var eavesdrop_scrape_t: float = 0.0
 var hd2d_stage = null
+var _moonshine_3d_root: Node3D = null
+var _moonshine_fence_spr: Sprite3D = null
+var _moonshine_cask_glow: MeshInstance3D = null
+var _moonshine_2d_layer: Node2D = null
+var _moonshine_watch_cd: float = 0.0
 
 func _ready() -> void:
 	static_colliders = BrugesCityMapDataScript.get_static_colliders()
@@ -97,6 +106,7 @@ func _ready() -> void:
 		{"id": "city_church_wait", "name": "Sit Behind Pulpit & Wait Until Eighth Bell", "pos": CHURCH_HIDING_POS, "radius": 86.0, "callback": _on_interact_church_wait},
 		{"id": "city_south_sign", "name": "Read South Gate Sign", "pos": Vector2(1352, 1986), "radius": 62.0, "callback": _on_read_south_gate_sign},
 		{"id": "city_east_sign", "name": "Read East Gate Sign", "pos": Vector2(2644, 1236), "radius": 62.0, "callback": _on_read_east_gate_sign},
+		{"id": "city_moonshine_fence", "name": "Fence Pieter 'Leaky-Keel' (Moonshine Quay)", "pos": CAPER_FENCE_POS, "radius": 76.0, "callback": _on_interact_moonshine_fence},
 	]
 	clear_walk_portals()
 	register_walk_portal("city_south_exit", Rect2(1386, 1996, 108, 72), Vector2.DOWN, _on_interact_south_exit, "v Port of Bruges", "PORT OF BRUGES", "North City Gate")
@@ -190,6 +200,11 @@ func enter_region(opts: Dictionary = {}) -> void:
 		SoundManager.play_ship_bell()
 	if hd2d_stage != null:
 		hd2d_stage.on_region_enter(opts)
+	if bool(opts.get("start_moonshine_caper", false)) and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE):
+		if GameState.get_caper_stage(WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE) < 1:
+			GameState.set_caper_stage(WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE, 1)
+		if ui != null:
+			ui.show_dialogue(WorldCaperDirectorScript.get_moonshine_dialogue("start"))
 
 
 func exit_region() -> void:
@@ -249,6 +264,7 @@ func is_interactable_active(id: String) -> bool:
 		"city_wagon_recon": return not GameState.city_watergate_skirmish_won and not GameState.city_clue_counting_house
 		"city_dropped_note": return GameState.city_watergate_skirmish_won and not GameState.city_clue_counting_house
 		"city_church_wait": return GameState.city_clue_counting_house and not priest_tail_active and not GameState.city_bounty_overheard
+		"city_moonshine_fence": return GameState.post_leuven_flipped and not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE)
 		_: return true
 
 func step_region(delta: float) -> void:
@@ -289,6 +305,7 @@ func step_region(delta: float) -> void:
 		_step_priest_tail(delta)
 	if _has_living_enemies() and not ui.is_blocking_gameplay():
 		_step_enemies(delta)
+	_step_moonshine_caper(delta)
 
 	if hd2d_stage != null:
 		hd2d_stage.step(delta, Time.get_ticks_msec() * 0.001)
@@ -821,6 +838,7 @@ func init_sandbox_systems(region_id: String) -> void:
 	super.init_sandbox_systems(region_id)
 	if living_routines != null:
 		living_routines.register_with_crime(self)
+	_setup_moonshine_caper()
 
 
 func _init_townsfolk_states() -> void:
@@ -921,3 +939,124 @@ func _draw() -> void:
 	if is_hd2d_stage_visible():
 		return
 	BrugesCityDrawScript.draw_city(self)
+
+
+func _setup_moonshine_caper() -> void:
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE):
+		return
+	if sandbox_physics != null and sandbox_physics.find_prop("bc_moonshine_cask").is_empty():
+		sandbox_physics.spawn_prop({
+			"id": "bc_moonshine_cask",
+			"kind": "barrel",
+			"name": "Untaxed Fen-Moonshine Cask",
+			"tex": "prop_barrel.png",
+			"pos": CAPER_CASK_START_POS,
+			"weight": 1.2,
+			"flammable": true,
+			"shiny_value": 15,
+			"tint": Color(0.96, 0.78, 0.34),
+		})
+	if _moonshine_2d_layer == null or not is_instance_valid(_moonshine_2d_layer):
+		_moonshine_2d_layer = Node2D.new()
+		_moonshine_2d_layer.name = "MoonshineCaper2D"
+		_moonshine_2d_layer.z_index = 9
+		_moonshine_2d_layer.draw.connect(_draw_moonshine_caper_2d)
+		add_child(_moonshine_2d_layer)
+	if hd2d_stage != null and hd2d_stage.get("world_3d") != null:
+		var w3d: Node3D = hd2d_stage.get("world_3d")
+		if _moonshine_3d_root == null or not is_instance_valid(_moonshine_3d_root) or _moonshine_3d_root.get_parent() != w3d:
+			_moonshine_3d_root = Node3D.new()
+			_moonshine_3d_root.name = "MoonshineCaper3D"
+			w3d.add_child(_moonshine_3d_root)
+			var ftex: Texture2D = assets.get_tex("npc_city_sailor_0.png") if assets != null else null
+			_moonshine_fence_spr = HD2DLibScript.make_sprite3d(ftex, "npc_city_sailor_0.png", 0.052, true, 0.0, true, true, 0.34, 0.22)
+			_moonshine_fence_spr.position = Vector3((CAPER_FENCE_POS.x - 1440.0) / 36.0, 0.0, (CAPER_FENCE_POS.y - 1080.0) / 36.0)
+			_moonshine_3d_root.add_child(_moonshine_fence_spr)
+			_moonshine_cask_glow = HD2DLibScript.make_glow_bulb(Vector3.ZERO, 0.20, Color(0.96, 0.76, 0.28), 1.6)
+			_moonshine_3d_root.add_child(_moonshine_cask_glow)
+
+
+func _on_interact_moonshine_fence() -> void:
+	var cid := WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(cid):
+		return
+	var carrying_cask: bool = sandbox_physics != null and str(sandbox_physics.carried_prop_id) == "bc_moonshine_cask"
+	var cp := sandbox_physics.find_prop("bc_moonshine_cask") if sandbox_physics != null else {}
+	var near_cask := (not cp.is_empty()) and not bool(cp.get("detonated", false)) and Vector2(cp.get("pos", Vector2.INF)).distance_to(CAPER_FENCE_POS) <= 150.0
+	if carrying_cask or near_cask:
+		_complete_moonshine_caper()
+	elif ui != null:
+		if GameState.get_caper_stage(cid) == 0:
+			GameState.set_caper_stage(cid, 1)
+		ui.show_dialogue(WorldCaperDirectorScript.get_moonshine_dialogue("fence_waiting"))
+
+
+func _step_moonshine_caper(delta: float) -> void:
+	_moonshine_watch_cd = maxf(0.0, _moonshine_watch_cd - delta)
+	var cid := WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE
+	if not GameState.post_leuven_flipped or GameState.is_caper_complete(cid):
+		if _moonshine_3d_root != null and is_instance_valid(_moonshine_3d_root):
+			_moonshine_3d_root.visible = false
+		if _moonshine_2d_layer != null and is_instance_valid(_moonshine_2d_layer):
+			_moonshine_2d_layer.visible = false
+		return
+	var p_loc := get_player_local_pos()
+	var cp := sandbox_physics.find_prop("bc_moonshine_cask") if sandbox_physics != null else {}
+	if not cp.is_empty() and not bool(cp.get("detonated", false)):
+		var carrying: bool = str(sandbox_physics.carried_prop_id) == "bc_moonshine_cask"
+		var cpos := p_loc if carrying else Vector2(cp.get("pos", CAPER_CASK_START_POS))
+		if carrying and GameState.get_caper_stage(cid) == 0:
+			GameState.set_caper_stage(cid, 1)
+		if cpos.distance_to(CAPER_FENCE_POS) <= 125.0:
+			_complete_moonshine_caper()
+			return
+		if carrying and _moonshine_watch_cd <= 0.0 and organic_crime != null:
+			var is_night := GameState.world_clock != null and GameState.world_clock.is_night() if GameState.world_clock != null else false
+			var sight_r := 115.0 if is_night else 205.0
+			for tf: Dictionary in townsfolk_states:
+				if String(tf.get("tex", "")).find("guard") >= 0:
+					var gpos := Vector2(tf.get("pos", Vector2.ZERO))
+					if gpos.distance_to(p_loc) <= sight_r and has_clear_line(gpos, p_loc, sight_blockers, 4.0):
+						_moonshine_watch_cd = 6.0
+						organic_crime.report_crime(self, "theft", p_loc, String(tf.get("id", "bruges_watch")), 24.0)
+						break
+		if _moonshine_cask_glow != null:
+			_moonshine_cask_glow.visible = true
+			_moonshine_cask_glow.position = Vector3((cpos.x - 1440.0) / 36.0, 0.55, (cpos.y - 1080.0) / 36.0)
+	if _moonshine_3d_root != null and is_instance_valid(_moonshine_3d_root):
+		_moonshine_3d_root.visible = is_hd2d_stage_visible()
+	if _moonshine_2d_layer != null and is_instance_valid(_moonshine_2d_layer):
+		_moonshine_2d_layer.visible = not is_hd2d_stage_visible()
+		if _moonshine_2d_layer.visible:
+			_moonshine_2d_layer.queue_redraw()
+
+
+func _complete_moonshine_caper() -> void:
+	var cid := WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE
+	if GameState.is_caper_complete(cid):
+		return
+	if sandbox_physics != null:
+		var cp := sandbox_physics.find_prop("bc_moonshine_cask")
+		if not cp.is_empty():
+			cp["detonated"] = true
+			cp["carried"] = false
+		if sandbox_physics.carried_prop_id == "bc_moonshine_cask":
+			sandbox_physics.carried_prop_id = ""
+			if player != null:
+				player.set_carry_prop("", "")
+	var approach := "night_stealth" if (GameState.world_clock != null and GameState.world_clock.is_night()) else "canal_run"
+	WorldCaperDirectorScript.award_caper_completion(cid, approach)
+	if _moonshine_3d_root != null and is_instance_valid(_moonshine_3d_root):
+		_moonshine_3d_root.visible = false
+	SoundManager.play_chime()
+	SoundManager.play_dragon_purr()
+	if ui != null:
+		ui.show_dialogue(WorldCaperDirectorScript.get_moonshine_dialogue("complete"))
+		ui.refresh_hud()
+
+
+func _draw_moonshine_caper_2d() -> void:
+	if _moonshine_2d_layer == null or not GameState.post_leuven_flipped or GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_BRUGES_MOONSHINE):
+		return
+	_moonshine_2d_layer.draw_circle(CAPER_FENCE_POS, 12.0, Color(0.24, 0.52, 0.62))
+	_moonshine_2d_layer.draw_circle(CAPER_FENCE_POS + Vector2(0, -14), 5.0, Color(0.96, 0.80, 0.34))
