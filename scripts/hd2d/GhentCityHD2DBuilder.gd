@@ -186,7 +186,7 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 	]
 	var splat_slabs: Array[MeshInstance3D] = []
 	for mr: Rect2 in MeshBatcher.make_disjoint_rects(outer_meadows, water_rects):
-		var m_slab := _add_slab(root, mr, 0.0, 1.68, TEX_MOSS, 0.46)
+		var m_slab := _add_slab(root, mr, 0.0, 1.70, TEX_MOSS, 0.46)
 		m_slab.material_override = splat_mat
 		m_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		splat_slabs.append(m_slab)
@@ -194,7 +194,7 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 	# Intra-muros splat-blended terrain slabs clipped cleanly around all 13 rivers, canals & moats
 	var city_land := MeshBatcher.make_disjoint_rects([Rect2(80.0, 80.0, 5600.0, 4160.0)], water_rects)
 	for land_r: Rect2 in city_land:
-		var c_slab := _add_slab(root, land_r, 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56)
+		var c_slab := _add_slab(root, land_r, 0.0, 1.70, TEX_FLEMISH_COBBLE, 0.56)
 		c_slab.material_override = splat_mat
 		c_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		splat_slabs.append(c_slab)
@@ -214,25 +214,32 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 		var rim_mi := _add_slab(root, qr, 0.025, 1.70, TEX_STONE, 0.66, Color(0.88, 0.88, 0.92))
 		rim_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	# Animated shader water planes merged per shared water ShaderMaterial (13 rects -> 2 draw calls)
+	# Animated shader water planes merged per shared water ShaderMaterial (clip moat outflow cleanly against West Canal)
+	var canal_raw_rects: Array = []
+	var moat_raw_rects: Array = []
+	for wr: Rect2 in water_rects:
+		if wr.position.x < 1310.0 and wr.position.y < 1390.0:
+			moat_raw_rects.append(wr)
+		else:
+			canal_raw_rects.append(wr)
+	var clean_moat_rects := MeshBatcher.make_disjoint_rects(moat_raw_rects, canal_raw_rects)
+
 	var canal_waters: Array[MeshInstance3D] = []
 	var moat_waters: Array[MeshInstance3D] = []
 	var canal_water_mat: Material = null
 	var moat_water_mat: Material = null
-	for wr: Rect2 in water_rects:
-		var is_moat: bool = wr.position.x < 1310.0 and wr.position.y < 1390.0
-		var deep_c := Color(0.03, 0.11, 0.16) if is_moat else Color(0.04, 0.13, 0.21)
-		var crest_c := Color(0.09, 0.22, 0.28) if is_moat else Color(0.10, 0.26, 0.37)
-		var foam_c := Color(0.30, 0.50, 0.54) if is_moat else Color(0.34, 0.58, 0.68)
-		var water := HD2DLib.make_water_plane(Vector2(wr.size.x / PX_PER_M, wr.size.y / PX_PER_M), deep_c, crest_c, foam_c)
+	for wr: Rect2 in canal_raw_rects:
+		var water := HD2DLib.make_water_plane(Vector2(wr.size.x / PX_PER_M, wr.size.y / PX_PER_M), Color(0.04, 0.13, 0.21), Color(0.10, 0.26, 0.37), Color(0.34, 0.58, 0.68))
 		water.position = to_3d(wr.get_center(), WATER_Y)
 		root.add_child(water)
-		if is_moat:
-			moat_water_mat = water.material_override
-			moat_waters.append(water)
-		else:
-			canal_water_mat = water.material_override
-			canal_waters.append(water)
+		canal_water_mat = water.material_override
+		canal_waters.append(water)
+	for wr: Rect2 in clean_moat_rects:
+		var water := HD2DLib.make_water_plane(Vector2(wr.size.x / PX_PER_M, wr.size.y / PX_PER_M), Color(0.03, 0.11, 0.16), Color(0.09, 0.22, 0.28), Color(0.30, 0.50, 0.54))
+		water.position = to_3d(wr.get_center(), WATER_Y)
+		root.add_child(water)
+		moat_water_mat = water.material_override
+		moat_waters.append(water)
 	if not canal_waters.is_empty():
 		MeshBatcher.merge_shared_shader_meshes(root, canal_waters, canal_water_mat, "GhentCanalWaterMesh", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	if not moat_waters.is_empty():
@@ -251,11 +258,11 @@ static func _build_ground_and_waterways(root: Node3D, is_ow: bool = false) -> vo
 		for seg: Rect2 in clean_pl:
 			var apron_mi: MeshInstance3D = null
 			if style == "soot_brick":
-				apron_mi = _add_slab(root, seg, 0.018, 0.036, TEX_BRICK, 0.62, Color(0.72, 0.64, 0.60))
+				apron_mi = _add_slab(root, seg, 0.024, 0.05, TEX_BRICK, 0.62, Color(0.72, 0.64, 0.60))
 			elif style == "arena_sand":
-				apron_mi = _add_slab(root, seg, 0.018, 0.036, TEX_DIRT, 0.52, Color(1.06, 0.92, 0.70))
+				apron_mi = _add_slab(root, seg, 0.024, 0.05, TEX_DIRT, 0.52, Color(1.06, 0.92, 0.70))
 			elif style == "dock_timber":
-				apron_mi = _add_slab(root, seg, 0.018, 0.036, TEX_OAK, 0.64, Color(0.88, 0.82, 0.74))
+				apron_mi = _add_slab(root, seg, 0.024, 0.05, TEX_OAK, 0.64, Color(0.88, 0.82, 0.74))
 			if apron_mi != null:
 				apron_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		overlay_blockers.append_array(clean_pl)
@@ -670,13 +677,13 @@ static func _build_props_hitching_and_lanterns(root: Node3D, handles: Dictionary
 	perch_bar.position = to_3d(kpos, 1.15)
 	root.add_child(perch_bar)
 
-	# 3. Oil Slicks on ground (dark iridescent sheen discs for TOTK fire chemistry)
+	# 3. Oil Slicks on ground (dark iridescent sheen discs for TOTK fire chemistry; top=0.046 clear of 0.024 aprons)
 	for os: Dictionary in GhentMapData.get_oil_slicks():
 		var opos: Vector2 = Vector2(os["pos"])
 		var orad: float = float(os.get("radius", 52.0)) / PX_PER_M
-		var disc := HD2DLib.make_textured_cylinder(orad, orad, 0.02, TEX_PEAT, 0.50, 0.22, Color(0.12, 0.11, 0.16))
+		var disc := HD2DLib.make_textured_cylinder(orad, orad, 0.04, TEX_PEAT, 0.50, 0.22, Color(0.12, 0.11, 0.16))
 		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		disc.position = to_3d(opos, 0.024)
+		disc.position = to_3d(opos, 0.026)
 		root.add_child(disc)
 
 	# 4. ALL Street Props as True 3D Meshes (NO flat 2D Sprite3D boxes/barrels/trees!)

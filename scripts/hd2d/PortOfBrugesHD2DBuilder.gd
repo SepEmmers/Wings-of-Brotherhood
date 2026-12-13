@@ -144,13 +144,25 @@ static func _build_ground_and_water(root: Node3D, _handles: Dictionary, is_ow: b
 	var splat_mat := _build_splat_material()
 
 	# Surrounding coastal Flanders countryside beyond harbor ramparts (standalone only)
+	var splat_slabs: Array[MeshInstance3D] = []
 	if not is_ow:
-		_add_ground_slab(root, Rect2(256, -1400, 3400, 1400), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
-		_add_ground_slab(root, Rect2(1600, 0, 2056, 2440), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
-		_add_ground_slab(root, Rect2(256, 1040, 1344, 1400), 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80)).material_override = splat_mat
+		for mr: Rect2 in [
+			Rect2(256, -1400, 3400, 1400),
+			Rect2(1600, 0, 2056, 2440),
+			Rect2(256, 1040, 1344, 1400),
+		]:
+			var m_slab := _add_ground_slab(root, mr, 0.0, 1.65, TEX_MOSS, 0.48, Color(0.84, 0.90, 0.80))
+			m_slab.material_override = splat_mat
+			m_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			splat_slabs.append(m_slab)
 
 	# Splat-blended harbor plaza + stone quay wall
-	_add_ground_slab(root, Rect2(256, 0, 1344, 1040), 0.0, 1.85, TEX_COBBLES, 0.58).material_override = splat_mat
+	var plaza_slab := _add_ground_slab(root, Rect2(256, 0, 1344, 1040), 0.0, 1.85, TEX_COBBLES, 0.58)
+	plaza_slab.material_override = splat_mat
+	plaza_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	splat_slabs.append(plaza_slab)
+	MeshBatcher.merge_shared_shader_meshes(root, splat_slabs, splat_mat, "PortTerrainSplatMesh", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
 	_add_ground_slab(root, Rect2(228, 0, 28, 1040), 0.01, 1.80, TEX_STONE, 0.62, Color(0.84, 0.84, 0.88))
 
 	# Weathered oak wharf deck along the quay edge + sunken oak pilings
@@ -305,8 +317,9 @@ static func _build_harbor_props_and_foliage(root: Node3D, region_ref, assets_ref
 	# Wharf iron bollards
 	var bollards: Array = region_ref.WHARF_BOLLARDS if region_ref != null else [Vector2(246, 300), Vector2(246, 510), Vector2(246, 720)]
 	for bp in bollards:
+		var bp2 := Vector2(bp)
 		var b_post := HD2DLib.make_textured_cylinder(0.11, 0.14, 0.56, TEX_TIMBER, 0.85, 0.88)
-		b_post.position = to_3d(Vector2(bp), 0.30)
+		b_post.position = to_3d(bp2, ground_y_at(bp2) + 0.28)
 		root.add_child(b_post)
 
 	# Toggleable quest props: Twine cache, Drifted harbor crate, Bobbing shuttle pouch

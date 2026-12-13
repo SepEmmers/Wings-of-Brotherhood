@@ -158,32 +158,38 @@ static func build(parent: Node3D) -> Node3D:
 		root.add_child(b2)
 
 	# 2. Continuous Animated Canal Water at unified WATER_Y (-0.78m)
-	#    Main C1 canal + Kraanrei Watergate mouth + Port of Bruges Harbor mouth
-	_add_water_slab(root, Rect2(700.0, CANAL_Y0 - 4.0, 1660.0, (CANAL_Y1 - CANAL_Y0) + 8.0), WATER_Y)
+	#    Main C1 canal + Kraanrei Watergate mouth + Port of Bruges Harbor mouth (starts at x=720 flush with NorthSeaPlane_2, ends at x=2320 flush with ConnectorWater_C2)
+	_add_water_slab(root, Rect2(720.0, CANAL_Y0 - 4.0, 1600.0, (CANAL_Y1 - CANAL_Y0) + 8.0), WATER_Y)
 	_add_water_slab(root, Rect2(916.0, 2148.0, 104.0, CANAL_Y0 - 2144.0), WATER_Y)
-	_add_water_slab(root, Rect2(700.0, CANAL_Y1 - 4.0, 228.0, 2536.0 - CANAL_Y1), WATER_Y)
+	_add_water_slab(root, Rect2(720.0, CANAL_Y1 - 4.0, 208.0, 2536.0 - CANAL_Y1), WATER_Y)
 
 	# 3. Solid Stone-Walled North Bank Dike (separates Bruges South Moat from C1 Grand Canal, top = +0.40m)
-	#    Carved stone coping curbs on BOTH north moat face & south canal face; split cleanly at Kraanrei Watergate mouth
+	#    Split cleanly at Kraanrei Watergate, Oak River Barge Wharf (1196..1392), and South Gate Bridge (1392..1488)
 	_add_bank_block(root, Rect2(720.0, 2158.0, 200.0, CANAL_Y0 - 2158.0), NORTH_BANK_Y, true, true)
-	_add_bank_block(root, Rect2(1016.0, 2158.0, 1344.0, CANAL_Y0 - 2158.0), NORTH_BANK_Y, true, true)
+	_add_bank_block(root, Rect2(1016.0, 2158.0, 180.0, CANAL_Y0 - 2158.0), NORTH_BANK_Y, true, true)
+	_add_solid_rect_box(root, Rect2(1392.0, 2158.0, 96.0, CANAL_Y0 - 2158.0), SEABED_Y, 0.06, TEX_STONE, 0.72, 0.92, Color(0.84, 0.85, 0.88), true)
+	_add_bank_block(root, Rect2(1488.0, 2158.0, 872.0, CANAL_Y0 - 2158.0), NORTH_BANK_Y, true, true)
 
 	# 4. Solid Stone-Walled South Bank (Port of Bruges side, top = 0.00m)
-	#    Starts cleanly east of Port Harbor mouth (x = 924..2360)
-	_add_bank_block(root, Rect2(924.0, CANAL_Y1, 1436.0, 2528.0 - CANAL_Y1), SOUTH_BANK_Y, true, false)
+	#    Split cleanly around South Gate Bridge (1392..1488) and Port East Cobble Apron (2186..2360)
+	_add_bank_block(root, Rect2(924.0, CANAL_Y1, 468.0, 2528.0 - CANAL_Y1), SOUTH_BANK_Y, true, false)
+	_add_solid_rect_box(root, Rect2(1392.0, CANAL_Y1, 96.0, 2528.0 - CANAL_Y1), SEABED_Y, -0.34, TEX_STONE, 0.72, 0.92, Color(0.84, 0.85, 0.88), true)
+	_add_bank_block(root, Rect2(1488.0, CANAL_Y1, 698.0, 2528.0 - CANAL_Y1), SOUTH_BANK_Y, true, false)
 
 	# 5. Bruges South Gate Approach Ramps + Lifting Flemish Drawbridge ("Ophaalbrug") over the canal
 	_build_ramped_stone_bridge(root, 1392.0, 1488.0, 2162.0, CANAL_Y0, NORTH_BANK_Y + 0.08, NORTH_BANK_Y + 0.02, CANAL_Y0)
 	_build_ramped_stone_bridge(root, 1392.0, 1488.0, CANAL_Y1, 2524.0, SOUTH_BANK_Y + 0.14, SOUTH_BANK_Y, CANAL_Y1)
-	Drawbridge3D.build(root, Vector2(1440.0, (CANAL_Y0 + CANAL_Y1) * 0.5), CANAL_Y1 - CANAL_Y0, 96.0, 0.24, WATER_Y, false)
+	var db_south := Drawbridge3D.build(root, Vector2(1440.0, (CANAL_Y0 + CANAL_Y1) * 0.5), CANAL_Y1 - CANAL_Y0, 96.0, 0.24, WATER_Y, false)
+	db_south.name = "FlemishDrawbridge_SouthGate"
 	_add_bridge_lantern(root, Vector2(1484.0, 2236.0), 0.34)
 	_add_bridge_lantern(root, Vector2(1396.0, 2396.0), 0.14)
 	_add_bridge_lantern(root, Vector2(1484.0, 2396.0), 0.14)
 
-	# 6. Handcrafted Bruges South Gate Oak River Barge Wharf (x = 1196..1394, y = 2166..2238)
-	#    Top sits FLUSH at +0.40m (= NORTH_BANK_Y) so Boy's feet stand cleanly on the planks!
-	var wharf_r := Rect2(1196.0, 2166.0, 198.0, 72.0)
-	_add_solid_rect_box(root, wharf_r, NORTH_BANK_Y - 0.22, NORTH_BANK_Y + 0.01, TEX_OAK, 0.80, 0.86, Color(0.90, 0.82, 0.72), true)
+	# 6. Handcrafted Bruges South Gate Oak River Barge Wharf (x = 1196..1392, y = 2158..2236)
+	#    Stone retaining wall below + oak plank deck flush at +0.40m (= NORTH_BANK_Y) with zero overlapping turf
+	var wharf_r := Rect2(1196.0, 2158.0, 196.0, CANAL_Y0 - 2158.0)
+	_add_solid_rect_box(root, wharf_r, SEABED_Y, NORTH_BANK_Y - 0.18, TEX_STONE, 0.72, 0.92, Color(0.84, 0.85, 0.88), true)
+	_add_solid_rect_box(root, wharf_r, NORTH_BANK_Y - 0.18, NORTH_BANK_Y, TEX_OAK, 0.80, 0.86, Color(0.90, 0.82, 0.72), true)
 	# Timber canal fender beam along the wharf front edge
 	var fender_r := Rect2(1196.0, 2232.0, 196.0, 8.0)
 	_add_solid_rect_box(root, fender_r, NORTH_BANK_Y - 0.28, NORTH_BANK_Y + 0.06, TEX_TIMBER, 0.85, 0.88, Color.WHITE, true)
@@ -198,10 +204,13 @@ static func build(parent: Node3D) -> Node3D:
 	root.add_child(crate)
 
 	# 7. Port East Stone Bridge & Towpath Apron (x = 2186..2320, connects Port NE Gate -> C2 Road)
-	#    Cobble road apron on South Bank (y = 2396..2528, h = 0.00m -> +0.20m)
-	_add_solid_rect_box(root, Rect2(2186.0, 2396.0, 174.0, 132.0), SOUTH_BANK_Y - 0.10, SOUTH_BANK_Y + 0.05, TEX_COBBLE, 0.60, 0.88, Color(0.90, 0.90, 0.88), false)
+	#    Stone retaining wall + cobble road apron on South Bank (y = 2396..2528, top = +0.05m)
+	var east_apron_r := Rect2(2186.0, 2396.0, 174.0, 132.0)
+	_add_solid_rect_box(root, east_apron_r, SEABED_Y, SOUTH_BANK_Y - 0.10, TEX_STONE, 0.72, 0.92, Color(0.84, 0.85, 0.88), true)
+	_add_solid_rect_box(root, east_apron_r, SOUTH_BANK_Y - 0.10, SOUTH_BANK_Y + 0.05, TEX_COBBLE, 0.60, 0.88, Color(0.90, 0.90, 0.88), false)
 	# Lifting Flemish Drawbridge carrying C1 East road across the canal (opens cleanly for river barges)
-	Drawbridge3D.build(root, Vector2(2253.0, (CANAL_Y0 + CANAL_Y1) * 0.5), CANAL_Y1 - CANAL_Y0, 128.0, 0.22, WATER_Y, false)
+	var db_east := Drawbridge3D.build(root, Vector2(2253.0, (CANAL_Y0 + CANAL_Y1) * 0.5), CANAL_Y1 - CANAL_Y0, 128.0, 0.22, WATER_Y, false)
+	db_east.name = "FlemishDrawbridge_PortEast"
 	_add_bridge_lantern(root, Vector2(2192.0, 2400.0), 0.06)
 	_add_bridge_lantern(root, Vector2(2314.0, 2400.0), 0.06)
 

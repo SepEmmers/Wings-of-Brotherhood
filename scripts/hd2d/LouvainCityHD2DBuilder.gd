@@ -230,16 +230,24 @@ static func _build_ground_and_dijle(root: Node3D, is_ow: bool = false) -> void:
 		Rect2(436, 1094, 20, 166), Rect2(540, 1094, 20, 166),
 		Rect2(436, 1348, 20, 752), Rect2(540, 1348, 20, 752),
 	]
+	var splat_slabs: Array[MeshInstance3D] = []
 	for mr: Rect2 in MeshBatcher.make_disjoint_rects(raw_moss, moss_blockers):
-		_add_slab(root, mr, 0.0, 1.68, TEX_MOSS, 0.46, meadow_tint).material_override = splat_mat
+		var m_slab := _add_slab(root, mr, 0.0, 1.70, TEX_MOSS, 0.46, meadow_tint)
+		m_slab.material_override = splat_mat
+		m_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		splat_slabs.append(m_slab)
 
 	var clean_cobble := MeshBatcher.make_disjoint_rects(cobble_rects, water_rects)
 	for cr: Rect2 in clean_cobble:
-		_add_slab(root, cr, 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56, cobble_tint).material_override = splat_mat
+		var c_slab := _add_slab(root, cr, 0.0, 1.70, TEX_FLEMISH_COBBLE, 0.56, cobble_tint)
+		c_slab.material_override = splat_mat
+		c_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		splat_slabs.append(c_slab)
+	MeshBatcher.merge_shared_shader_meshes(root, splat_slabs, splat_mat, "LouvainTerrainSplatMesh", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 	# Stone quay embankment rims lining the intra-muros Dijle & Vismarkt harbor
 	for qr: Rect2 in quay_rim_rects:
-		_add_slab(root, qr, 0.014, 1.70, TEX_LIMESTONE, 0.68, Color(0.92, 0.88, 0.80))
+		_add_slab(root, qr, 0.028, 1.70, TEX_LIMESTONE, 0.68, Color(0.92, 0.88, 0.80))
 
 	# Animated shader water planes for Dijle reaches & Vismarkt inner harbor
 	for wr: Rect2 in water_rects:
@@ -252,14 +260,14 @@ static func _build_ground_and_dijle(root: Node3D, is_ow: bool = false) -> void:
 		water.position = to_3d(wr.get_center(), WATER_Y)
 		root.add_child(water)
 
-	# Architectural brick paths at y = 0.010
+	# Architectural brick paths cleanly elevated >= 0.024m above 0.0 ground
 	var overlay_blockers: Array = []
 	overlay_blockers.append_array(water_rects)
 	overlay_blockers.append_array(bridge_rects)
 	overlay_blockers.append_array(quay_rim_rects)
 	var clean_brick := MeshBatcher.make_disjoint_rects(LouvainMapData.get_brick_paths(), overlay_blockers)
 	for bp: Rect2 in clean_brick:
-		_add_slab(root, bp, 0.010, 0.025, TEX_BRICK, 0.62, Color(0.96, 0.88, 0.84))
+		_add_slab(root, bp, 0.024, 0.05, TEX_BRICK, 0.62, Color(0.96, 0.88, 0.84))
 
 	# 3D treeline perimeter ridges at +-55m (no 2D horizon sprite cards)
 	HD2DLib.build_horizon_treeline_3d(root, 55.0, 55.0, Color(0.11, 0.17, 0.16))
@@ -572,6 +580,7 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 
 				# Unfinished hoist crane (visible when NOT GameState.louvain_mason_done)
 				var crane_node := Node3D.new()
+				crane_node.name = "StPetersHoistCrane"
 				crane_node.position = Vector3(0.0, 5.4, -0.45)
 				nave.add_child(crane_node)
 				var mast := HD2DLib.make_textured_box(Vector3(0.24, 2.6, 0.24), TEX_TIMBER, 0.80, 0.88)
@@ -698,17 +707,18 @@ static func _build_landmarks_and_props(root: Node3D, assets_ref, handles: Dictio
 		root.add_child(sspr)
 
 	var crane_prop := HD2DLib.make_sprite3d(assets_ref.get_tex("prop_foundry_gantry.png"), "prop_foundry_gantry.png", 0.048)
-	crane_prop.position = to_3d(LouvainMapData.MASON_CRANE_POS, 0.0)
+	crane_prop.name = "MasonCraneProp"
+	crane_prop.position = to_3d(LouvainMapData.MASON_CRANE_POS, ground_y_at(LouvainMapData.MASON_CRANE_POS))
 	root.add_child(crane_prop)
 	handles["mason_crane_prop"] = crane_prop
 
 	var stone_crate := HD2DLib.make_sprite3d(assets_ref.get_tex("prop_gobertange_crate.png", "prop_crate.png"), "prop_gobertange_crate.png", 0.048)
-	stone_crate.position = to_3d(LouvainMapData.MASON_STONE_POS, 0.0)
+	stone_crate.position = to_3d(LouvainMapData.MASON_STONE_POS, ground_y_at(LouvainMapData.MASON_STONE_POS))
 	root.add_child(stone_crate)
 	handles["mason_stone_spr"] = stone_crate
 
 	var bell_mould := HD2DLib.make_sprite3d(assets_ref.get_tex("prop_bell_mould.png"), "prop_bell_mould.png", 0.048)
-	bell_mould.position = to_3d(LouvainMapData.BELL_MOULD_POS, 0.0)
+	bell_mould.position = to_3d(LouvainMapData.BELL_MOULD_POS, ground_y_at(LouvainMapData.BELL_MOULD_POS))
 	root.add_child(bell_mould)
 	handles["bell_mould_spr"] = bell_mould
 

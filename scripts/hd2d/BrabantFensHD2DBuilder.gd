@@ -155,11 +155,19 @@ static func _build_terrain_and_water(root: Node3D, region, is_ow: bool = false) 
 
 	# Layer 2 (y_top = 0.00): Main West fenland island & East Louvain bank (splat-blended)
 	var splat_mat := _build_splat_material(region)
-	_place_rect_box(root, Rect2(132, 250, 1608, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94).material_override = splat_mat
-	_place_rect_box(root, Rect2(1868, 250, 292 if is_ow else 780, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94).material_override = splat_mat
+	var west_isl := _place_rect_box(root, Rect2(132, 250, 1608, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94)
+	west_isl.name = "BrabantTerrainWest"
+	west_isl.material_override = splat_mat
+	west_isl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var east_isl := _place_rect_box(root, Rect2(1868, 250, 292 if is_ow else 780, 830), 0.00, 0.40, "tex_fen_moss.png", 0.42, 0.94)
+	east_isl.name = "BrabantTerrainEast"
+	east_isl.material_override = splat_mat
+	east_isl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if is_ow:
 		# Seamless west dike causeway approach to x=0 meeting C6 Scheldt-Dijle Marsh Causeway
-		_place_rect_box(root, Rect2(0, 650, 144, 120), 0.02, 0.40, "tex_fen_dirt.png", 0.50, 0.92)
+		var causeway := _place_rect_box(root, Rect2(0, 650, 144, 120), 0.025, 0.40, "tex_fen_dirt.png", 0.50, 0.92)
+		causeway.name = "BrabantWestCauseway"
+		causeway.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	# Layer 3 (y_top = 0.065): Mill cobblestone courtyard + low stone curb borders
 	var apron := Rect2(760, 430, 598, 430)
@@ -178,6 +186,7 @@ static func _build_watermill_cottage(root: Node3D, region, flicker_lights: Array
 	var cx: float = (mr.position.x + mr.size.x * 0.5) / PX_PER_M
 	var cz: float = (mr.position.y + mr.size.y * 0.5) / PX_PER_M
 	var mill := Node3D.new()
+	mill.name = "MillCottage"
 	mill.position = Vector3(cx, 0.065, cz)
 	root.add_child(mill)
 
@@ -253,6 +262,7 @@ static func _build_watermill_cottage(root: Node3D, region, flicker_lights: Array
 
 	# Rotating 3D Spoked Waterwheel on West wall
 	var wheel := Node3D.new()
+	wheel.name = "MillWaterwheel"
 	wheel.position = Vector3(-2.38, 1.05, 0.10)
 	mill.add_child(wheel)
 	var axle := HD2DLib.make_textured_cylinder(0.14, 0.14, 0.90, TEX_DIR + "tex_dark_timber.png", 0.8)
@@ -341,6 +351,7 @@ static func _build_sluice_weir(root: Node3D, region, assets, flicker_lights: Arr
 
 	# Animated 3D Forged-Iron Portcullis inside GATE_RECT
 	var portcullis := Node3D.new()
+	portcullis.name = "SluicePortcullis"
 	portcullis.position = Vector3(gx, 0.0, gz)
 	root.add_child(portcullis)
 	for bz in [-1.50, -0.75, 0.0, 0.75, 1.50]:
@@ -358,6 +369,7 @@ static func _build_sluice_weir(root: Node3D, region, assets, flicker_lights: Arr
 	base_blk.position = lp + Vector3(0.0, 0.24, 0.0)
 	root.add_child(base_blk)
 	var lever_arm := Node3D.new()
+	lever_arm.name = "SluiceLeverArm"
 	lever_arm.position = lp + Vector3(0.0, 0.48, 0.0)
 	root.add_child(lever_arm)
 	var shaft := HD2DLib.make_color_box(Vector3(0.10, 0.85, 0.10), Color(0.44, 0.46, 0.52), 0.45, Color.BLACK, 0.0, 0.65)
@@ -368,6 +380,7 @@ static func _build_sluice_weir(root: Node3D, region, assets, flicker_lights: Arr
 	lever_arm.add_child(knob)
 
 	var chain := HD2DLib.make_color_box(Vector3(0.07, 0.07, 1.35), Color(0.32, 0.34, 0.38), 0.50, Color.BLACK, 0.0, 0.60)
+	chain.name = "SluiceLeverChain"
 	chain.position = lp + Vector3(-0.35, 0.75, 0.45)
 	chain.rotation_degrees = Vector3(25.0, -24.0, 0.0)
 	root.add_child(chain)
@@ -522,7 +535,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 
 	# Dry Briar Thicket (BRIAR_POS) & Smuggler Crate (CACHE_POS)
 	var briar_group := Node3D.new()
-	briar_group.position = to_3d(region.BRIAR_POS, 0.0)
+	briar_group.position = to_3d(region.BRIAR_POS, ground_y_at(region.BRIAR_POS))
 	root.add_child(briar_group)
 	for b_off in [Vector3(-0.42, 0.0, 0.12), Vector3(0.0, 0.0, -0.08), Vector3(0.44, 0.0, 0.16)]:
 		var bs := HD2DLib.make_sprite3d(assets.get_tex("prop_bramble_thicket_1.png"), "prop_bramble_thicket_1.png", 0.052)
@@ -530,14 +543,14 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 		briar_group.add_child(bs)
 
 	var crate_mesh := HD2DLib.make_textured_box(Vector3(0.88, 0.64, 0.72), TEX_DIR + "tex_oak_planks.png", 0.85, 0.84)
-	crate_mesh.position = to_3d(region.CACHE_POS, 0.32)
+	crate_mesh.position = to_3d(region.CACHE_POS, ground_y_at(region.CACHE_POS) + 0.32)
 	root.add_child(crate_mesh)
 	var band := HD2DLib.make_color_box(Vector3(0.92, 0.10, 0.76), Color(0.22, 0.24, 0.28), 0.50, Color.BLACK, 0.0, 0.55)
 	band.position = Vector3(0.0, 0.14, 0.0)
 	crate_mesh.add_child(band)
 
 	# Gold-Sunken Cairn NW + Noticeboard East
-	var cairn_pos := to_3d(region.GOLD_RELIC_POS, 0.0)
+	var cairn_pos := to_3d(region.GOLD_RELIC_POS, ground_y_at(region.GOLD_RELIC_POS))
 	var cairn_spr := HD2DLib.make_sprite3d(assets.get_tex("prop_cairn_stone.png"), "prop_cairn_stone.png", 0.056)
 	cairn_spr.position = cairn_pos
 	root.add_child(cairn_spr)
@@ -545,7 +558,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 	root.add_child(cairn_glow)
 
 	var sign_spr := HD2DLib.make_sprite3d(assets.get_tex("prop_noticeboard.png"), "prop_noticeboard.png", 0.056)
-	sign_spr.position = to_3d(region.EAST_SIGN_POS, 0.0)
+	sign_spr.position = to_3d(region.EAST_SIGN_POS, ground_y_at(region.EAST_SIGN_POS))
 	root.add_child(sign_spr)
 
 	# 13 Canon Fen Trees + Scenic Framing Pines + Reed Clusters
@@ -553,7 +566,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 	for i in range(region.FEN_TREES.size()):
 		var tp2d: Vector2 = region.FEN_TREES[i]
 		var pine := HD2DLib.make_sprite3d(pine_tex, "prop_pine_dark.png", 0.068)
-		pine.position = to_3d(tp2d, 0.0)
+		pine.position = to_3d(tp2d, ground_y_at(tp2d))
 		var sc := 0.94 + float((i * 7) % 5) * 0.045
 		pine.scale = Vector3(sc, sc, sc)
 		pine.flip_h = (i % 2) == 1
@@ -561,7 +574,7 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 
 	for extra in [Vector2(240, 270), Vector2(600, 265), Vector2(980, 265), Vector2(1260, 268), Vector2(1580, 270), Vector2(1980, 270), Vector2(2280, 420), Vector2(2320, 880)]:
 		var ep := HD2DLib.make_sprite3d(pine_tex, "prop_pine_dark.png", 0.072)
-		ep.position = to_3d(extra, 0.0)
+		ep.position = to_3d(extra, ground_y_at(extra))
 		root.add_child(ep)
 
 	var fern_tex: Texture2D = assets.get_tex("prop_fern_cluster.png")
@@ -569,11 +582,12 @@ static func _build_props_and_flora(root: Node3D, region, assets, flicker_lights:
 	for ri in range(region.REED_CLUMPS.size()):
 		var rp2d: Vector2 = region.REED_CLUMPS[ri]
 		var fern := HD2DLib.make_sprite3d(fern_tex, "prop_fern_cluster.png", 0.054, false)
-		fern.position = to_3d(rp2d, 0.0)
+		fern.position = to_3d(rp2d, ground_y_at(rp2d))
 		root.add_child(fern)
 		if ri % 2 == 0 and stone_tex != null:
+			var rstone_p := rp2d + Vector2(18, 6)
 			var rstone := HD2DLib.make_sprite3d(stone_tex, "prop_river_stone_0.png", 0.048, false)
-			rstone.position = to_3d(rp2d + Vector2(18, 6), 0.0)
+			rstone.position = to_3d(rstone_p, ground_y_at(rstone_p))
 			root.add_child(rstone)
 
 	var fireflies := HD2DLib.make_firefly_particles(Vector3(24.0, 1.2, 13.0), 24)

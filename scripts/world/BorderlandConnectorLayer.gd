@@ -663,74 +663,80 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 		sea_plane.position = Atlas.global_2d_to_3d(sr.get_center(), -0.78)
 		parent.add_child(sea_plane)
 
-	# 2. Connector Water Channels (C1, C2, C3, C6, C7) + Stepped Gorge Streams (C4, C6, C9) in 1 draw call
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var has_water := false
+	# 2. Connector Water Channels (C2, C3, C6, C7) + Stepped Gorge Streams (C4, C6, C9) per-connector for local frustum culling
+	var sample_wp: MeshInstance3D = HD2DLib.make_water_plane(
+		Vector2(4.0, 4.0),
+		Color(0.10, 0.24, 0.34),
+		Color(0.20, 0.42, 0.52),
+		Color(0.76, 0.86, 0.88)
+	)
+	var water_mat: Material = sample_wp.material_override
+	sample_wp.free()
 
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		var cid_w: String = str(conn.get("id", ""))
 		if cid_w == "C1":
 			continue  # Built watertight by HD2DBrugesCanalBasin
+		var st_c := SurfaceTool.new()
+		st_c.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var has_c_water := false
 		var coastal_canal: bool = cid_w in ["C2", "C3"]
 		for wr_var in conn.get("water_rects", []):
 			var wr: Rect2 = Rect2(wr_var)
 			if cid_w == "C3" and wr.size.x > wr.size.y and wr.end.x >= 4900.0:
 				# Split C3 East-West canal into flat coastal reach (-0.78m) + smooth lock ramp (-0.78m -> -0.02m) into Ghent West Watergate
 				var ramp_x0: float = 4720.0
-				_append_water_quad(st, Rect2(wr.position.x, wr.position.y, ramp_x0 - wr.position.x, wr.size.y), -0.78)
-				_append_sloped_water_quad_x(st, Rect2(ramp_x0, wr.position.y, wr.end.x - ramp_x0, wr.size.y), -0.78, -0.02)
+				_append_water_quad(st_c, Rect2(wr.position.x, wr.position.y, ramp_x0 - wr.position.x, wr.size.y), -0.78)
+				_append_sloped_water_quad_x(st_c, Rect2(ramp_x0, wr.position.y, wr.end.x - ramp_x0, wr.size.y), -0.78, -0.02)
 			elif cid_w == "C6":
 				# Match Ghent (-0.02m) -> Brabant Fens (-0.34m) cleanly with zero raised water slabs
-				_append_sloped_water_quad_x(st, wr, -0.06, -0.34)
+				_append_sloped_water_quad_x(st_c, wr, -0.06, -0.34)
 			else:
 				var wy: float = -0.78 if coastal_canal else clampf(TerrainHeight.sample_height(wr.get_center()) - 0.52, -0.78, 0.35)
-				_append_water_quad(st, wr, wy)
-			has_water = true
+				_append_water_quad(st_c, wr, wy)
+			has_c_water = true
 		# Keep C2 & C7 canal water continuous beneath their arched stone bridges
 		if cid_w == "C2":
-			_append_water_quad(st, Rect2(2920.0, 2390.0, 180.0, 130.0), -0.78)
-			has_water = true
+			_append_water_quad(st_c, Rect2(2920.0, 2390.0, 180.0, 130.0), -0.78)
+			has_c_water = true
 		elif cid_w == "C7":
-			_append_water_quad(st, Rect2(13960.0, 4390.0, 160.0, 140.0), -0.10)
-			has_water = true
+			_append_water_quad(st_c, Rect2(13960.0, 4390.0, 160.0, 140.0), -0.10)
+			has_c_water = true
+		if has_c_water:
+			var wmi := MeshInstance3D.new()
+			wmi.name = "ConnectorWater_%s" % cid_w
+			wmi.mesh = st_c.commit()
+			wmi.material_override = water_mat
+			wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(wmi)
 
-	# Add sunken stepped river gorge water pools for C4, C6, C9 (clamped strictly clear of C6 north/south water_rects)
+	# Add sunken stepped river gorge water pools for C4, C6, C9 (each as its own local mesh)
 	for gorge: Dictionary in TerraceField.WATERFALL_GORGES:
 		var gid: String = str(gorge.get("id", ""))
 		var crect: Rect2 = Rect2(gorge["channel_rect"])
 		var drops: Array = gorge.get("waterfall_drops", [])
 		if drops.size() >= 2:
+			var st_g := SurfaceTool.new()
+			st_g.begin(Mesh.PRIMITIVE_TRIANGLES)
 			var d0: Dictionary = drops[0]
 			var d1: Dictionary = drops[1]
 			var y_d0: float = Vector2(d0["p_a"]).y
 			var y_d1: float = Vector2(d1["p_a"]).y
 			if gid == "gorge_c6_marsh":
-				# Upper weir sluice box (y = 4068..4120) -> middle marsh channel (4120..4740) -> plunge apron (4740..4764)
-				_append_water_quad(st, Rect2(crect.position.x, 4068.0, crect.size.x, maxf(16.0, y_d0 - 4068.0)), float(d0["y_top"]) - 0.04)
-				_append_water_quad(st, Rect2(crect.position.x, y_d0, crect.size.x, maxf(16.0, y_d1 - y_d0)), float(d0["y_bot"]) - 0.04)
-				_append_water_quad(st, Rect2(crect.position.x, y_d1, crect.size.x, 28.0), float(d1["y_bot"]) + 0.06)
+				# Upper weir sluice box (y = 4068..4120) -> middle marsh channel (4120..4740) -> plunge apron (4758..4786)
+				_append_water_quad(st_g, Rect2(crect.position.x, 4068.0, crect.size.x, maxf(16.0, y_d0 - 4068.0)), float(d0["y_top"]) - 0.04)
+				_append_water_quad(st_g, Rect2(crect.position.x, y_d0, crect.size.x, maxf(16.0, y_d1 - y_d0)), float(d0["y_bot"]) - 0.04)
+				_append_water_quad(st_g, Rect2(crect.position.x, y_d1 + 18.0, crect.size.x, 28.0), float(d1["y_bot"]) + 0.02)
 			else:
-				_append_water_quad(st, Rect2(crect.position.x, crect.position.y, crect.size.x, maxf(16.0, y_d0 - crect.position.y)), float(d0["y_top"]) - 0.16)
-				_append_water_quad(st, Rect2(crect.position.x, y_d0, crect.size.x, maxf(16.0, y_d1 - y_d0)), float(d0["y_bot"]) - 0.16)
-				_append_water_quad(st, Rect2(crect.position.x, y_d1, crect.size.x, maxf(16.0, crect.end.y - y_d1)), float(d1["y_bot"]) - 0.16)
-			has_water = true
-
-	if has_water:
-		var sample_wp: MeshInstance3D = HD2DLib.make_water_plane(
-			Vector2(4.0, 4.0),
-			Color(0.10, 0.24, 0.34),
-			Color(0.20, 0.42, 0.52),
-			Color(0.76, 0.86, 0.88)
-		)
-		var water_mat: Material = sample_wp.material_override
-		sample_wp.free()
-		var wmi := MeshInstance3D.new()
-		wmi.name = "ConnectorWaterChannels"
-		wmi.mesh = st.commit()
-		wmi.material_override = water_mat
-		wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(wmi)
+				_append_water_quad(st_g, Rect2(crect.position.x, crect.position.y, crect.size.x, maxf(16.0, y_d0 - crect.position.y)), float(d0["y_top"]) - 0.16)
+				_append_water_quad(st_g, Rect2(crect.position.x, y_d0, crect.size.x, maxf(16.0, y_d1 - y_d0)), float(d0["y_bot"]) - 0.16)
+				_append_water_quad(st_g, Rect2(crect.position.x, y_d1, crect.size.x, maxf(16.0, crect.end.y - y_d1)), float(d1["y_bot"]) - 0.16)
+			var gwmi := MeshInstance3D.new()
+			gwmi.name = "ConnectorWater_%s" % gid
+			gwmi.mesh = st_g.commit()
+			gwmi.material_override = water_mat
+			gwmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(gwmi)
 
 	_build_canal_bank_polish(parent)
 
@@ -1025,10 +1031,12 @@ func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> voi
 		# Outside-city navigable canal bridges (C2, C3, C7) use lifting Flemish Drawbridges ("Ophaalbruggen")
 		if cid == "C2":
 			var c2_h: float = TerrainHeight.sample_height(Vector2(3010.0, 2452.0))
-			Drawbridge3D.build(parent, Vector2(3010.0, 2452.0), 192.0, 112.0, maxf(0.18, c2_h + 0.06), -0.78, true)
+			var db_c2 := Drawbridge3D.build(parent, Vector2(3010.0, 2452.0), 192.0, 112.0, maxf(0.18, c2_h + 0.06), -0.78, true)
+			db_c2.name = "FlemishDrawbridge_C2"
 		elif cid == "C3":
 			var c3_h: float = TerrainHeight.sample_height(Vector2(3260.0, 4212.0))
-			Drawbridge3D.build(parent, Vector2(3260.0, 4212.0), 176.0, 120.0, maxf(0.44, c3_h + 0.06), -0.78, false)
+			var db_c3 := Drawbridge3D.build(parent, Vector2(3260.0, 4212.0), 176.0, 120.0, maxf(0.44, c3_h + 0.06), -0.78, false)
+			db_c3.name = "FlemishDrawbridge_C3"
 		elif cid != "C6":
 			for br_var in conn.get("bridge_rects", []):
 				var br: Rect2 = Rect2(br_var)
@@ -1173,14 +1181,23 @@ func _build_terrace_stairs_bridges_and_waterfalls(parent: Node3D) -> void:
 	)
 	c9_stairs.name = "C9MeuseStoneStairs"
 
-	# 8. Animated white-foam waterfall curtains + batched rocky cascade framing & plunge-pool foam across C6, C4, C9
-	var wf_rock_st := SurfaceTool.new()
-	wf_rock_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var wf_foam_st := SurfaceTool.new()
-	wf_foam_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var has_wf_decor := false
+	# 8. Animated white-foam waterfall curtains + per-gorge cascade rocks & plunge-pool foam across C6, C4, C9
+	var rock_mat := HD2DLib.make_surface_material(TEX_STONE, 0.75, 0.92, Color(0.66, 0.70, 0.64), false)
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_color = Color(0.88, 0.96, 0.99, 0.84)
+	fmat.roughness = 0.25
+	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fmat.emission_enabled = true
+	fmat.emission = Color(0.72, 0.90, 0.98)
+	fmat.emission_energy_multiplier = 0.22
 	var wf_idx: int = 0
 	for gorge: Dictionary in TerraceField.WATERFALL_GORGES:
+		var gid_r: String = str(gorge.get("id", "wf"))
+		var wf_rock_st := SurfaceTool.new()
+		wf_rock_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var wf_foam_st := SurfaceTool.new()
+		wf_foam_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var has_wf_decor := false
 		for drop_var in gorge.get("waterfall_drops", []):
 			var drop: Dictionary = drop_var
 			var pa2: Vector2 = Vector2(drop["p_a"])
@@ -1195,7 +1212,7 @@ func _build_terrace_stairs_bridges_and_waterfalls(parent: Node3D) -> void:
 				yb,
 				to_3d_fn
 			)
-			wf.name = "WaterfallCurtain_%s_%d" % [str(gorge.get("id", "wf")), wf_idx]
+			wf.name = "WaterfallCurtain_%s_%d" % [gid_r, wf_idx]
 
 			# Frame every waterfall lip with sculpted mossy cascade boulders & a frothy plunge-pool apron
 			var h_drop: float = maxf(0.35, yt - yb)
@@ -1217,28 +1234,20 @@ func _build_terrace_stairs_bridges_and_waterfalls(parent: Node3D) -> void:
 			_append_box_to_st(wf_foam_st, Atlas.global_2d_to_3d(mid2 + Vector2(span_m * 9.0, 24.0), yb + 0.03), Vector3(span_m * 0.34, 0.06, 0.48), 0.9)
 			has_wf_decor = true
 			wf_idx += 1
+		if has_wf_decor:
+			var rmi := MeshInstance3D.new()
+			rmi.name = "WaterfallCascadeRocks_%s" % gid_r
+			rmi.mesh = wf_rock_st.commit()
+			rmi.material_override = rock_mat
+			rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			feat_root.add_child(rmi)
 
-	if has_wf_decor:
-		var rmi := MeshInstance3D.new()
-		rmi.name = "WaterfallCascadeRocks"
-		rmi.mesh = wf_rock_st.commit()
-		rmi.material_override = HD2DLib.make_surface_material(TEX_STONE, 0.75, 0.92, Color(0.66, 0.70, 0.64), false)
-		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		feat_root.add_child(rmi)
-
-		var fmat := StandardMaterial3D.new()
-		fmat.albedo_color = Color(0.88, 0.96, 0.99, 0.84)
-		fmat.roughness = 0.25
-		fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		fmat.emission_enabled = true
-		fmat.emission = Color(0.72, 0.90, 0.98)
-		fmat.emission_energy_multiplier = 0.22
-		var fmi := MeshInstance3D.new()
-		fmi.name = "WaterfallPlungeFoam"
-		fmi.mesh = wf_foam_st.commit()
-		fmi.material_override = fmat
-		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		feat_root.add_child(fmi)
+			var fmi := MeshInstance3D.new()
+			fmi.name = "WaterfallPlungeFoam_%s" % gid_r
+			fmi.mesh = wf_foam_st.commit()
+			fmi.material_override = fmat
+			fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			feat_root.add_child(fmi)
 
 	# Spatially batch all static staircase, timber-step, plank-bridge & cascade-rock meshes
 	# (slashing 550+ always-live renderables down to distance-culled 36m spatial chunks!)

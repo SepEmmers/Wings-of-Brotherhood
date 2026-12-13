@@ -818,7 +818,8 @@ func _harvest_camera_occluders(ctx: Dictionary, focus3: Vector3, rad: float, out
 				var rig = entry.get("cam_rig")
 				if cr == null or not is_instance_valid(cr) or not cr.visible or rig == null:
 					continue
-				var xf := cr.global_transform
+				var p_node := cr.get_parent() as Node3D
+				var xf := p_node.global_transform if p_node != null else Transform3D.IDENTITY
 				var arr = rig.get("_occluders")
 				if not (arr is Array):
 					continue
@@ -853,7 +854,7 @@ func _walk_3d_tree(
 	flat_slabs: Array[Dictionary],
 	roof_caps: Array[AABB]
 ) -> void:
-	if node == null or not is_instance_valid(node):
+	if node == null or not is_instance_valid(node) or node.is_queued_for_deletion():
 		return
 	if node is Node3D and not (node as Node3D).visible:
 		return
@@ -918,17 +919,20 @@ func _walk_3d_tree(
 						if waabb.end.y >= 1.8 and maxf(waabb.size.x, waabb.size.z) >= 1.2:
 							roof_caps.append(waabb)
 					elif is_water and not is_batched:
-						flat_slabs.append({
-							"aabb": waabb,
-							"top_y": waabb.end.y,
-							"name": path_short,
-							"mat_key": _material_signature(mi, 0),
-							"parent_id": mi.get_parent().get_instance_id() if mi.get_parent() != null else 0,
-							"is_water": true,
-						})
+						if mi.mesh is ArrayMesh:
+							_extract_batched_horizontal_slabs(mi, xf, path_short, focus3, sqrt(rad2), flat_slabs, true)
+						else:
+							flat_slabs.append({
+								"aabb": waabb,
+								"top_y": waabb.end.y,
+								"name": path_short,
+								"mat_key": _material_signature(mi, 0),
+								"parent_id": mi.get_parent().get_instance_id() if mi.get_parent() != null else 0,
+								"is_water": true,
+							})
 					elif is_batched and mi.mesh is ArrayMesh:
 						# Extract large flat horizontal quads from StaticChunk_* for Z-fighting & cap checks
-						_extract_batched_horizontal_slabs(mi, xf, path_short, focus3, sqrt(rad2), flat_slabs)
+						_extract_batched_horizontal_slabs(mi, xf, path_short, focus3, sqrt(rad2), flat_slabs, false)
 
 	elif node is MultiMeshInstance3D:
 		var mmi := node as MultiMeshInstance3D
@@ -1128,10 +1132,23 @@ func _detect_floating_and_sunken(ctx: Dictionary, data: Dictionary, out_issues: 
 					])
 
 	# 2B. Unbatched grounded props (crates, barrels, carts, stalls, shrines, wells)
+	# Pre-compute compound group min_y + collect animated rig roots so attached sub-parts aren't flagged solo
+	var group_min_y: Dictionary = {}
+	for p_item in unbatched_props:
+		var gid := int(p_item["group_id"])
+		var py: float = (p_item["aabb"] as AABB).position.y
+		if not group_min_y.has(gid) or py < float(group_min_y[gid]):
+			group_min_y[gid] = py
+	var rig_exempt_ids: Dictionary = _collect_elevated_rig_node_ids(ctx)
+
 	for p in unbatched_props:
+		var mi: MeshInstance3D = p["mi"]
 		var paabb: AABB = p["aabb"]
 		var pname := str(p["name"])
-		var plow := pname.to_lower()
+		var anc_info := _inspect_ancestors(mi, 5)
+		var plow := (pname + "/" + str(anc_info["path"])).to_lower()
+		if bool(anc_info["is_weather_attach"]) or _is_node_in_id_set(mi, rig_exempt_ids, 5):
+			continue
 		# Skip intentionally elevated architectural attachments, vessels, bridges, and canal lock structures
 		if (
 			plow.contains("lantern") or plow.contains("lamp") or plow.contains("torch")
@@ -1146,16 +1163,21 @@ func _detect_floating_and_sunken(ctx: Dictionary, data: Dictionary, out_issues: 
 			or plow.contains("figurehead") or plow.contains("canalbasin") or plow.contains("sluice")
 			or plow.contains("stair") or plow.contains("tower") or plow.contains("cottage")
 			or plow.contains("house") or plow.contains("cathedral") or plow.contains("belfry")
+			or plow.contains("waterwheel") or plow.contains("portcullis") or plow.contains("lever")
+			or plow.contains("roadconvoy") or plow.contains("riverbarge") or plow.contains("wanted_poster")
+			or plow.contains("windlass") or plow.contains("pulley") or plow.contains("clockwork")
 		):
 			continue
 		var ctr := paabb.get_center()
 		var gy := _sample_ground_y_3d(ctx, ctr)
+		var gid := int(p["group_id"])
 		var base_y := paabb.position.y
+		var eff_base_y: float = minf(base_y, float(group_min_y.get(gid, base_y)))
 		var top_y := paabb.end.y
 		var h := maxf(0.1, paabb.size.y)
 
-		if base_y - gy > 0.60:
-			if not _has_solid_support_under(ctr.x, ctr.z, base_y, occluders, flat_slabs) and not _is_attached_to_structure(paabb, occluders):
+		if eff_base_y - gy > 0.60:
+			if not _has_solid_support_under(ctr.x, ctr.z, eff_base_y, occluders, flat_slabs) and not _is_attached_to_structure(paabb, occluders):
 				_record_issue(ctx, out_issues, "WARN", "FLOATING_PROP", Vector3(ctr.x, base_y, ctr.z),
 					"Prop '%s' floats %.2fm above ground (base_y=%.2fm, ground_y=%.2fm)." % [
 						pname, base_y - gy, base_y, gy
@@ -1403,11 +1425,21 @@ func _detect_blocked_paths(ctx: Dictionary, data: Dictionary, out_issues: Array[
 				var prect: Rect2 = Rect2(pd.get("rect", Rect2()))
 				if prect.size.length_squared() < 1.0:
 					continue
-				var pcenter_g := prect.get_center() + w_off
+				var is_ow_portal: bool = bool(pd.get("is_open_world_portal", false))
+				var move_dir: Vector2 = Vector2(pd.get("dir", Vector2.ZERO))
+				var probe_local: Vector2 = prect.get_center()
+				var probe_radius_m: float = 0.35
+				if not is_ow_portal and move_dir.length_squared() > 0.01:
+					# Building doorway portals straddle the facade wall line; sample the walkable threshold 14px in front of the door.
+					var dn := move_dir.normalized()
+					var half_extent := absf(dn.x) * prect.size.x * 0.5 + absf(dn.y) * prect.size.y * 0.5
+					probe_local = prect.get_center() - dn * (half_extent + 14.0)
+					probe_radius_m = 0.25
+				var pcenter_g := probe_local + w_off
 				_stats["portals_spawns_checked"] = int(_stats["portals_spawns_checked"]) + 1
 				if bool(ctx["has_3d"]):
 					var p3 := _2d_to_3d_in_ctx(ctx, pcenter_g)
-					var blocker := _find_3d_blocker_at(p3, occluders, 0.35)
+					var blocker := _find_3d_blocker_at(p3, occluders, probe_radius_m)
 					if not blocker.is_empty():
 						_record_issue(ctx, out_issues, "CRITICAL", "BLOCKED_PATH", p3,
 							"Walk portal '%s' blocked by solid 3D structure '%s'." % [str(pd.get("label", pd.get("target", "portal"))), blocker])
@@ -1588,8 +1620,10 @@ func _is_auditable_prop_mesh(mi: MeshInstance3D, waabb: AABB, path_short: String
 		return false
 	if sz.y < 0.25:
 		return false
-	# Skip emissive / transparent architectural trim (glowing leaded windows, glass panes, awnings)
+	# Skip emissive / transparent architectural trim & TerrainSplat ShaderMaterial ground slabs
 	var mat := _get_effective_material(mi, 0)
+	if mat is ShaderMaterial:
+		return false
 	if mat is StandardMaterial3D:
 		var smat := mat as StandardMaterial3D
 		if smat.emission_enabled or smat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
@@ -1597,9 +1631,10 @@ func _is_auditable_prop_mesh(mi: MeshInstance3D, waabb: AABB, path_short: String
 	var plow := path_short.to_lower()
 	if (
 		plow.contains("ground") or plow.contains("terrain") or plow.contains("splat")
-		or plow.contains("road") or plow.contains("cobble") or plow.contains("meadow")
-		or plow.contains("slab") or plow.contains("floor") or plow.contains("wall")
-		or plow.contains("cutaway") or plow.contains("bridge") or plow.contains("stair")
+		or plow.contains("seabed") or plow.contains("road") or plow.contains("cobble")
+		or plow.contains("meadow") or plow.contains("slab") or plow.contains("floor")
+		or plow.contains("wall") or plow.contains("cutaway") or plow.contains("bridge")
+		or plow.contains("stair")
 	):
 		return false
 	return true
@@ -1645,9 +1680,9 @@ func _is_living_sprite(spr: Sprite3D) -> bool:
 	)
 
 
-func _extract_batched_horizontal_slabs(mi: MeshInstance3D, xf: Transform3D, path_short: String, focus3: Vector3, rad: float, out_slabs: Array[Dictionary]) -> void:
-	# Extract individual local horizontal triangles per surface inside StaticChunk_* using 4m spatial cells
-	# so disjoint structures at the same Y never inflate into a false-positive 28m chunk-wide AABB!
+func _extract_batched_horizontal_slabs(mi: MeshInstance3D, xf: Transform3D, path_short: String, focus3: Vector3, rad: float, out_slabs: Array[Dictionary], is_water_mesh: bool = false) -> void:
+	# Extract individual local horizontal upward-facing triangles per surface using 4m spatial cells
+	# so disjoint structures or multi-reach water channels never inflate into false-positive giant AABBs.
 	var am := mi.mesh as ArrayMesh
 	if am == null:
 		return
@@ -1657,15 +1692,19 @@ func _extract_batched_horizontal_slabs(mi: MeshInstance3D, xf: Transform3D, path
 		if arrays.size() <= Mesh.ARRAY_VERTEX:
 			continue
 		var verts = arrays[Mesh.ARRAY_VERTEX]
-		if not (verts is PackedVector3Array) or (verts as PackedVector3Array).size() < 6:
+		if not (verts is PackedVector3Array) or (verts as PackedVector3Array).size() < 3:
 			continue
 		var v_arr: PackedVector3Array = verts
+		var norms = arrays[Mesh.ARRAY_NORMAL] if arrays.size() > Mesh.ARRAY_NORMAL else null
+		var has_norms: bool = (norms is PackedVector3Array) and (norms as PackedVector3Array).size() == v_arr.size()
+		var n_arr: PackedVector3Array = norms if has_norms else PackedVector3Array()
 		var indices = arrays[Mesh.ARRAY_INDEX] if arrays.size() > Mesh.ARRAY_INDEX else null
 		var mat_sig := _material_signature(mi, s)
 		# Bucket by (cell_x, cell_z, yq) so only genuinely adjacent triangles merge
 		var cell_buckets: Dictionary = {}
 		var tri_count: int = (indices as PackedInt32Array).size() / 3 if (indices is PackedInt32Array and (indices as PackedInt32Array).size() >= 3) else (v_arr.size() / 3)
 		var step_t: int = 1 if tri_count <= 450 else maxi(1, int(tri_count / 350))
+		var n_mat: Basis = xf.basis.inverse().transposed()
 		var t := 0
 		while t < tri_count:
 			var i0: int
@@ -1688,11 +1727,14 @@ func _extract_batched_horizontal_slabs(mi: MeshInstance3D, xf: Transform3D, path
 			var wc := xf * v_arr[i2]
 			if absf(wa.y - wb.y) > 0.008 or absf(wa.y - wc.y) > 0.008:
 				continue
-			var nrm := (wb - wa).cross(wc - wa)
-			var tri_area2 := nrm.length()
+			# Godot BoxMesh front faces use CW winding, so (wc - wa) x (wb - wa) points outward;
+			# prefer ARRAY_NORMAL when present so upward (+Y) faces are never confused with buried bottom faces.
+			var geo_nrm := (wc - wa).cross(wb - wa)
+			var tri_area2 := geo_nrm.length()
 			if tri_area2 < 0.70:  # Skip small trim triangles (<0.35m^2)
 				continue
-			if nrm.y / tri_area2 < 0.97:  # Upward-facing horizontal surfaces only
+			var up_dot: float = (n_mat * n_arr[i0]).normalized().y if has_norms else (geo_nrm.y / tri_area2)
+			if up_dot < 0.97:  # Upward-facing horizontal surfaces only
 				continue
 			var cx := (wa.x + wb.x + wc.x) / 3.0
 			var cz := (wa.z + wb.z + wc.z) / 3.0
@@ -1720,8 +1762,92 @@ func _extract_batched_horizontal_slabs(mi: MeshInstance3D, xf: Transform3D, path
 					"name": "%s[s%d]" % [path_short, s],
 					"mat_key": mat_sig,
 					"parent_id": mi.get_instance_id(),
-					"is_water": false,
+					"is_water": is_water_mesh,
 				})
+
+
+func _inspect_ancestors(node: Node, max_depth: int = 5) -> Dictionary:
+	var parts: Array[String] = []
+	var is_weather_attach := false
+	var cur: Node = node
+	var depth := 0
+	while cur != null and depth < max_depth:
+		parts.push_front(cur.name)
+		if (
+			cur.is_in_group("hd2d_weather_awning")
+			or cur.is_in_group("hd2d_weather_shutter")
+			or cur.is_in_group("hd2d_hearth_ember")
+		):
+			is_weather_attach = true
+		if cur.has_meta("prop3d_sig") and str(cur.get_meta("prop3d_sig")).to_lower().contains("wanted_poster"):
+			is_weather_attach = true
+		cur = cur.get_parent()
+		depth += 1
+	return {"path": "/".join(parts), "is_weather_attach": is_weather_attach}
+
+
+func _is_node_in_id_set(node: Node, id_set: Dictionary, max_depth: int = 5) -> bool:
+	if id_set.is_empty():
+		return false
+	var cur: Node = node
+	var depth := 0
+	while cur != null and depth < max_depth:
+		if id_set.has(cur.get_instance_id()):
+			return true
+		cur = cur.get_parent()
+		depth += 1
+	return false
+
+
+func _add_rig_nodes_to_set(val, out_ids: Dictionary) -> void:
+	if val is Node:
+		out_ids[(val as Node).get_instance_id()] = true
+	elif val is Array:
+		for item in (val as Array):
+			_add_rig_nodes_to_set(item, out_ids)
+
+
+func _collect_elevated_rig_node_ids(ctx: Dictionary) -> Dictionary:
+	const RIG_KEYS := [
+		"belfry_gears",
+		"belfry_bell_pivot",
+		"waterwheel",
+		"portcullis",
+		"lever_arm",
+		"st_peters_hoist_crane",
+		"st_peters_crowned_spire",
+		"gravensteen_drawbridge_pivot",
+		"crane_jib_pivot",
+		"ship",
+		"scheldt_cog",
+		"tax_wagon_node",
+		"barge_nodes",
+		"ferry_skiffs",
+		"c3_toll_3d",
+	]
+	var out_ids: Dictionary = {}
+	var host = ctx.get("host")
+	if host == null:
+		return out_ids
+	if bool(ctx["is_interior"]):
+		var h = host.get("_handles")
+		if h is Dictionary:
+			for k in RIG_KEYS:
+				if (h as Dictionary).has(k):
+					_add_rig_nodes_to_set((h as Dictionary)[k], out_ids)
+	else:
+		var reg_chunks = host.get("_registered_chunks")
+		if reg_chunks is Dictionary:
+			for entry in (reg_chunks as Dictionary).values():
+				var ch_host = (entry as Dictionary).get("host")
+				if ch_host == null:
+					continue
+				var h = ch_host.get("_handles")
+				if h is Dictionary:
+					for k in RIG_KEYS:
+						if (h as Dictionary).has(k):
+							_add_rig_nodes_to_set((h as Dictionary)[k], out_ids)
+	return out_ids
 
 
 func _is_attached_to_structure(paabb: AABB, occluders: Array) -> bool:

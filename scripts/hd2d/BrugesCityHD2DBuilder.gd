@@ -174,18 +174,29 @@ static func _build_ground_and_canals(root: Node3D, is_ow: bool = false) -> void:
 	var splat_mat := _build_splat_material(canal_rects)
 
 	# Broad Flanders countryside meadows surrounding the outer moat (standalone only)
+	var splat_slabs: Array[MeshInstance3D] = []
 	if not is_ow:
-		_add_slab(root, Rect2(-1800, -1500, 6480, 1500), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
-		_add_slab(root, Rect2(-1800, 2160, 6480, 1500), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
-		_add_slab(root, Rect2(-1800, 0, 1800, 2160), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
-		_add_slab(root, Rect2(2880, 0, 1800, 2160), 0.0, 1.68, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78)).material_override = splat_mat
+		for mr: Rect2 in [
+			Rect2(-1800, -1500, 6480, 1500),
+			Rect2(-1800, 2160, 6480, 1500),
+			Rect2(-1800, 0, 1800, 2160),
+			Rect2(2880, 0, 1800, 2160),
+		]:
+			var m_slab := _add_slab(root, mr, 0.0, 1.70, TEX_MOSS, 0.46, Color(0.84, 0.90, 0.78))
+			m_slab.material_override = splat_mat
+			m_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			splat_slabs.append(m_slab)
 
 	# Paved Flemish cobblestone interior split cleanly around the inner Reien canals
 	var west_quad := Rect2(72, 72, 848, 1976)
 	var ne_quad := Rect2(1016, 72, 1792, 748)
 	var se_quad := Rect2(1016, 916, 1792, 1132)
 	for quad: Rect2 in [west_quad, ne_quad, se_quad]:
-		_add_slab(root, quad, 0.0, 1.68, TEX_FLEMISH_COBBLE, 0.56).material_override = splat_mat
+		var c_slab := _add_slab(root, quad, 0.0, 1.70, TEX_FLEMISH_COBBLE, 0.56)
+		c_slab.material_override = splat_mat
+		c_slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		splat_slabs.append(c_slab)
+	MeshBatcher.merge_shared_shader_meshes(root, splat_slabs, splat_mat, "BrugesTerrainSplatMesh", GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 	var bridge_rects: Array = []
 	for br: Dictionary in BrugesCityMapDataScript.get_bridge_placements():
@@ -228,7 +239,7 @@ static func _build_ground_and_canals(root: Node3D, is_ow: bool = false) -> void:
 			apron_rects.append(Rect2(pr.end.x - 42.0, pr.position.y, 42.0, pr.size.y))
 	var clean_aprons := MeshBatcher.make_disjoint_rects(apron_rects, overlay_blockers)
 	for ar: Rect2 in clean_aprons:
-		_add_slab(root, ar, 0.018, 0.036, TEX_OAK, 0.68)
+		_add_slab(root, ar, 0.024, 0.05, TEX_OAK, 0.68)
 
 	# 3D treeline horizon perimeter ridges (no 2D sprite cards)
 	HD2DLib.build_horizon_treeline_3d(root, 64.0, 58.0, Color(0.11, 0.16, 0.18))

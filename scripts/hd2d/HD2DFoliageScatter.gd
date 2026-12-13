@@ -765,6 +765,27 @@ static func _sample_pos3(to_3d_fn: Callable, wx: float, wy: float, h: float, two
 	return Vector3(to_3d_fn.call(wx, wy, h))
 
 
+static func _sample_offset_pos3(
+	wx: float,
+	wy: float,
+	off_x_m: float,
+	off_z_m: float,
+	px_per_m: float,
+	height_fn: Callable,
+	to_3d_fn: Callable,
+	two_arg: bool
+) -> Dictionary:
+	var fx: float = wx + off_x_m * px_per_m
+	var fy: float = wy + off_z_m * px_per_m
+	var fh: float = float(height_fn.call(fx, fy))
+	return {
+		"wx": fx,
+		"wy": fy,
+		"h": fh,
+		"pos3": _sample_pos3(to_3d_fn, fx, fy, fh, two_arg),
+	}
+
+
 static func _mul_tint(base_c: Color, biome_c: Color) -> Color:
 	return Color(
 		base_c.r * biome_c.r,
@@ -793,6 +814,7 @@ static func scatter_along_terraces(
 	if bounds_2d.size.x <= 1.0 or bounds_2d.size.y <= 1.0:
 		return empty_out
 
+	var px_per_m: float = maxf(1.0, float(opts.get("px_per_m", 36.0)))
 	var step: float = maxf(16.0, step_px)
 	var probe_px: float = maxf(20.0, float(opts.get("probe_px", step * 0.78)))
 	var cliff_delta: float = maxf(0.25, float(opts.get("cliff_delta_m", 0.72)))
@@ -883,16 +905,18 @@ static func scatter_along_terraces(
 				for ri in range(reed_cnt):
 					var jx: float = (r0 - 0.5) * 0.9 + float(ri) * 0.38
 					var jz: float = (r1 - 0.5) * 0.9 - float(ri) * 0.25
+					var rp_s := _sample_offset_pos3(wx, wy, jx, jz, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
 					flora_placements.append({
-						"pos": pos3 + Vector3(jx, 0.0, jz),
+						"pos": rp_s["pos3"],
 						"kind": "reeds",
 						"scale": 0.85 + 0.42 * _hash2i(gx + ri * 7, gy, seed_v + 301),
 						"yaw": _hash2i(gx, gy + ri * 13, seed_v + 307) * TAU,
 						"tint": _mul_tint(Color(0.84, 0.94, 0.82), biome_tint),
 					})
 				if r2 > 0.35:
+					var fp_s := _sample_offset_pos3(wx, wy, 0.25, -0.22, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
 					flora_placements.append({
-						"pos": pos3 + Vector3(0.25, 0.0, -0.22),
+						"pos": fp_s["pos3"],
 						"kind": "fern" if r0 > 0.5 else "grass",
 						"scale": 0.88 + 0.30 * r1,
 						"yaw": r2 * TAU,
@@ -932,58 +956,110 @@ static func scatter_along_terraces(
 				for gi in range(2):
 					var side: float = -0.36 + float(gi) * 0.72
 					var perp := Vector2(-out_v.y, out_v.x)
+					var g_off_x: float = perp.x * side - out_v.x * 0.16
+					var g_off_z: float = perp.y * side - out_v.y * 0.16
+					var gp_s := _sample_offset_pos3(wx, wy, g_off_x, g_off_z, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
 					flora_placements.append({
-						"pos": pos3 + Vector3(perp.x * side - out_v.x * 0.16, 0.0, perp.y * side - out_v.y * 0.16),
+						"pos": gp_s["pos3"],
 						"kind": "grass",
 						"scale": 0.88 + 0.38 * _hash2i(gx + gi * 11, gy, seed_v + 401),
 						"yaw": _hash2i(gx, gy + gi * 17, seed_v + 409) * TAU,
 						"tint": _mul_tint(Color(1.02, 1.04, 0.92), biome_tint),
 					})
 				if r2 < 0.52 * density:
+					var fl_s := _sample_offset_pos3(wx, wy, -out_v.x * 0.28, -out_v.y * 0.28, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
 					flora_placements.append({
-						"pos": pos3 + Vector3(-out_v.x * 0.28, 0.0, -out_v.y * 0.28),
+						"pos": fl_s["pos3"],
 						"kind": "flower",
 						"scale": 0.84 + 0.32 * r0,
 						"yaw": r1 * TAU,
 						"tint": _mul_tint(Color(1.04, 1.02, 0.96), biome_tint),
 					})
 
-				# Occasional rustic overlook rail fence along high cliff rims
+				# Occasional rustic overlook rail fence along high cliff rims (re-sampled at offset XZ)
 				if spawn_dressing and r2 > 0.76 and not near_road:
-					var fcell := Vector2i(int(floor(wx / (step * 2.4))), int(floor(wy / (step * 2.4))))
-					if not occupied_fences.has(fcell):
-						occupied_fences[fcell] = true
-						# Fence rails span local X, so rotate parallel to cliff rim (perpendicular to out_v)
-						var fence_yaw: float = atan2(-out_v.y, out_v.x)
-						fences.append({
-							"pos": pos3 + Vector3(-out_v.x * 0.42, 0.0, -out_v.y * 0.42),
-							"yaw": fence_yaw,
-							"scale": 0.96,
-							"length": 2.0,
-							"tint": Color(0.94, 0.90, 0.84),
-						})
+					var f_off_x: float = -out_v.x * 0.42
+					var f_off_z: float = -out_v.y * 0.42
+					var fn_s := _sample_offset_pos3(wx, wy, f_off_x, f_off_z, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
+					var fn_wx: float = float(fn_s["wx"])
+					var fn_wy: float = float(fn_s["wy"])
+					var fn_valid: bool = bounds_2d.has_point(Vector2(fn_wx, fn_wy))
+					if fn_valid and has_excl and bool(is_excluded_fn.call(fn_wx, fn_wy)):
+						fn_valid = false
+					if fn_valid and has_water and bool(is_water_fn.call(fn_wx, fn_wy)):
+						fn_valid = false
+					if fn_valid and has_road and bool(is_road_fn.call(fn_wx, fn_wy)):
+						fn_valid = false
+					if fn_valid:
+						var fcell := Vector2i(int(floor(fn_wx / (step * 2.4))), int(floor(fn_wy / (step * 2.4))))
+						if not occupied_fences.has(fcell):
+							occupied_fences[fcell] = true
+							# Fence rails span local X, so rotate parallel to cliff rim (perpendicular to out_v)
+							var fence_yaw: float = atan2(-out_v.y, out_v.x)
+							fences.append({
+								"pos": fn_s["pos3"],
+								"yaw": fence_yaw,
+								"scale": 0.96,
+								"length": 2.0,
+								"tint": Color(0.94, 0.90, 0.84),
+							})
 				continue
 
-			# 3) Cliff base -> plump bushes + woodland ferns + shadow-tinted grass
+			# 3) Cliff base -> plump bushes (stepped clear of vertical wall) + woodland ferns + shadow-tinted grass
 			if rise_up >= cliff_delta and flora_placements.size() < max_flora:
 				if r2 < 0.62 * density:
-					flora_placements.append({
-						"pos": pos3,
-						"kind": "bush",
-						"scale": 0.85 + 0.42 * r0,
-						"yaw": r1 * TAU,
-						"tint": _mul_tint(Color(0.84, 0.90, 0.82), biome_tint),
-					})
+					var up_x: float = 0.0
+					var up_z: float = 0.0
+					if h_e > h + cliff_delta * 0.5:
+						up_x += (h_e - h)
+					if h_w > h + cliff_delta * 0.5:
+						up_x -= (h_w - h)
+					if h_s > h + cliff_delta * 0.5:
+						up_z += (h_s - h)
+					if h_n > h + cliff_delta * 0.5:
+						up_z -= (h_n - h)
+					var up_v := Vector2(up_x, up_z)
+					if up_v.length_squared() > 0.0001:
+						up_v = up_v.normalized()
+					else:
+						up_v = Vector2.ZERO
+					var b_s := _sample_offset_pos3(wx, wy, -up_v.x * 0.65, -up_v.y * 0.65, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
+					var b_wx: float = float(b_s["wx"])
+					var b_wy: float = float(b_s["wy"])
+					var b_h: float = float(b_s["h"])
+					var b_ok: bool = bounds_2d.has_point(Vector2(b_wx, b_wy))
+					if b_ok and has_excl and bool(is_excluded_fn.call(b_wx, b_wy)):
+						b_ok = false
+					if b_ok and has_water and bool(is_water_fn.call(b_wx, b_wy)):
+						b_ok = false
+					if b_ok and has_road and bool(is_road_fn.call(b_wx, b_wy)):
+						b_ok = false
+					if b_ok:
+						# Ensure bush footprint (~14px) doesn't straddle a sharp 1.4m terrace wall
+						for dxy: Vector2 in [Vector2(14, 0), Vector2(-14, 0), Vector2(0, 14), Vector2(0, -14)]:
+							if float(height_fn.call(b_wx + dxy.x, b_wy + dxy.y)) - b_h > 0.75:
+								b_ok = false
+								break
+					if b_ok:
+						flora_placements.append({
+							"pos": b_s["pos3"],
+							"kind": "bush",
+							"scale": 0.85 + 0.42 * r0,
+							"yaw": r1 * TAU,
+							"tint": _mul_tint(Color(0.84, 0.90, 0.82), biome_tint),
+						})
+				var fg1_s := _sample_offset_pos3(wx, wy, (r0 - 0.5) * 0.75, (r1 - 0.5) * 0.75, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
 				flora_placements.append({
-					"pos": pos3 + Vector3((r0 - 0.5) * 0.75, 0.0, (r1 - 0.5) * 0.75),
+					"pos": fg1_s["pos3"],
 					"kind": "fern" if r0 < 0.58 else "grass",
 					"scale": 0.92 + 0.34 * r2,
 					"yaw": (r0 + r1) * PI,
 					"tint": _mul_tint(Color(0.82, 0.88, 0.80), biome_tint),
 				})
 				if r1 < 0.48 * density:
+					var fg2_s := _sample_offset_pos3(wx, wy, (r2 - 0.5) * 0.85, (r0 - 0.5) * 0.85, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
 					flora_placements.append({
-						"pos": pos3 + Vector3((r2 - 0.5) * 0.85, 0.0, (r0 - 0.5) * 0.85),
+						"pos": fg2_s["pos3"],
 						"kind": "grass",
 						"scale": 0.82 + 0.35 * r1,
 						"yaw": r2 * TAU,
@@ -1065,15 +1141,26 @@ static func scatter_along_terraces(
 							"yaw": r2 * TAU,
 							"tint": _mul_tint(ttint, biome_tint),
 						})
-						# Occasional mossy fallen log nestled near forest edge
+						# Occasional mossy fallen log nestled near forest edge (re-sampled at offset XZ)
 						if spawn_dressing and r2 > 0.88 and logs.size() < 48:
-							logs.append({
-								"pos": pos3 + Vector3(cos(r0 * TAU) * 1.4, 0.0, sin(r0 * TAU) * 1.4),
-								"yaw": r1 * TAU,
-								"scale": 0.92 + 0.25 * r0,
-								"length": 2.4,
-								"tint": Color(0.84, 0.88, 0.78),
-							})
+							var lg_s := _sample_offset_pos3(wx, wy, cos(r0 * TAU) * 1.4, sin(r0 * TAU) * 1.4, px_per_m, height_fn, to_3d_fn, to_3d_two_arg)
+							var lg_wx: float = float(lg_s["wx"])
+							var lg_wy: float = float(lg_s["wy"])
+							var lg_ok: bool = bounds_2d.has_point(Vector2(lg_wx, lg_wy))
+							if lg_ok and has_excl and bool(is_excluded_fn.call(lg_wx, lg_wy)):
+								lg_ok = false
+							if lg_ok and has_water and bool(is_water_fn.call(lg_wx, lg_wy)):
+								lg_ok = false
+							if lg_ok and has_road and bool(is_road_fn.call(lg_wx, lg_wy)):
+								lg_ok = false
+							if lg_ok:
+								logs.append({
+									"pos": lg_s["pos3"],
+									"yaw": r1 * TAU,
+									"scale": 0.92 + 0.25 * r0,
+									"length": 2.4,
+									"tint": Color(0.84, 0.88, 0.78),
+								})
 
 	var flora_nodes := build_grass_and_flora_multimeshes(parent, flora_placements, "%s_Flora" % name_prefix)
 	var tree_nodes := build_octopath_trees_multimesh(parent, tree_placements, "%s_Trees" % name_prefix)
