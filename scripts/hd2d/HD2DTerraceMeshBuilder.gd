@@ -9,6 +9,7 @@ extends RefCounted
 ## and merged 2D cliff-edge colliders.
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 const TerraceField := preload("res://scripts/world/WorldTerraceField.gd")
 
 const TEX_CLIFF_EARTH := "res://assets/hd2d/textures/tex_cliff_earth_fluted.png"
@@ -24,14 +25,15 @@ const FALLBACK_CLIFF := "res://assets/hd2d/textures/tex_weir_stone.png"
 
 static var _terrace_mat_cache: Dictionary = {}
 static var _waterfall_shader: Shader = null
+static var _waterfall_mat: ShaderMaterial = null
 
 
-static func _load_tex_with_fallback(primary_path: String, fallback_path: String) -> Texture2D:
-	var tex: Texture2D = HD2DLib.load_png(primary_path, false)
+static func _load_tex_with_fallback(primary_path: String, fallback_path: String, gen_mipmaps: bool = false) -> Texture2D:
+	var tex: Texture2D = HD2DLib.load_png(primary_path, gen_mipmaps)
 	if tex != null:
 		return tex
 	if not fallback_path.is_empty():
-		tex = HD2DLib.load_png(fallback_path, false)
+		tex = HD2DLib.load_png(fallback_path, gen_mipmaps)
 		if tex != null:
 			return tex
 	var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
@@ -45,24 +47,25 @@ static func _make_terrace_material(
 	rough: float = 0.92,
 	use_vertex_color: bool = true,
 	albedo_tint: Color = Color.WHITE,
-	normal_scale: float = 1.12
+	normal_scale: float = 1.12,
+	use_mipmaps: bool = false
 ) -> StandardMaterial3D:
-	var key := "%s|%.2f|%d|%s|%.2f" % [tex_path, rough, 1 if use_vertex_color else 0, albedo_tint.to_html(false), normal_scale]
+	var key := "%s|%.2f|%d|%s|%.2f|%d" % [tex_path, rough, 1 if use_vertex_color else 0, albedo_tint.to_html(false), normal_scale, 1 if use_mipmaps else 0]
 	if _terrace_mat_cache.has(key):
 		return _terrace_mat_cache[key]
 
 	var mat := StandardMaterial3D.new()
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	mat.albedo_texture = _load_tex_with_fallback(tex_path, fallback_path)
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC if use_mipmaps else BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	mat.albedo_texture = _load_tex_with_fallback(tex_path, fallback_path, use_mipmaps)
 	mat.albedo_color = albedo_tint
 	mat.vertex_color_use_as_albedo = use_vertex_color
 	mat.vertex_color_is_srgb = true
 	mat.roughness = rough
 	mat.metallic = 0.03
 
-	var norm_tex: Texture2D = HD2DLib.load_png(tex_path.get_basename() + "_n.png", false)
+	var norm_tex: Texture2D = HD2DLib.load_png(tex_path.get_basename() + "_n.png", use_mipmaps)
 	if norm_tex == null and not fallback_path.is_empty():
-		norm_tex = HD2DLib.load_png(fallback_path.get_basename() + "_n.png", false)
+		norm_tex = HD2DLib.load_png(fallback_path.get_basename() + "_n.png", use_mipmaps)
 	if norm_tex != null:
 		mat.normal_enabled = true
 		mat.normal_texture = norm_tex
@@ -351,15 +354,38 @@ static func build_stepped_terrace_chunk(
 	var cliff_quads: int = 0
 	var lip_quads: int = 0
 
+	# Probe 4 corners once to detect linear/affine 2D->3D projection (100% of regions & Atlas)
+	# and eliminate tens of thousands of per-vertex Callable.call() allocations during build.
+	var bx0: float = bounds_2d.position.x
+	var by0: float = bounds_2d.position.y
+	var bx1: float = bounds_2d.end.x
+	var by1: float = bounds_2d.end.y
+	var c00: Vector3 = Vector3(to_3d_fn.call(Vector2(bx0, by0), 0.0))
+	var c10: Vector3 = Vector3(to_3d_fn.call(Vector2(bx1, by0), 0.0))
+	var c01: Vector3 = Vector3(to_3d_fn.call(Vector2(bx0, by1), 0.0))
+	var c11: Vector3 = Vector3(to_3d_fn.call(Vector2(bx1, by1), 0.0))
+	var c00_y1: Vector3 = Vector3(to_3d_fn.call(Vector2(bx0, by0), 1.0))
+	var affine_ok: bool = (
+		absf(c00_y1.y - 1.0) < 0.001
+		and absf(c00_y1.x - c00.x) < 0.001
+		and absf(c00_y1.z - c00.z) < 0.001
+		and absf(c00.y) < 0.001
+		and ((c10 + c01 - c00) - c11).length_squared() < 0.0004
+	)
+	var step_x_vec: Vector3 = (c10 - c00) / float(nx)
+	var step_z_vec: Vector3 = (c01 - c00) / float(ny)
+
 	# 1. Emit TerraceTops + Cliff Walls & Turf Lips along cell boundaries
 	for j in range(ny):
-		var y0: float = bounds_2d.position.y + float(j) * dy
+		var y0: float = by0 + float(j) * dy
 		var y1: float = y0 + dy
+		var row_base0: Vector3 = c00 + step_z_vec * float(j)
+		var row_base1: Vector3 = row_base0 + step_z_vec
 		for i in range(nx):
 			var idx: int = j * nx + i
 			if cell_skip[idx] == 1:
 				continue
-			var x0: float = bounds_2d.position.x + float(i) * dx
+			var x0: float = bx0 + float(i) * dx
 			var x1: float = x0 + dx
 			var h: float = cell_h[idx]
 			var is_ramp: bool = cell_ramp[idx] == 1
@@ -371,7 +397,32 @@ static func build_stepped_terrace_chunk(
 			var p01: Vector3
 			var quad_n: Vector3 = Vector3.UP
 
-			if is_ramp:
+			if affine_ok:
+				var col_off0: Vector3 = step_x_vec * float(i)
+				var col_off1: Vector3 = col_off0 + step_x_vec
+				var b00: Vector3 = row_base0 + col_off0
+				var b10: Vector3 = row_base0 + col_off1
+				var b11: Vector3 = row_base1 + col_off1
+				var b01: Vector3 = row_base1 + col_off0
+				if is_ramp:
+					var h00: float = float(height_fn.call(Vector2(x0, y0)))
+					var h10: float = float(height_fn.call(Vector2(x1, y0)))
+					var h11: float = float(height_fn.call(Vector2(x1, y1)))
+					var h01: float = float(height_fn.call(Vector2(x0, y1)))
+					p00 = Vector3(b00.x, h00, b00.z)
+					p10 = Vector3(b10.x, h10, b10.z)
+					p11 = Vector3(b11.x, h11, b11.z)
+					p01 = Vector3(b01.x, h01, b01.z)
+					var ramp_n: Vector3 = (p11 - p00).cross(p10 - p00)
+					if ramp_n.y < 0.0:
+						ramp_n = -ramp_n
+					quad_n = ramp_n.normalized() if ramp_n.length_squared() > 0.0001 else Vector3.UP
+				else:
+					p00 = Vector3(b00.x, h, b00.z)
+					p10 = Vector3(b10.x, h, b10.z)
+					p11 = Vector3(b11.x, h, b11.z)
+					p01 = Vector3(b01.x, h, b01.z)
+			elif is_ramp:
 				var h00: float = float(height_fn.call(Vector2(x0, y0)))
 				var h10: float = float(height_fn.call(Vector2(x1, y0)))
 				var h11: float = float(height_fn.call(Vector2(x1, y1)))
@@ -414,8 +465,8 @@ static func build_stepped_terrace_chunk(
 						var jb: float = _hash_jitter(i + 1, j + 1, 11) * jitter_amp
 						if diff_e > 0.0:
 							# Current cell is higher -> cliff faces +X (East)
-							var e_top0: Vector3 = Vector3(to_3d_fn.call(Vector2(x1, y0), h))
-							var e_top1: Vector3 = Vector3(to_3d_fn.call(Vector2(x1, y1), h))
+							var e_top0 := Vector3(p10.x, h, p10.z)
+							var e_top1 := Vector3(p11.x, h, p11.z)
 							_emit_cliff_and_lip(
 								cliff_v, cliff_n, cliff_uv, cliff_c, cliff_i,
 								lip_v, lip_n, lip_uv, lip_c, lip_i,
@@ -424,8 +475,8 @@ static func build_stepped_terrace_chunk(
 							)
 						else:
 							# East neighbor is higher -> cliff faces -X (West)
-							var w_top0: Vector3 = Vector3(to_3d_fn.call(Vector2(x1, y1), he))
-							var w_top1: Vector3 = Vector3(to_3d_fn.call(Vector2(x1, y0), he))
+							var w_top0 := Vector3(p11.x, he, p11.z)
+							var w_top1 := Vector3(p10.x, he, p10.z)
 							_emit_cliff_and_lip(
 								cliff_v, cliff_n, cliff_uv, cliff_c, cliff_i,
 								lip_v, lip_n, lip_uv, lip_c, lip_i,
@@ -446,8 +497,8 @@ static func build_stepped_terrace_chunk(
 						var jb2: float = _hash_jitter(i + 1, j + 1, 29) * jitter_amp
 						if diff_s > 0.0:
 							# Current cell is higher -> cliff faces +Z (South, facing camera!)
-							var s_top0: Vector3 = Vector3(to_3d_fn.call(Vector2(x1, y1), h))
-							var s_top1: Vector3 = Vector3(to_3d_fn.call(Vector2(x0, y1), h))
+							var s_top0 := Vector3(p11.x, h, p11.z)
+							var s_top1 := Vector3(p01.x, h, p01.z)
 							_emit_cliff_and_lip(
 								cliff_v, cliff_n, cliff_uv, cliff_c, cliff_i,
 								lip_v, lip_n, lip_uv, lip_c, lip_i,
@@ -456,8 +507,8 @@ static func build_stepped_terrace_chunk(
 							)
 						else:
 							# South neighbor is higher -> cliff faces -Z (North)
-							var n_top0: Vector3 = Vector3(to_3d_fn.call(Vector2(x0, y1), hs))
-							var n_top1: Vector3 = Vector3(to_3d_fn.call(Vector2(x1, y1), hs))
+							var n_top0 := Vector3(p01.x, hs, p01.z)
+							var n_top1 := Vector3(p11.x, hs, p11.z)
 							_emit_cliff_and_lip(
 								cliff_v, cliff_n, cliff_uv, cliff_c, cliff_i,
 								lip_v, lip_n, lip_uv, lip_c, lip_i,
@@ -474,7 +525,7 @@ static func build_stepped_terrace_chunk(
 		var tops_mi := MeshInstance3D.new()
 		tops_mi.name = "%s_TerraceTops" % name_prefix
 		tops_mi.mesh = _finalize_array_mesh(top_v, top_n, top_uv, top_c, top_i)
-		tops_mi.material_override = _make_terrace_material(TEX_TURF, FALLBACK_TURF, 0.94, true, Color.WHITE, 1.05)
+		tops_mi.material_override = _make_terrace_material(TEX_TURF, FALLBACK_TURF, 0.94, true, Color.WHITE, 1.05, true)
 		tops_mi.cast_shadow = shadow_mode
 		parent.add_child(tops_mi)
 		result["tops"] = tops_mi
@@ -484,7 +535,7 @@ static func build_stepped_terrace_chunk(
 		var cliffs_mi := MeshInstance3D.new()
 		cliffs_mi.name = "%s_TerraceCliffs" % name_prefix
 		cliffs_mi.mesh = _finalize_array_mesh(cliff_v, cliff_n, cliff_uv, cliff_c, cliff_i)
-		cliffs_mi.material_override = _make_terrace_material(cliff_tex, FALLBACK_CLIFF, 0.92, true, Color.WHITE, 1.25)
+		cliffs_mi.material_override = _make_terrace_material(cliff_tex, FALLBACK_CLIFF, 0.92, true, Color.WHITE, 1.25, true)
 		cliffs_mi.cast_shadow = shadow_mode
 		parent.add_child(cliffs_mi)
 		result["cliffs"] = cliffs_mi
@@ -493,8 +544,12 @@ static func build_stepped_terrace_chunk(
 		var lips_mi := MeshInstance3D.new()
 		lips_mi.name = "%s_TerraceTurfLips" % name_prefix
 		lips_mi.mesh = _finalize_array_mesh(lip_v, lip_n, lip_uv, lip_c, lip_i)
-		lips_mi.material_override = _make_terrace_material(TEX_TURF, FALLBACK_TURF, 0.92, true, Color.WHITE, 1.08)
-		lips_mi.cast_shadow = shadow_mode
+		lips_mi.material_override = _make_terrace_material(TEX_TURF, FALLBACK_TURF, 0.92, true, Color.WHITE, 1.08, true)
+		# Thin 18cm overhang bevels never need directional shadow passes (the cliff beneath casts the terrace shadow)
+		lips_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lips_mi.visibility_range_end = 140.0
+		lips_mi.visibility_range_end_margin = 18.0
+		lips_mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		parent.add_child(lips_mi)
 		result["lips"] = lips_mi
 
@@ -506,12 +561,55 @@ static func build_stepped_terrace_chunk(
 
 static func _make_box_node(size_vec: Vector3, tex_path: String, fallback_path: String, uv_density: float = 0.65, tint: Color = Color.WHITE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size_vec
-	mi.mesh = bm
+	mi.mesh = MeshBatcher.make_uv_box_mesh(size_vec, uv_density)
 	mi.material_override = _make_terrace_material(tex_path, fallback_path, 0.88, false, tint, 1.10)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return mi
+
+
+static func _append_batched_box(
+	batches: Dictionary,
+	batch_key: String,
+	mat: StandardMaterial3D,
+	cast_shadow_mode: int,
+	vis_range_end: float,
+	pos: Vector3,
+	size_vec: Vector3,
+	uv_density: float
+) -> void:
+	var b: Dictionary
+	if batches.has(batch_key):
+		b = batches[batch_key]
+	else:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		b = {
+			"st": st,
+			"mat": mat,
+			"shadow": cast_shadow_mode,
+			"vis_end": vis_range_end,
+			"name": batch_key,
+		}
+		batches[batch_key] = b
+	var bm: ArrayMesh = MeshBatcher.make_uv_box_mesh(size_vec, uv_density)
+	(b["st"] as SurfaceTool).append_from(bm, 0, Transform3D(Basis.IDENTITY, pos))
+
+
+static func _commit_box_batches(root: Node3D, batches: Dictionary) -> void:
+	for bkey: String in batches.keys():
+		var b: Dictionary = batches[bkey]
+		var st: SurfaceTool = b["st"]
+		var mi := MeshInstance3D.new()
+		mi.name = str(b["name"])
+		mi.mesh = st.commit()
+		mi.material_override = b["mat"]
+		mi.cast_shadow = int(b["shadow"])
+		var vend: float = float(b["vis_end"])
+		if vend > 0.0:
+			mi.visibility_range_end = vend
+			mi.visibility_range_end_margin = 14.0
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		root.add_child(mi)
 
 
 static func build_stone_staircase_3d(
@@ -560,15 +658,21 @@ static func build_stone_staircase_3d(
 	var cheek_w_m: float = 0.28
 	var y_floor: float = minf(y_bot, y_top) - 0.25
 
+	var mat_tread := _make_terrace_material(TEX_STAIRS, TEX_STONE, 0.88, false, Color(0.94, 0.92, 0.88), 1.10)
+	var mat_cheek := _make_terrace_material(TEX_STONE, FALLBACK_CLIFF, 0.88, false, Color(0.84, 0.82, 0.78), 1.10)
+	var mat_post := _make_terrace_material(TEX_TIMBER, TEX_OAK, 0.88, false, Color(0.76, 0.68, 0.58), 1.10)
+	var batches: Dictionary = {}
+
 	for s in range(step_count):
 		var t_mid: float = (float(s) + 0.5) / float(step_count)
 		var p2d: Vector2 = p_start_2d.lerp(p_end_2d, t_mid)
 		var step_top_y: float = y_bot + step_rise_m * float(s + 1)
 		var block_h: float = maxf(0.22, step_top_y - y_floor)
 		var sz := Vector3(step_run_m + 0.05, block_h, tread_w_m) if along_x else Vector3(tread_w_m, block_h, step_run_m + 0.05)
-		var tread_mi := _make_box_node(sz, TEX_STAIRS, TEX_STONE, 0.72, Color(0.94, 0.92, 0.88))
-		tread_mi.position = Vector3(to_3d_fn.call(p2d, y_floor + block_h * 0.5))
-		root.add_child(tread_mi)
+		_append_batched_box(
+			batches, "StairTreads", mat_tread, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+			Vector3(to_3d_fn.call(p2d, y_floor + block_h * 0.5)), sz, 0.72
+		)
 
 		# Flanking stepped stone cheek-walls
 		var cheek_h: float = block_h + 0.32
@@ -576,9 +680,10 @@ static func build_stone_staircase_3d(
 		var lat_off_px: float = (width_px * 0.5) - (cheek_w_m * 0.5 * px_per_m)
 		for side in [-1.0, 1.0]:
 			var lat_vec := Vector2(0.0, side * lat_off_px) if along_x else Vector2(side * lat_off_px, 0.0)
-			var cheek_mi := _make_box_node(cheek_sz, TEX_STONE, FALLBACK_CLIFF, 0.65, Color(0.84, 0.82, 0.78))
-			cheek_mi.position = Vector3(to_3d_fn.call(p2d + lat_vec, y_floor + cheek_h * 0.5))
-			root.add_child(cheek_mi)
+			_append_batched_box(
+				batches, "StairCheeks", mat_cheek, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+				Vector3(to_3d_fn.call(p2d + lat_vec, y_floor + cheek_h * 0.5)), cheek_sz, 0.65
+			)
 
 	# Rustic timber side posts at bottom, middle, and top of staircase
 	var post_ts: Array[float] = [0.06, 0.5, 0.94]
@@ -588,10 +693,12 @@ static func build_stone_staircase_3d(
 		var py: float = lerpf(y_bot, y_top, pt)
 		for side in [-1.0, 1.0]:
 			var lat_vec := Vector2(0.0, side * post_off_px) if along_x else Vector2(side * post_off_px, 0.0)
-			var post_mi := _make_box_node(Vector3(0.16, 1.05, 0.16), TEX_TIMBER, TEX_OAK, 0.8, Color(0.76, 0.68, 0.58))
-			post_mi.position = Vector3(to_3d_fn.call(p2d + lat_vec, py + 0.42))
-			root.add_child(post_mi)
+			_append_batched_box(
+				batches, "StairPosts", mat_post, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 135.0,
+				Vector3(to_3d_fn.call(p2d + lat_vec, py + 0.42)), Vector3(0.16, 1.05, 0.16), 0.80
+			)
 
+	_commit_box_batches(root, batches)
 	return root
 
 
@@ -640,6 +747,11 @@ static func build_timber_steps_3d(
 	var y_floor: float = minf(y_bot, y_top) - 0.22
 	var plank_w_m: float = maxf(0.55, width_m - 0.16)
 
+	var mat_bed := _make_terrace_material(TEX_OAK, TEX_TIMBER, 0.88, false, Color(0.82, 0.72, 0.58), 1.10)
+	var mat_log := _make_terrace_material(TEX_TIMBER, TEX_OAK, 0.88, false, Color(0.70, 0.58, 0.44), 1.10)
+	var mat_peg := _make_terrace_material(TEX_TIMBER, TEX_OAK, 0.88, false, Color(0.64, 0.54, 0.42), 1.10)
+	var batches: Dictionary = {}
+
 	for s in range(step_count):
 		var t_front: float = float(s) / float(step_count)
 		var t_mid: float = (float(s) + 0.5) / float(step_count)
@@ -650,25 +762,29 @@ static func build_timber_steps_3d(
 		# Packed-earth / timber tread bed
 		var bed_h: float = maxf(0.20, step_top_y - y_floor)
 		var bed_sz := Vector3(step_run_m + 0.04, bed_h, plank_w_m) if along_x else Vector3(plank_w_m, bed_h, step_run_m + 0.04)
-		var bed_mi := _make_box_node(bed_sz, TEX_OAK, TEX_TIMBER, 0.65, Color(0.82, 0.72, 0.58))
-		bed_mi.position = Vector3(to_3d_fn.call(p_mid, y_floor + bed_h * 0.5))
-		root.add_child(bed_mi)
+		_append_batched_box(
+			batches, "TimberBeds", mat_bed, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+			Vector3(to_3d_fn.call(p_mid, y_floor + bed_h * 0.5)), bed_sz, 0.65
+		)
 
 		# Front dark-timber retaining log nose
 		var log_sz := Vector3(0.20, 0.24, plank_w_m + 0.14) if along_x else Vector3(plank_w_m + 0.14, 0.24, 0.20)
-		var log_mi := _make_box_node(log_sz, TEX_TIMBER, TEX_OAK, 0.75, Color(0.70, 0.58, 0.44))
-		log_mi.position = Vector3(to_3d_fn.call(p_front, step_top_y - 0.08))
-		root.add_child(log_mi)
+		_append_batched_box(
+			batches, "TimberLogs", mat_log, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+			Vector3(to_3d_fn.call(p_front, step_top_y - 0.08)), log_sz, 0.75
+		)
 
 		# Side retaining wooden pegs every 2 steps
 		if s % 2 == 0 or s == step_count - 1:
 			var peg_off_px: float = width_px * 0.5 - 4.0
 			for side in [-1.0, 1.0]:
 				var lat_vec := Vector2(0.0, side * peg_off_px) if along_x else Vector2(side * peg_off_px, 0.0)
-				var peg_mi := _make_box_node(Vector3(0.14, 0.58, 0.14), TEX_TIMBER, TEX_OAK, 0.85, Color(0.64, 0.54, 0.42))
-				peg_mi.position = Vector3(to_3d_fn.call(p_front + lat_vec, step_top_y + 0.08))
-				root.add_child(peg_mi)
+				_append_batched_box(
+					batches, "TimberPegs", mat_peg, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, 120.0,
+					Vector3(to_3d_fn.call(p_front + lat_vec, step_top_y + 0.08)), Vector3(0.14, 0.58, 0.14), 0.85
+				)
 
+	_commit_box_batches(root, batches)
 	return root
 
 
@@ -689,20 +805,26 @@ static func build_gorge_plank_bridge_3d(
 	var len_m: float = maxf(1.2, (rect_2d.size.x if along_x else rect_2d.size.y) / maxf(1.0, px_per_m))
 	var wid_m: float = maxf(1.0, (rect_2d.size.y if along_x else rect_2d.size.x) / maxf(1.0, px_per_m))
 
+	var mat_deck := _make_terrace_material(TEX_OAK, TEX_TIMBER, 0.88, false, Color(0.92, 0.86, 0.76), 1.10)
+	var mat_timber := _make_terrace_material(TEX_TIMBER, TEX_OAK, 0.88, false, Color(0.68, 0.58, 0.46), 1.10)
+	var batches: Dictionary = {}
+
 	# Main oak plank deck
 	var deck_sz := Vector3(len_m, 0.22, wid_m) if along_x else Vector3(wid_m, 0.22, len_m)
-	var deck_mi := _make_box_node(deck_sz, TEX_OAK, TEX_TIMBER, 0.72, Color(0.92, 0.86, 0.76))
-	deck_mi.position = Vector3(to_3d_fn.call(center_2d, deck_y - 0.06))
-	root.add_child(deck_mi)
+	_append_batched_box(
+		batches, "BridgeDeck", mat_deck, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+		Vector3(to_3d_fn.call(center_2d, deck_y - 0.06)), deck_sz, 0.72
+	)
 
 	# Longitudinal under-deck stringer beams
 	var beam_off_px: float = ((rect_2d.size.y if along_x else rect_2d.size.x) * 0.36)
 	var beam_sz := Vector3(len_m + 0.12, 0.24, 0.22) if along_x else Vector3(0.22, 0.24, len_m + 0.12)
 	for side in [-1.0, 1.0]:
 		var lat := Vector2(0.0, side * beam_off_px) if along_x else Vector2(side * beam_off_px, 0.0)
-		var beam_mi := _make_box_node(beam_sz, TEX_TIMBER, TEX_OAK, 0.65, Color(0.66, 0.56, 0.45))
-		beam_mi.position = Vector3(to_3d_fn.call(center_2d + lat, deck_y - 0.26))
-		root.add_child(beam_mi)
+		_append_batched_box(
+			batches, "BridgeTimber", mat_timber, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+			Vector3(to_3d_fn.call(center_2d + lat, deck_y - 0.26)), beam_sz, 0.65
+		)
 
 	# Horizontal side rail beams (upper + mid rail)
 	var rail_off_px: float = ((rect_2d.size.y if along_x else rect_2d.size.x) * 0.5) - 5.0
@@ -710,9 +832,10 @@ static func build_gorge_plank_bridge_3d(
 	for side in [-1.0, 1.0]:
 		var lat := Vector2(0.0, side * rail_off_px) if along_x else Vector2(side * rail_off_px, 0.0)
 		for rail_h in [0.46, 0.88]:
-			var rail_mi := _make_box_node(rail_sz, TEX_TIMBER, TEX_OAK, 0.75, Color(0.74, 0.64, 0.52))
-			rail_mi.position = Vector3(to_3d_fn.call(center_2d + lat, deck_y + rail_h))
-			root.add_child(rail_mi)
+			_append_batched_box(
+				batches, "BridgeTimber", mat_timber, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+				Vector3(to_3d_fn.call(center_2d + lat, deck_y + rail_h)), rail_sz, 0.75
+			)
 
 	# Corner & mid wooden posts + deep gorge support piers reaching down 3.4m into the canyon
 	var post_count: int = clampi(int(round(len_m / 2.2)) + 1, 2, 7)
@@ -727,15 +850,17 @@ static func build_gorge_plank_bridge_3d(
 		for side in [-1.0, 1.0]:
 			var lat := Vector2(0.0, side * rail_off_px) if along_x else Vector2(side * rail_off_px, 0.0)
 			# Railing post above deck
-			var post_mi := _make_box_node(Vector3(0.17, 1.12, 0.17), TEX_TIMBER, TEX_OAK, 0.80, Color(0.70, 0.60, 0.48))
-			post_mi.position = Vector3(to_3d_fn.call(p2d + lat, deck_y + 0.50))
-			root.add_child(post_mi)
-
+			_append_batched_box(
+				batches, "BridgeTimber", mat_timber, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+				Vector3(to_3d_fn.call(p2d + lat, deck_y + 0.50)), Vector3(0.17, 1.12, 0.17), 0.80
+			)
 			# Deep vertical timber support pier down into gorge
-			var pier_mi := _make_box_node(Vector3(0.24, pier_depth_m, 0.24), TEX_TIMBER, TEX_OAK, 0.70, Color(0.56, 0.48, 0.38))
-			pier_mi.position = Vector3(to_3d_fn.call(p2d + lat, deck_y - 0.18 - pier_depth_m * 0.5))
-			root.add_child(pier_mi)
+			_append_batched_box(
+				batches, "BridgeTimber", mat_timber, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, 0.0,
+				Vector3(to_3d_fn.call(p2d + lat, deck_y - 0.18 - pier_depth_m * 0.5)), Vector3(0.24, pier_depth_m, 0.24), 0.70
+			)
 
+	_commit_box_batches(root, batches)
 	return root
 
 
@@ -823,10 +948,14 @@ static func build_waterfall_curtain_3d(
 	var mi := MeshInstance3D.new()
 	mi.name = "WaterfallCurtain_%d_%d" % [int(p_a.x), int(p_a.y)]
 	mi.mesh = _finalize_array_mesh(verts, norms, uvs, cols, indices)
-	var smat := ShaderMaterial.new()
-	smat.shader = _get_waterfall_shader()
-	mi.material_override = smat
+	if _waterfall_mat == null:
+		_waterfall_mat = ShaderMaterial.new()
+		_waterfall_mat.shader = _get_waterfall_shader()
+	mi.material_override = _waterfall_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 175.0
+	mi.visibility_range_end_margin = 20.0
+	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 	if parent != null:
 		parent.add_child(mi)
 	return mi

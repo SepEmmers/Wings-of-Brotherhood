@@ -62,9 +62,36 @@ var prompt_overlay: _WorldPromptOverlay
 
 var _env_pack: Dictionary = {}
 var _pooled_lights: Array[OmniLight3D] = []
-var _registered_chunks: Dictionary = {}  # region_id -> {"region": Node2D, "host": Node}
+var _registered_chunks: Dictionary = {}  # region_id -> cached chunk metadata dict
+var _active_chunk_entry: Dictionary = {}
 var _terrain_height_script = null
 var _terrain_height_checked: bool = false
+
+var _cb_to_3d: Callable
+var _cb_ground_y_at: Callable
+var _cb_ground_y_at_3d: Callable
+var _cb_to_3d_active_local: Callable
+var _cb_ground_y_active_local: Callable
+var _boy_contact_shadow: Node3D = null
+
+var _chunk_step_counter: int = 0
+var _chunk_accum_dt: Dictionary = {}
+var _light_candidates_buf: Array = []
+var _last_bulbs_on: int = -1
+var _lights_any_visible: bool = false
+var _mood_applied_sky_top: Color = Color(-1.0, -1.0, -1.0)
+var _mood_applied_sky_hor: Color = Color(-1.0, -1.0, -1.0)
+var _mood_applied_fog_col: Color = Color(-1.0, -1.0, -1.0)
+var _mood_applied_sun_col: Color = Color(-1.0, -1.0, -1.0)
+var _mood_applied_sun_rot: Vector3 = Vector3.INF
+var _mood_applied_sun_energy: float = -1.0
+var _mood_applied_fog_density: float = -1.0
+var _mood_applied_ambient: float = -1.0
+var _mood_applied_fog_off: int = -1
+var _sky_updates_applied: int = 0
+var _sky_updates_skipped: int = 0
+var _prompt_had_dynamic: bool = true
+var _last_prompt_vp_size: Vector2i = Vector2i.ZERO
 
 var _boy_spr: Sprite3D
 var _boy_carry_spr: Sprite3D
@@ -130,6 +157,11 @@ class _WorldPromptOverlay extends Node2D:
 func setup(director_ref: Node, assets_ref) -> void:
 	director = director_ref
 	assets = assets_ref
+	_cb_to_3d = Callable(self, "_to_3d")
+	_cb_ground_y_at = Callable(self, "_ground_y_at")
+	_cb_ground_y_at_3d = Callable(self, "_ground_y_at_3d")
+	_cb_to_3d_active_local = Callable(self, "_to_3d_active_local")
+	_cb_ground_y_active_local = Callable(self, "_ground_y_active_local")
 	_cam_yaw = deg_to_rad(default_yaw_deg)
 	_cam_yaw_cur = _cam_yaw
 	_cam_pitch = deg_to_rad(default_pitch_deg)
@@ -227,6 +259,7 @@ func _exit_tree() -> void:
 func _create_shared_actors() -> void:
 	var init_tex_name := "boy17_down_0.png" if GameState.boy_age >= 17 else "boy_down_0.png"
 	_boy_spr = HD2DLib.make_sprite3d(assets.get_tex(init_tex_name, "boy_down_0.png"), init_tex_name, boy_base_pixel_size, true, 0.0, true, true, 0.36, 0.24)
+	_boy_contact_shadow = _boy_spr.get_node_or_null("ContactShadow") as Node3D
 	world_3d.add_child(_boy_spr)
 
 	_boy_carry_spr = HD2DLib.make_sprite3d(assets.get_tex("prop_crate.png"), "prop_crate.png", 0.046, false)
@@ -255,7 +288,31 @@ func _create_shared_actors() -> void:
 
 
 func register_chunk(rid: String, region_node: Node2D, host_chunk: Node) -> void:
-	_registered_chunks[rid] = {"region": region_node, "host": host_chunk}
+	var cr = host_chunk.get("chunk_root_3d") if host_chunk != null else null
+	var w_off: Vector2 = region_node.world_offset if (region_node != null and region_node.get("world_offset") is Vector2) else Vector2.ZERO
+	var c_scale: float = maxf(0.01, float(host_chunk.get("_chunk_scale"))) if (host_chunk != null and host_chunk.get("_chunk_scale") != null) else 1.0
+	var entry: Dictionary = {
+		"rid": rid,
+		"region": region_node,
+		"host": host_chunk,
+		"rect": WorldAtlasDataScript.get_region_rect(rid),
+		"roof_rect": WorldAtlasDataScript.get_region_rect(rid).grow(96.0),
+		"world_offset": w_off,
+		"chunk_root": cr if cr is Node3D else null,
+		"has_ground_y": host_chunk != null and host_chunk.has_method("get_chunk_ground_y"),
+		"has_step": host_chunk != null and host_chunk.has_method("step"),
+		"has_lanterns": host_chunk != null and host_chunk.has_method("get_chunk_lantern_specs_global"),
+		"has_particles": host_chunk != null and host_chunk.has_method("set_chunk_particles_enabled"),
+		"has_shadows": host_chunk != null and host_chunk.has_method("set_chunk_shadows_enabled"),
+		"cam_rig": host_chunk.get("_cam_rig") if host_chunk != null else null,
+		"chunk_scale": c_scale,
+		"is_bruges": rid == "bruges",
+	}
+	_registered_chunks[rid] = entry
+	_chunk_accum_dt[rid] = 0.0
+	_last_bulbs_on = -1
+	if rid == active_region_id:
+		_active_chunk_entry = entry
 	RiverTravel.ensure_pier_registered(region_node, rid)
 	if host_chunk != null and GameState.hd2d_cel_mode != "off":
 		var cel_idx := _cel_mode_index(GameState.hd2d_cel_mode)
@@ -270,12 +327,16 @@ func unregister_chunk(rid: String) -> void:
 		if hc != null and is_instance_valid(hc) and hc.has_method("teardown"):
 			hc.teardown()
 		_registered_chunks.erase(rid)
+	_chunk_accum_dt.erase(rid)
+	if rid == active_region_id:
+		_active_chunk_entry = {}
 
 
 func set_active_region(rid: String, region_node: Node2D) -> void:
 	# Allow seamless open-world region streaming during real-time river voyages!
 	active_region_id = rid
 	region = region_node
+	_active_chunk_entry = _registered_chunks.get(rid, {})
 	_mood_target = _get_biome_mood(rid)
 
 
@@ -348,36 +409,44 @@ func snap_camera() -> void:
 
 
 func _get_active_chunk_host():
+	if not _active_chunk_entry.is_empty():
+		var hc = _active_chunk_entry.get("host")
+		if hc != null and is_instance_valid(hc):
+			return hc
 	if not active_region_id.is_empty() and _registered_chunks.has(active_region_id):
 		var act_e: Dictionary = _registered_chunks[active_region_id]
+		_active_chunk_entry = act_e
 		var hc = act_e.get("host")
 		if hc != null and is_instance_valid(hc):
 			return hc
 	return null
 
 
-func _sample_chunk_ground_y(rid: String, global_p2d: Vector2) -> float:
-	if not _registered_chunks.has(rid):
+func _sample_chunk_ground_y_entry(entry: Dictionary, global_p2d: Vector2) -> float:
+	if entry.is_empty() or not bool(entry["has_ground_y"]):
 		return NAN
-	var entry: Dictionary = _registered_chunks[rid]
-	var reg_n: Node2D = entry.get("region")
-	var host_n = entry.get("host")
-	if reg_n == null or not is_instance_valid(reg_n) or host_n == null or not is_instance_valid(host_n):
-		return NAN
-	if not host_n.has_method("get_chunk_ground_y"):
-		return NAN
-	var r_rect: Rect2 = WorldAtlasDataScript.get_region_rect(rid)
+	var r_rect: Rect2 = entry["rect"]
 	var in_chunk: bool = r_rect.has_point(global_p2d)
-	if not in_chunk and rid == "bruges":
-		var loc_b: Vector2 = global_p2d - reg_n.world_offset
+	var w_off: Vector2 = entry["world_offset"]
+	if not in_chunk and bool(entry["is_bruges"]):
+		var loc_b: Vector2 = global_p2d - w_off
 		in_chunk = loc_b.x >= -60.0 and loc_b.x <= 1600.0 and loc_b.y >= -140.0 and loc_b.y <= 1040.0
 	if not in_chunk:
 		return NAN
+	var host_n = entry["host"]
+	if host_n == null or not is_instance_valid(host_n):
+		return NAN
 	var base_y: float = 0.0
-	var cr = host_n.get("chunk_root_3d")
-	if cr is Node3D and is_instance_valid(cr):
-		base_y = (cr as Node3D).position.y
-	return base_y + float(host_n.get_chunk_ground_y(global_p2d - reg_n.world_offset))
+	var cr: Node3D = entry["chunk_root"]
+	if cr != null and is_instance_valid(cr):
+		base_y = cr.position.y
+	return base_y + float(host_n.get_chunk_ground_y(global_p2d - w_off))
+
+
+func _sample_chunk_ground_y(rid: String, global_p2d: Vector2) -> float:
+	if not _registered_chunks.has(rid):
+		return NAN
+	return _sample_chunk_ground_y_entry(_registered_chunks[rid], global_p2d)
 
 
 func _sample_overworld_terrain_height(global_p2d: Vector2) -> float:
@@ -391,14 +460,14 @@ func _sample_overworld_terrain_height(global_p2d: Vector2) -> float:
 
 
 func _ground_y_at(global_p2d: Vector2) -> float:
-	if not active_region_id.is_empty():
-		var act_y: float = _sample_chunk_ground_y(active_region_id, global_p2d)
+	if not _active_chunk_entry.is_empty():
+		var act_y: float = _sample_chunk_ground_y_entry(_active_chunk_entry, global_p2d)
 		if not is_nan(act_y):
 			return act_y
-	for rid: String in _registered_chunks.keys():
+	for rid: String in _registered_chunks:
 		if rid == active_region_id:
 			continue
-		var cy: float = _sample_chunk_ground_y(rid, global_p2d)
+		var cy: float = _sample_chunk_ground_y_entry(_registered_chunks[rid], global_p2d)
 		if not is_nan(cy):
 			return cy
 	return _sample_overworld_terrain_height(global_p2d)
@@ -407,22 +476,19 @@ func _ground_y_at(global_p2d: Vector2) -> float:
 func sample_building_roof_y(global_p2d: Vector2, radius_m: float = 0.85) -> float:
 	var best_y: float = -999.0
 	var g3: Vector3 = _to_3d(global_p2d, 0.0)
-	for rid: String in _registered_chunks.keys():
-		var r_rect: Rect2 = WorldAtlasDataScript.get_region_rect(rid).grow(96.0)
+	for rid: String in _registered_chunks:
+		var entry: Dictionary = _registered_chunks[rid]
+		var r_rect: Rect2 = entry["roof_rect"]
 		if not r_rect.has_point(global_p2d):
 			continue
-		var entry: Dictionary = _registered_chunks[rid]
-		var hc = entry.get("host")
-		if hc == null or not is_instance_valid(hc):
-			continue
-		var cr = hc.get("chunk_root_3d")
-		var crig = hc.get("_cam_rig")
-		if cr is Node3D and is_instance_valid(cr) and crig != null and crig.has_method("sample_obstacle_top_y"):
-			var c_scale: float = maxf(0.01, float(hc.get("_chunk_scale")))
-			var loc3: Vector3 = (cr as Node3D).transform.affine_inverse() * g3
+		var cr: Node3D = entry["chunk_root"]
+		var crig = entry["cam_rig"]
+		if cr != null and is_instance_valid(cr) and crig != null:
+			var c_scale: float = float(entry["chunk_scale"])
+			var loc3: Vector3 = cr.transform.affine_inverse() * g3
 			var loc_top: float = float(crig.sample_obstacle_top_y(Vector2(loc3.x, loc3.z), radius_m / c_scale))
 			if loc_top > -900.0:
-				var world_top: float = (cr as Node3D).position.y + loc_top * c_scale
+				var world_top: float = cr.position.y + loc_top * c_scale
 				if world_top > best_y:
 					best_y = world_top
 	return best_y
@@ -727,6 +793,42 @@ func handle_input(event: InputEvent) -> bool:
 	return false
 
 
+static func _dist_to_rect_px(p: Vector2, r: Rect2) -> float:
+	var cx: float = clampf(p.x, r.position.x, r.end.x)
+	var cy: float = clampf(p.y, r.position.y, r.end.y)
+	return p.distance_to(Vector2(cx, cy))
+
+
+static func _color_diff_exceeds(a: Color, b: Color, eps: float) -> bool:
+	return absf(a.r - b.r) >= eps or absf(a.g - b.g) >= eps or absf(a.b - b.b) >= eps
+
+
+func _has_dynamic_prompts() -> bool:
+	if region == null:
+		return false
+	if not region.nearest_interactable.is_empty():
+		return true
+	var comp = director.get("companion") if director != null else null
+	if comp != null and comp.has_method("is_mounted") and comp.is_mounted():
+		return true
+	var oc = region.get("organic_crime")
+	if oc != null and oc.agents is Array:
+		for ag in oc.agents:
+			if ag is Dictionary and float(ag.get("bark_t", 0.0)) > 0.0:
+				return true
+	return false
+
+
+func get_perf_stats() -> Dictionary:
+	return {
+		"registered_chunks": _registered_chunks.size(),
+		"active_region_id": active_region_id,
+		"lights_any_visible": _lights_any_visible,
+		"sky_updates_applied": _sky_updates_applied,
+		"sky_updates_skipped": _sky_updates_skipped,
+	}
+
+
 func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> void:
 	RiverTravel.step_voyage(delta)
 	if canvas_layer == null or cam_3d == null:
@@ -738,18 +840,23 @@ func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> v
 	if not is_stage_visible():
 		return
 
+	_chunk_step_counter += 1
 	var t_now: float = Time.get_ticks_msec() * 0.001
 	_sync_render_settings(false)
 	_update_camera(delta)
-	_sync_environment_and_lights(delta, t_now, mounted_regions)
+	var cam_2d := Vector2(
+		_cam_focus.x * CANONICAL_PX_PER_M + GLOBAL_3D_ORIGIN_2D.x,
+		_cam_focus.z * CANONICAL_PX_PER_M + GLOBAL_3D_ORIGIN_2D.y
+	)
+	_sync_environment_and_lights(delta, t_now, mounted_regions, cam_2d)
 	_sync_player_3d()
 	_sync_companion_3d(t_now)
 	var boy_p3 := _boy_spr.position if _boy_spr != null else Vector3.INF
 	var boy_vis := _boy_spr != null and _boy_spr.visible
 	var drg_p3 := _comp_spr.position if _comp_spr != null else Vector3.INF
 	var drg_vis := _comp_spr != null and _comp_spr.visible
-	LivingAtmos.sync_rig(_living_atmos_rig, delta, t_now, active_region_id, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, Callable(self, "_ground_y_at_3d"), assets, _env_pack)
-	RoadConvoys.sync_rig(_road_convoys_rig, delta, t_now, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, Callable(self, "_ground_y_at_3d"), assets)
+	LivingAtmos.sync_rig(_living_atmos_rig, delta, t_now, active_region_id, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, _cb_ground_y_at_3d, assets, _env_pack)
+	RoadConvoys.sync_rig(_road_convoys_rig, delta, t_now, _cam_focus, boy_p3, boy_vis, drg_p3, drg_vis, _cb_ground_y_at_3d, assets)
 	var rope_active := false
 	var rope_tip_3d := Vector3.INF
 	if director != null:
@@ -767,23 +874,52 @@ func step(delta: float, active_region: Node2D, mounted_regions: Dictionary) -> v
 	WeatherArch.sync_rig(_weather_arch_rig, delta, t_now, _cam_focus, get_tree())
 	RiverBarge3D.sync_rig(_river_barge_rig, delta, t_now, _cam_focus)
 
-	for rid: String in mounted_regions.keys():
+	# Distance-tiered chunk updates, Ring-1 shadow pruning & GPU particle culling:
+	# Primary or <=56m: 60Hz | 56-115m: 15Hz staggered | >115m: 6Hz staggered
+	var force_full: bool = delta >= 0.045 or _chunk_step_counter <= 2
+	var comp_sh = director.get("companion") if director != null else null
+	var shadow_extended: bool = wide_vista or bool(aerial_camera_override.get("active", false)) or (comp_sh != null and comp_sh.has_method("is_mounted") and bool(comp_sh.is_mounted()))
+	var shadow_cutoff_m: float = 120.0 if shadow_extended else 52.0
+	var chunk_idx: int = 0
+	for rid: String in mounted_regions:
 		var entry = _registered_chunks.get(rid)
 		if entry is Dictionary:
-			var hc = (entry as Dictionary).get("host")
-			if hc != null and is_instance_valid(hc) and hc.has_method("step"):
-				hc.step(delta, t_now)
+			var ed: Dictionary = entry as Dictionary
+			var hc = ed["host"]
+			if hc != null and is_instance_valid(hc):
+				var is_prim: bool = (rid == active_region_id)
+				var dist_m: float = 0.0 if is_prim else (_dist_to_rect_px(cam_2d, ed["rect"]) / CANONICAL_PX_PER_M)
+				if bool(ed["has_shadows"]):
+					hc.set_chunk_shadows_enabled(is_prim or dist_m <= shadow_cutoff_m)
+				if bool(ed["has_particles"]):
+					hc.set_chunk_particles_enabled(is_prim or dist_m <= 75.0)
+				if bool(ed["has_step"]):
+					var acc: float = float(_chunk_accum_dt.get(rid, 0.0)) + delta
+					var stride: int = 1 if (force_full or is_prim or dist_m <= 56.0) else (4 if dist_m <= 115.0 else 10)
+					if stride == 1 or ((_chunk_step_counter + chunk_idx) % stride == 0):
+						_chunk_accum_dt[rid] = 0.0
+						hc.step(acc, t_now)
+					else:
+						_chunk_accum_dt[rid] = acc
+		chunk_idx += 1
 
 	if region != null:
-		CombatRopeFX.sync_sandbox_fx(_sandbox_fx_rig, region, Callable(self, "_to_3d_active_local"), Callable(self, "_ground_y_active_local"), CANONICAL_PX_PER_M, t_now)
-		RageHD2DRenderer.sync_rig(_rage_fx_rig, self, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), CANONICAL_PX_PER_M, t_now)
+		CombatRopeFX.sync_sandbox_fx(_sandbox_fx_rig, region, _cb_to_3d_active_local, _cb_ground_y_active_local, CANONICAL_PX_PER_M, t_now)
+		RageHD2DRenderer.sync_rig(_rage_fx_rig, self, _cb_to_3d, _cb_ground_y_at, CANONICAL_PX_PER_M, t_now)
 
 	if prompt_overlay != null:
 		var ui = director.get("ui") if director != null else null
 		var blk: bool = ui != null and ui.is_blocking_gameplay()
-		prompt_overlay.visible = not blk
-		if not blk:
-			prompt_overlay.queue_redraw()
+		var want_vis: bool = not blk
+		var vis_changed: bool = prompt_overlay.visible != want_vis
+		prompt_overlay.visible = want_vis
+		if want_vis:
+			var has_dyn: bool = _has_dynamic_prompts()
+			var vp_sz: Vector2i = subviewport.size if subviewport != null else Vector2i.ZERO
+			if vis_changed or has_dyn or _prompt_had_dynamic or vp_sz != _last_prompt_vp_size or _last_pill_txt.is_empty():
+				_last_prompt_vp_size = vp_sz
+				_prompt_had_dynamic = has_dyn
+				prompt_overlay.queue_redraw()
 
 
 func _get_biome_mood(rid: String) -> Dictionary:
@@ -798,54 +934,107 @@ func _get_biome_mood(rid: String) -> Dictionary:
 			return {"sky_top": Color(0.22, 0.36, 0.58), "sky_horizon": Color(0.60, 0.66, 0.75), "fog_color": Color(0.50, 0.52, 0.54), "sun_energy": 1.18, "sun_color": Color(1.0, 0.92, 0.78), "fog_density": 0.0020, "ambient_energy": 0.34, "sun_rot_deg": Vector3(-48.0, -34.0, 0.0)}
 
 
-func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: Dictionary) -> void:
-	var tgt: Dictionary = _mood_target if not _mood_target.is_empty() else _mood_cur
+func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: Dictionary, cam_2d: Vector2) -> void:
+	var tgt_sky_top: Color
+	var tgt_sky_hor: Color
+	var tgt_fog_col: Color
+	var tgt_sun_col: Color
+	var tgt_sun_e: float
+	var tgt_fog_d: float
+	var tgt_amb_e: float
+	var tgt_sun_rot: Vector3
 	var lgain: float = 0.55
+
 	var ui = director.get("ui") if director != null else null
 	var wc = GameState.world_clock
 	if wc != null and bool(wc.enabled) and (ui == null or str(ui.lighting_mode) == "auto"):
 		var prof: Dictionary = wc.get_environment_profile()
-		tgt = {
-			"sky_top": Color(prof["sky_top"]),
-			"sky_horizon": Color(prof["sky_horizon"]),
-			"fog_color": Color(prof["fog_color"]),
-			"sun_energy": float(prof["sun_energy"]),
-			"sun_color": Color(prof["sun_color"]),
-			"fog_density": float(prof["fog_density"]),
-			"ambient_energy": float(prof["ambient_energy"]),
-			"sun_rot_deg": Vector3(prof["sun_rot_deg"]),
-		}
+		tgt_sky_top = Color(prof["sky_top"])
+		tgt_sky_hor = Color(prof["sky_horizon"])
+		tgt_fog_col = Color(prof["fog_color"])
+		tgt_sun_col = Color(prof["sun_color"])
+		tgt_sun_e = float(prof["sun_energy"])
+		tgt_fog_d = float(prof["fog_density"])
+		tgt_amb_e = float(prof["ambient_energy"])
+		tgt_sun_rot = Vector3(prof["sun_rot_deg"])
 		lgain = float(prof.get("lantern_gain", 0.55))
+	else:
+		var src: Dictionary = _mood_target if not _mood_target.is_empty() else _mood_cur
+		tgt_sky_top = Color(src["sky_top"])
+		tgt_sky_hor = Color(src["sky_horizon"])
+		tgt_fog_col = Color(src["fog_color"])
+		tgt_sun_col = Color(src["sun_color"])
+		tgt_sun_e = float(src["sun_energy"])
+		tgt_fog_d = float(src["fog_density"])
+		tgt_amb_e = float(src["ambient_energy"])
+		tgt_sun_rot = Vector3(src["sun_rot_deg"])
 
 	var a := clampf(delta / 1.5, 0.0, 1.0) if delta > 0.0 else 1.0
-	_mood_cur["sky_top"] = Color(_mood_cur["sky_top"]).lerp(Color(tgt["sky_top"]), a)
-	_mood_cur["sky_horizon"] = Color(_mood_cur["sky_horizon"]).lerp(Color(tgt["sky_horizon"]), a)
-	_mood_cur["fog_color"] = Color(_mood_cur["fog_color"]).lerp(Color(tgt["fog_color"]), a)
-	_mood_cur["sun_color"] = Color(_mood_cur["sun_color"]).lerp(Color(tgt["sun_color"]), a)
-	_mood_cur["sun_energy"] = lerpf(float(_mood_cur["sun_energy"]), float(tgt["sun_energy"]), a)
-	_mood_cur["fog_density"] = lerpf(float(_mood_cur["fog_density"]), float(tgt["fog_density"]), a)
-	_mood_cur["ambient_energy"] = lerpf(float(_mood_cur["ambient_energy"]), float(tgt["ambient_energy"]), a)
-	_mood_cur["sun_rot_deg"] = Vector3(_mood_cur["sun_rot_deg"]).lerp(Vector3(tgt["sun_rot_deg"]), a)
+	var cur_sky_top: Color = Color(_mood_cur["sky_top"]).lerp(tgt_sky_top, a)
+	var cur_sky_hor: Color = Color(_mood_cur["sky_horizon"]).lerp(tgt_sky_hor, a)
+	var cur_fog_col: Color = Color(_mood_cur["fog_color"]).lerp(tgt_fog_col, a)
+	var cur_sun_col: Color = Color(_mood_cur["sun_color"]).lerp(tgt_sun_col, a)
+	var cur_sun_e: float = lerpf(float(_mood_cur["sun_energy"]), tgt_sun_e, a)
+	var cur_fog_d: float = lerpf(float(_mood_cur["fog_density"]), tgt_fog_d, a)
+	var cur_amb_e: float = lerpf(float(_mood_cur["ambient_energy"]), tgt_amb_e, a)
+	var cur_sun_rot: Vector3 = Vector3(_mood_cur["sun_rot_deg"]).lerp(tgt_sun_rot, a)
+
+	_mood_cur["sky_top"] = cur_sky_top
+	_mood_cur["sky_horizon"] = cur_sky_hor
+	_mood_cur["fog_color"] = cur_fog_col
+	_mood_cur["sun_color"] = cur_sun_col
+	_mood_cur["sun_energy"] = cur_sun_e
+	_mood_cur["fog_density"] = cur_fog_d
+	_mood_cur["ambient_energy"] = cur_amb_e
+	_mood_cur["sun_rot_deg"] = cur_sun_rot
 
 	if not _env_pack.is_empty():
-		var eff_fog_density: float = 0.0 if disable_fog_override else float(_mood_cur["fog_density"])
-		HD2DLib.apply_environment_mood(
-			_env_pack,
-			Color(_mood_cur["sky_top"]),
-			Color(_mood_cur["sky_horizon"]),
-			Color(_mood_cur["fog_color"]),
-			float(_mood_cur["sun_energy"]),
-			Color(_mood_cur["sun_color"]),
-			Vector3(_mood_cur["sun_rot_deg"]),
-			eff_fog_density,
-			float(_mood_cur["ambient_energy"])
+		var eff_fog_density: float = 0.0 if disable_fog_override else cur_fog_d
+		var fog_off_i: int = 1 if disable_fog_override else 0
+		# Deadband sky/fog updates so Godot GL Compatibility does not rebake ProceduralSky radiance every frame
+		var env_dirty: bool = (
+			_mood_applied_fog_off != fog_off_i
+			or _color_diff_exceeds(_mood_applied_sky_top, cur_sky_top, 0.003)
+			or _color_diff_exceeds(_mood_applied_sky_hor, cur_sky_hor, 0.003)
+			or _color_diff_exceeds(_mood_applied_fog_col, cur_fog_col, 0.003)
+			or _color_diff_exceeds(_mood_applied_sun_col, cur_sun_col, 0.003)
+			or absf(_mood_applied_sun_energy - cur_sun_e) >= 0.004
+			or absf(_mood_applied_fog_density - eff_fog_density) >= 0.00015
+			or absf(_mood_applied_ambient - cur_amb_e) >= 0.004
+			or not _mood_applied_sun_rot.is_finite()
+			or (_mood_applied_sun_rot - cur_sun_rot).length_squared() >= 0.0225
 		)
-		var env: Environment = _env_pack.get("env")
-		if env != null:
-			env.fog_enabled = not disable_fog_override
-			if disable_fog_override:
-				env.fog_density = 0.0
-				env.volumetric_fog_enabled = false
+		if env_dirty:
+			_mood_applied_fog_off = fog_off_i
+			_mood_applied_sky_top = cur_sky_top
+			_mood_applied_sky_hor = cur_sky_hor
+			_mood_applied_fog_col = cur_fog_col
+			_mood_applied_sun_col = cur_sun_col
+			_mood_applied_sun_rot = cur_sun_rot
+			_mood_applied_sun_energy = cur_sun_e
+			_mood_applied_fog_density = eff_fog_density
+			_mood_applied_ambient = cur_amb_e
+			_sky_updates_applied += 1
+			HD2DLib.apply_environment_mood(
+				_env_pack,
+				cur_sky_top,
+				cur_sky_hor,
+				cur_fog_col,
+				cur_sun_e,
+				cur_sun_col,
+				cur_sun_rot,
+				eff_fog_density,
+				cur_amb_e
+			)
+			var env: Environment = _env_pack.get("env")
+			if env != null:
+				env.fog_enabled = not disable_fog_override
+				if disable_fog_override:
+					env.fog_density = 0.0
+					env.volumetric_fog_enabled = false
+		else:
+			_sky_updates_skipped += 1
+
 		var sun: DirectionalLight3D = _env_pack.get("sun")
 		if sun != null:
 			var comp = director.get("companion") if director != null else null
@@ -855,21 +1044,50 @@ func _sync_environment_and_lights(delta: float, t_now: float, mounted_regions: D
 			if not is_equal_approx(sun.directional_shadow_max_distance, want_sd):
 				sun.directional_shadow_max_distance = want_sd
 
-	var candidates: Array = []
-	for rid: String in mounted_regions.keys():
-		var entry = _registered_chunks.get(rid)
-		if entry is Dictionary:
-			var hc = (entry as Dictionary).get("host")
-			if hc != null and is_instance_valid(hc) and hc.has_method("get_chunk_lantern_specs_global"):
-				for ld_v in hc.get_chunk_lantern_specs_global():
-					var ld: Dictionary = ld_v
+	var bulbs_on: bool = lgain > 0.10
+	var bulbs_i: int = 1 if bulbs_on else 0
+	var bulbs_dirty: bool = (_last_bulbs_on != bulbs_i)
+	var gather_lights: bool = lgain > 0.08
+	if bulbs_dirty or gather_lights:
+		_last_bulbs_on = bulbs_i
+		_light_candidates_buf.clear()
+		var light_chunk_max_px: float = 58.0 * CANONICAL_PX_PER_M
+		for rid: String in mounted_regions:
+			var entry = _registered_chunks.get(rid)
+			if not (entry is Dictionary):
+				continue
+			var ed: Dictionary = entry as Dictionary
+			if not bool(ed["has_lanterns"]):
+				continue
+			var near_chunk: bool = (rid == active_region_id) or (_dist_to_rect_px(cam_2d, ed["rect"]) <= light_chunk_max_px)
+			if not bulbs_dirty and not near_chunk:
+				continue
+			var hc = ed["host"]
+			if hc == null or not is_instance_valid(hc):
+				continue
+			var lspecs: Array = hc.get_chunk_lantern_specs_global()
+			for ld_v in lspecs:
+				var ld: Dictionary = ld_v
+				if bulbs_dirty:
 					var bulb = ld.get("bulb")
-					if bulb is MeshInstance3D:
-						(bulb as MeshInstance3D).visible = lgain > 0.10
-					if lgain > 0.08:
-						ld["energy"] = float(ld.get("energy", 2.0)) * lgain
-						candidates.append(ld)
-	HD2DLib.sync_light_pool(_pooled_lights, candidates, _cam_focus, cam_3d, t_now, 46.0, MAX_POOLED_LIGHTS)
+					if bulb is MeshInstance3D and is_instance_valid(bulb):
+						(bulb as MeshInstance3D).visible = bulbs_on
+				if gather_lights and near_chunk:
+					ld["energy"] = float(ld.get("base_energy", ld.get("energy", 2.0))) * lgain
+					_light_candidates_buf.append(ld)
+		if gather_lights:
+			HD2DLib.sync_light_pool(_pooled_lights, _light_candidates_buf, _cam_focus, cam_3d, t_now, 46.0, MAX_POOLED_LIGHTS)
+			_lights_any_visible = not _light_candidates_buf.is_empty()
+		elif _lights_any_visible:
+			for lgt: OmniLight3D in _pooled_lights:
+				if lgt != null:
+					lgt.visible = false
+			_lights_any_visible = false
+	elif _lights_any_visible:
+		for lgt: OmniLight3D in _pooled_lights:
+			if lgt != null:
+				lgt.visible = false
+		_lights_any_visible = false
 
 
 func set_fog_disabled(disabled: bool) -> void:
@@ -1041,9 +1259,8 @@ func _sync_player_3d() -> void:
 	var is_mounted_dragon: bool = bool(p.get("mounted_on_dragon")) if p.get("mounted_on_dragon") != null else false
 	if not is_mounted_dragon:
 		_boy_spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	var b_cs = _boy_spr.get_node_or_null("ContactShadow")
-	if b_cs != null:
-		b_cs.visible = show_p and not is_mounted_dragon
+	if _boy_contact_shadow != null and is_instance_valid(_boy_contact_shadow):
+		_boy_contact_shadow.visible = show_p and not is_mounted_dragon
 	var p_spr: Sprite2D = p.get("sprite")
 	if p_spr != null and p_spr.texture != null:
 		var fname := HD2DLib.resolve_tex_name(assets, p_spr.texture)
@@ -1089,15 +1306,15 @@ func _sync_player_3d() -> void:
 	else:
 		_boy_held_spr.visible = false
 
-	CombatRopeFX.sync_player_combat_fx(_combat_fx_rig, p, _boy_spr, gy, Callable(self, "_to_3d"), CANONICAL_PX_PER_M, _cam_yaw_cur)
-	CombatRopeFX.sync_rope_fx(_rope_fx_rig, p, _boy_spr, gy, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), CANONICAL_PX_PER_M)
+	CombatRopeFX.sync_player_combat_fx(_combat_fx_rig, p, _boy_spr, gy, _cb_to_3d, CANONICAL_PX_PER_M, _cam_yaw_cur)
+	CombatRopeFX.sync_rope_fx(_rope_fx_rig, p, _boy_spr, gy, _cb_to_3d, _cb_ground_y_at, CANONICAL_PX_PER_M)
 
 
 func _sync_companion_3d(t_now: float) -> void:
 	if _dragon_rig.is_empty() or director == null:
 		return
 	var comp = director.get("companion")
-	DragonRig.sync_rig(_dragon_rig, region, assets, comp, _boy_spr, Callable(self, "_to_3d"), Callable(self, "_ground_y_at"), CANONICAL_PX_PER_M, _cam_yaw_cur, t_now)
+	DragonRig.sync_rig(_dragon_rig, region, assets, comp, _boy_spr, _cb_to_3d, _cb_ground_y_at, CANONICAL_PX_PER_M, _cam_yaw_cur, t_now)
 
 
 func _project_world_pt(global_p2d: Vector2, extra_y: float = 1.65) -> Variant:

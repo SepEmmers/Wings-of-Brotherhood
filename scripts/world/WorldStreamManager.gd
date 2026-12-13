@@ -27,7 +27,19 @@ const R_ENTER_FLIGHT: float = 5400.0
 const R_EXIT_FLIGHT: float = 6800.0
 const RING0_RADIUS: float = 950.0
 const RING1_COLLIDER_RADIUS: float = 1500.0
+const TELEPORT_SYNC_NEIGHBOR_RADIUS: float = 1050.0
 const MIN_DWELL_SEC: float = 3.0
+const CUTSCENE_FLAGS: Array[String] = [
+	"intro_active",
+	"ship_intro_active",
+	"ambush_cutscene_active",
+	"title_bg_mode",
+	"act4_intro_active",
+	"arrival_active",
+	"montage_active",
+	"act4_escape_active",
+	"hatch_anim_active",
+]
 
 var director: Node = null
 var assets = null
@@ -37,11 +49,21 @@ var overworld_root: Node2D = null
 var connector_layer: BorderlandConnectorLayer = null
 var mounted_regions: Dictionary = {}  # rid -> RegionBase
 var _dwell_times: Dictionary = {}  # rid -> float (seconds since mount)
+var _collider_states: Dictionary = {}  # rid -> bool (last applied collider enabled state)
+var _hd2d_lights_synced: Dictionary = {}  # rid -> bool (2D lights disabled once under HD-2D)
+var _region_rects: Dictionary = {}  # rid -> Rect2 (cached from WorldAtlasData)
 var _mount_queue: Array[String] = []
+var _pending_hd2d_builds: Array[String] = []  # Stage-2 deferred HD-2D diorama builds
+var _unload_buf: Array[String] = []
 var _frame_counter: int = 0
 var _overworld_active: bool = false
 var _connectors_hd2d_built: bool = false
 var _rage_open_world_initialized: bool = false
+var _last_hd2d_vis: int = -1
+var _last_scan_pos: Vector2 = Vector2.INF
+var _did_unmount_last_step: bool = false
+var _last_mount_ms: float = 0.0
+var _total_mounts: int = 0
 
 
 func setup(director_ref: Node, assets_ref, world_host_ref: Node, world_root_2d: Node2D) -> void:
@@ -61,8 +83,30 @@ func setup(director_ref: Node, assets_ref, world_host_ref: Node, world_root_2d: 
 	overworld_root.add_child(connector_layer)
 	connector_layer.setup_2d()
 
+	_region_rects.clear()
+	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
+		_region_rects[rid] = Atlas.get_region_rect(rid)
+
 	_ensure_connectors_hd2d_built()
 	_sync_all_hlod_visibility()
+
+
+func _get_region_rect(rid: String) -> Rect2:
+	if _region_rects.has(rid):
+		return _region_rects[rid]
+	var r: Rect2 = Atlas.get_region_rect(rid)
+	_region_rects[rid] = r
+	return r
+
+
+func get_perf_stats() -> Dictionary:
+	return {
+		"mounted_count": mounted_regions.size(),
+		"queue_len": _mount_queue.size(),
+		"pending_hd2d_len": _pending_hd2d_builds.size(),
+		"last_mount_ms": _last_mount_ms,
+		"total_mounts": _total_mounts,
+	}
 
 
 func _ensure_connectors_hd2d_built() -> void:
@@ -85,14 +129,15 @@ func _sync_all_hlod_visibility() -> void:
 	if connector_layer == null or not connector_layer.has_method("set_hlod_region_visible"):
 		return
 	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
-		connector_layer.call("set_hlod_region_visible", rid, not mounted_regions.has(rid))
+		var has_hd2d: bool = mounted_regions.has(rid) and not _pending_hd2d_builds.has(rid)
+		connector_layer.call("set_hlod_region_visible", rid, not has_hd2d)
 
 
 func _is_region_in_cutscene(reg: Node2D) -> bool:
 	if director != null and director.player != null and director.player.get("cutscene_hidden") == true:
 		return true
 	if reg != null and is_instance_valid(reg):
-		for flag: String in ["intro_active", "ship_intro_active", "ambush_cutscene_active", "title_bg_mode", "act4_intro_active", "arrival_active", "montage_active", "act4_escape_active", "hatch_anim_active"]:
+		for flag: String in CUTSCENE_FLAGS:
 			if reg.get(flag) == true:
 				return true
 	if director != null and director.ui != null and director.ui.get("cutscene_active") == true:
@@ -103,19 +148,29 @@ func _is_region_in_cutscene(reg: Node2D) -> bool:
 func _cancel_region_cutscenes(reg: Node2D) -> void:
 	if reg == null or not is_instance_valid(reg):
 		return
-	for flag: String in ["intro_active", "ship_intro_active", "ambush_cutscene_active", "title_bg_mode", "act4_intro_active", "arrival_active", "montage_active", "act4_escape_active", "hatch_anim_active"]:
+	for flag: String in CUTSCENE_FLAGS:
 		if reg.get(flag) == true:
 			reg.set(flag, false)
 
 
+func _set_region_colliders_cached(rid: String, reg: Node2D, active: bool) -> void:
+	if _collider_states.has(rid) and bool(_collider_states[rid]) == active:
+		return
+	_collider_states[rid] = active
+	if reg.has_method("set_colliders_active"):
+		reg.set_colliders_active(active)
+
+
 func set_overworld_active(active: bool) -> void:
 	_overworld_active = active
+	_collider_states.clear()
+	_last_hd2d_vis = -1
 	if overworld_root != null:
 		overworld_root.visible = active
-	for rid: String in mounted_regions.keys():
+	for rid: String in mounted_regions:
 		var reg: Node2D = mounted_regions[rid]
-		if reg != null and is_instance_valid(reg) and reg.has_method("set_colliders_active"):
-			reg.set_colliders_active(active and rid == director.current_region_id)
+		if reg != null and is_instance_valid(reg):
+			_set_region_colliders_cached(rid, reg, active and rid == director.current_region_id)
 	if world_host != null and world_host.has_method("set_overworld_visible"):
 		world_host.set_overworld_visible(active)
 
@@ -162,30 +217,11 @@ func _tag_overworld_walk_portals(reg: Node2D) -> void:
 			wp["is_open_world_portal"] = true
 
 
-func mount_region(rid: String, opts: Dictionary = {}, is_primary: bool = false) -> Node2D:
-	if mounted_regions.has(rid):
-		var existing: Node2D = mounted_regions[rid]
-		if is_instance_valid(existing):
-			_sync_hlod_visibility_for_region(rid, true)
-			return existing
-		mounted_regions.erase(rid)
-
-	var reg := _instantiate_overworld_region(rid)
-	if reg == null:
-		return null
-
+func _complete_hd2d_chunk_mount(rid: String, reg: Node2D) -> void:
+	_pending_hd2d_builds.erase(rid)
+	if reg == null or not is_instance_valid(reg):
+		return
 	var w_off: Vector2 = Atlas.get_region_offset(rid)
-	reg.name = "OW_%s" % rid
-	reg.world_offset = w_off
-	reg.position = w_off
-	reg.open_world_mounted = true
-	reg.set_meta("open_world_region_id", rid)
-	reg.initialize_region(director, assets, director.player, director.ui)
-	overworld_root.add_child(reg)
-
-	_tag_overworld_walk_portals(reg)
-
-	# Register HD-2D stage in Chunk Mode under persistent HD2DWorldHost with real 3D elevation
 	var st = reg.get("hd2d_stage")
 	if st != null and world_host != null:
 		var c_pos3: Vector3 = Atlas.get_chunk_root_3d_pos(rid)
@@ -213,6 +249,44 @@ func mount_region(rid: String, opts: Dictionary = {}, is_primary: bool = false) 
 			if cr is Node3D and is_instance_valid(cr):
 				(cr as Node3D).position = c_pos3
 		world_host.register_chunk(rid, reg, st)
+	if reg.has_method("sync_2d_canvas_for_hd2d") and world_host != null:
+		reg.sync_2d_canvas_for_hd2d(world_host.is_stage_visible())
+	_sync_hlod_visibility_for_region(rid, true)
+
+
+func mount_region(rid: String, opts: Dictionary = {}, is_primary: bool = false, defer_hd2d: bool = false) -> Node2D:
+	if mounted_regions.has(rid):
+		var existing: Node2D = mounted_regions[rid]
+		if is_instance_valid(existing):
+			if not defer_hd2d and _pending_hd2d_builds.has(rid):
+				_complete_hd2d_chunk_mount(rid, existing)
+			elif not _pending_hd2d_builds.has(rid):
+				_sync_hlod_visibility_for_region(rid, true)
+			return existing
+		mounted_regions.erase(rid)
+		_pending_hd2d_builds.erase(rid)
+
+	var t0_usec: int = Time.get_ticks_usec()
+	var reg := _instantiate_overworld_region(rid)
+	if reg == null:
+		return null
+
+	var w_off: Vector2 = Atlas.get_region_offset(rid)
+	reg.name = "OW_%s" % rid
+	reg.world_offset = w_off
+	reg.position = w_off
+	reg.open_world_mounted = true
+	reg.set_meta("open_world_region_id", rid)
+	reg.initialize_region(director, assets, director.player, director.ui)
+	overworld_root.add_child(reg)
+
+	_tag_overworld_walk_portals(reg)
+
+	var use_deferred_hd2d: bool = defer_hd2d and not is_primary and DisplayServer.get_name() != "headless"
+	if not use_deferred_hd2d:
+		_complete_hd2d_chunk_mount(rid, reg)
+	elif not _pending_hd2d_builds.has(rid):
+		_pending_hd2d_builds.append(rid)
 
 	_mount_rage_chunk(rid, reg, w_off)
 
@@ -267,7 +341,12 @@ func mount_region(rid: String, opts: Dictionary = {}, is_primary: bool = false) 
 
 	mounted_regions[rid] = reg
 	_dwell_times[rid] = 0.0
-	_sync_hlod_visibility_for_region(rid, true)
+	_collider_states.erase(rid)
+	_hd2d_lights_synced.erase(rid)
+	if not use_deferred_hd2d:
+		_sync_hlod_visibility_for_region(rid, true)
+	_last_mount_ms = float(Time.get_ticks_usec() - t0_usec) * 0.001
+	_total_mounts += 1
 	return reg
 
 
@@ -294,6 +373,9 @@ func _mount_rage_chunk(rid: String, reg: Node2D, w_off: Vector2) -> void:
 
 
 func unmount_region(rid: String) -> void:
+	_pending_hd2d_builds.erase(rid)
+	_collider_states.erase(rid)
+	_hd2d_lights_synced.erase(rid)
 	if not mounted_regions.has(rid):
 		return
 	var reg: Node2D = mounted_regions[rid]
@@ -318,19 +400,22 @@ func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}
 	_ensure_connectors_hd2d_built()
 	set_overworld_active(true)
 	_mount_queue.clear()
+	_last_scan_pos = Vector2.INF
+	_did_unmount_last_step = false
 
-	# Cancel any lingering cutscenes and unmount distant stale regions BEFORE entering the target region
+	# Cancel any lingering cutscenes and unmount distant stale regions BEFORE entering the target region.
+	# On hard teleports, prune regions beyond R_ENTER_GROUND so distant cities don't linger in RAM/draw calls.
 	var approx_ppos: Vector2 = Atlas.local_to_global(rid, local_spawn) if local_spawn != Vector2.INF else Atlas.get_region_center_global(rid)
 	var stale_rids: Array[String] = []
-	for prev_rid: String in mounted_regions.keys():
+	for prev_rid: String in mounted_regions:
 		if prev_rid != rid:
 			_cancel_region_cutscenes(mounted_regions[prev_rid])
-			if _dist_to_region_rect(approx_ppos, Atlas.get_region_rect(prev_rid)) > R_EXIT_GROUND:
+			if _dist_to_region_rect(approx_ppos, _get_region_rect(prev_rid)) > R_ENTER_GROUND:
 				stale_rids.append(prev_rid)
 	for srid: String in stale_rids:
 		unmount_region(srid)
 
-	var reg := mount_region(rid, opts, true)
+	var reg := mount_region(rid, opts, true, false)
 	if reg == null:
 		return null
 
@@ -370,11 +455,15 @@ func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}
 	if connector_layer != null:
 		connector_layer.sync_story_gates()
 
-	# Synchronously pre-mount immediate neighbor regions within enter radius
+	# Synchronously pre-mount immediate border-adjacent neighbors (<= 1050px) so seams are seamless,
+	# and queue farther Ring-1 neighbors to stream smoothly at 1 stage/frame without teleport hitches.
 	var ppos: Vector2 = director.player.position if director.player != null else Atlas.get_region_center_global(rid)
 	for nrid: String in Atlas.get_regions_in_radius(ppos, R_ENTER_GROUND):
 		if nrid != rid and not mounted_regions.has(nrid):
-			mount_region(nrid, {}, false)
+			if _dist_to_region_rect(ppos, _get_region_rect(nrid)) <= TELEPORT_SYNC_NEIGHBOR_RADIUS:
+				mount_region(nrid, {}, false, false)
+			elif not _mount_queue.has(nrid):
+				_mount_queue.append(nrid)
 	_sync_all_hlod_visibility()
 
 	return reg
@@ -414,58 +503,96 @@ func step(delta: float) -> void:
 	var r_enter: float = R_ENTER_FLIGHT if is_flying else R_ENTER_GROUND
 	var r_exit: float = R_EXIT_FLIGHT if is_flying else R_EXIT_GROUND
 
-	# 1. Queue newly entered regions (max 1 mounted per frame during live traversal, closest-first)
-	for rid: String in Atlas.get_regions_in_radius(stream_focus, r_enter):
-		if not mounted_regions.has(rid) and not _mount_queue.has(rid):
-			_mount_queue.append(rid)
+	var direct_rid: String = Atlas.get_region_at_global_pos(ppos)
 
-	if not _mount_queue.is_empty():
+	# 1. Queue newly entered regions (throttled when idle, immediate on movement > 32px)
+	if not _last_scan_pos.is_finite() or ppos.distance_squared_to(_last_scan_pos) > 1024.0 or (_frame_counter & 3) == 0:
+		_last_scan_pos = ppos
+		for rid: String in Atlas.get_regions_in_radius(stream_focus, r_enter):
+			if not mounted_regions.has(rid) and not _mount_queue.has(rid):
+				_mount_queue.append(rid)
+
+	# Flush Stage-2 HD-2D build immediately if player is already inside that region
+	var did_stream_work: bool = false
+	if not direct_rid.is_empty() and _pending_hd2d_builds.has(direct_rid) and mounted_regions.has(direct_rid):
+		_complete_hd2d_chunk_mount(direct_rid, mounted_regions[direct_rid])
+		did_stream_work = true
+
+	# Time-sliced streaming budget: max 1 Stage-2 HD-2D build OR 1 Stage-1 mount per frame,
+	# and avoid stacking a background mount immediately after a frame that unloaded regions.
+	if not did_stream_work and not _pending_hd2d_builds.is_empty() and not _did_unmount_last_step:
+		var best_p_idx: int = 0
+		var best_p_dist: float = INF
+		for pi in range(_pending_hd2d_builds.size()):
+			var prid: String = _pending_hd2d_builds[pi]
+			var pd: float = _dist_to_region_rect(stream_focus, _get_region_rect(prid))
+			if pd < best_p_dist:
+				best_p_dist = pd
+				best_p_idx = pi
+		var next_prid: String = _pending_hd2d_builds[best_p_idx]
+		if mounted_regions.has(next_prid):
+			_complete_hd2d_chunk_mount(next_prid, mounted_regions[next_prid])
+			did_stream_work = true
+		else:
+			_pending_hd2d_builds.remove_at(best_p_idx)
+
+	if not did_stream_work and not _mount_queue.is_empty():
 		var best_idx: int = 0
 		var best_dist: float = INF
-		var direct_rid: String = Atlas.get_region_at_global_pos(ppos)
+		var urgent_direct: bool = false
 		for qi in range(_mount_queue.size()):
 			var qrid: String = _mount_queue[qi]
 			if qrid == direct_rid:
 				best_idx = qi
+				urgent_direct = true
 				break
-			var qd: float = _dist_to_region_rect(stream_focus, Atlas.get_region_rect(qrid))
+			var qd: float = _dist_to_region_rect(stream_focus, _get_region_rect(qrid))
 			if qd < best_dist:
 				best_dist = qd
 				best_idx = qi
-		var next_rid: String = _mount_queue[best_idx]
-		_mount_queue.remove_at(best_idx)
-		if not mounted_regions.has(next_rid):
-			var dist_n := _dist_to_region_rect(stream_focus, Atlas.get_region_rect(next_rid))
-			if dist_n <= r_exit:
-				mount_region(next_rid, {}, false)
+		if urgent_direct or not _did_unmount_last_step:
+			var next_rid: String = _mount_queue[best_idx]
+			_mount_queue.remove_at(best_idx)
+			if not mounted_regions.has(next_rid):
+				var dist_n := _dist_to_region_rect(stream_focus, _get_region_rect(next_rid))
+				if urgent_direct or dist_n <= r_exit:
+					# Urgent direct region mounts synchronously; distant lookahead splits HD-2D build to next frame
+					var defer_3d: bool = not urgent_direct and dist_n > RING0_RADIUS
+					mount_region(next_rid, {}, false, defer_3d)
 
 	# 2. Seamless active region crossing check (zero fade, zero reload, zero dismount!)
 	# Suppress automatic crossings/banners while active_region is running a cutscene.
 	if not _is_region_in_cutscene(director.active_region):
-		var containing_rid: String = Atlas.get_region_at_global_pos(ppos)
-		if not containing_rid.is_empty() and containing_rid != director.current_region_id and mounted_regions.has(containing_rid):
-			_on_seamless_region_crossed(containing_rid)
+		if not direct_rid.is_empty() and direct_rid != director.current_region_id and mounted_regions.has(direct_rid):
+			_on_seamless_region_crossed(direct_rid)
 
 	# 3. Ring 0 / Ring 1 / Ring 2 simulation & hysteresis unload
-	var to_unload: Array[String] = []
+	var hd2d_vis: bool = world_host != null and world_host.is_stage_visible()
+	var hd2d_vis_i: int = 1 if hd2d_vis else 0
+	if _last_hd2d_vis != hd2d_vis_i:
+		_last_hd2d_vis = hd2d_vis_i
+		_hd2d_lights_synced.clear()
+
+	_unload_buf.clear()
 	var idx := 0
-	for rid: String in mounted_regions.keys():
+	for rid: String in mounted_regions:
 		var reg: Node2D = mounted_regions[rid]
 		if reg == null or not is_instance_valid(reg):
-			to_unload.append(rid)
+			_unload_buf.append(rid)
 			continue
 		_dwell_times[rid] = float(_dwell_times.get(rid, 0.0)) + delta
-		var dist_p: float = _dist_to_region_rect(ppos, Atlas.get_region_rect(rid))
-		var dist_f: float = _dist_to_region_rect(stream_focus, Atlas.get_region_rect(rid))
+		var r_rect: Rect2 = _get_region_rect(rid)
+		var dist_p: float = _dist_to_region_rect(ppos, r_rect)
+		var dist_f: float = _dist_to_region_rect(stream_focus, r_rect)
 		var is_primary: bool = (rid == director.current_region_id)
 
 		if not is_primary and dist_f > r_exit and dist_p > r_exit and float(_dwell_times[rid]) >= MIN_DWELL_SEC:
-			to_unload.append(rid)
+			_unload_buf.append(rid)
 			continue
 
 		if is_primary or dist_p <= RING0_RADIUS:
 			# Ring 0: Full 60Hz simulation & active colliders
-			reg.set_colliders_active(true)
+			_set_region_colliders_cached(rid, reg, true)
 			if reg.uses_standard_player_movement():
 				reg.sandbox_physics.step(delta, reg)
 				reg.organic_crime.step(delta, reg)
@@ -477,17 +604,26 @@ func step(delta: float) -> void:
 				SoundManager.current_surface = reg.get_surface_at(reg.get_player_local_pos())
 				reg.update_nearest_interactable(reg.get_player_local_pos())
 				reg.step_walk_portals(delta)
-			reg.update_region_lights(assets.time_elapsed)
+			if not hd2d_vis or not bool(_hd2d_lights_synced.get(rid, false)):
+				reg.update_region_lights(assets.time_elapsed)
+				if hd2d_vis:
+					_hd2d_lights_synced[rid] = true
 		else:
 			# Ring 1: Throttled 10Hz staggered simulation, colliders active within 1500px
-			reg.set_colliders_active(dist_p <= RING1_COLLIDER_RADIUS)
+			_set_region_colliders_cached(rid, reg, dist_p <= RING1_COLLIDER_RADIUS)
 			if (_frame_counter + idx) % 6 == 0:
 				reg.step_region(delta * 6.0)
-				reg.update_region_lights(assets.time_elapsed)
+				if not hd2d_vis or not bool(_hd2d_lights_synced.get(rid, false)):
+					reg.update_region_lights(assets.time_elapsed)
+					if hd2d_vis:
+						_hd2d_lights_synced[rid] = true
 		idx += 1
 
-	for urid: String in to_unload:
-		unmount_region(urid)
+	_did_unmount_last_step = not _unload_buf.is_empty()
+	if _did_unmount_last_step:
+		for urid: String in _unload_buf:
+			unmount_region(urid)
+		_unload_buf.clear()
 
 	# Keep camera smoothly tracking player in global 2D space
 	if director.camera != null and director.active_region != null and director.active_region.uses_standard_player_movement():
@@ -499,6 +635,8 @@ func _on_seamless_region_crossed(new_rid: String) -> void:
 	var new_reg: Node2D = mounted_regions.get(new_rid)
 	if new_reg == null or not is_instance_valid(new_reg):
 		return
+	if _pending_hd2d_builds.has(new_rid):
+		_complete_hd2d_chunk_mount(new_rid, new_reg)
 	director.current_region_id = new_rid
 	director.active_region = new_reg
 	if director.companion != null:
