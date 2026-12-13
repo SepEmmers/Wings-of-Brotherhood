@@ -41,6 +41,7 @@ signal state_updated
 signal knot_changed(knot_id: String)
 signal settings_changed
 signal item_acquired(item_name: String)
+signal landmark_discovered(landmark_id: String)
 
 var suppress_item_banner: bool = false
 
@@ -169,6 +170,8 @@ var world_clock = WorldClockWeatherScript.new()
 var last_campfire_region: String = "brabant_fens"
 var last_campfire_pos: Vector2 = Vector2.ZERO
 var discovered_realm_nodes: Array[String] = ["bruges_port"]
+var discovered_landmarks: Array[String] = []
+var lit_wayside_stops: Array[String] = []
 var book2_started: bool = false
 var anna_sortie1_done: bool = false
 var anna_sortie2_done: bool = false
@@ -302,6 +305,8 @@ func reset_prologue(chosen_name: String) -> void:
 	wilds_clue_tracks = false
 	wilds_clue_scorched_pine = false
 	discovered_wilds_landmarks.clear()
+	discovered_landmarks.clear()
+	lit_wayside_stops.clear()
 	cut_wilds_brambles.clear()
 	active_wilds_zone = "Crash Ravine"
 	last_safe_fire_pos = Vector2(240, 1890)
@@ -399,6 +404,8 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 		discovered_realm_nodes.assign(["bruges_port", "bruges_city", "bruges_sanctuary", "whispering_pines", "brabant_fens"])
 	else:
 		discovered_realm_nodes.assign(["bruges_port"])
+	discovered_landmarks.clear()
+	lit_wayside_stops.clear()
 	book2_started = from_book1_finale
 	anna_sortie1_done = false
 	anna_sortie2_done = false
@@ -458,6 +465,80 @@ func unlock_realm_node(node_id: String) -> bool:
 		return false
 	discovered_realm_nodes.append(node_id)
 	emit_signal("state_updated")
+	return true
+
+
+func discover_landmark(landmark_id: String) -> bool:
+	var lid := landmark_id.strip_edges()
+	if lid.is_empty() or discovered_landmarks.has(lid):
+		return false
+	discovered_landmarks.append(lid)
+	emit_signal("landmark_discovered", lid)
+	emit_signal("state_updated")
+	return true
+
+
+func is_landmark_discovered(landmark_id: String) -> bool:
+	return discovered_landmarks.has(landmark_id)
+
+
+func get_discovered_landmark_count() -> int:
+	return discovered_landmarks.size()
+
+
+func mark_wayside_stop_lit(landmark_id: String) -> bool:
+	var lid := landmark_id.strip_edges()
+	if lid.is_empty() or lit_wayside_stops.has(lid):
+		return false
+	lit_wayside_stops.append(lid)
+	emit_signal("state_updated")
+	return true
+
+
+func is_wayside_stop_lit(landmark_id: String) -> bool:
+	return lit_wayside_stops.has(landmark_id)
+
+
+func serialize_discovered_landmarks() -> Dictionary:
+	return {
+		"discovered_landmarks": discovered_landmarks.duplicate(),
+		"lit_wayside_stops": lit_wayside_stops.duplicate(),
+	}
+
+
+func deserialize_discovered_landmarks(data: Dictionary) -> void:
+	discovered_landmarks.clear()
+	var raw_lm: Variant = data.get("discovered_landmarks", [])
+	if raw_lm is Array:
+		for item in raw_lm:
+			var lid := str(item).strip_edges()
+			if not lid.is_empty() and not discovered_landmarks.has(lid):
+				discovered_landmarks.append(lid)
+	lit_wayside_stops.clear()
+	var raw_lit: Variant = data.get("lit_wayside_stops", [])
+	if raw_lit is Array:
+		for item in raw_lit:
+			var sid := str(item).strip_edges()
+			if not sid.is_empty() and not lit_wayside_stops.has(sid):
+				lit_wayside_stops.append(sid)
+	emit_signal("state_updated")
+
+
+func save_discovered_landmarks(save_path: String = "user://wotb_landmarks.cfg") -> bool:
+	var cfg := ConfigFile.new()
+	cfg.set_value("landmarks", "discovered", discovered_landmarks.duplicate())
+	cfg.set_value("landmarks", "lit_stops", lit_wayside_stops.duplicate())
+	return cfg.save(save_path) == OK
+
+
+func load_discovered_landmarks(save_path: String = "user://wotb_landmarks.cfg") -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(save_path) != OK:
+		return false
+	deserialize_discovered_landmarks({
+		"discovered_landmarks": cfg.get_value("landmarks", "discovered", []),
+		"lit_wayside_stops": cfg.get_value("landmarks", "lit_stops", []),
+	})
 	return true
 
 

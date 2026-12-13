@@ -28,6 +28,8 @@ const R_EXIT_FLIGHT: float = 6800.0
 const RING0_RADIUS: float = 950.0
 const RING1_COLLIDER_RADIUS: float = 1500.0
 const TELEPORT_SYNC_NEIGHBOR_RADIUS: float = 1050.0
+const LANDMARK_DISCOVER_RADIUS_GROUND: float = 250.0
+const LANDMARK_DISCOVER_RADIUS_FLIGHT: float = 380.0
 const MIN_DWELL_SEC: float = 3.0
 const CUTSCENE_FLAGS: Array[String] = [
 	"intro_active",
@@ -61,6 +63,8 @@ var _connectors_hd2d_built: bool = false
 var _rage_open_world_initialized: bool = false
 var _last_hd2d_vis: int = -1
 var _last_scan_pos: Vector2 = Vector2.INF
+var _last_landmark_scan_pos: Vector2 = Vector2.INF
+var _landmark_chime_cd: float = 0.0
 var _did_unmount_last_step: bool = false
 var _last_mount_ms: float = 0.0
 var _total_mounts: int = 0
@@ -82,6 +86,8 @@ func setup(director_ref: Node, assets_ref, world_host_ref: Node, world_root_2d: 
 	connector_layer.name = "BorderlandConnectorLayer"
 	overworld_root.add_child(connector_layer)
 	connector_layer.setup_2d()
+	if connector_layer.has_method("set_director"):
+		connector_layer.set_director(director)
 
 	_region_rects.clear()
 	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
@@ -401,6 +407,7 @@ func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}
 	set_overworld_active(true)
 	_mount_queue.clear()
 	_last_scan_pos = Vector2.INF
+	_last_landmark_scan_pos = Vector2.INF
 	_did_unmount_last_step = false
 
 	# Cancel any lingering cutscenes and unmount distant stale regions BEFORE entering the target region.
@@ -565,6 +572,10 @@ func step(delta: float) -> void:
 	if not _is_region_in_cutscene(director.active_region):
 		if not direct_rid.is_empty() and direct_rid != director.current_region_id and mounted_regions.has(direct_rid):
 			_on_seamless_region_crossed(direct_rid)
+		_step_borderland_landmark_discovery(delta, ppos, is_flying)
+
+	if connector_layer != null and connector_layer.has_method("step_wayside_stops"):
+		connector_layer.step_wayside_stops(delta, director)
 
 	# 3. Ring 0 / Ring 1 / Ring 2 simulation & hysteresis unload
 	var hd2d_vis: bool = world_host != null and world_host.is_stage_visible()
@@ -629,6 +640,32 @@ func step(delta: float) -> void:
 	if director.camera != null and director.active_region != null and director.active_region.uses_standard_player_movement():
 		if not director.ui.dialogue_active and not director.ui.is_item_banner_visible():
 			director.camera.position = p.position
+
+
+func _step_borderland_landmark_discovery(delta: float, ppos: Vector2, is_flying: bool) -> void:
+	_landmark_chime_cd = maxf(0.0, _landmark_chime_cd - delta)
+	if _last_landmark_scan_pos.is_finite() and ppos.distance_squared_to(_last_landmark_scan_pos) < 576.0 and (_frame_counter & 7) != 0:
+		return
+	_last_landmark_scan_pos = ppos
+	var rad: float = LANDMARK_DISCOVER_RADIUS_FLIGHT if is_flying else LANDMARK_DISCOVER_RADIUS_GROUND
+	var rad_sq: float = rad * rad
+	var newly_found: bool = false
+	for lm: Dictionary in Atlas.BORDERLAND_LANDMARKS:
+		var lid: String = str(lm.get("id", ""))
+		if lid.is_empty() or GameState.is_landmark_discovered(lid):
+			continue
+		var lp: Vector2 = Vector2(lm["pos"])
+		if ppos.distance_squared_to(lp) <= rad_sq:
+			if GameState.discover_landmark(lid):
+				newly_found = true
+	if newly_found:
+		# Purely diegetic audio cue (parchment scratch + soft distant bell/chime) — zero non-diegetic text toast!
+		if _landmark_chime_cd <= 0.0:
+			SoundManager.play_journal()
+			SoundManager.play_chime()
+			_landmark_chime_cd = 1.6
+		if director != null and director.ui != null and director.ui.map_panel != null and director.ui.map_panel.visible:
+			director.ui.map_panel.refresh()
 
 
 func _on_seamless_region_crossed(new_rid: String) -> void:

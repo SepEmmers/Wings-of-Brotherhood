@@ -24,6 +24,8 @@ const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
 
 const C3_TOLL_BARRIER_RECT := Rect2(4048.0, 4328.0, 36.0, 144.0)
+const WAYSIDE_INTERACT_RADIUS: float = 138.0
+const WAYSIDE_PROXIMITY_LIGHT_RADIUS: float = 520.0
 
 var water_collider_body: StaticBody2D = null
 var cliff_collider_body: StaticBody2D = null
@@ -34,6 +36,13 @@ var _windmill_sail_hubs: Array[Node3D] = []
 var _warm_glow_mat: StandardMaterial3D = null
 var _anim_t: float = 0.0
 var _built_2d: bool = false
+var _director_ref: Node = null
+var _wayside_stops: Dictionary = {}
+var _active_wayside_id: String = ""
+
+
+func set_director(director_ref: Node) -> void:
+	_director_ref = director_ref
 
 
 func setup_2d() -> void:
@@ -168,6 +177,17 @@ func _draw() -> void:
 		draw_rect(C3_TOLL_BARRIER_RECT, Color(0.48, 0.22, 0.14))
 		draw_rect(C3_TOLL_BARRIER_RECT, Color(0.88, 0.68, 0.30), false, 3.0)
 
+	# Lightweight 2D fallback warm glow ring for active or lit wayside stops
+	for sid: String in _wayside_stops:
+		var st: Dictionary = _wayside_stops[sid]
+		var sp: Vector2 = Vector2(st["pos_2d"])
+		var lit: bool = bool(st.get("lit", false))
+		var near: bool = bool(st.get("near", false))
+		if lit or near:
+			var r_col := Color(1.0, 0.72, 0.26, 0.42 if near else 0.22)
+			draw_circle(sp, 22.0 if near else 14.0, r_col)
+			draw_arc(sp, 26.0 if near else 16.0, 0.0, TAU, 18, Color(1.0, 0.84, 0.42, 0.75 if near else 0.35), 2.0)
+
 
 func _biome_ground_color_2d(biome: String) -> Color:
 	match biome:
@@ -191,6 +211,8 @@ func build_hd2d_connectors_and_skirts(connectors_root: Node3D, hlod_root: Node3D
 	var handles: Dictionary = {}
 	_hlod_nodes.clear()
 	_windmill_sail_hubs.clear()
+	_wayside_stops.clear()
+	_active_wayside_id = ""
 	_warm_glow_mat = null
 	if connectors_root != null:
 		_build_sculpted_terrain_meshes(connectors_root)
@@ -203,7 +225,7 @@ func build_hd2d_connectors_and_skirts(connectors_root: Node3D, hlod_root: Node3D
 	if hlod_root != null:
 		_build_kingdom_hlod_silhouettes(hlod_root)
 	sync_story_gates()
-	set_process(not _windmill_sail_hubs.is_empty() or _warm_glow_mat != null)
+	set_process(not _windmill_sail_hubs.is_empty() or _warm_glow_mat != null or not _wayside_stops.is_empty())
 	return handles
 
 
@@ -218,6 +240,325 @@ func _process(delta: float) -> void:
 		var is_rain: bool = wc != null and wc.is_raining()
 		var base_e: float = clampf(lgain * 2.15 + (0.55 if is_rain else 0.0), 0.18, 2.45)
 		_warm_glow_mat.emission_energy_multiplier = base_e * (0.92 + 0.08 * sin(_anim_t * 5.2))
+
+
+func _build_wayside_stop_fx(parent: Node3D, lm: Dictionary, xf_base: Transform3D) -> void:
+	var lid: String = str(lm.get("id", ""))
+	var kind: String = str(lm.get("kind", ""))
+	var p2d: Vector2 = Vector2(lm["pos"])
+	var fire_local := Vector3.ZERO
+	var flame_sz := Vector3(0.38, 0.56, 0.38)
+	var ring_local := Vector3(0.0, 0.06, 1.8)
+	var light_col := Color(1.0, 0.66, 0.24)
+	match kind:
+		"woodcutter_camp":
+			fire_local = Vector3(-0.35, 0.44, 2.25)
+			flame_sz = Vector3(0.42, 0.62, 0.42)
+			ring_local = Vector3(-0.35, 0.07, 2.25)
+			light_col = Color(1.0, 0.62, 0.20)
+		"wayside_shrine":
+			fire_local = Vector3(0.0, 1.40, 0.46)
+			flame_sz = Vector3(0.14, 0.24, 0.14)
+			ring_local = Vector3(0.0, 0.07, 1.35)
+			light_col = Color(1.0, 0.80, 0.34)
+		"watch_beacon":
+			fire_local = Vector3(0.0, 2.98, 0.0)
+			flame_sz = Vector3(0.68, 0.96, 0.68)
+			ring_local = Vector3(0.0, 0.07, 1.75)
+			light_col = Color(1.0, 0.56, 0.16)
+		_:
+			return
+
+	var stop_root := Node3D.new()
+	stop_root.name = "WaysideStopFX_%s" % lid
+	parent.add_child(stop_root)
+
+	var fire_world: Vector3 = xf_base * fire_local
+	var ring_world: Vector3 = xf_base * ring_local
+
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.albedo_color = Color(1.0, 0.84, 0.36, 0.92)
+	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flame_mat.emission_enabled = true
+	flame_mat.emission = light_col
+	flame_mat.emission_energy_multiplier = 0.65
+
+	var flame_mi := MeshInstance3D.new()
+	flame_mi.name = "FlameCore"
+	var fbox := BoxMesh.new()
+	fbox.size = flame_sz
+	flame_mi.mesh = fbox
+	flame_mi.material_override = flame_mat
+	flame_mi.position = fire_world
+	flame_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	stop_root.add_child(flame_mi)
+
+	# Diegetic warm ground-hearth halo ring (only appears softly when player stands within reach)
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.albedo_color = Color(1.0, 0.78, 0.34, 0.0)
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.emission_enabled = true
+	ring_mat.emission = light_col
+	ring_mat.emission_energy_multiplier = 1.2
+	var ring_mi := MeshInstance3D.new()
+	ring_mi.name = "ProximityWarmthHalo"
+	var rcyl := CylinderMesh.new()
+	rcyl.top_radius = 1.05
+	rcyl.bottom_radius = 1.15
+	rcyl.height = 0.04
+	rcyl.radial_segments = 16
+	ring_mi.mesh = rcyl
+	ring_mi.material_override = ring_mat
+	ring_mi.position = ring_world
+	ring_mi.visible = false
+	ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	stop_root.add_child(ring_mi)
+
+	# Budget-safe OmniLight3D: kept invisible when player is far (> 520px)
+	var light := OmniLight3D.new()
+	light.name = "WaysideWarmLight"
+	light.light_color = light_col
+	light.light_energy = 0.0
+	light.omni_range = 9.5 if kind == "watch_beacon" else (7.0 if kind == "woodcutter_camp" else 5.2)
+	light.omni_attenuation = 1.4
+	light.shadow_enabled = false
+	light.position = fire_world + Vector3(0.0, 0.45, 0.0)
+	light.visible = false
+	stop_root.add_child(light)
+
+	# 3 tiny rising ember motes animated only when player is near
+	var embers: Array[MeshInstance3D] = []
+	var ember_box := BoxMesh.new()
+	ember_box.size = Vector3(0.09, 0.09, 0.09)
+	for ei in range(3):
+		var emi := MeshInstance3D.new()
+		emi.mesh = ember_box
+		emi.material_override = flame_mat
+		emi.position = fire_world
+		emi.visible = false
+		emi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		stop_root.add_child(emi)
+		embers.append(emi)
+
+	_wayside_stops[lid] = {
+		"id": lid,
+		"kind": kind,
+		"name": str(lm.get("name", lid)),
+		"pos_2d": p2d,
+		"fire_world": fire_world,
+		"flame_mi": flame_mi,
+		"flame_mat": flame_mat,
+		"ring_mi": ring_mi,
+		"ring_mat": ring_mat,
+		"light": light,
+		"embers": embers,
+		"near": false,
+		"lit": GameState.is_wayside_stop_lit(lid),
+		"flare_t": 0.0,
+		"approach_sounded": false,
+	}
+
+
+func get_active_wayside_stop_id() -> String:
+	return _active_wayside_id
+
+
+func step_wayside_stops(delta: float, director_ref: Node = null) -> void:
+	if director_ref != null:
+		_director_ref = director_ref
+	if _wayside_stops.is_empty() or _director_ref == null or _director_ref.player == null:
+		_active_wayside_id = ""
+		return
+	var ppos: Vector2 = _director_ref.player.position
+	var nearest_id := ""
+	var nearest_d_sq: float = WAYSIDE_INTERACT_RADIUS * WAYSIDE_INTERACT_RADIUS
+	var light_r_sq: float = WAYSIDE_PROXIMITY_LIGHT_RADIUS * WAYSIDE_PROXIMITY_LIGHT_RADIUS
+	var redraw_2d := false
+
+	for lid: String in _wayside_stops:
+		var st: Dictionary = _wayside_stops[lid]
+		var sp: Vector2 = Vector2(st["pos_2d"])
+		var d_sq: float = ppos.distance_squared_to(sp)
+		var is_lit: bool = GameState.is_wayside_stop_lit(lid)
+		var is_near: bool = d_sq <= nearest_d_sq
+		var prev_near: bool = bool(st["near"])
+		var prev_lit: bool = bool(st["lit"])
+		st["lit"] = is_lit
+		st["near"] = is_near
+		if prev_near != is_near or prev_lit != is_lit:
+			redraw_2d = true
+
+		if is_near:
+			nearest_d_sq = d_sq
+			nearest_id = lid
+			if not bool(st["approach_sounded"]):
+				st["approach_sounded"] = true
+				SoundManager.play_oven_crackle()
+		elif d_sq > (WAYSIDE_INTERACT_RADIUS * 1.8) * (WAYSIDE_INTERACT_RADIUS * 1.8):
+			st["approach_sounded"] = false
+
+		var flare_t: float = maxf(0.0, float(st["flare_t"]) - delta * 1.2)
+		st["flare_t"] = flare_t
+
+		var in_range: bool = d_sq <= light_r_sq
+		var flame_mi: MeshInstance3D = st["flame_mi"]
+		var flame_mat: StandardMaterial3D = st["flame_mat"]
+		var ring_mi: MeshInstance3D = st["ring_mi"]
+		var ring_mat: StandardMaterial3D = st["ring_mat"]
+		var light: OmniLight3D = st["light"]
+		var embers: Array = st["embers"]
+
+		if not in_range:
+			if light != null and is_instance_valid(light):
+				light.visible = false
+			if ring_mi != null and is_instance_valid(ring_mi):
+				ring_mi.visible = false
+			for emi in embers:
+				if emi != null and is_instance_valid(emi):
+					emi.visible = false
+			if flame_mi != null and is_instance_valid(flame_mi):
+				flame_mi.scale = Vector3.ONE * (1.05 if is_lit else 0.45)
+			continue
+
+		var flick: float = 0.88 + 0.12 * sin(_anim_t * 8.4 + float(lid.hash() & 31))
+		var pulse: float = 0.5 + 0.5 * sin(_anim_t * 4.2)
+		var scale_base: float = (1.18 if is_lit else (0.72 if is_near else 0.42)) + flare_t * 0.48
+		if flame_mi != null and is_instance_valid(flame_mi):
+			flame_mi.scale = Vector3(scale_base * 0.92, scale_base * (1.0 + 0.16 * flick), scale_base * 0.92)
+			flame_mi.rotation.y = _anim_t * (1.8 if is_lit else 0.7)
+		if flame_mat != null:
+			flame_mat.emission_energy_multiplier = ((2.45 if is_lit else (1.35 if is_near else 0.55)) + flare_t * 2.2) * flick
+		if light != null and is_instance_valid(light):
+			light.visible = true
+			var prox_fade: float = clampf(1.0 - sqrt(d_sq) / WAYSIDE_PROXIMITY_LIGHT_RADIUS, 0.15, 1.0)
+			var base_e: float = (2.6 if is_lit else (1.15 if is_near else 0.45)) + flare_t * 2.4
+			light.light_energy = base_e * flick * prox_fade
+		if ring_mi != null and is_instance_valid(ring_mi):
+			ring_mi.visible = is_near
+			if is_near and ring_mat != null:
+				ring_mat.albedo_color = Color(1.0, 0.80, 0.34, 0.16 + 0.12 * pulse)
+				ring_mi.scale = Vector3(1.0 + 0.08 * pulse, 1.0, 1.0 + 0.08 * pulse)
+		var fire_w: Vector3 = Vector3(st["fire_world"])
+		var show_embers: bool = is_lit or is_near
+		for ei in range(embers.size()):
+			var emi: MeshInstance3D = embers[ei]
+			if emi == null or not is_instance_valid(emi):
+				continue
+			emi.visible = show_embers
+			if show_embers:
+				var cyc: float = fmod(_anim_t * (0.75 if is_lit else 0.48) + float(ei) * 0.33, 1.0)
+				var sway: float = sin(_anim_t * 3.2 + float(ei) * 2.1) * 0.22
+				var rise: float = cyc * (1.65 if is_lit else 0.95)
+				emi.position = fire_w + Vector3(sway, rise, cos(_anim_t * 2.7 + float(ei)) * 0.18)
+				var es: float = clampf(1.0 - cyc, 0.15, 1.0) * (1.15 if is_lit else 0.75)
+				emi.scale = Vector3.ONE * es
+
+	_active_wayside_id = nearest_id
+	if redraw_2d:
+		queue_redraw()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("interact"):
+		return
+	if not is_visible_in_tree() or _director_ref == null or _active_wayside_id.is_empty():
+		return
+	var ui = _director_ref.get("ui")
+	if ui != null:
+		if ui.is_blocking_gameplay() or ui.dialogue_active or ui.cutscene_active:
+			return
+		if ui.has_method("is_parchment_open") and ui.is_parchment_open():
+			return
+		if ui.has_method("is_item_banner_visible") and ui.is_item_banner_visible():
+			return
+	var player = _director_ref.get("player")
+	if player == null or not bool(player.get("can_move")):
+		return
+	var comp = _director_ref.get("companion")
+	if comp != null and comp.has_method("is_mounted") and bool(comp.is_mounted()):
+		return
+	var act_reg = _director_ref.get("active_region")
+	if act_reg != null and act_reg.has_method("is_rage_driving") and bool(act_reg.is_rage_driving()):
+		return
+	if interact_with_wayside_stop(_active_wayside_id):
+		get_viewport().set_input_as_handled()
+
+
+func interact_with_wayside_stop(lid: String) -> bool:
+	if not _wayside_stops.has(lid):
+		return false
+	var st: Dictionary = _wayside_stops[lid]
+	var stop_pos: Vector2 = Vector2(st["pos_2d"])
+	var first_light: bool = GameState.mark_wayside_stop_lit(lid)
+	GameState.discover_landmark(lid)
+	st["lit"] = true
+	st["flare_t"] = 1.0
+	GameState.boy_hp = GameState.boy_max_hp
+	GameState.emit_signal("state_updated")
+	queue_redraw()
+
+	var ui = _director_ref.get("ui") if _director_ref != null else null
+	match lid:
+		"c5_woodcutter_camp":
+			SoundManager.play_campfire_warm()
+			SoundManager.play_oven_crackle()
+			GameState.last_campfire_region = "wilds"
+			GameState.last_campfire_pos = stop_pos
+			if ui != null and ui.has_method("open_campfire_roost"):
+				ui.open_campfire_roost("wilds", stop_pos, "Pines Spur Woodcutter's Camp", false)
+			return true
+
+		"c7_dijle_shrine":
+			SoundManager.play_chime()
+			SoundManager.play_campfire_warm()
+			if first_light and GameState.active_companion_stage >= 1:
+				GameState.add_dragon_bond(4)
+			if ui != null and ui.has_method("show_parchment_note"):
+				var on_note_closed := Callable()
+				if first_light and GameState.active_companion_stage >= 1 and ui.has_method("show_dialogue"):
+					on_note_closed = func():
+						ui.show_dialogue([{
+							"speaker": GameState.gold_dragon_name,
+							"portrait": "portrait_hatchling.png",
+							"telepathic": true,
+							"text": "Warm tallow and cedar smoke... yet the east breeze from Louvain still smells of cold iron.",
+						}])
+				ui.show_parchment_note(
+					"DIJLE DIKE VELDKAPEL — PILGRIM'S VOTIVE SLIP",
+					"Tallow lit at vespers for safe crossing of the Dijle dike. Three hooded abbey carts rattled east toward Louvain before nightfall, weighted with Bruges iron chains. May warm light guard all travelers on this road.",
+					"— Inked in hearth-soot by a Brabant wool-carter",
+					on_note_closed
+				)
+			return true
+
+		"c9_meuse_beacon":
+			SoundManager.play_campfire_warm()
+			SoundManager.play_distant_bell(false)
+			GameState.last_campfire_region = "meuse_crossroads"
+			GameState.last_campfire_pos = stop_pos
+			if first_light and ui != null and ui.has_method("show_parchment_note"):
+				var on_plate_closed := Callable()
+				if GameState.active_companion_stage >= 1 and ui.has_method("show_dialogue"):
+					on_plate_closed = func():
+						ui.show_dialogue([{
+							"speaker": GameState.gold_dragon_name,
+							"portrait": "portrait_hatchling.png",
+							"telepathic": true,
+							"text": "Our beacon climbs high above the gorge. Every watchman along the Meuse bridge will see it burn.",
+						}])
+				ui.show_parchment_note(
+					"HESBAYE FRONTIER WATCH-BEACON — BAILIFF'S PLATE",
+					"KEEP THE IRON FIRE-BASKET FED FROM DUSK TO MATINS. All drovers, pilgrims, and wool-trains bound for the Meuse Toll-Bridge must reach the Gilded Boar crossroads before the eastern lanterns fail.",
+					"— Stamped in brass by the Meuse March Bailiff",
+					on_plate_closed
+				)
+			elif ui != null and ui.has_method("open_campfire_roost"):
+				ui.open_campfire_roost("meuse_crossroads", stop_pos, "Hesbaye Frontier Watch-Beacon", false)
+			return true
+
+	return false
 
 
 func _build_sculpted_terrain_meshes(parent: Node3D) -> void:
@@ -1113,6 +1454,7 @@ func _build_borderland_landmarks_and_wayfinding(parent: Node3D) -> void:
 				counts["oak"] += 1
 				counts["stone"] += 1
 				counts["glow"] += 1
+				_build_wayside_stop_fx(lm_root, lm, xf_base)
 
 			"fisherman_jetty":
 				# C6 Marsh Fisherman's timber stilt-jetty, wicker eel-traps, drying rack & marsh lantern post
@@ -1155,6 +1497,7 @@ func _build_borderland_landmarks_and_wayfinding(parent: Node3D) -> void:
 				counts["glow"] += 1
 				counts["oak"] += 1
 				counts["timber"] += 1
+				_build_wayside_stop_fx(lm_root, lm, xf_base)
 
 			"abbey_cross":
 				# Carved limestone Louvain Abbey boundary cross on stepped plinth + covered timber pilgrim well
@@ -1190,6 +1533,7 @@ func _build_borderland_landmarks_and_wayfinding(parent: Node3D) -> void:
 				counts["glow"] += 1
 				counts["timber"] += 1
 				counts["oak"] += 1
+				_build_wayside_stop_fx(lm_root, lm, xf_base)
 
 	# Carved limestone league-milestones & oak guard-bollards framing bridge & staircase approaches
 	var milestone_pts: Array[Vector2] = [

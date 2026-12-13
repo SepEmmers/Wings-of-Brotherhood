@@ -28,6 +28,58 @@ var _has_global_pos: bool = false
 var _last_region_mode_check: String = ""
 var hovered_node_id: String = ""
 var selected_node_id: String = ""
+var hovered_landmark_id: String = ""
+var selected_landmark_id: String = ""
+
+const LANDMARK_REALM_NORM_POS: Dictionary = {
+	"c2_zwin_postmill": Vector2(0.242, 0.278),
+	"c2_sluice_lockhouse": Vector2(0.214, 0.308),
+	"c2_crossroads_sign": Vector2(0.232, 0.258),
+	"c3_canal_tollhouse": Vector2(0.286, 0.332),
+	"c3_bend_sign": Vector2(0.264, 0.346),
+	"c4_brotherhood_cairn": Vector2(0.324, 0.230),
+	"c4_gorge_sign": Vector2(0.334, 0.256),
+	"c5_ruined_watchtower": Vector2(0.338, 0.312),
+	"c5_woodcutter_camp": Vector2(0.402, 0.320),
+	"c5_pines_sign": Vector2(0.382, 0.344),
+	"c6_fen_fisherman_jetty": Vector2(0.405, 0.378),
+	"c6_marsh_sign": Vector2(0.416, 0.406),
+	"c7_dijle_shrine": Vector2(0.506, 0.418),
+	"c7_dike_sign": Vector2(0.495, 0.448),
+	"c8_abbey_cross": Vector2(0.550, 0.504),
+	"c8_trail_sign": Vector2(0.580, 0.506),
+	"c9_meuse_beacon": Vector2(0.606, 0.554),
+	"c9_highroad_sign": Vector2(0.616, 0.584),
+}
+
+const LANDMARK_WORLD_MODE0_POS: Dictionary = {
+	"c2_zwin_postmill": Vector2(368.0, 224.0),
+	"c2_sluice_lockhouse": Vector2(328.0, 250.0),
+	"c2_crossroads_sign": Vector2(352.0, 206.0),
+	"c4_brotherhood_cairn": Vector2(596.0, 146.0),
+	"c4_gorge_sign": Vector2(598.0, 174.0),
+}
+
+const LANDMARK_SURVEY_NOTES: Dictionary = {
+	"c2_zwin_postmill": "Timber post-mill overlooking the Zwin salt-meadows east of Bruges's ramparts.",
+	"c2_sluice_lockhouse": "Stepped-gable brick lock-cottage guarding the Damme sluice-gates along the southern towpath.",
+	"c2_crossroads_sign": "Heraldic oak fingerpost marking the coastal fork between Bruges, the Outskirts, and Ghent.",
+	"c3_canal_tollhouse": "Guild tollhouse spanning the Bruges–Ghent canal causeway where wool barges declare passage.",
+	"c3_bend_sign": "Weathered canal-dike post guiding travelers along the eastern turn toward Ghent.",
+	"c4_brotherhood_cairn": "Highland limestone obelisk inlaid with a faint gold seam above the Sanctuary–Pines gorge.",
+	"c4_gorge_sign": "Cliff-edge trail marker between the Brotherhood Sanctuary and Whispering Pines.",
+	"c5_ruined_watchtower": "Crumbling stone lookout crowning the pine ridge north of Ghent's city walls.",
+	"c5_woodcutter_camp": "Sheltered timber clearing with stacked pine logs and a stone wayside hearth.",
+	"c5_pines_sign": "Forest crossroads post linking Whispering Pines, Ghent's north road, and the Brabant spur.",
+	"c6_fen_fisherman_jetty": "Stilt-pier and wicker eel weirs jutting over the reed-choked Scheldt–Dijle marsh.",
+	"c6_marsh_sign": "Causeway guidepost between Ghent's Brabantpoort and the Brabant Reed-Fens.",
+	"c7_dijle_shrine": "Brick Flemish Veldkapel niche-chapel beside the Dijle dike where travelers light votive candles.",
+	"c7_dike_sign": "Approach post on the Dijle dike road ascending to Louvain's Brusselsepoort.",
+	"c8_abbey_cross": "Carved limestone boundary cross and covered pilgrim well south of Louvain's Naamsepoort.",
+	"c8_trail_sign": "Woodland trailhead marker entering the shadowed oaks of Old Heverlee.",
+	"c9_meuse_beacon": "Frontier stone watch-beacon with an iron fire-basket overlooking the Hesbaye highroad.",
+	"c9_highroad_sign": "Borderland fingerpost pointing east across the gorge toward the Meuse Toll-Bridge.",
+}
 
 
 func setup(assets_ref) -> void:
@@ -161,6 +213,8 @@ func set_view_mode(new_mode: int) -> void:
 	view_mode = posmod(new_mode, 3)
 	if view_mode != 2:
 		hovered_node_id = ""
+	hovered_landmark_id = ""
+	selected_landmark_id = ""
 	SoundManager.play_ui_click()
 	refresh()
 
@@ -170,10 +224,15 @@ func toggle_view_mode() -> void:
 
 
 func _on_canvas_mouse_exited() -> void:
+	var changed := false
 	if hovered_node_id != "":
 		hovered_node_id = ""
-		if visible and view_mode == 2:
-			refresh()
+		changed = true
+	if hovered_landmark_id != "":
+		hovered_landmark_id = ""
+		changed = true
+	if changed and visible and (view_mode == 0 or view_mode == 2):
+		refresh()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -211,7 +270,34 @@ func _region_display_name(rid: String) -> String:
 		_: return "Kingdom of Flanders & Brabant"
 
 
+func _get_landmark_by_id(lid: String) -> Dictionary:
+	if lid.is_empty():
+		return {}
+	for lm: Dictionary in WorldAtlas.BORDERLAND_LANDMARKS:
+		if str(lm.get("id", "")) == lid:
+			return lm
+	return {}
+
+
+func _format_landmark_note(lid: String) -> String:
+	var lm := _get_landmark_by_id(lid)
+	if lm.is_empty():
+		return ""
+	if not GameState.is_landmark_discovered(lid):
+		return "[ Uncharted Wayside Landmark ] — Explore the borderland roads to chart this site in ink."
+	var lname: String = str(lm.get("name", lid))
+	var conn_id: String = str(lm.get("connector", ""))
+	var note: String = str(LANDMARK_SURVEY_NOTES.get(lid, "Charted borderland landmark along the kingdom roads."))
+	var lit_tag := "  •  Hearth Lit" if GameState.is_wayside_stop_lit(lid) else ""
+	return "%s (%s%s) — %s" % [lname, conn_id, lit_tag, note]
+
+
 func _format_realm_notes() -> String:
+	var inspect_lm := hovered_landmark_id if hovered_landmark_id != "" else selected_landmark_id
+	if inspect_lm != "":
+		var lm_note := _format_landmark_note(inspect_lm)
+		if lm_note != "":
+			return lm_note
 	var inspect_id := hovered_node_id if hovered_node_id != "" else selected_node_id
 	if inspect_id != "":
 		var node := RealmChartData.get_node_by_id(inspect_id)
@@ -243,10 +329,17 @@ func refresh() -> void:
 		b.modulate = Color(1.08, 0.94, 0.62) if bi == view_mode else Color(0.84, 0.80, 0.72)
 	if view_mode == 0:
 		m_title.text = "CONNECTED WORLD CHART — BRUGES TO BROTHERHOOD SANCTUARY"
-		map_notes_label.text = (
-			"Walk seamlessly between every gate and quay: Port of Bruges docks directly south of the Walled City's "
-			+ "South Port Gate. Head east through Bruges's East Outskirts Gate across the Zwin canal to reach the Brotherhood Sanctuary cliffs."
-		)
+		var inspect_lm0 := hovered_landmark_id if hovered_landmark_id != "" else selected_landmark_id
+		if inspect_lm0 != "":
+			map_notes_label.text = _format_landmark_note(inspect_lm0)
+		else:
+			var charted_cnt: int = GameState.get_discovered_landmark_count()
+			var total_lm: int = WorldAtlas.BORDERLAND_LANDMARKS.size()
+			map_notes_label.text = (
+				"Walk seamlessly between every gate and quay: Port of Bruges docks directly south of the Walled City's "
+				+ "South Port Gate. Head east through Bruges's East Outskirts Gate across the Zwin canal to reach the Brotherhood Sanctuary cliffs. "
+				+ "[Borderland Landmarks Charted: %d / %d]" % [charted_cnt, total_lm]
+			)
 	elif view_mode == 1:
 		m_title.text = "BROTHERHOOD BORDER SURVEY — WHISPERING PINES"
 		if not GameState.has_forest_map:
@@ -437,25 +530,215 @@ class ForestMapCanvas extends Control:
 			var hov: String = str(panel_ref.hovered_node_id) if panel_ref != null else ""
 			var sel: String = str(panel_ref.selected_node_id) if panel_ref != null else ""
 			RealmChartDraw.draw_realm_chart(self, font, w, h, rid, hov, sel)
+			_draw_realm_borderland_landmarks(font, w, h)
 		var ov := _ensure_label_overlay()
 		ov.commands = _pending_labels.duplicate()
 		ov.queue_redraw()
 
+	func _landmark_canvas_pos(lid: String, vm: int, w: float, h: float) -> Vector2:
+		if vm == 0:
+			if panel_ref != null and panel_ref.LANDMARK_WORLD_MODE0_POS.has(lid):
+				return Vector2(panel_ref.LANDMARK_WORLD_MODE0_POS[lid])
+			return Vector2(-1000.0, -1000.0)
+		if vm == 2:
+			if panel_ref != null and panel_ref.LANDMARK_REALM_NORM_POS.has(lid):
+				var norm: Vector2 = Vector2(panel_ref.LANDMARK_REALM_NORM_POS[lid])
+				var rect := Rect2(20.0, 18.0, w - 40.0, h - 36.0)
+				return rect.position + Vector2(norm.x * rect.size.x, norm.y * rect.size.y)
+		return Vector2(-1000.0, -1000.0)
+
+	func _hit_test_landmark(local_pos: Vector2, vm: int, w: float, h: float) -> String:
+		if vm != 0 and vm != 2:
+			return ""
+		var best_id := ""
+		var best_d := 13.0 if vm == 2 else 15.0
+		for lm: Dictionary in WorldAtlas.BORDERLAND_LANDMARKS:
+			var lid: String = str(lm.get("id", ""))
+			var kind: String = str(lm.get("kind", ""))
+			var discovered: bool = GameState.is_landmark_discovered(lid)
+			if not discovered and kind == "fingerpost":
+				continue
+			var pt := _landmark_canvas_pos(lid, vm, w, h)
+			if pt.x < 0.0:
+				continue
+			var d := local_pos.distance_to(pt)
+			if d < best_d:
+				best_d = d
+				best_id = lid
+		return best_id
+
+	func _draw_dotted_mystery_mark(pt: Vector2, highlight: bool) -> void:
+		var col := Color(0.36, 0.26, 0.16, 0.62 if highlight else 0.34)
+		var rad := 5.0 if highlight else 4.2
+		for i in range(6):
+			var ang := float(i) * (TAU / 6.0) + 0.25
+			var dp := pt + Vector2(cos(ang), sin(ang)) * rad
+			draw_circle(dp, 1.1, col)
+		draw_circle(pt, 1.1, col)
+
+	func _draw_landmark_woodcut_icon(pt: Vector2, kind: String, is_lit: bool, is_focus: bool) -> void:
+		var ink := Color(0.17, 0.11, 0.06, 0.96)
+		var wash := Color(0.95, 0.80, 0.42, 0.42) if is_lit else Color(0.88, 0.78, 0.56, 0.36)
+		var rim_r := 8.5 if kind != "fingerpost" else 6.0
+		if is_focus:
+			draw_circle(pt, rim_r + 3.0, Color(0.96, 0.78, 0.28, 0.36))
+			draw_arc(pt, rim_r + 3.0, 0.0, TAU, 18, Color(0.76, 0.48, 0.12, 0.95), 1.6)
+		draw_circle(pt, rim_r, wash)
+		draw_arc(pt, rim_r, 0.0, TAU, 16, Color(0.32, 0.22, 0.12, 0.55), 1.0)
+
+		match kind:
+			"windmill":
+				# Miniature Flemish post-mill body + crossed X sails
+				draw_rect(Rect2(pt + Vector2(-2.2, -1.5), Vector2(4.4, 5.5)), Color(0.58, 0.42, 0.24, 0.85))
+				draw_rect(Rect2(pt + Vector2(-2.2, -1.5), Vector2(4.4, 5.5)), ink, false, 1.1)
+				draw_line(pt + Vector2(-4.5, 4.2), pt + Vector2(4.5, 4.2), ink, 1.2)
+				draw_line(pt + Vector2(-5.5, -5.8), pt + Vector2(5.5, 2.2), ink, 1.4)
+				draw_line(pt + Vector2(5.5, -5.8), pt + Vector2(-5.5, 2.2), ink, 1.4)
+			"lockhouse":
+				# Stepped-gable cottage + canal water wave
+				draw_rect(Rect2(pt + Vector2(-4.0, -2.0), Vector2(8.0, 5.0)), Color(0.68, 0.34, 0.24, 0.78))
+				draw_rect(Rect2(pt + Vector2(-4.0, -2.0), Vector2(8.0, 5.0)), ink, false, 1.1)
+				draw_polyline(PackedVector2Array([pt + Vector2(-4.5, -2.0), pt + Vector2(0.0, -5.8), pt + Vector2(4.5, -2.0)]), ink, 1.3)
+				draw_line(pt + Vector2(-5.5, 4.8), pt + Vector2(5.5, 4.8), Color(0.18, 0.40, 0.56, 0.90), 1.4)
+			"tollhouse":
+				# Gatehouse + horizontal toll-beam bar
+				draw_rect(Rect2(pt + Vector2(-4.2, -2.5), Vector2(8.4, 5.5)), Color(0.64, 0.34, 0.22, 0.80))
+				draw_rect(Rect2(pt + Vector2(-4.2, -2.5), Vector2(8.4, 5.5)), ink, false, 1.1)
+				draw_polyline(PackedVector2Array([pt + Vector2(-4.8, -2.5), pt + Vector2(0.0, -6.0), pt + Vector2(4.8, -2.5)]), ink, 1.3)
+				draw_line(pt + Vector2(-6.0, 4.5), pt + Vector2(6.0, 4.5), Color(0.56, 0.16, 0.12, 0.95), 1.6)
+			"signal_cairn":
+				# Tapered obelisk + golden Brotherhood diamond spark
+				var ob := PackedVector2Array([pt + Vector2(-3.2, 4.5), pt + Vector2(-1.6, -4.5), pt + Vector2(1.6, -4.5), pt + Vector2(3.2, 4.5)])
+				draw_colored_polygon(ob, Color(0.54, 0.52, 0.46, 0.88))
+				draw_polyline(ob, ink, 1.1, true)
+				draw_line(pt + Vector2(-4.5, 4.5), pt + Vector2(4.5, 4.5), ink, 1.3)
+				draw_circle(pt + Vector2(0.0, -5.2), 1.8, Color(0.95, 0.78, 0.24))
+			"ruined_tower":
+				# Notched broken watchtower keep
+				var tw := PackedVector2Array([
+					pt + Vector2(-3.5, 4.8), pt + Vector2(-3.5, -5.2), pt + Vector2(-1.0, -5.2),
+					pt + Vector2(-1.0, -2.8), pt + Vector2(1.4, -2.8), pt + Vector2(1.4, -4.2),
+					pt + Vector2(3.5, -4.2), pt + Vector2(3.5, 4.8),
+				])
+				draw_colored_polygon(tw, Color(0.52, 0.50, 0.46, 0.88))
+				draw_polyline(tw, ink, 1.2, true)
+				draw_line(pt + Vector2(-4.8, 4.8), pt + Vector2(4.8, 4.8), ink, 1.2)
+			"woodcutter_camp":
+				# Triangular lean-to shelter + glowing hearth ember dot
+				var tent := PackedVector2Array([pt + Vector2(-5.2, 3.8), pt + Vector2(0.0, -4.8), pt + Vector2(5.2, 3.8)])
+				draw_colored_polygon(tent, Color(0.56, 0.40, 0.24, 0.85))
+				draw_polyline(tent, ink, 1.3, true)
+				draw_line(pt + Vector2(-5.5, 3.8), pt + Vector2(5.5, 3.8), ink, 1.2)
+				var flame_c := Color(0.98, 0.52, 0.14) if is_lit else Color(0.76, 0.28, 0.14)
+				draw_circle(pt + Vector2(0.0, 2.2), 2.3 if is_lit else 1.7, flame_c)
+			"fisherman_jetty":
+				# Timber stilt-pier + blue-ink marsh water ripples
+				draw_line(pt + Vector2(-5.2, -1.2), pt + Vector2(5.2, -1.2), ink, 1.8)
+				draw_line(pt + Vector2(-3.6, -1.2), pt + Vector2(-3.6, 3.2), ink, 1.2)
+				draw_line(pt + Vector2(0.0, -1.2), pt + Vector2(0.0, 3.2), ink, 1.2)
+				draw_line(pt + Vector2(3.6, -1.2), pt + Vector2(3.6, 3.2), ink, 1.2)
+				draw_line(pt + Vector2(-5.2, 4.0), pt + Vector2(5.2, 4.0), Color(0.18, 0.42, 0.58, 0.92), 1.4)
+			"wayside_shrine":
+				# Gabled Veldkapel niche-chapel + votive candle dot
+				draw_rect(Rect2(pt + Vector2(-3.6, -1.6), Vector2(7.2, 5.6)), Color(0.68, 0.34, 0.24, 0.84))
+				draw_rect(Rect2(pt + Vector2(-3.6, -1.6), Vector2(7.2, 5.6)), ink, false, 1.1)
+				draw_polyline(PackedVector2Array([pt + Vector2(-4.4, -1.6), pt + Vector2(0.0, -5.6), pt + Vector2(4.4, -1.6)]), ink, 1.3)
+				draw_line(pt + Vector2(0.0, -5.6), pt + Vector2(0.0, -7.6), ink, 1.1)
+				draw_line(pt + Vector2(-1.4, -6.6), pt + Vector2(1.4, -6.6), ink, 1.1)
+				var candle_c := Color(1.0, 0.84, 0.28) if is_lit else Color(0.86, 0.64, 0.24)
+				draw_circle(pt + Vector2(0.0, 1.6), 2.1 if is_lit else 1.5, candle_c)
+			"abbey_cross":
+				# Stepped plinth + medieval Latin cross
+				draw_line(pt + Vector2(-4.2, 4.6), pt + Vector2(4.2, 4.6), ink, 1.6)
+				draw_line(pt + Vector2(-2.6, 3.0), pt + Vector2(2.6, 3.0), ink, 1.4)
+				draw_line(pt + Vector2(0.0, -5.6), pt + Vector2(0.0, 3.0), ink, 1.8)
+				draw_line(pt + Vector2(-3.6, -2.4), pt + Vector2(3.6, -2.4), ink, 1.6)
+			"watch_beacon":
+				# Stone watch-plinth + iron fire-basket + beacon flame
+				draw_rect(Rect2(pt + Vector2(-3.2, 0.2), Vector2(6.4, 4.4)), Color(0.48, 0.46, 0.42, 0.88))
+				draw_rect(Rect2(pt + Vector2(-3.2, 0.2), Vector2(6.4, 4.4)), ink, false, 1.1)
+				draw_line(pt + Vector2(-3.8, -0.4), pt + Vector2(3.8, -0.4), ink, 1.5)
+				var f_h := -6.8 if is_lit else -4.8
+				var fl := PackedVector2Array([pt + Vector2(-2.8, -0.6), pt + Vector2(0.0, f_h), pt + Vector2(2.8, -0.6)])
+				draw_colored_polygon(fl, Color(0.98, 0.56, 0.16) if is_lit else Color(0.80, 0.30, 0.14))
+				draw_polyline(fl, ink, 1.0, true)
+			"fingerpost":
+				# Crisp miniature crossed crossroads signpost
+				draw_line(pt + Vector2(0.0, -4.6), pt + Vector2(0.0, 4.4), ink, 1.5)
+				draw_line(pt + Vector2(-4.2, -2.0), pt + Vector2(3.4, -2.0), ink, 1.4)
+				draw_line(pt + Vector2(-2.8, 0.6), pt + Vector2(4.2, 0.6), ink, 1.4)
+			_:
+				draw_circle(pt, 3.2, ink)
+
+	func _draw_borderland_landmarks_for_mode(font: Font, vm: int, w: float, h: float) -> void:
+		var hov_lm: String = str(panel_ref.hovered_landmark_id) if panel_ref != null else ""
+		var sel_lm: String = str(panel_ref.selected_landmark_id) if panel_ref != null else ""
+		var focus_badge: Dictionary = {}
+		for lm: Dictionary in WorldAtlas.BORDERLAND_LANDMARKS:
+			var lid: String = str(lm.get("id", ""))
+			var kind: String = str(lm.get("kind", ""))
+			var pt := _landmark_canvas_pos(lid, vm, w, h)
+			if pt.x < 0.0:
+				continue
+			var discovered: bool = GameState.is_landmark_discovered(lid)
+			var is_focus: bool = (lid == hov_lm or lid == sel_lm)
+			if not discovered:
+				if kind != "fingerpost":
+					_draw_dotted_mystery_mark(pt, is_focus)
+					if is_focus:
+						focus_badge = {"pos": pt, "label": "Uncharted Landmark"}
+				continue
+			var is_lit: bool = GameState.is_wayside_stop_lit(lid)
+			_draw_landmark_woodcut_icon(pt, kind, is_lit, is_focus)
+			if is_focus:
+				focus_badge = {"pos": pt, "label": str(lm.get("name", lid))}
+		if not focus_badge.is_empty():
+			var bp: Vector2 = Vector2(focus_badge["pos"]) + Vector2(0.0, -18.0)
+			bp.x = clampf(bp.x, 86.0, w - 86.0)
+			bp.y = clampf(bp.y, 26.0, h - 26.0)
+			_draw_ink_badge(font, bp, str(focus_badge["label"]), Color(0.92, 0.84, 0.64), Color(0.28, 0.18, 0.09), Color(0.16, 0.10, 0.06))
+
+	func _draw_realm_borderland_landmarks(font: Font, w: float, h: float) -> void:
+		_draw_borderland_landmarks_for_mode(font, 2, w, h)
+		var charted_cnt: int = GameState.get_discovered_landmark_count()
+		var total_lm: int = WorldAtlas.BORDERLAND_LANDMARKS.size()
+		_draw_ink_text(font, Vector2(w - 208.0, 30.0), "Landmarks Charted: %d / %d" % [charted_cnt, total_lm], 10, Color(0.24, 0.16, 0.10))
+
 	func _gui_input(event: InputEvent) -> void:
-		if panel_ref == null or int(panel_ref.view_mode) != 2:
+		if panel_ref == null:
+			return
+		var vm: int = int(panel_ref.view_mode)
+		if vm != 0 and vm != 2:
 			return
 		if event is InputEventMouseMotion:
-			var hit := RealmChartDraw.hit_test_node(event.position, size.x, size.y)
-			var next_hov := str(hit.get("id", ""))
-			if next_hov != panel_ref.hovered_node_id:
+			var hit_lm := _hit_test_landmark(event.position, vm, size.x, size.y)
+			var next_hov := ""
+			if vm == 2 and hit_lm == "":
+				var hit := RealmChartDraw.hit_test_node(event.position, size.x, size.y)
+				next_hov = str(hit.get("id", ""))
+			if hit_lm != panel_ref.hovered_landmark_id or next_hov != panel_ref.hovered_node_id:
+				panel_ref.hovered_landmark_id = hit_lm
 				panel_ref.hovered_node_id = next_hov
 				panel_ref.refresh()
 		elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			var hit := RealmChartDraw.hit_test_node(event.position, size.x, size.y)
-			var cid := str(hit.get("id", ""))
-			panel_ref.selected_node_id = "" if (cid == "" or cid == panel_ref.selected_node_id) else cid
-			SoundManager.play_ui_click()
-			panel_ref.refresh()
+			var hit_lm := _hit_test_landmark(event.position, vm, size.x, size.y)
+			if hit_lm != "":
+				panel_ref.selected_landmark_id = "" if hit_lm == panel_ref.selected_landmark_id else hit_lm
+				panel_ref.selected_node_id = ""
+				SoundManager.play_ui_click()
+				panel_ref.refresh()
+				return
+			if vm == 2:
+				var hit := RealmChartDraw.hit_test_node(event.position, size.x, size.y)
+				var cid := str(hit.get("id", ""))
+				panel_ref.selected_landmark_id = ""
+				panel_ref.selected_node_id = "" if (cid == "" or cid == panel_ref.selected_node_id) else cid
+				SoundManager.play_ui_click()
+				panel_ref.refresh()
+			elif panel_ref.selected_landmark_id != "":
+				panel_ref.selected_landmark_id = ""
+				SoundManager.play_ui_click()
+				panel_ref.refresh()
 
 	func _player_pin_world_map() -> Vector2:
 		var rid: String = str(panel_ref.current_region_id) if panel_ref != null else "bruges"
@@ -581,6 +864,9 @@ class ForestMapCanvas extends Control:
 		_draw_ink_text(font, Vector2(624, 156), "Obsidian Hollow", 9, Color(0.24, 0.16, 0.24))
 		_draw_ink_text(font, Vector2(674, 92), "Watchtower", 9, Color(0.14, 0.34, 0.18))
 		_draw_ink_text(font, Vector2(674, 104), "Hearth", 9, Color(0.14, 0.34, 0.18))
+
+		# 4b. Discovered coastal borderland landmarks (C2 & C4 woodcut ink-stamps)
+		_draw_borderland_landmarks_for_mode(font, 0, w, h)
 
 		# 5. Live Pulsing Player Pin
 		var pin := _player_pin_world_map()

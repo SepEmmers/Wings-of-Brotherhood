@@ -1,10 +1,11 @@
 """
 Deterministic HD-2D Surface Texture & Sprite Normal-Map Baker
 ==============================================================
-Generates tileable 64x64 pixel-art PBR surface textures (+ wrap-seamless Sobel
-normal maps) in `assets/hd2d/textures/` and height-field tangent normal maps in
-`assets/hd2d/normals/` for existing Brabant Reed-Fens sprites in `assets/sprites/`.
-Zero AI image generation: pure deterministic math + pixel height fields.
+Generates tileable 128x128 wrap-seamless pixel-art PBR surface textures (+ wrap-seamless
+Sobel normal maps) in `assets/hd2d/textures/` (36 tileable 128x128 surfaces plus
+`tex_horizon_treeline.png` 256x80 and `tex_foliage_cards_atlas.png` 256x128) and
+height-field tangent normal maps in `assets/hd2d/normals/` for sprites in `assets/sprites/`.
+Zero AI image generation: pure deterministic math + periodic value-noise height fields.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ SPRITES_DIR = ROOT_DIR / "assets" / "sprites"
 TEX_OUT_DIR = ROOT_DIR / "assets" / "hd2d" / "textures"
 NORM_OUT_DIR = ROOT_DIR / "assets" / "hd2d" / "normals"
 
+TEX_SIZE = 128
 BAYER_2X2 = np.array([[0.0, 0.5], [0.75, 0.25]], dtype=np.float32)
 
 SPRITE_PREFIXES = (
@@ -115,321 +117,448 @@ def _hash_noise(w: int, h: int, seed: int) -> np.ndarray:
     return np.random.default_rng(seed).random((h, w), dtype=np.float32)
 
 
+def _tileable_value_noise(s: int, period: int, seed: int) -> np.ndarray:
+    """Wrap-seamless smoothstep-interpolated value noise with exact integer period."""
+    rng = np.random.default_rng(seed)
+    grid = rng.random((period, period), dtype=np.float32)
+    coords = np.arange(s, dtype=np.float32) * (float(period) / float(s))
+    i0 = np.floor(coords).astype(np.int32) % period
+    i1 = (i0 + 1) % period
+    f = coords - np.floor(coords)
+    u = f * f * (3.0 - 2.0 * f)
+    v00 = grid[i0[:, None], i0[None, :]]
+    v10 = grid[i0[:, None], i1[None, :]]
+    v01 = grid[i1[:, None], i0[None, :]]
+    v11 = grid[i1[:, None], i1[None, :]]
+    top = v00 * (1.0 - u[None, :]) + v10 * u[None, :]
+    bot = v01 * (1.0 - u[None, :]) + v11 * u[None, :]
+    return (top * (1.0 - u[:, None]) + bot * u[:, None]).astype(np.float32)
+
+
+def _tileable_fbm(
+    s: int,
+    octaves: tuple[tuple[int, float], ...] = ((4, 0.45), (8, 0.30), (16, 0.16), (32, 0.09)),
+    seed: int = 1001,
+) -> np.ndarray:
+    """Multi-octave wrap-seamless periodic fBM in [0, 1]."""
+    acc = np.zeros((s, s), dtype=np.float32)
+    w_sum = 0.0
+    for idx, (period, amp) in enumerate(octaves):
+        acc += _tileable_value_noise(s, period, seed + idx * 97) * float(amp)
+        w_sum += float(amp)
+    return np.clip(acc / max(1e-6, w_sum), 0.0, 1.0)
+
+
+def _periodic_angles(s: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Returns integer (yy, xx) and exact periodic radian grids (v, u) in [0, 2*pi)."""
+    yy, xx = np.mgrid[0:s, 0:s]
+    step = (2.0 * np.pi) / float(s)
+    return yy, xx, yy.astype(np.float32) * step, xx.astype(np.float32) * step
+
+
 def _bake_tileable_surface(
     rgb: np.ndarray,
     height: np.ndarray,
     out_path: Path,
-    quantize_steps: int = 6,
-    normal_strength: float = 1.15,
+    quantize_steps: int = 8,
+    normal_strength: float = 1.25,
+    shade_strength: float = 0.28,
 ) -> None:
-    """Applies subtle Bayer pixel dithering, AO, and wrap-seamless Sobel normal map."""
+    """Applies subtle Bayer pixel dithering, AO, and wrap-seamless 3x3 Sobel normal map."""
     h, w, _ = rgb.shape
-    pad_z = np.pad(height, 1, mode="wrap")
-    gx = (pad_z[1:-1, 2:] - pad_z[1:-1, :-2]) * normal_strength
-    gy = (pad_z[2:, 1:-1] - pad_z[:-2, 1:-1]) * normal_strength
-    gz = np.ones_like(gx) * 1.35
+    pad_z = np.pad(height.astype(np.float32), 1, mode="wrap")
+    gx = (
+        (pad_z[:-2, 2:] + 2.0 * pad_z[1:-1, 2:] + pad_z[2:, 2:])
+        - (pad_z[:-2, :-2] + 2.0 * pad_z[1:-1, :-2] + pad_z[2:, :-2])
+    ) * (0.25 * normal_strength)
+    gy = (
+        (pad_z[2:, :-2] + 2.0 * pad_z[2:, 1:-1] + pad_z[2:, 2:])
+        - (pad_z[:-2, :-2] + 2.0 * pad_z[:-2, 1:-1] + pad_z[:-2, 2:])
+    ) * (0.25 * normal_strength)
+    gz = np.ones_like(gx) * 1.25
     inv_len = 1.0 / np.sqrt(gx * gx + gy * gy + gz * gz + 1e-8)
     nx = -gx * inv_len
     ny = -gy * inv_len
     nz = gz * inv_len
 
-    dot = np.clip(nx * (-0.42) + ny * (-0.64) + nz * 0.64, -0.35, 1.0)
+    dot = np.clip(nx * (-0.40) + ny * (-0.64) + nz * 0.65, -0.35, 1.0)
     bayer = np.tile(BAYER_2X2, (h // 2 + 1, w // 2 + 1))[:h, :w]
     lit = np.clip((dot + 0.35) / 1.35, 0.0, 1.0)
-    q = np.floor(lit * quantize_steps + (bayer - 0.5) * 0.32) / float(quantize_steps)
-    height_ao = np.clip(0.84 + 0.18 * (height / (float(np.max(height)) + 1e-4)), 0.72, 1.05)
-    shade = (0.72 + 0.34 * q) * height_ao
+    q = np.floor(lit * quantize_steps + (bayer - 0.5) * 0.26) / float(quantize_steps)
+    h_min = float(np.min(height))
+    h_span = max(1e-4, float(np.max(height)) - h_min)
+    h_norm = (height - h_min) / h_span
+    height_ao = np.clip(0.84 + 0.18 * h_norm, 0.72, 1.05)
+    shade = ((1.0 - shade_strength * 0.65) + shade_strength * q) * height_ao
 
     out_rgb = np.clip(rgb * shade[:, :, None], 0.0, 255.0).astype(np.uint8)
-    Image.fromarray(out_rgb, "RGB").save(out_path)
+    Image.fromarray(out_rgb).save(out_path)
 
     n_rgb = np.zeros((h, w, 3), dtype=np.uint8)
     n_rgb[:, :, 0] = np.clip((nx * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
     n_rgb[:, :, 1] = np.clip((-ny * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
     n_rgb[:, :, 2] = np.clip(nz * 255.0, 128, 255).astype(np.uint8)
-    Image.fromarray(n_rgb, "RGB").save(out_path.with_name(f"{out_path.stem}_n.png"))
+    Image.fromarray(n_rgb).save(out_path.with_name(f"{out_path.stem}_n.png"))
+
+
+# ==============================================================================
+# 36 Tileable 128x128 Wrap-Seamless HD-2D PBR Surface Generators
+# ==============================================================================
 
 
 def _sculpt_fen_moss(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 2101)
-    n2 = _hash_noise(s, s, 2102)
-    wave = 0.5 + 0.5 * np.sin(xx * 0.29 + yy * 0.19) * np.cos(yy * 0.24 - xx * 0.15)
-    tuft = np.clip(n1 * 0.62 + wave * 0.38, 0.0, 1.0)
+    s = TEX_SIZE
+    yy, xx, v, u = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.45), (8, 0.30), (16, 0.17), (32, 0.08)), 2101)
+    fine = _tileable_value_noise(s, 32, 2109)
+    n_speck = _hash_noise(s, s, 2117)
+    tuft = np.clip(fbm * 0.80 + fine * 0.20, 0.0, 1.0)
 
-    moss = np.array([56.0, 86.0, 48.0], dtype=np.float32)
-    deep_fen = np.array([40.0, 62.0, 38.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = moss[c] * tuft + deep_fen[c] * (1.0 - tuft)
+    deep_fen = np.array([44.0, 72.0, 38.0], dtype=np.float32)
+    moss = np.array([70.0, 102.0, 54.0], dtype=np.float32)
+    rgb = deep_fen[None, None, :] * (1.0 - tuft[:, :, None]) + moss[None, None, :] * tuft[:, :, None]
 
-    reed_tip = (n2 > 0.91) & ((xx + yy) % 2 == 0)
-    clover = (n2 > 0.85) & (n2 <= 0.88)
-    rgb[reed_tip] = np.array([86.0, 112.0, 58.0], dtype=np.float32)
-    rgb[clover] = np.array([72.0, 94.0, 64.0], dtype=np.float32)
+    reed_tip = (n_speck > 0.945) & (fbm > 0.52)
+    clover = (n_speck > 0.895) & (n_speck <= 0.920) & (fine > 0.55)
+    rgb[reed_tip] = np.array([92.0, 120.0, 62.0], dtype=np.float32)
+    rgb[clover] = np.array([76.0, 104.0, 64.0], dtype=np.float32)
 
-    height = 1.1 + tuft * 1.4 + np.where(reed_tip, 1.0, 0.0) + n2 * 0.4
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=0.65)
+    height = 1.2 + tuft * 0.55 + np.where(reed_tip, 0.25, 0.0)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=0.35, shade_strength=0.14)
 
 
 def _sculpt_fen_peat(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 2201)
-    n2 = _hash_noise(s, s, 2202)
-    swell = 0.5 + 0.5 * np.sin(xx * 0.24 + yy * 0.18)
-    peat = np.array([62.0, 54.0, 44.0], dtype=np.float32)
-    damp = np.array([44.0, 48.0, 38.0], dtype=np.float32)
-    mix = np.clip(n1 * 0.6 + swell * 0.4, 0.0, 1.0)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = peat[c] * mix + damp[c] * (1.0 - mix)
-    sedge = n2 > 0.90
-    rgb[sedge] = np.array([72.0, 92.0, 56.0], dtype=np.float32)
-    height = 1.0 + mix * 1.5 + np.where(sedge, 1.1, 0.0)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.15)
+    s = TEX_SIZE
+    fbm = _tileable_fbm(s, ((4, 0.44), (8, 0.32), (16, 0.16), (32, 0.08)), 2201)
+    fine = _tileable_value_noise(s, 32, 2209)
+    n2 = _hash_noise(s, s, 2217)
+    mix = np.clip(fbm * 0.78 + fine * 0.22, 0.0, 1.0)
+
+    damp = np.array([46.0, 44.0, 34.0], dtype=np.float32)
+    peat = np.array([62.0, 58.0, 46.0], dtype=np.float32)
+    rgb = damp[None, None, :] * (1.0 - mix[:, :, None]) + peat[None, None, :] * mix[:, :, None]
+
+    sedge = (n2 > 0.94) & (fbm > 0.48)
+    rgb[sedge] = np.array([68.0, 82.0, 50.0], dtype=np.float32)
+    height = 1.0 + mix * 0.90 + np.where(sedge, 0.35, 0.0)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=0.65, shade_strength=0.16)
 
 
 def _sculpt_fen_dirt(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 2301)
-    n2 = _hash_noise(s, s, 2302)
-    rut = 0.5 + 0.5 * np.sin(xx * 0.196)
-    base = np.array([96.0, 72.0, 50.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = base[c] + (n1 - 0.5) * 18.0 - rut * 10.0
-    pebble = n2 > 0.92
-    rgb[pebble] = np.array([118.0, 112.0, 102.0], dtype=np.float32)
-    height = 1.4 + n1 * 1.2 - rut * 0.5 + np.where(pebble, 0.9, 0.0)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=0.72)
+    s = TEX_SIZE
+    _, _, v, u = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.48), (8, 0.30), (16, 0.14), (32, 0.08)), 2301)
+    n2 = _hash_noise(s, s, 2309)
+    rut = 0.5 + 0.5 * np.sin(u * 2.0 + np.cos(v) * 0.4)
+
+    loam = np.array([104.0, 78.0, 54.0], dtype=np.float32)
+    dry = np.array([124.0, 96.0, 68.0], dtype=np.float32)
+    mix = np.clip(fbm * 0.82 + (1.0 - rut) * 0.18, 0.0, 1.0)
+    rgb = loam[None, None, :] * (1.0 - mix[:, :, None]) + dry[None, None, :] * mix[:, :, None]
+
+    pebble = (n2 > 0.965)
+    rgb[pebble] = np.array([138.0, 128.0, 112.0], dtype=np.float32)
+    height = 1.3 + mix * 0.65 + np.where(pebble, 0.35, 0.0)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=0.45, shade_strength=0.14)
 
 
 def _sculpt_flemish_cobble(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
     row_h = 16
-    col_w = 24
+    col_w = 16
     row = yy // row_h
     ry = yy % row_h
-    shift = (row % 2) * 12
+    shift = (row % 2) * (col_w // 2) + ((row * 3) % 4) * 2
+    col = ((xx + shift) % s) // col_w
     bx = (xx + shift) % col_w
-    b_id = (row * 7 + ((xx + shift) // col_w) * 13) % 11
-    mortar = (ry == 0) | (ry == 15) | (bx == 0) | (bx == col_w - 1)
-    edge_dist = np.minimum(np.minimum(ry, row_h - 1 - ry), np.minimum(bx, col_w - 1 - bx)).astype(np.float32)
+    b_id = (row * 17 + col * 31) % 13
 
-    n = _hash_noise(s, s, 2401)
-    base = np.array([84.0, 86.0, 94.0], dtype=np.float32)
-    tint = (b_id.astype(np.float32) - 5.0) * 3.2 + (n - 0.5) * 8.0
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = base[c] + tint
-    moss_mortar = mortar & (n > 0.58)
-    mortar_col = (44.0, 46.0, 50.0)
-    moss_col = (54.0, 74.0, 48.0)
-    for c in range(3):
-        rgb[:, :, c] = np.where(mortar, mortar_col[c], rgb[:, :, c])
-        rgb[:, :, c] = np.where(moss_mortar, moss_col[c], rgb[:, :, c])
-    height = np.where(mortar, 0.4, 1.5 + np.minimum(edge_dist, 3.0) * 0.35 + n * 0.30)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=0.78)
+    # Rounded cobble corners via superellipse mask
+    cx = (bx.astype(np.float32) + 0.5) / float(col_w) - 0.5
+    cy = (ry.astype(np.float32) + 0.5) / float(row_h) - 0.5
+    rad = np.power(np.abs(cx * 2.0), 3.0) + np.power(np.abs(cy * 2.0), 3.0)
+    mortar = (rad > 0.88) | (ry == 0) | (bx == 0)
+    bevel = np.clip((0.88 - rad) * 2.2, 0.0, 1.0)
+
+    fbm = _tileable_fbm(s, ((8, 0.5), (16, 0.3), (32, 0.2)), 2401)
+    warm_pick = ((b_id == 2) | (b_id == 7) | (b_id == 11)).astype(np.float32)
+    base_cool = np.array([86.0, 92.0, 102.0], dtype=np.float32)
+    base_warm = np.array([108.0, 96.0, 84.0], dtype=np.float32)
+    tint = (b_id.astype(np.float32) - 6.0) * 3.6 + (fbm - 0.5) * 18.0
+    rgb = (
+        base_cool[None, None, :] * (1.0 - warm_pick[:, :, None])
+        + base_warm[None, None, :] * warm_pick[:, :, None]
+        + tint[:, :, None]
+    )
+
+    mortar_col = np.array([34.0, 36.0, 40.0], dtype=np.float32)
+    moss_col = np.array([52.0, 74.0, 46.0], dtype=np.float32)
+    moss_m = mortar & (fbm > 0.56)
+    rgb = np.where(mortar[:, :, None], mortar_col[None, None, :], rgb)
+    rgb = np.where(moss_m[:, :, None], moss_col[None, None, :], rgb)
+
+    height = np.where(mortar, 0.25, 1.45 + np.sqrt(bevel) * 1.45 + fbm * 0.25)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.45, shade_strength=0.30)
 
 
 def _sculpt_oak_planks(out_path: Path, dark: bool = False) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    plank_h = 16
-    plank_idx = yy // plank_h
-    in_plank_y = yy % plank_h
-    joint_x = ((xx + plank_idx * 32) % 64) == 0
-    seam_y = in_plank_y == 0
-    is_seam = seam_y | joint_x
+    s = TEX_SIZE
+    yy, xx, v, u = _periodic_angles(s)
+    # 6 wrap-seamless horizontal planks summing exactly to 128px (22, 21, 21, 22, 21, 21)
+    bounds = [0, 22, 43, 64, 86, 107, 128]
+    plank_idx = np.zeros((s, s), dtype=np.int32)
+    in_plank_y = np.zeros((s, s), dtype=np.int32)
+    plank_h_arr = np.zeros((s, s), dtype=np.int32)
+    for pi in range(6):
+        y0, y1 = bounds[pi], bounds[pi + 1]
+        plank_idx[y0:y1, :] = pi
+        in_plank_y[y0:y1, :] = np.arange(y1 - y0)[:, None]
+        plank_h_arr[y0:y1, :] = y1 - y0
+
+    joint_offsets = np.array([18, 82, 44, 104, 28, 70], dtype=np.int32)
+    jx = (xx - joint_offsets[plank_idx]) % s
+    seam_y = (in_plank_y == 0) | (in_plank_y == plank_h_arr - 1)
+    seam_x = jx <= 1
+    is_seam = seam_y | seam_x
 
     rng = np.random.default_rng(2509 if dark else 2505)
-    plank_tint = rng.uniform(-9.0, 9.0, size=4)
-    grain_noise = rng.uniform(-7.0, 7.0, size=(s, s // 4))
-    grain = np.repeat(grain_noise, 4, axis=1) + rng.uniform(-3.0, 3.0, size=(s, s))
+    plank_tint = rng.uniform(-11.0, 11.0, size=6).astype(np.float32)
+    fbm = _tileable_fbm(s, ((4, 0.4), (16, 0.35), (32, 0.25)), 2513 if dark else 2511)
+    grain = (
+        np.sin(v * 24.0 + np.sin(u * 2.0 + plank_idx * 1.4) * 2.4 + fbm * 4.5) * 0.55
+        + np.sin(v * 48.0 + u * 1.0) * 0.25
+    )
 
-    base = np.array([82.0, 56.0, 38.0] if dark else [136.0, 94.0, 58.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = base[c] + plank_tint[plank_idx] + grain * 0.85
+    base = np.array([74.0, 50.0, 34.0] if dark else [128.0, 90.0, 54.0], dtype=np.float32)
+    seam_col = np.array([28.0, 18.0, 12.0] if dark else [50.0, 32.0, 18.0], dtype=np.float32)
+    tint_map = plank_tint[plank_idx] + grain * (8.5 if dark else 13.0) + (fbm - 0.5) * 14.0
+    rgb = base[None, None, :] + tint_map[:, :, None]
 
-    height = 2.6 + np.sin(in_plank_y / float(plank_h) * np.pi) * 0.9 + grain * 0.05
-    seam_col = (30.0, 20.0, 16.0) if dark else (48.0, 32.0, 20.0)
-    peg_col = (48.0, 44.0, 46.0) if dark else (72.0, 48.0, 30.0)
-    for py in range(4):
-        yc = py * plank_h
-        offset_x = (py * 32) % 64
-        for dx, dy in ((3, 4), (3, 11), (61, 4), (61, 11)):
-            px = (offset_x + dx) % 64
-            py_c = (yc + dy) % 64
-            rgb[py_c, px] = peg_col
-            height[py_c, px] = 3.8 if dark else 3.0
-    for c in range(3):
-        rgb[:, :, c] = np.where(is_seam, seam_col[c], rgb[:, :, c])
-    height = np.where(is_seam, 0.3, height)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.25)
+    # Chamfer highlight on upper edge & shadow on lower edge of each plank
+    rgb = np.where((in_plank_y == 1)[:, :, None], rgb * 1.08, rgb)
+    rgb = np.where((in_plank_y == plank_h_arr - 2)[:, :, None], rgb * 0.86, rgb)
+    rgb = np.where(is_seam[:, :, None], seam_col[None, None, :], rgb)
+
+    # Wrought-iron nail studs flanking end joints
+    nail_mask = ((jx == 5) | (jx == s - 4)) & ((in_plank_y == 5) | (in_plank_y == plank_h_arr - 6))
+    nail_dil = (
+        nail_mask
+        | np.roll(nail_mask, 1, axis=1)
+        | np.roll(nail_mask, 1, axis=0)
+    )
+    rgb = np.where(nail_dil[:, :, None], np.array([32.0, 24.0, 20.0], dtype=np.float32)[None, None, :], rgb)
+
+    edge_d = np.minimum(in_plank_y, plank_h_arr - 1 - in_plank_y).astype(np.float32)
+    height = np.where(is_seam, 0.20, 1.55 + np.minimum(edge_d, 3.0) * 0.25 + grain * 0.22)
+    height = np.where(nail_dil, 1.05, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.25, shade_strength=0.26)
 
 
 def _sculpt_weir_stone(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
     row_h = 16
     col_w = 32
     row = yy // row_h
     ry = yy % row_h
-    shift = (row % 2) * (col_w // 2)
+    shift = (row % 2) * 16
+    col = ((xx + shift) % s) // col_w
     bx = (xx + shift) % col_w
-    b_id = (row * 5 + ((xx + shift) // col_w) * 11) % 9
-    mortar = (ry == 0) | (ry == 15) | (bx == 0) | (bx == col_w - 1)
-    edge_dist = np.minimum(np.minimum(ry, row_h - 1 - ry), np.minimum(bx, col_w - 1 - bx)).astype(np.float32)
+    b_id = (row * 13 + col * 19) % 9
 
-    n = _hash_noise(s, s, 2601)
-    base = np.array([128.0, 124.0, 116.0], dtype=np.float32)
-    tint = (b_id.astype(np.float32) - 4.0) * 3.2 + (n - 0.5) * 11.0
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = base[c] + tint
-    moss = mortar & (n > 0.68)
-    for c in range(3):
-        rgb[:, :, c] = np.where(mortar, (62.0, 60.0, 58.0)[c], rgb[:, :, c])
-        rgb[:, :, c] = np.where(moss, (70.0, 92.0, 60.0)[c], rgb[:, :, c])
-    height = np.where(mortar, 0.2, 1.5 + np.minimum(edge_dist, 4.0) * 0.55 + n * 0.4)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.35)
+    mortar = (ry == 0) | (ry == row_h - 1) | (bx == 0) | (bx == col_w - 1)
+    edge_d = np.minimum(np.minimum(ry, row_h - 1 - ry), np.minimum(bx, col_w - 1 - bx)).astype(np.float32)
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 2601)
+
+    cool_flag = ((b_id % 3) == 0).astype(np.float32)
+    warm_stone = np.array([112.0, 108.0, 102.0], dtype=np.float32)
+    slate_stone = np.array([96.0, 108.0, 122.0], dtype=np.float32)
+    tint = (b_id.astype(np.float32) - 4.0) * 4.0 + (fbm - 0.5) * 16.0
+    rgb = (
+        warm_stone[None, None, :] * (1.0 - cool_flag[:, :, None])
+        + slate_stone[None, None, :] * cool_flag[:, :, None]
+        + tint[:, :, None]
+    )
+
+    mortar_col = np.array([44.0, 48.0, 48.0], dtype=np.float32)
+    moss_col = np.array([58.0, 86.0, 52.0], dtype=np.float32)
+    moss = (mortar | (edge_d <= 1.0)) & (fbm > 0.62)
+    rgb = np.where(mortar[:, :, None], mortar_col[None, None, :], rgb)
+    rgb = np.where(moss[:, :, None], moss_col[None, None, :], rgb)
+
+    height = np.where(mortar, 0.25, 1.5 + np.minimum(edge_d, 3.0) * 0.45 + fbm * 0.35)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.45, shade_strength=0.28)
 
 
 def _sculpt_plaster_timber(out_path: Path) -> None:
-    """Half-timbered medieval Flemish cream plaster framed by dark oak cross-beams."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n = _hash_noise(s, s, 2701)
-    beam = (yy < 6) | (yy >= 58) | (xx < 6) | (xx >= 58) | ((xx >= 29) & (xx <= 34))
-    plaster = np.array([168.0, 154.0, 128.0], dtype=np.float32)
-    timber = np.array([68.0, 46.0, 32.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        p_col = plaster[c] + (n - 0.5) * 12.0
-        t_col = timber[c] + (n - 0.5) * 8.0
-        rgb[:, :, c] = np.where(beam, t_col, p_col)
-    height = np.where(beam, 3.2 + n * 0.4, 1.4 + n * 0.35)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.25)
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.45), (8, 0.30), (16, 0.15), (32, 0.10)), 2701)
+    # Two stacked half-timbered limewash panels framed by crisp oak beams
+    beam_h = (yy < 6) | (yy >= s - 6) | ((yy >= 60) & (yy < 68))
+    beam_v = (xx < 6) | (xx >= s - 6)
+    is_beam = beam_h | beam_v
+    bevel_edge = (
+        ((yy == 6) | (yy == s - 7) | (yy == 59) | (yy == 68) | (xx == 6) | (xx == s - 7))
+        & (~is_beam)
+    )
+
+    plaster = np.array([196.0, 184.0, 160.0], dtype=np.float32)
+    timber = np.array([76.0, 56.0, 38.0], dtype=np.float32)
+    grain = np.sin(xx.astype(np.float32) * (2.0 * np.pi / 16.0) + fbm * 2.5) * 6.0
+    rgb = plaster[None, None, :] + (fbm - 0.5)[:, :, None] * 16.0
+    rgb = np.where(bevel_edge[:, :, None], rgb * 0.84, rgb)
+    rgb = np.where(is_beam[:, :, None], timber[None, None, :] + grain[:, :, None], rgb)
+
+    height = np.where(is_beam, 2.35 + fbm * 0.20, 1.45 + fbm * 0.22)
+    height = np.where(bevel_edge, 1.15, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.10, shade_strength=0.20)
 
 
 def _sculpt_clay_roof(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    row_h = 16
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
     col_w = 16
+    row_h = 32
+    col = xx // col_w
     row = yy // row_h
+    cx = xx % col_w
     ry = yy % row_h
-    shift = (row % 2) * 8
-    bx = (xx + shift) % col_w
-    seam = (ry == 15) | (bx == 0)
-    n = _hash_noise(s, s, 2801)
-    tid = (row * 5 + ((xx + shift) // col_w) * 9) % 7
-    base = np.array([154.0, 68.0, 52.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = np.where(seam, 54.0, base[c] + (tid - 3.0) * 5.0 + (n - 0.5) * 10.0)
-    moss = (ry >= 12) & (n > 0.84)
-    rgb[moss] = np.array([82.0, 102.0, 62.0], dtype=np.float32)
-    height = np.where(seam, 0.3, 1.0 + ry * 0.16 + n * 0.35)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.3)
+
+    # Curved barrel pantile profile across each 16px column
+    phase = (cx.astype(np.float32) + 0.5) / float(col_w)
+    arch = np.sin(phase * np.pi)
+    t_id = (row * 11 + col * 7) % 7
+    fbm = _tileable_fbm(s, ((8, 0.5), (16, 0.3), (32, 0.2)), 2801)
+
+    overlap_lip = ry >= (row_h - 3)
+    valley = (cx == 0) | (cx == col_w - 1)
+    base = np.array([162.0, 84.0, 60.0], dtype=np.float32)
+    tint = (t_id.astype(np.float32) - 3.0) * 5.2 + (fbm - 0.5) * 14.0
+    rgb = base[None, None, :] * (0.72 + 0.42 * arch[:, :, None]) + tint[:, :, None]
+    rgb = np.where(valley[:, :, None], rgb * 0.56, rgb)
+    rgb = np.where(overlap_lip[:, :, None], rgb * 0.62, rgb)
+
+    # Gradual overlap height ramp per course
+    course_ramp = (ry.astype(np.float32) / float(row_h)) * 0.65
+    height = 0.85 + arch * 1.45 + course_ramp
+    height = np.where(valley, 0.35, height)
+    height = np.where(overlap_lip, 0.30, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.55, shade_strength=0.28)
 
 
 def _sculpt_slate_roof(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
     row_h = 16
     col_w = 16
     row = yy // row_h
     ry = yy % row_h
-    shift = (row % 2) * 8
-    bx = (xx + shift) % col_w
-    seam = (ry == 15) | (bx == 0)
-    n = _hash_noise(s, s, 2901)
-    tid = (row * 5 + ((xx + shift) // col_w) * 9) % 7
-    base = np.array([68.0, 76.0, 92.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = np.where(seam, 36.0, base[c] + (tid - 3.0) * 4.0 + (n - 0.5) * 8.0)
-    height = np.where(seam, 0.3, 1.0 + ry * 0.15 + n * 0.3)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.3)
+    shift = (row % 2) * (col_w // 2)
+    col = ((xx + shift) % s) // col_w
+    cx = (xx + shift) % col_w
+    t_id = (row * 13 + col * 23) % 11
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 2901)
+
+    # Gently rounded slate bottom corners
+    corner_cut = (ry >= row_h - 2) & ((cx <= 1) | (cx >= col_w - 2))
+    seam_v = (cx == 0) | corner_cut
+    seam_h = ry == row_h - 1
+    lip_hi = ry == row_h - 2
+
+    base = np.array([78.0, 86.0, 102.0], dtype=np.float32)
+    tint = (t_id.astype(np.float32) - 5.0) * 3.4 + (fbm - 0.5) * 14.0
+    rgb = base[None, None, :] + tint[:, :, None]
+    rgb = np.where(lip_hi[:, :, None], rgb * 1.12, rgb)
+    rgb = np.where((seam_v | seam_h)[:, :, None], np.array([34.0, 40.0, 50.0], dtype=np.float32)[None, None, :], rgb)
+
+    height = 1.2 + (ry.astype(np.float32) / float(row_h)) * 0.95 + fbm * 0.20
+    height = np.where(seam_v, 0.45, height)
+    height = np.where(seam_h, 0.22, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.35, shade_strength=0.26)
 
 
 def _sculpt_flemish_brick(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    # 16 courses of 8px each; authentic alternating Flemish bond (12px header + 20px stretcher = 32px period)
     row_h = 8
-    col_w = 16
     row = yy // row_h
     ry = yy % row_h
-    shift = (row % 2) * 8
-    bx = (xx + shift) % col_w
+    shift = (row % 2) * 16
+    x_mod = (xx + shift) % 32
+    pair_idx = ((xx + shift) % s) // 32
+    is_header = x_mod < 12
+    bx = np.where(is_header, x_mod, x_mod - 12)
+    bw = np.where(is_header, 12, 20)
+    b_id = (row * 17 + pair_idx * 11 + is_header.astype(np.int32) * 5) % 13
+
     mortar = (ry == 0) | (bx == 0)
-    n = _hash_noise(s, s, 3101)
-    bid = (row * 7 + ((xx + shift) // col_w) * 11) % 7
-    ochre_warm = (row + ((xx + shift) // col_w)) % 4 == 0
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    base_brick = np.array([138.0, 74.0, 56.0], dtype=np.float32)
-    alt_ochre = np.array([154.0, 102.0, 66.0], dtype=np.float32)
-    mortar_col = np.array([152.0, 142.0, 122.0], dtype=np.float32)
-    for c in range(3):
-        b_col = np.where(ochre_warm, alt_ochre[c], base_brick[c]) + (bid - 3.0) * 6.0 + (n - 0.5) * 12.0
-        m_col = mortar_col[c] + (n - 0.5) * 10.0
-        rgb[:, :, c] = np.where(mortar, m_col, b_col)
-    bevel = ((ry == 1) | (ry == 7) | (bx == 1) | (bx == 15)) & (~mortar)
-    height = np.where(mortar, 0.35 + n * 0.15, np.where(bevel, 1.4 + n * 0.25, 2.25 + n * 0.35))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.35)
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 3101)
+    base = np.array([144.0, 82.0, 62.0], dtype=np.float32)
+    hue_var = np.stack([
+        (b_id.astype(np.float32) - 6.0) * 3.8,
+        (b_id.astype(np.float32) - 6.0) * 2.4,
+        (b_id.astype(np.float32) - 6.0) * 1.6,
+    ], axis=-1)
+    rgb = base[None, None, :] + hue_var + (fbm - 0.5)[:, :, None] * 18.0
+    # Subtle kiln-darkened headers
+    kiln = ((b_id == 0) | (b_id == 9)) & (~mortar)
+    rgb = np.where(kiln[:, :, None], rgb * 0.78, rgb)
+
+    mortar_col = np.array([152.0, 142.0, 126.0], dtype=np.float32)
+    rgb = np.where(mortar[:, :, None], mortar_col[None, None, :] + (fbm - 0.5)[:, :, None] * 12.0, rgb)
+
+    edge_d = np.minimum(np.minimum(ry, row_h - 1 - ry), np.minimum(bx, bw - 1 - bx)).astype(np.float32)
+    height = np.where(mortar, 0.30, 1.65 + np.minimum(edge_d, 2.0) * 0.45 + fbm * 0.25)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.50, shade_strength=0.28)
 
 
 def _sculpt_harbor_cobble(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
     row_h = 8
-    col_w = 10
+    col_w = 8
     row = yy // row_h
     ry = yy % row_h
-    shift = (row % 2) * 5
+    shift = (row % 2) * 4
+    col = ((xx + shift) % s) // col_w
     bx = (xx + shift) % col_w
-    seam = (ry == 0) | (bx == 0)
-    n = _hash_noise(s, s, 3201)
-    sid = (row * 5 + ((xx + shift) // col_w) * 9) % 6
-    base = np.array([92.0, 98.0, 108.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        stone = base[c] + (sid - 2.5) * 7.5 + (n - 0.5) * 14.0
-        rgb[:, :, c] = np.where(seam, 38.0 + n * 8.0, stone)
-    # Subtle Zwin sea-damp & dockside moss tint in crevices
-    damp_crevice = (ry <= 1) & (n > 0.78)
-    rgb[damp_crevice] = np.array([58.0, 74.0, 62.0], dtype=np.float32)
-    bevel = ((ry == 1) | (ry == 7) | (bx == 1) | (bx == 9)) & (~seam)
-    height = np.where(seam, 0.25, np.where(bevel, 1.35 + n * 0.25, 2.15 + n * 0.40))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.40)
+    b_id = (row * 19 + col * 11) % 11
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 3201)
+
+    mortar = (ry == 0) | (bx == 0)
+    edge_d = np.minimum(np.minimum(ry, row_h - 1 - ry), np.minimum(bx, col_w - 1 - bx)).astype(np.float32)
+    base = np.array([76.0, 86.0, 96.0], dtype=np.float32)
+    tint = (b_id.astype(np.float32) - 5.0) * 3.2 + (fbm - 0.5) * 16.0
+    rgb = base[None, None, :] + tint[:, :, None]
+    wet_sheen = (edge_d >= 2.0) & (fbm > 0.55)
+    rgb = np.where(wet_sheen[:, :, None], rgb * 1.12, rgb)
+    rgb = np.where(mortar[:, :, None], np.array([28.0, 34.0, 42.0], dtype=np.float32)[None, None, :], rgb)
+
+    height = np.where(mortar, 0.20, 1.50 + np.minimum(edge_d, 2.5) * 0.48 + fbm * 0.22)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.60, shade_strength=0.30)
 
 
 def _sculpt_sail_canvas(out_path: Path) -> None:
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n = _hash_noise(s, s, 3301)
-    # Vertical cloth panels + horizontal reefing seams
-    panel_seam = (xx % 16 == 0)
-    reef_seam = (yy % 21 == 10)
-    weave = (((xx + yy) % 2) * 2.0 - 1.0) * 4.5
-    base = np.array([214.0, 198.0, 168.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    salt_stain = (n < 0.28)
-    for c in range(3):
-        cloth = base[c] + weave + (n - 0.5) * 16.0 - np.where(salt_stain, 12.0, 0.0)
-        cloth = np.where(panel_seam, cloth - 26.0, cloth)
-        cloth = np.where(reef_seam, cloth - 20.0, cloth)
-        rgb[:, :, c] = cloth
-    height = 1.6 + weave * 0.04 + n * 0.30
-    height = np.where(panel_seam, 2.25, height)
-    height = np.where(reef_seam, 2.05, height)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.05)
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.45), (8, 0.30), (16, 0.15), (32, 0.10)), 3301)
+    # Stitched 32x32 cloth panel grid + crisp linen weave
+    panel_v = (xx % 32 == 0) | (xx % 32 == 1)
+    panel_h = (yy % 32 == 16)
+    weave = (((xx // 2 + yy // 2) % 2) * 2.0 - 1.0) * 5.0
+
+    base = np.array([216.0, 202.0, 174.0], dtype=np.float32)
+    rgb = base[None, None, :] + weave[:, :, None] + (fbm - 0.5)[:, :, None] * 14.0
+    rgb = np.where(panel_v[:, :, None], rgb - 22.0, rgb)
+    rgb = np.where(panel_h[:, :, None], rgb - 16.0, rgb)
+
+    height = 1.5 + weave * 0.06 + fbm * 0.22
+    height = np.where(panel_v, 2.25, height)
+    height = np.where(panel_h, 2.05, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.15, shade_strength=0.16)
 
 
 def _sculpt_horizon_treeline(out_path: Path) -> None:
@@ -466,7 +595,7 @@ def _sculpt_horizon_treeline(out_path: Path) -> None:
             rgba[y, x, 3] = 255
             height_map[y, x] = 2.0 + (1.0 - elev) * 2.5
 
-    Image.fromarray(rgba, "RGBA").save(out_path)
+    Image.fromarray(rgba).save(out_path)
 
     pad_z = np.pad(height_map, 1, mode="edge")
     gx = (pad_z[1:-1, 2:] - pad_z[1:-1, :-2]) * 0.9
@@ -480,7 +609,7 @@ def _sculpt_horizon_treeline(out_path: Path) -> None:
     n_rgba[mask, 1] = np.clip((-ny[mask] * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
     n_rgba[mask, 2] = np.clip(nz[mask] * 255.0, 128, 255).astype(np.uint8)
     n_rgba[mask, 3] = 255
-    Image.fromarray(n_rgba, "RGBA").save(out_path.with_name(f"{out_path.stem}_n.png"))
+    Image.fromarray(n_rgba).save(out_path.with_name(f"{out_path.stem}_n.png"))
 
 
 def _bake_sprite_normal(src_path: Path, out_path: Path) -> None:
@@ -532,502 +661,636 @@ def _bake_sprite_normal(src_path: Path, out_path: Path) -> None:
 
 
 def _sculpt_louvain_speklagen(out_path: Path) -> None:
-    """Alternating red Flemish brick courses & pale Gobertange sandstone bands."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n = _hash_noise(s, s, 3401)
-    band_y = yy % 16
-    is_stone_band = band_y >= 11
-    row = yy // 4
-    ry = yy % 4
-    bx = (xx + (row % 2) * 8) % 16
-    sx = (xx + ((yy // 16) % 2) * 10) % 20
-    mortar_brick = (~is_stone_band) & ((ry == 0) | (bx == 0))
-    mortar_stone = is_stone_band & ((band_y == 11) | (band_y == 15) | (sx == 0))
-    mortar = mortar_brick | mortar_stone
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    b_tid = (row * 5 + ((xx + (row % 2) * 8) // 16) * 11) % 4
-    brick_col = np.array([152.0, 74.0, 56.0], dtype=np.float32)
-    stone_col = np.array([216.0, 204.0, 178.0], dtype=np.float32)
-    m_col = np.array([98.0, 92.0, 86.0], dtype=np.float32)
-    for c in range(3):
-        b = brick_col[c] + (b_tid - 1.5) * 9.0 + (n - 0.5) * 14.0
-        st = stone_col[c] + (n - 0.5) * 12.0
-        wall = np.where(is_stone_band, st, b)
-        rgb[:, :, c] = np.where(mortar, m_col[c] + n * 8.0, wall)
-    height = np.where(mortar, 0.35, np.where(is_stone_band, 2.35 + n * 0.35, 1.95 + n * 0.30))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.35)
+    """Alternating red Flemish brick courses & pale Gobertange sandstone bands (128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    row_h = 8
+    row = yy // row_h
+    ry = yy % row_h
+    is_stone_band = (row % 4) == 3
+
+    col_w = np.where(is_stone_band, 32, 16)
+    shift = np.where(is_stone_band, (row // 4) * 16, (row % 2) * 8)
+    bx = (xx + shift) % col_w
+    col = ((xx + shift) % s) // col_w
+    b_id = (row * 11 + col * 17) % 11
+    mortar = (ry == 0) | (bx == 0)
+
+    fbm = _tileable_fbm(s, ((8, 0.5), (16, 0.3), (32, 0.2)), 3401)
+    brick_c = np.array([142.0, 76.0, 58.0], dtype=np.float32)
+    stone_c = np.array([206.0, 198.0, 180.0], dtype=np.float32)
+    mortar_c = np.array([154.0, 144.0, 128.0], dtype=np.float32)
+
+    tint = (b_id.astype(np.float32) - 5.0) * 3.8 + (fbm - 0.5) * 16.0
+    rgb = np.where(is_stone_band[:, :, None], stone_c[None, None, :], brick_c[None, None, :]) + tint[:, :, None]
+    rgb = np.where(mortar[:, :, None], mortar_c[None, None, :] + (fbm - 0.5)[:, :, None] * 10.0, rgb)
+
+    edge_d = np.minimum(np.minimum(ry, row_h - 1 - ry), np.minimum(bx, col_w - 1 - bx)).astype(np.float32)
+    height = np.where(mortar, 0.30, np.where(is_stone_band, 2.05, 1.65) + np.minimum(edge_d, 2.0) * 0.35 + fbm * 0.22)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.45, shade_strength=0.26)
 
 
 def _sculpt_gothic_tracery(out_path: Path) -> None:
-    """Gobertange limestone ashlar with recessed vertical lancet tracery bays."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n = _hash_noise(s, s, 3501)
-    bx = xx % 16
-    ry = yy % 16
-    in_lancet = (bx >= 3) & (bx <= 12) & (yy % 32 >= 4) & (yy % 32 <= 28)
-    arch_groove = ((yy % 32 == 4) | (yy % 32 == 5)) & (bx >= 5) & (bx <= 10)
-    seam = (bx == 0) | (ry == 0)
-    base = np.array([204.0, 194.0, 174.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        col = base[c] + (n - 0.5) * 12.0
-        col = np.where(in_lancet, col - 24.0, col)
-        col = np.where(arch_groove | seam, col - 38.0, col)
-        rgb[:, :, c] = col
-    height = np.where(seam | arch_groove, 0.40, np.where(in_lancet, 1.15 + n * 0.25, 2.35 + n * 0.30))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.40)
+    """Brabant limestone pointed Gothic lancet blind-arcade panels (2 rows x 4 arches, 128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    bay_w = 32
+    bay_h = 64
+    lx = xx % bay_w
+    ly = yy % bay_h
+
+    # Pointed ogive arch recess inside each 32x64 bay
+    dx = np.abs(lx.astype(np.float32) - 15.5)
+    spring_y = 26.0
+    in_shaft = (ly >= spring_y) & (ly < 54) & (dx <= 10.5)
+    arch_span = np.clip((ly.astype(np.float32) - 8.0) / (spring_y - 8.0), 0.0, 1.0)
+    arch_half_w = 10.5 * np.power(arch_span, 0.68)
+    in_arch = (ly >= 8) & (ly < spring_y) & (dx <= arch_half_w)
+    recess = in_shaft | in_arch
+
+    outer_w = 13.0 * np.power(np.clip((ly.astype(np.float32) - 5.0) / (spring_y - 5.0), 0.0, 1.0), 0.68)
+    arch_mould = ((ly >= 5) & (ly < spring_y) & (dx <= outer_w) & (~recess)) | ((ly >= spring_y) & (ly < 55) & (dx <= 12.5) & (~recess))
+    sill_band = (ly == 55) | (ly == 56) | (ly == 0) | (ly == 1)
+
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 3501)
+    stone_hi = np.array([196.0, 188.0, 168.0], dtype=np.float32)
+    mould_hi = np.array([212.0, 204.0, 184.0], dtype=np.float32)
+    recess_c = np.array([148.0, 140.0, 124.0], dtype=np.float32)
+
+    rgb = stone_hi[None, None, :] + (fbm - 0.5)[:, :, None] * 14.0
+    rgb = np.where(arch_mould[:, :, None], mould_hi[None, None, :] + (fbm - 0.5)[:, :, None] * 12.0, rgb)
+    rgb = np.where(recess[:, :, None], recess_c[None, None, :] + (fbm - 0.5)[:, :, None] * 10.0, rgb)
+    rgb = np.where(sill_band[:, :, None], stone_hi[None, None, :] * 0.84, rgb)
+
+    height = np.where(recess, 0.65, np.where(arch_mould, 2.55, 2.05)) + fbm * 0.18
+    height = np.where(sill_band, 2.70, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.45, shade_strength=0.26)
 
 
 def _sculpt_shrine_basalt(out_path: Path) -> None:
-    """Dark subterranean basalt masonry with mossy mortar crevices and faint bronze veins."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n = _hash_noise(s, s, 3601)
-    row = yy // 12
-    ry = yy % 12
-    bx = (xx + (row % 2) * 10) % 20
-    seam = (ry == 0) | (bx == 0)
-    moss = (ry <= 1) & (n > 0.72)
-    gold_fleck = (~seam) & (n > 0.94)
-    base = np.array([56.0, 58.0, 68.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        rgb[:, :, c] = np.where(seam, 24.0 + n * 8.0, base[c] + (n - 0.5) * 18.0)
-    rgb[moss] = np.array([54.0, 86.0, 58.0], dtype=np.float32)
-    rgb[gold_fleck] = np.array([196.0, 156.0, 74.0], dtype=np.float32)
-    height = np.where(seam, 0.25, 2.10 + n * 0.45)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.45)
+    """Dark dressed shrine basalt with royal-gold prophecy fracture veins (128x128)."""
+    s = TEX_SIZE
+    yy, xx, v, u = _periodic_angles(s)
+    row_h = 16
+    col_w = 32
+    row = yy // row_h
+    ry = yy % row_h
+    shift = (row % 2) * 16
+    bx = (xx + shift) % col_w
+    col = ((xx + shift) % s) // col_w
+    b_id = (row * 13 + col * 7) % 9
+
+    mortar = (ry == 0) | (bx == 0)
+    fbm1 = _tileable_fbm(s, ((4, 0.45), (8, 0.35), (16, 0.20)), 3601)
+    fbm2 = _tileable_fbm(s, ((8, 0.50), (16, 0.35), (32, 0.15)), 3607)
+
+    # Sinuous fracture cracks filled with luminous royal-gold veins
+    crack_field = np.abs(fbm1 - 0.50)
+    gold_vein = (crack_field < 0.016) & (fbm2 > 0.54)
+    gold_halo = (crack_field < 0.028) & (fbm2 > 0.54) & (~gold_vein)
+
+    base = np.array([50.0, 56.0, 68.0], dtype=np.float32)
+    tint = (b_id.astype(np.float32) - 4.0) * 3.0 + (fbm2 - 0.5) * 12.0
+    rgb = base[None, None, :] + tint[:, :, None]
+    rgb = np.where(mortar[:, :, None], np.array([26.0, 30.0, 38.0], dtype=np.float32)[None, None, :], rgb)
+    rgb = np.where(gold_halo[:, :, None], np.array([148.0, 112.0, 38.0], dtype=np.float32)[None, None, :], rgb)
+    rgb = np.where(gold_vein[:, :, None], np.array([242.0, 202.0, 74.0], dtype=np.float32)[None, None, :], rgb)
+
+    height = np.where(mortar, 0.30, 1.85 + fbm2 * 0.25)
+    height = np.where(gold_vein, 0.85, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.30, shade_strength=0.22)
 
 
 def _sculpt_pine_needles(out_path: Path) -> None:
-    """Forest floor pine-needle carpet over dark damp moss loam."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 3701)
-    n2 = _hash_noise(s, s, 3702)
-    is_needle = ((xx * 3 + yy * 5) % 11 == 0) & (n1 > 0.45)
-    is_moss = n2 > 0.68
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    loam = np.array([58.0, 48.0, 36.0], dtype=np.float32)
-    needle = np.array([104.0, 74.0, 44.0], dtype=np.float32)
-    moss_c = np.array([48.0, 78.0, 46.0], dtype=np.float32)
-    for c in range(3):
-        val = loam[c] + (n1 - 0.5) * 14.0
-        val = np.where(is_moss, moss_c[c] + (n2 - 0.5) * 12.0, val)
-        val = np.where(is_needle, needle[c] + (n1 - 0.5) * 10.0, val)
-        rgb[:, :, c] = val
-    height = 1.0 + n1 * 0.45 + np.where(is_needle, 0.35, 0.0)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.15)
+    """Woodland floor mixing warm fallen pine needle litter with lush moss patches (128x128)."""
+    s = TEX_SIZE
+    fbm = _tileable_fbm(s, ((4, 0.52), (8, 0.30), (16, 0.12), (32, 0.06)), 3701)
+    fine = _hash_noise(s, s, 3709)
+    n2 = _hash_noise(s, s, 3717)
+
+    litter_dark = np.array([62.0, 48.0, 34.0], dtype=np.float32)
+    moss_mid = np.array([46.0, 74.0, 38.0], dtype=np.float32)
+    moss_mask = np.clip((fbm - 0.44) * 5.0, 0.0, 1.0)
+    rgb = litter_dark[None, None, :] * (1.0 - moss_mask[:, :, None]) + moss_mid[None, None, :] * moss_mask[:, :, None]
+
+    # Warm rust-ochre pine needle flecks clustered on litter edges
+    needle_fleck = (fine > 0.78) & (fbm < 0.54)
+    gold_needle = (n2 > 0.90) & (fbm < 0.50)
+    rgb[needle_fleck] = np.array([104.0, 74.0, 42.0], dtype=np.float32)
+    rgb[gold_needle] = np.array([128.0, 88.0, 44.0], dtype=np.float32)
+
+    height = 1.1 + moss_mask * 0.55 + np.where(needle_fleck, 0.25, 0.0)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=0.55, shade_strength=0.16)
 
 
 def _sculpt_tree_bark(out_path: Path) -> None:
-    """Gnarled vertical tree bark ridges with deep vertical crevices and rough plates."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 3801)
-    n2 = _hash_noise(s, s, 3802)
-    # Periodic vertical bark plates warped smoothly along Y
-    warp = np.sin(yy * (2.0 * np.pi / 32.0) + np.cos(xx * (2.0 * np.pi / 16.0)) * 0.8) * 1.4
-    col_coord = (xx.astype(np.float32) + warp) % 8.0
-    crevice = (col_coord < 1.3) | ((col_coord > 4.2) & (col_coord < 4.9) & (n2 > 0.45))
-    plate_edge = (col_coord >= 1.3) & (col_coord < 2.2)
-    lichen = (~crevice) & (n1 > 0.90) & (n2 > 0.65)
-    # Vertical fiber striations
-    fiber = np.sin(xx * (2.0 * np.pi / 4.0) + yy * (2.0 * np.pi / 64.0) * 2.0) * 0.5 + 0.5
-    base = np.array([92.0, 62.0, 40.0], dtype=np.float32)
-    deep = np.array([38.0, 24.0, 16.0], dtype=np.float32)
-    hi = np.array([124.0, 88.0, 58.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = base[c] + (fiber - 0.5) * 16.0 + (n1 - 0.5) * 18.0
-        val = np.where(plate_edge, hi[c] + (n2 - 0.5) * 12.0, val)
-        val = np.where(crevice, deep[c] + n2 * 10.0, val)
-        rgb[:, :, c] = val
-    rgb[lichen] = np.array([86.0, 106.0, 68.0], dtype=np.float32)
-    height = np.where(crevice, 0.25 + n2 * 0.25, np.where(plate_edge, 2.35 + n1 * 0.35, 1.85 + fiber * 0.35 + n1 * 0.30))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.55)
+    """Deep vertical sinusoidal furrowed oak/pine bark ridges with mossy crevices (128x128)."""
+    s = TEX_SIZE
+    _, _, v, u = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.45), (8, 0.30), (16, 0.17), (32, 0.08)), 3801)
+    warp = np.sin(v * 2.0 + fbm * 1.4) * 0.16 + np.cos(v * 4.0) * 0.08
+    ridge1 = np.sin((u + warp) * 12.0)
+    ridge2 = np.sin((u - warp * 0.5) * 24.0 + fbm * 2.2) * 0.36
+    furrow = np.clip(0.5 + 0.38 * ridge1 + 0.20 * ridge2, 0.0, 1.0)
+
+    crevice_c = np.array([42.0, 28.0, 18.0], dtype=np.float32)
+    bark_mid = np.array([96.0, 68.0, 44.0], dtype=np.float32)
+    bark_hi = np.array([124.0, 92.0, 60.0], dtype=np.float32)
+    rgb = crevice_c[None, None, :] * (1.0 - furrow[:, :, None]) + bark_mid[None, None, :] * furrow[:, :, None]
+    rgb = np.where((furrow > 0.78)[:, :, None], bark_hi[None, None, :], rgb)
+
+    moss_crevice = (furrow < 0.24) & (fbm > 0.56)
+    rgb[moss_crevice] = np.array([56.0, 82.0, 44.0], dtype=np.float32)
+
+    height = 0.40 + furrow * 2.35 + fbm * 0.25
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.65, shade_strength=0.30)
 
 
 def _sculpt_conifer_boughs(out_path: Path) -> None:
-    """Layered dark evergreen pine needle clusters & bough scallops matching prop_tree_pine.png."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 3901)
-    n2 = _hash_noise(s, s, 3902)
-    # Overlapping downward-draping needle tiers (tileable 16px rows, 16px columns staggered)
-    row = yy // 16
-    ry = yy % 16
-    bx = (xx + (row % 2) * 8) % 16
-    scallop_y = ry.astype(np.float32) - np.abs(bx.astype(np.float32) - 7.5) * 0.45
-    under_shadow = scallop_y > 11.5
-    tip_hi = (scallop_y >= 2.0) & (scallop_y <= 5.5) & ((bx + ry) % 3 == 0)
-    needle_stroke = ((bx * 2 + ry) % 4 == 0) & (n1 > 0.35)
-    deep_c = np.array([24.0, 52.0, 38.0], dtype=np.float32)
-    mid_c = np.array([42.0, 86.0, 56.0], dtype=np.float32)
-    hi_c = np.array([72.0, 126.0, 74.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = mid_c[c] + (n1 - 0.5) * 16.0
-        val = np.where(needle_stroke, hi_c[c] * 0.85 + mid_c[c] * 0.15 + (n2 - 0.5) * 10.0, val)
-        val = np.where(tip_hi, hi_c[c] + n2 * 12.0, val)
-        val = np.where(under_shadow, deep_c[c] + n1 * 10.0, val)
-        rgb[:, :, c] = val
-    height = np.where(under_shadow, 0.45 + n1 * 0.25, np.where(tip_hi, 2.30 + n2 * 0.30, 1.55 + n1 * 0.40))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.40)
+    """Layered horizontal spruce/pine boughs with scalloped sunlit needle fringes (128x128)."""
+    s = TEX_SIZE
+    yy, xx, v, u = _periodic_angles(s)
+    tier_h = 16
+    scallop = np.round(np.sin(u * 8.0) * 2.5 + np.cos(u * 16.0) * 1.4).astype(np.int32)
+    y_eff = (yy + scallop) % s
+    ty = y_eff % tier_h
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 3901)
+    n_needle = _hash_noise(s, s, 3907)
+
+    t_norm = ty.astype(np.float32) / float(tier_h - 1)
+    shadow_c = np.array([24.0, 52.0, 34.0], dtype=np.float32)
+    mid_c = np.array([46.0, 84.0, 50.0], dtype=np.float32)
+    sun_c = np.array([76.0, 122.0, 64.0], dtype=np.float32)
+
+    rgb = shadow_c[None, None, :] * (1.0 - t_norm[:, :, None]) + mid_c[None, None, :] * t_norm[:, :, None]
+    fringe = (ty >= tier_h - 5) & (ty <= tier_h - 2)
+    rgb = np.where(fringe[:, :, None], sun_c[None, None, :] * (0.85 + 0.25 * n_needle[:, :, None]), rgb)
+    undercut = ty == tier_h - 1
+    rgb = np.where(undercut[:, :, None], shadow_c[None, None, :] * 0.72, rgb)
+    rgb += (fbm - 0.5)[:, :, None] * 14.0
+
+    height = 0.65 + t_norm * 1.75 + np.where(fringe, 0.45, 0.0) + n_needle * 0.25
+    height = np.where(undercut, 0.25, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.40, shade_strength=0.28)
 
 
 def _sculpt_leaf_canopy(out_path: Path) -> None:
-    """Clustered oak & lime foliage clumps matching prop_tree_oak.png and prop_bush.png."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4001)
-    n2 = _hash_noise(s, s, 4002)
-    row = yy // 16
-    ry = (yy % 16).astype(np.float32) - 7.5
-    rx = ((xx + (row % 2) * 8) % 16).astype(np.float32) - 7.5
-    dist = np.sqrt(rx * rx + ry * ry)
-    crevice = dist > 7.4
-    leaf_rim = (dist >= 4.2) & (dist <= 6.8) & (ry < 1.5)
-    leaf_speck = (~crevice) & ((xx * 3 + yy * 7) % 7 <= 1) & (n2 > 0.40)
-    deep_c = np.array([34.0, 68.0, 34.0], dtype=np.float32)
-    mid_c = np.array([64.0, 114.0, 50.0], dtype=np.float32)
-    hi_c = np.array([106.0, 158.0, 68.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = mid_c[c] + (n1 - 0.5) * 16.0
-        val = np.where(leaf_rim | leaf_speck, hi_c[c] + (n2 - 0.5) * 14.0, val)
-        val = np.where(crevice, deep_c[c] + n1 * 10.0, val)
-        rgb[:, :, c] = val
-    height = np.where(crevice, 0.35 + n1 * 0.25, np.where(leaf_rim, 2.35 + n2 * 0.30, 1.75 + n1 * 0.45))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.42)
+    """Organic broadleaf oak canopy foliage clusters with sunlit chartreuse highlights (128x128)."""
+    s = TEX_SIZE
+    fbm1 = _tileable_fbm(s, ((4, 0.42), (8, 0.32), (16, 0.18), (32, 0.08)), 4001)
+    fbm2 = _tileable_fbm(s, ((8, 0.50), (16, 0.32), (32, 0.18)), 4009)
+    lobe = np.clip(fbm1 * 0.65 + fbm2 * 0.35, 0.0, 1.0)
+
+    c_deep = np.array([28.0, 56.0, 28.0], dtype=np.float32)
+    c_mid = np.array([48.0, 86.0, 38.0], dtype=np.float32)
+    c_hi = np.array([84.0, 124.0, 50.0], dtype=np.float32)
+    rgb = c_deep[None, None, :] * (1.0 - lobe[:, :, None]) + c_mid[None, None, :] * lobe[:, :, None]
+    sun_crown = lobe > 0.68
+    rgb = np.where(sun_crown[:, :, None], c_hi[None, None, :] * (0.88 + 0.24 * fbm2[:, :, None]), rgb)
+
+    height = 0.8 + lobe * 1.35 + np.where(sun_crown, 0.30, 0.0)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=0.80, shade_strength=0.20)
 
 
 def _sculpt_straw_thatch(out_path: Path) -> None:
-    """Bundled golden-ochre reed thatch & straw stalks for cottages, hay bales & nests."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4101)
-    n2 = _hash_noise(s, s, 4102)
-    tier_y = yy % 16
-    eave_shadow = tier_y >= 14
-    stalk = (xx + (yy // 16) * 5) % 3 == 0
-    stalk_hi = stalk & (n1 > 0.38)
-    deep_c = np.array([112.0, 82.0, 36.0], dtype=np.float32)
-    mid_c = np.array([168.0, 132.0, 60.0], dtype=np.float32)
-    hi_c = np.array([212.0, 174.0, 88.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = mid_c[c] + (n1 - 0.5) * 18.0
-        val = np.where(stalk_hi, hi_c[c] + (n2 - 0.5) * 14.0, val)
-        val = np.where(eave_shadow | ((~stalk) & (n2 < 0.25)), deep_c[c] + n1 * 10.0, val)
-        rgb[:, :, c] = val
-    height = np.where(eave_shadow, 0.35 + n2 * 0.25, np.where(stalk_hi, 2.15 + n1 * 0.35, 1.45 + n2 * 0.40))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.35)
+    """4 overlapping bundled golden-ochre reed thatch courses with combed vertical stalks (128x128)."""
+    s = TEX_SIZE
+    yy, xx, v, u = _periodic_angles(s)
+    tier_h = 32
+    wobble = np.round(np.sin(u * 4.0) * 2.2 + np.cos(u * 12.0) * 1.1).astype(np.int32)
+    y_eff = (yy + wobble) % s
+    ty = y_eff % tier_h
+
+    stalk_n = _tileable_value_noise(s, 64, 4101)
+    fbm = _tileable_fbm(s, ((4, 0.4), (16, 0.35), (32, 0.25)), 4109)
+    # Strong vertical combed straw lines
+    stalk_col = np.sin(u * 32.0 + fbm * 2.8) * 0.5 + 0.5
+    straw = np.clip(stalk_col * 0.60 + stalk_n * 0.40, 0.0, 1.0)
+
+    dark_straw = np.array([124.0, 94.0, 44.0], dtype=np.float32)
+    gold_straw = np.array([186.0, 152.0, 82.0], dtype=np.float32)
+    rgb = dark_straw[None, None, :] * (1.0 - straw[:, :, None]) + gold_straw[None, None, :] * straw[:, :, None]
+
+    # Shadowed bundled eaves undercut at bottom of each 32px tier
+    eave_lip = ty >= tier_h - 3
+    eave_shade = ty < 3
+    rgb = np.where(eave_lip[:, :, None], rgb * 0.55, rgb)
+    rgb = np.where(eave_shade[:, :, None], rgb * 0.78, rgb)
+
+    height = 0.8 + (ty.astype(np.float32) / float(tier_h)) * 0.85 + straw * 0.65
+    height = np.where(eave_lip, 0.22, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.35, shade_strength=0.26)
 
 
 def _sculpt_gold_hoard(out_path: Path) -> None:
-    """Overlapping stamped Flemish gold coins & bullion gleam with deep rim occlusion."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4201)
-    n2 = _hash_noise(s, s, 4202)
-    row = yy // 8
-    cy = (yy % 8).astype(np.float32) - 3.5
-    cx = ((xx + (row % 2) * 4) % 8).astype(np.float32) - 3.5
-    dist = np.sqrt(cx * cx + cy * cy)
-    coin_edge = (dist >= 2.7) & (dist <= 3.7)
-    coin_face = dist < 2.7
-    rim_glint = (dist >= 1.8) & (dist < 2.7) & ((cx + cy) < 0.0)
-    deep_c = np.array([128.0, 82.0, 18.0], dtype=np.float32)
-    mid_c = np.array([218.0, 162.0, 42.0], dtype=np.float32)
-    hi_c = np.array([252.0, 224.0, 108.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = deep_c[c] + n1 * 18.0
-        val = np.where(coin_face, mid_c[c] + (n2 - 0.5) * 22.0, val)
-        val = np.where(rim_glint, hi_c[c] + (n1 - 0.5) * 12.0, val)
-        val = np.where(coin_edge, deep_c[c] + 10.0, val)
-        rgb[:, :, c] = val
-    height = np.where(coin_edge, 0.35 + n1 * 0.20, np.where(rim_glint, 2.35 + n2 * 0.25, 1.75 + n1 * 0.35))
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.45)
+    """Dense diamond-packed overlapping medieval gold florins/coins with gleams (128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    # Overlapping hexagonal/diamond coin packing (8px spacing)
+    pitch_x = 8
+    pitch_y = 8
+    row = yy // pitch_y
+    ry = (yy % pitch_y).astype(np.float32) - 3.5
+    shift = (row % 2) * (pitch_x // 2)
+    col = ((xx + shift) % s) // pitch_x
+    rx = ((xx + shift) % pitch_x).astype(np.float32) - 3.5
+    dist = np.sqrt(rx * rx + ry * ry)
+    coin_id = (row * 17 + col * 29) % 11
+    n = _hash_noise(s, s, 4201)
+
+    in_coin = dist <= 3.6
+    rim = (dist > 2.6) & in_coin
+    dome = np.clip(1.0 - (dist / 3.8) ** 2, 0.0, 1.0)
+
+    crevice = np.array([72.0, 44.0, 12.0], dtype=np.float32)
+    gold_mid = np.array([186.0, 134.0, 34.0], dtype=np.float32)
+    gold_hi = np.array([248.0, 212.0, 88.0], dtype=np.float32)
+
+    tint = (coin_id.astype(np.float32) - 5.0) * 4.5
+    coin_rgb = gold_mid[None, None, :] * (0.72 + 0.50 * dome[:, :, None]) + tint[:, :, None]
+    coin_rgb = np.where(rim[:, :, None], coin_rgb * 0.84, coin_rgb)
+    gleam = in_coin & (rx < -0.5) & (ry < -0.5) & (dist < 2.4)
+    coin_rgb = np.where(gleam[:, :, None], gold_hi[None, None, :], coin_rgb)
+    rgb = np.where(in_coin[:, :, None], coin_rgb, crevice[None, None, :] + n[:, :, None] * 18.0)
+
+    height = np.where(in_coin, 1.1 + dome * 2.1, 0.20)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.90, shade_strength=0.32)
 
 
 def _sculpt_burlap_weave(out_path: Path) -> None:
-    """Coarse medieval Flemish hemp burlap sack weave with natural warp/weft relief."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4301)
-    n2 = _hash_noise(s, s, 4302)
-    warp = (xx % 4 == 0) | (xx % 4 == 1)
-    weft = (yy % 4 == 0) | (yy % 4 == 1)
-    cross = ((xx // 4 + yy // 4) % 2 == 0)
-    ridge = np.where(cross, warp, weft)
-    deep_c = np.array([118.0, 92.0, 58.0], dtype=np.float32)
-    mid_c = np.array([166.0, 134.0, 86.0], dtype=np.float32)
-    hi_c = np.array([198.0, 166.0, 112.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = np.where(ridge, mid_c[c] + (n1 - 0.5) * 16.0, deep_c[c] + (n2 - 0.5) * 14.0)
-        val = np.where(ridge & (n2 > 0.72), hi_c[c], val)
-        rgb[:, :, c] = val
-    height = np.where(ridge, 1.95 + n1 * 0.35, 0.75 + n2 * 0.30)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=5, normal_strength=1.30)
+    """Crisp diagonal herringbone twill burlap weave in warm tan/ochre fibers (128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.4), (8, 0.35), (16, 0.25)), 4301)
+
+    # Herringbone twill pattern (period 8x8 -> divides 128 exactly)
+    col_block = (xx // 4) % 2
+    diag = np.where(col_block == 0, (xx + yy) % 4, (xx - yy) % 4)
+    warp_hi = (diag == 0) | (diag == 1)
+    crevice = diag == 3
+
+    tan_hi = np.array([164.0, 134.0, 88.0], dtype=np.float32)
+    tan_mid = np.array([128.0, 100.0, 64.0], dtype=np.float32)
+    tan_dark = np.array([82.0, 62.0, 38.0], dtype=np.float32)
+
+    rgb = np.where(warp_hi[:, :, None], tan_hi[None, None, :], tan_mid[None, None, :])
+    rgb = np.where(crevice[:, :, None], tan_dark[None, None, :], rgb)
+    rgb += (fbm - 0.5)[:, :, None] * 18.0
+
+    height = np.where(warp_hi, 2.25, np.where(crevice, 0.45, 1.35)) + fbm * 0.25
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.75, shade_strength=0.26)
 
 
 def _sculpt_tilled_soil(out_path: Path) -> None:
-    """Parallel plowed Flemish peat soil furrow ridges with damp dark troughs."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4401)
-    n2 = _hash_noise(s, s, 4402)
-    wave = np.sin((yy.astype(np.float32) + np.sin(xx * (2.0 * np.pi / 32.0)) * 0.8) * (2.0 * np.pi / 8.0))
-    clod = n1 * 0.45 + n2 * 0.55
-    deep_c = np.array([34.0, 24.0, 18.0], dtype=np.float32)
-    mid_c = np.array([66.0, 44.0, 30.0], dtype=np.float32)
-    hi_c = np.array([96.0, 66.0, 44.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = mid_c[c] + wave * 18.0 + (clod - 0.5) * 16.0
-        val = np.where(wave < -0.45, deep_c[c] + clod * 10.0, val)
-        val = np.where((wave > 0.55) & (n2 > 0.45), hi_c[c] + (n1 - 0.5) * 10.0, val)
-        rgb[:, :, c] = val
-    height = 1.45 + wave * 0.85 + clod * 0.35
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.50)
+    """Dark moist brown wavy horizontal plowed farm soil furrows (128x128)."""
+    s = TEX_SIZE
+    _, _, v, u = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.42), (8, 0.32), (16, 0.16), (32, 0.10)), 4401)
+    wave_y = v * 8.0 + np.sin(u * 2.0) * 0.65 + np.cos(u * 4.0) * 0.25
+    ridge = 0.5 + 0.5 * np.sin(wave_y)
+
+    trough = np.array([38.0, 26.0, 18.0], dtype=np.float32)
+    crest = np.array([96.0, 70.0, 48.0], dtype=np.float32)
+    rgb = trough[None, None, :] * (1.0 - ridge[:, :, None]) + crest[None, None, :] * ridge[:, :, None]
+    rgb += (fbm - 0.5)[:, :, None] * 16.0
+
+    height = 0.55 + ridge * 1.95 + fbm * 0.30
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.35, shade_strength=0.28)
 
 
 def _sculpt_charred_soil(out_path: Path) -> None:
-    """Dragon-scorched potash & charcoal furrow ridges with scattered warm ember ash."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4501)
-    n2 = _hash_noise(s, s, 4502)
-    wave = np.sin((yy.astype(np.float32) + np.sin(xx * (2.0 * np.pi / 32.0)) * 0.8) * (2.0 * np.pi / 8.0))
-    ember = (n1 > 0.965) & (n2 > 0.55)
-    ash = (wave > 0.4) & (n2 > 0.78)
-    deep_c = np.array([20.0, 18.0, 22.0], dtype=np.float32)
-    mid_c = np.array([40.0, 36.0, 40.0], dtype=np.float32)
-    ash_c = np.array([82.0, 76.0, 74.0], dtype=np.float32)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = np.where(wave < -0.35, deep_c[c] + n1 * 8.0, mid_c[c] + (n2 - 0.5) * 12.0)
-        val = np.where(ash, ash_c[c], val)
-        rgb[:, :, c] = val
-    rgb[ember] = np.array([232.0, 132.0, 38.0], dtype=np.float32)
-    height = 1.35 + wave * 0.80 + n1 * 0.35
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.45)
+    """Scorched soot-black wavy earth ridges with warm glowing ember specks (128x128)."""
+    s = TEX_SIZE
+    _, _, v, u = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.45), (8, 0.30), (16, 0.15), (32, 0.10)), 4501)
+    n_ember = _hash_noise(s, s, 4509)
+    wave = 0.5 + 0.5 * np.sin(v * 8.0 + np.sin(u * 2.0) * 0.70)
+
+    soot = np.array([22.0, 20.0, 24.0], dtype=np.float32)
+    ash = np.array([58.0, 52.0, 56.0], dtype=np.float32)
+    rgb = soot[None, None, :] * (1.0 - wave[:, :, None]) + ash[None, None, :] * wave[:, :, None]
+    rgb += (fbm - 0.5)[:, :, None] * 12.0
+
+    ember_hot = (n_ember > 0.986) & (fbm > 0.45)
+    ember_warm = (n_ember > 0.972) & (n_ember <= 0.986) & (fbm > 0.45)
+    rgb[ember_warm] = np.array([188.0, 96.0, 32.0], dtype=np.float32)
+    rgb[ember_hot] = np.array([248.0, 178.0, 74.0], dtype=np.float32)
+
+    height = 0.55 + wave * 1.75 + fbm * 0.30
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.30, shade_strength=0.26)
 
 
 def _sculpt_cliff_earth_fluted(out_path: Path) -> None:
-    """Octopath-style vertical fluted dark umber earth & stratified weathered stone cliff face."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4601)
-    n2 = _hash_noise(s, s, 4602)
+    """Octopath-style warm brown fluted cliff earth courses with fissures & moss (128x128)."""
+    s = TEX_SIZE
+    yy, xx, v, u = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.45), (8, 0.30), (16, 0.15), (32, 0.10)), 4601)
 
-    # Periodic vertical flutes (8 columns across 64px) with gentle organic Y-warp
-    warp = (
-        np.sin(yy * (2.0 * np.pi / 64.0) * 2.0) * 0.95
-        + np.cos(yy * (2.0 * np.pi / 32.0) + xx * (2.0 * np.pi / 32.0)) * 0.55
-    )
-    flute_u = (xx.astype(np.float32) + warp) % 8.0
-    flute_id = (np.floor((xx.astype(np.float32) + warp) / 8.0).astype(np.int32)) % 8
+    # 4 gently wavy horizontal earthen strata bands (32px each) + staggered vertical erosion cracks
+    strata_warp = np.round(np.sin(u * 2.0) * 1.6 + np.cos(u * 4.0) * 0.8).astype(np.int32)
+    y_eff = (yy + strata_warp) % s
+    band = y_eff // 32
+    by = y_eff % 32
 
-    # Deep vertical crevices + subtle secondary striations
-    crevice_v = (flute_u < 1.35) | (flute_u > 7.15)
-    sub_crack = (flute_u > 3.7) & (flute_u < 4.35) & (n2 > 0.36)
-    flute_dome = np.sin(np.clip((flute_u - 1.0) / 6.2, 0.0, 1.0) * np.pi)
+    crack_shift = (band * 23) % 32
+    x_warp = (xx + crack_shift + np.round(np.sin(v * 4.0) * 1.0).astype(np.int32)) % 32
+    h_crack = by <= 1
+    v_crack = x_warp <= 1
+    is_crack = h_crack | v_crack
 
-    # Horizontal sedimentary strata bands (periodic in 64px)
-    strata_warp = np.sin(xx * (2.0 * np.pi / 64.0) * 2.0) * 1.0
-    sy = (yy.astype(np.float32) + strata_warp) % 16.0
-    strata_crack = (sy < 1.25) & (n1 > 0.22)
-    strata_ledge = (sy >= 1.25) & (sy < 4.4)
-    deep_band = ((yy + strata_warp.astype(np.int32)) % 32 >= 18) & ((yy + strata_warp.astype(np.int32)) % 32 <= 23)
+    earth_dark = np.array([72.0, 56.0, 42.0], dtype=np.float32)
+    earth_warm = np.array([108.0, 86.0, 64.0], dtype=np.float32)
+    band_shade = ((band % 2) * 8.0 - 4.0).astype(np.float32)
+    flute = 0.5 + 0.5 * np.sin(u * 8.0 + band * 1.2)
+    mix = np.clip(fbm * 0.65 + flute * 0.35, 0.0, 1.0)
 
-    # Palette: iconic dark umber crevices, warm earth ridges, weathered ochre-stone strata
-    crevice_c = np.array([32.0, 22.0, 18.0], dtype=np.float32)
-    dark_earth = np.array([66.0, 46.0, 32.0], dtype=np.float32)
-    mid_earth = np.array([102.0, 72.0, 48.0], dtype=np.float32)
-    stone_band = np.array([134.0, 104.0, 74.0], dtype=np.float32)
-    moss_speck = np.array([48.0, 74.0, 36.0], dtype=np.float32)
+    rgb = earth_dark[None, None, :] * (1.0 - mix[:, :, None]) + earth_warm[None, None, :] * mix[:, :, None] + band_shade[:, :, None]
+    rgb = np.where(is_crack[:, :, None], np.array([34.0, 26.0, 20.0], dtype=np.float32)[None, None, :], rgb)
+    moss = (by <= 3) & (fbm > 0.60) & (~h_crack)
+    rgb[moss] = np.array([62.0, 88.0, 48.0], dtype=np.float32)
 
-    col_var = ((flute_id * 5) % 7 - 3.0) * 3.8
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = dark_earth[c] + (mid_earth[c] - dark_earth[c]) * flute_dome + col_var + (n1 - 0.5) * 14.0
-        val = np.where(deep_band, val * 0.84, val)
-        val = np.where(strata_ledge, val * 0.45 + stone_band[c] * 0.55 + (n2 - 0.5) * 10.0, val)
-        val = np.where(sub_crack, dark_earth[c] * 0.72 + n2 * 8.0, val)
-        val = np.where(crevice_v | strata_crack, crevice_c[c] + n2 * 8.0, val)
-        rgb[:, :, c] = val
-
-    moss_mask = strata_ledge & (~crevice_v) & (n2 > 0.84)
-    rgb[moss_mask] = moss_speck
-
-    height = 0.9 + flute_dome * 1.55 + np.where(strata_ledge, 0.45, 0.0) + n1 * 0.25
-    height = np.where(sub_crack, 0.55, height)
-    height = np.where(crevice_v | strata_crack, 0.15 + n2 * 0.10, height)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.60)
+    height = np.where(is_crack, 0.25, 1.55 + mix * 0.95)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.35, shade_strength=0.28)
 
 
 def _sculpt_cliff_rock_strata(out_path: Path) -> None:
-    """Layered mossy grey-brown gorge limestone & slate rock strata for gorges & coastal bluffs."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4701)
-    n2 = _hash_noise(s, s, 4702)
+    """Octopath-style cool grey-brown stepped cliff rock strata with mossy mortar (128x128)."""
+    s = TEX_SIZE
+    yy, xx, v, u = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.42), (8, 0.32), (16, 0.16), (32, 0.10)), 4701)
 
-    # Organic periodic wave along X so horizontal rock strata look fractured
-    wave_y = np.round(np.sin(xx * (2.0 * np.pi / 64.0) * 2.0) * 1.2 + np.cos(xx * (2.0 * np.pi / 32.0)) * 0.6).astype(np.int32)
-    wy = (yy + wave_y) % 64
+    # 8 stratified stone courses (16px each) with subtle organic horizontal beds
+    bed_warp = np.round(np.sin(u * 2.0) * 1.0 + np.cos(u * 6.0) * 0.6).astype(np.int32)
+    y_eff = (yy + bed_warp) % s
+    row = y_eff // 16
+    ry = y_eff % 16
+    shift = (row % 2) * 16 + ((row * 7) % 5) * 4
+    col = ((xx + shift) % s) // 32
+    bx = (xx + shift) % 32
+    b_id = (row * 13 + col * 19) % 11
 
-    # 7 variable-thickness strata summing to 64px: [8, 10, 6, 8, 12, 8, 12]
-    edges = [0, 8, 18, 24, 32, 44, 52, 64]
-    layer_id = np.zeros((s, s), dtype=np.int32)
-    in_layer_y = np.zeros((s, s), dtype=np.int32)
-    layer_h = np.ones((s, s), dtype=np.int32)
-    for idx in range(len(edges) - 1):
-        y0, y1 = edges[idx], edges[idx + 1]
-        m = (wy >= y0) & (wy < y1)
-        layer_id[m] = idx
-        in_layer_y[m] = wy[m] - y0
-        layer_h[m] = y1 - y0
+    mortar = (ry <= 1) | (bx <= 1)
+    edge_d = np.minimum(np.minimum(ry, 15 - ry), np.minimum(bx, 31 - bx)).astype(np.float32)
+    base = np.array([102.0, 98.0, 90.0], dtype=np.float32)
+    tint = (b_id.astype(np.float32) - 5.0) * 4.2 + (fbm - 0.5) * 18.0
+    rgb = base[None, None, :] + tint[:, :, None]
+    rgb = np.where(mortar[:, :, None], np.array([34.0, 36.0, 36.0], dtype=np.float32)[None, None, :], rgb)
+    moss = (ry <= 2) & (fbm > 0.58)
+    rgb[moss] = np.array([58.0, 88.0, 48.0], dtype=np.float32)
 
-    # Staggered vertical fracture joints per stratum
-    shift_x = ((layer_id * 11) % 32)
-    slab_w = 16
-    bx = (xx + shift_x) % slab_w
-    slab_id = (layer_id * 7 + ((xx + shift_x) // slab_w) * 13) % 9
-
-    h_seam = (in_layer_y == 0)
-    v_seam = (bx == 0) & ((slab_id % 3 != 0) | (in_layer_y > 1))
-    seam = h_seam | v_seam
-    top_lip = (in_layer_y == 1) & (~v_seam)
-    bot_shadow = (in_layer_y == layer_h - 1) & (~v_seam)
-
-    crevice_c = np.array([30.0, 32.0, 36.0], dtype=np.float32)
-    slate_dark = np.array([66.0, 66.0, 64.0], dtype=np.float32)
-    lime_mid = np.array([102.0, 96.0, 86.0], dtype=np.float32)
-    lime_hi = np.array([138.0, 130.0, 114.0], dtype=np.float32)
-    moss_c = np.array([46.0, 78.0, 40.0], dtype=np.float32)
-
-    slab_tint = (slab_id.astype(np.float32) - 4.0) * 4.2
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = lime_mid[c] + slab_tint + (n1 - 0.5) * 15.0
-        val = np.where((layer_id % 2) == 0, val * 0.88 + slate_dark[c] * 0.12, val)
-        val = np.where(top_lip, lime_hi[c] + (n2 - 0.5) * 10.0, val)
-        val = np.where(bot_shadow, slate_dark[c] + n1 * 10.0, val)
-        val = np.where(seam, crevice_c[c] + n2 * 8.0, val)
-        rgb[:, :, c] = val
-
-    # Mossy ledges clinging to upper strata seams
-    moss_mask = ((in_layer_y <= 2) & (n2 > 0.68)) | (h_seam & (n1 > 0.62))
-    for c in range(3):
-        rgb[:, :, c] = np.where(moss_mask, moss_c[c] + (n1 - 0.5) * 14.0, rgb[:, :, c])
-
-    slab_elev = 1.45 + ((slab_id % 4).astype(np.float32)) * 0.28
-    height = slab_elev + n1 * 0.35
-    height = np.where(top_lip, slab_elev + 0.55, height)
-    height = np.where(bot_shadow, slab_elev - 0.35, height)
-    height = np.where(seam, 0.18 + n2 * 0.10, height)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.55)
+    height = np.where(mortar, 0.22, 1.55 + np.minimum(edge_d, 3.0) * 0.42 + fbm * 0.32)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.45, shade_strength=0.28)
 
 
 def _sculpt_turf_overhang(out_path: Path) -> None:
-    """Rich deep lush mossy-emerald turf cap with warm sunlit grass blades (zero row banding)."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4801)
-    n2 = _hash_noise(s, s, 4802)
-    n3 = _hash_noise(s, s, 4803)
+    """Lush meadow overhang turf with subtle clover & sunlit grass tips (128x128)."""
+    s = TEX_SIZE
+    fbm = _tileable_fbm(s, ((4, 0.45), (8, 0.30), (16, 0.16), (32, 0.09)), 4801)
+    n2 = _hash_noise(s, s, 4809)
 
-    # Organic undulating mossy patches (wrap-seamless in 64x64)
-    swell = (
-        0.5
-        + 0.24 * np.sin(xx * (2.0 * np.pi / 32.0) + yy * (2.0 * np.pi / 64.0))
-        + 0.20 * np.cos(yy * (2.0 * np.pi / 32.0) - xx * (2.0 * np.pi / 32.0))
-        + 0.12 * np.sin((xx + yy) * (2.0 * np.pi / 16.0))
-    )
-    # Organic diagonal/scattered pixel grass-blade tufts without horizontal row seams
-    tuft_center = ((xx * 5 + yy * 7) % 13 == 0) & (n2 > 0.35)
-    tuft_above = np.roll(tuft_center, -1, axis=0)
-    tuft_above2 = np.roll(tuft_center, -2, axis=0)
-    tuft_below = np.roll(tuft_center, 1, axis=0)
+    deep = np.array([34.0, 62.0, 28.0], dtype=np.float32)
+    lush = np.array([62.0, 96.0, 44.0], dtype=np.float32)
+    rgb = deep[None, None, :] * (1.0 - fbm[:, :, None]) + lush[None, None, :] * fbm[:, :, None]
 
-    blade_stroke = tuft_center | tuft_above | (((xx * 3 + yy * 11) % 17 == 0) & (n1 > 0.42))
-    tip_bright = tuft_above2 & (n3 > 0.30)
-    tuft_shadow = tuft_below & (~blade_stroke) & (n1 < 0.72)
-    clover_dot = (n2 > 0.955) & (~tuft_shadow)
+    blade_hi = (n2 > 0.92) & (fbm > 0.46)
+    rgb[blade_hi] = np.array([92.0, 128.0, 56.0], dtype=np.float32)
 
-    deep_moss = np.array([22.0, 48.0, 26.0], dtype=np.float32)
-    mid_emerald = np.array([38.0, 80.0, 34.0], dtype=np.float32)
-    sun_blade = np.array([74.0, 120.0, 44.0], dtype=np.float32)
-    gold_tip = np.array([112.0, 152.0, 56.0], dtype=np.float32)
-
-    mix_t = np.clip(swell * 0.58 + n1 * 0.42, 0.0, 1.0)
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = deep_moss[c] * (1.0 - mix_t) + mid_emerald[c] * mix_t + (n3 - 0.5) * 10.0
-        val = np.where(blade_stroke, sun_blade[c] + (n1 - 0.5) * 14.0, val)
-        val = np.where(tip_bright, gold_tip[c] + (n2 - 0.5) * 12.0, val)
-        val = np.where(tuft_shadow, deep_moss[c] * 0.80 + n1 * 8.0, val)
-        rgb[:, :, c] = val
-
-    rgb[clover_dot] = np.array([134.0, 166.0, 74.0], dtype=np.float32)
-
-    height = 1.05 + mix_t * 0.75 + np.where(blade_stroke, 0.60, 0.0) + np.where(tip_bright, 0.35, 0.0)
-    height = np.where(tuft_shadow, 0.50 + n1 * 0.15, height)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.10)
+    height = 1.0 + fbm * 0.80 + np.where(blade_hi, 0.35, 0.0)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=0.60, shade_strength=0.16)
 
 
 def _sculpt_stone_stairs(out_path: Path) -> None:
-    """Beveled medieval stone staircase treads with dark mortar lines & mossy corners."""
-    s = 64
-    yy, xx = np.mgrid[0:s, 0:s]
-    n1 = _hash_noise(s, s, 4901)
-    n2 = _hash_noise(s, s, 4902)
-
+    """8 horizontal dressed grey stone stair treads with beveled nosing & dark risers (128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
     step_h = 16
-    step_idx = yy // step_h
+    row = yy // step_h
     ry = yy % step_h
-    shift = (step_idx % 2) * 16
-    block_w = 32
-    bx = (xx + shift) % block_w
-    block_id = (step_idx * 5 + ((xx + shift) // block_w) * 11) % 7
+    shift = (row % 2) * 16 + (row % 3) * 8
+    bx = (xx + shift) % 32
+    col = ((xx + shift) % s) // 32
+    b_id = (row * 11 + col * 17) % 9
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 4901)
 
-    riser_dark = (ry == 0) | (ry == 15)
-    lip_bevel = (ry == 1) | (ry == 2)
-    rear_groove = (ry == 13) | (ry == 14)
-    v_mortar = (bx == 0) | (bx == block_w - 1)
-    corner_moss = ((ry <= 2) | (ry >= 13)) & ((bx <= 3) | (bx >= block_w - 4)) & (n2 > 0.46)
+    riser_dark = ry <= 2
+    lip_bevel = (ry >= 3) & (ry <= 5)
+    rear_groove = ry >= step_h - 2
+    v_mortar = (bx == 0) & (~riser_dark)
 
-    mortar_c = np.array([34.0, 34.0, 38.0], dtype=np.float32)
-    tread_mid = np.array([104.0, 100.0, 94.0], dtype=np.float32)
-    lip_hi = np.array([148.0, 142.0, 128.0], dtype=np.float32)
-    rear_c = np.array([62.0, 60.0, 58.0], dtype=np.float32)
-    moss_c = np.array([50.0, 84.0, 42.0], dtype=np.float32)
+    tread_mid = np.array([104.0, 102.0, 94.0], dtype=np.float32)
+    lip_hi = np.array([136.0, 132.0, 122.0], dtype=np.float32)
+    rear_c = np.array([76.0, 74.0, 68.0], dtype=np.float32)
+    mortar_c = np.array([34.0, 34.0, 36.0], dtype=np.float32)
 
-    b_tint = (block_id.astype(np.float32) - 3.0) * 4.5
-    rgb = np.zeros((s, s, 3), dtype=np.float32)
-    for c in range(3):
-        val = tread_mid[c] + b_tint + (n1 - 0.5) * 14.0
-        val = np.where(lip_bevel, lip_hi[c] + b_tint * 0.5 + (n2 - 0.5) * 10.0, val)
-        val = np.where(rear_groove, rear_c[c] + (n1 - 0.5) * 8.0, val)
-        val = np.where(v_mortar | riser_dark, mortar_c[c] + n2 * 6.0, val)
-        rgb[:, :, c] = val
+    tint = (b_id.astype(np.float32) - 4.0) * 3.8 + (fbm - 0.5) * 14.0
+    rgb = tread_mid[None, None, :] + tint[:, :, None]
+    rgb = np.where(lip_bevel[:, :, None], lip_hi[None, None, :] + tint[:, :, None] * 0.5, rgb)
+    rgb = np.where(rear_groove[:, :, None], rear_c[None, None, :] + (fbm - 0.5)[:, :, None] * 8.0, rgb)
+    rgb = np.where((v_mortar | riser_dark)[:, :, None], mortar_c[None, None, :], rgb)
 
-    for c in range(3):
-        rgb[:, :, c] = np.where(corner_moss, moss_c[c] + (n1 - 0.5) * 14.0, rgb[:, :, c])
+    corner_moss = ((ry == 3) | (ry == step_h - 1)) & (fbm > 0.68)
+    rgb[corner_moss] = np.array([62.0, 88.0, 50.0], dtype=np.float32)
 
-    height = 2.0 + n1 * 0.30
-    height = np.where(lip_bevel, 2.85 + n2 * 0.20, height)
-    height = np.where(rear_groove, 0.95 + n1 * 0.15, height)
-    height = np.where(v_mortar, 0.40, height)
-    height = np.where(riser_dark, 0.15, height)
-    _bake_tileable_surface(rgb, height, out_path, quantize_steps=6, normal_strength=1.50)
+    height = 1.9 + fbm * 0.28
+    height = np.where(lip_bevel, 2.75 + fbm * 0.18, height)
+    height = np.where(rear_groove, 1.05, height)
+    height = np.where(v_mortar, 0.45, height)
+    height = np.where(riser_dark, 0.18, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.55, shade_strength=0.28)
+
+
+# --- 7 Upgraded Architectural & Prop 128x128 Surfaces ---
+
+
+def _sculpt_wattle_plaster(out_path: Path) -> None:
+    """Warm cream-buff limewashed wattle-and-daub plaster with trowel grain & hairline cracks (128x128)."""
+    s = TEX_SIZE
+    fbm_broad = _tileable_fbm(s, ((4, 0.50), (8, 0.30), (16, 0.14), (32, 0.06)), 5101)
+    fbm_crack = _tileable_fbm(s, ((8, 0.55), (16, 0.30), (32, 0.15)), 5109)
+    n_grit = _hash_noise(s, s, 5117)
+
+    cream = np.array([202.0, 188.0, 160.0], dtype=np.float32)
+    ochre = np.array([178.0, 164.0, 136.0], dtype=np.float32)
+    rgb = ochre[None, None, :] * (1.0 - fbm_broad[:, :, None]) + cream[None, None, :] * fbm_broad[:, :, None]
+    rgb += (n_grit - 0.5)[:, :, None] * 10.0
+
+    # Sparse fine shrinkage hairline cracks
+    crack = (np.abs(fbm_crack - 0.50) < 0.008) & (fbm_broad > 0.48)
+    rgb = np.where(crack[:, :, None], rgb * 0.62, rgb)
+
+    height = 1.45 + fbm_broad * 0.50 - np.where(crack, 0.55, 0.0)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=0.65, shade_strength=0.14)
+
+
+def _sculpt_leaded_glass(out_path: Path) -> None:
+    """Warm amber-gold medieval diamond quarry panes framed by dark-iron lead cames (128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    # Exact 16px diagonal diamond lattice (128 / 16 = 8 seamless diamond repeats)
+    period = 16
+    d1 = (xx + yy) % period
+    d2 = (xx - yy) % period
+    dist1 = np.minimum(d1, period - d1)
+    dist2 = np.minimum(d2, period - d2)
+    edge_d = np.minimum(dist1, dist2).astype(np.float32)
+    is_lead = edge_d <= 1.1
+
+    pane_id = (((xx + yy) // period) * 11 + ((xx - yy) // period) * 17) % 9
+    fbm = _tileable_fbm(s, ((4, 0.5), (8, 0.3), (16, 0.2)), 5201)
+
+    # Crowned warm candlelight glass glow inside each diamond quarry
+    pane_glow = np.clip((edge_d - 1.0) / 6.5, 0.0, 1.0)
+    amber_edge = np.array([152.0, 108.0, 44.0], dtype=np.float32)
+    amber_core = np.array([248.0, 206.0, 118.0], dtype=np.float32)
+    tint = (pane_id.astype(np.float32) - 4.0) * 6.0 + (fbm - 0.5) * 16.0
+    rgb = amber_edge[None, None, :] * (1.0 - pane_glow[:, :, None]) + amber_core[None, None, :] * pane_glow[:, :, None] + tint[:, :, None]
+    rgb = np.where(is_lead[:, :, None], np.array([24.0, 22.0, 26.0], dtype=np.float32)[None, None, :], rgb)
+
+    height = np.where(is_lead, 2.65, 1.05 + pane_glow * 0.45)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.55, shade_strength=0.18)
+
+
+def _sculpt_limestone_ashlar(out_path: Path) -> None:
+    """Bright warm-cream Brabant dressed limestone ashlar blocks (8 rows x 4 cols, 128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    row_h = 16
+    col_w = 32
+    row = yy // row_h
+    ry = yy % row_h
+    shift = (row % 2) * 16
+    col = ((xx + shift) % s) // col_w
+    bx = (xx + shift) % col_w
+    b_id = (row * 13 + col * 23) % 11
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 5301)
+
+    mortar = (ry == 0) | (bx == 0)
+    bevel_hi = ((ry == 1) | (bx == 1)) & (~mortar)
+    edge_d = np.minimum(np.minimum(ry, row_h - 1 - ry), np.minimum(bx, col_w - 1 - bx)).astype(np.float32)
+
+    base = np.array([196.0, 188.0, 168.0], dtype=np.float32)
+    tint = (b_id.astype(np.float32) - 5.0) * 3.5 + (fbm - 0.5) * 14.0
+    rgb = base[None, None, :] + tint[:, :, None]
+    rgb = np.where(bevel_hi[:, :, None], rgb * 1.06, rgb)
+    rgb = np.where(mortar[:, :, None], np.array([98.0, 92.0, 80.0], dtype=np.float32)[None, None, :], rgb)
+
+    height = np.where(mortar, 0.30, 1.85 + np.minimum(edge_d, 2.5) * 0.32 + fbm * 0.20)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.35, shade_strength=0.22)
+
+
+def _sculpt_cobble_flagstone(out_path: Path) -> None:
+    """Dressed cool grey-tan courtyard flagstones (8 rows x 4 cols running bond, 128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    row_h = 16
+    col_w = 32
+    row = yy // row_h
+    ry = yy % row_h
+    shift = (row % 2) * 16
+    col = ((xx + shift) % s) // col_w
+    bx = (xx + shift) % col_w
+    b_id = (row * 17 + col * 13) % 11
+    fbm = _tileable_fbm(s, ((8, 0.45), (16, 0.35), (32, 0.20)), 5401)
+
+    mortar = (ry == 0) | (bx == 0)
+    edge_d = np.minimum(np.minimum(ry, row_h - 1 - ry), np.minimum(bx, col_w - 1 - bx)).astype(np.float32)
+    base = np.array([138.0, 134.0, 126.0], dtype=np.float32)
+    tint = (b_id.astype(np.float32) - 5.0) * 3.6 + (fbm - 0.5) * 14.0
+    rgb = base[None, None, :] + tint[:, :, None]
+    rgb = np.where(mortar[:, :, None], np.array([62.0, 60.0, 56.0], dtype=np.float32)[None, None, :], rgb)
+
+    height = np.where(mortar, 0.30, 1.75 + np.minimum(edge_d, 2.5) * 0.34 + fbm * 0.22)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.30, shade_strength=0.24)
+
+
+def _sculpt_wood_shingles(out_path: Path) -> None:
+    """Warm cedar/oak staggered vertical roof shakes (8 rows x 16 shakes, 128x128)."""
+    s = TEX_SIZE
+    yy, xx, v, u = _periodic_angles(s)
+    row_h = 16
+    col_w = 8
+    row = yy // row_h
+    ry = yy % row_h
+    shift = (row % 2) * 4
+    col = ((xx + shift) % s) // col_w
+    cx = (xx + shift) % col_w
+    t_id = (row * 19 + col * 11) % 11
+    fbm = _tileable_fbm(s, ((8, 0.4), (16, 0.35), (32, 0.25)), 5501)
+
+    seam_v = cx == 0
+    seam_h = ry == row_h - 1
+    lip_shadow = ry == 0
+    grain = np.sin(u * 48.0 + t_id.astype(np.float32) * 1.3 + fbm * 2.5) * 6.5
+
+    base = np.array([106.0, 78.0, 54.0], dtype=np.float32)
+    tint = (t_id.astype(np.float32) - 5.0) * 3.2 + grain + (fbm - 0.5) * 12.0
+    rgb = base[None, None, :] + tint[:, :, None]
+    rgb = np.where(lip_shadow[:, :, None], rgb * 0.78, rgb)
+    rgb = np.where((seam_v | seam_h)[:, :, None], np.array([42.0, 30.0, 20.0], dtype=np.float32)[None, None, :], rgb)
+
+    height = 1.15 + (ry.astype(np.float32) / float(row_h)) * 0.95 + grain * 0.03
+    height = np.where(seam_v, 0.45, height)
+    height = np.where(seam_h, 0.22, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.35, shade_strength=0.26)
+
+
+def _sculpt_woven_canvas(out_path: Path) -> None:
+    """Bright off-white coarse woven linen/hemp cloth with over-under warp-weft relief (128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.45), (8, 0.35), (16, 0.20)), 5601)
+
+    # 4x4 over-under coarse canvas weave
+    wx = xx % 4
+    wy = yy % 4
+    phase = ((xx // 4 + yy // 4) % 2) == 0
+    warp = np.where(phase, (wx == 1) | (wx == 2), (wy == 1) | (wy == 2))
+    gap = (wx == 0) & (wy == 0)
+
+    hi = np.array([228.0, 222.0, 210.0], dtype=np.float32)
+    mid = np.array([204.0, 198.0, 186.0], dtype=np.float32)
+    dark = np.array([174.0, 168.0, 156.0], dtype=np.float32)
+
+    rgb = np.where(warp[:, :, None], hi[None, None, :], mid[None, None, :])
+    rgb = np.where(gap[:, :, None], dark[None, None, :], rgb)
+    rgb += (fbm - 0.5)[:, :, None] * 10.0
+
+    height = np.where(warp, 1.95, 1.35)
+    height = np.where(gap, 0.65, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.15, shade_strength=0.14)
+
+
+def _sculpt_wrought_iron(out_path: Path) -> None:
+    """Dark blue-charcoal forged iron plates with horizontal lap seams & diamond rivets (128x128)."""
+    s = TEX_SIZE
+    yy, xx, _, _ = _periodic_angles(s)
+    fbm = _tileable_fbm(s, ((4, 0.40), (8, 0.32), (16, 0.18), (32, 0.10)), 5701)
+
+    band_h = 32
+    ry = yy % band_h
+    lap_seam = (ry == 0) | (ry == 1)
+    lap_bevel = ry == 2
+
+    # Diamond-shaped embossed rivets along each horizontal band seam (period 16px)
+    rx_c = (xx % 16) - 8
+    ry_c = ry - 6
+    rivet_d = np.abs(rx_c) + np.abs(ry_c)
+    is_rivet = rivet_d <= 2
+    rivet_top = rivet_d <= 1
+
+    base = np.array([62.0, 66.0, 74.0], dtype=np.float32)
+    rgb = base[None, None, :] + (fbm - 0.5)[:, :, None] * 14.0
+    rgb = np.where(lap_bevel[:, :, None], rgb * 1.14, rgb)
+    rgb = np.where(lap_seam[:, :, None], np.array([36.0, 40.0, 46.0], dtype=np.float32)[None, None, :], rgb)
+    rgb = np.where(is_rivet[:, :, None], np.array([86.0, 92.0, 102.0], dtype=np.float32)[None, None, :], rgb)
+    rgb = np.where(rivet_top[:, :, None], np.array([108.0, 114.0, 126.0], dtype=np.float32)[None, None, :], rgb)
+
+    height = 1.45 + fbm * 0.25
+    height = np.where(lap_seam, 0.55, height)
+    height = np.where(lap_bevel, 1.85, height)
+    height = np.where(is_rivet, 2.35, height)
+    height = np.where(rivet_top, 2.85, height)
+    _bake_tileable_surface(rgb, height, out_path, quantize_steps=8, normal_strength=1.05, shade_strength=0.18)
 
 
 def _add_pixel_outline(tile: np.ndarray, outline_rgb: tuple[int, int, int], wrap_x: bool = False) -> None:
@@ -1139,13 +1402,11 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
 
     # --- (col=0, row=0): Tall lush emerald/olive grass blade tuft ---
     t00 = np.zeros((64, 64, 4), dtype=np.uint8)
-    # Back shadow blades
     for bx, blen, bend in [
         (16, 34, -10), (22, 42, -7), (28, 46, -3), (34, 48, 2), (40, 43, 7), (47, 35, 11),
         (12, 26, -12), (51, 27, 12),
     ]:
         _draw_grass_blade(t00, bx, 62, blen, bend, 2.2, g_shadow, g_dark, g_mid)
-    # Mid & sunlit foreground blades
     for bx, blen, bend in [
         (19, 32, -9), (25, 40, -5), (31, 45, -1), (36, 44, 4), (43, 36, 9),
         (29, 34, 3), (38, 30, -4), (15, 24, -10), (48, 25, 9),
@@ -1154,22 +1415,21 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
     _add_pixel_outline(t00, outline_dark)
     atlas[0:64, 0:64] = t00
 
-    # --- (col=1, row=0): Wildflower clump (rich green blades + white, gold & pale-lavender blossoms) ---
+    # --- (col=1, row=0): Wildflower clump ---
     t10 = np.zeros((64, 64, 4), dtype=np.uint8)
     for bx, blen, bend in [
         (16, 28, -9), (22, 34, -5), (29, 36, -2), (35, 38, 2), (42, 33, 6), (48, 27, 9),
         (26, 28, 3), (39, 26, -3),
     ]:
         _draw_grass_blade(t10, bx, 62, blen, bend, 1.8, g_shadow, g_dark, g_mid)
-    # Slender flower stems + blossoms
     blossoms = [
-        (18, 26, (242, 238, 224), (228, 178, 54)),   # white daisy, gold center
-        (28, 18, (244, 202, 68), (168, 96, 28)),     # gold buttercup
-        (37, 21, (206, 186, 238), (242, 214, 96)),   # pale lavender
-        (46, 27, (242, 238, 224), (228, 178, 54)),   # white daisy
-        (23, 33, (206, 186, 238), (242, 214, 96)),   # lavender lower
-        (41, 34, (244, 202, 68), (168, 96, 28)),     # gold lower
-        (33, 29, (246, 244, 234), (228, 178, 54)),   # center white
+        (18, 26, (242, 238, 224), (228, 178, 54)),
+        (28, 18, (244, 202, 68), (168, 96, 28)),
+        (37, 21, (206, 186, 238), (242, 214, 96)),
+        (46, 27, (242, 238, 224), (228, 178, 54)),
+        (23, 33, (206, 186, 238), (242, 214, 96)),
+        (41, 34, (244, 202, 68), (168, 96, 28)),
+        (33, 29, (246, 244, 234), (228, 178, 54)),
     ]
     for fx, fy, petal_c, center_c in blossoms:
         stem_x0 = 32 + (fx - 32) * 0.45
@@ -1199,7 +1459,6 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
         steps = 22
         for i in range(steps + 1):
             t = i / float(steps)
-            # Arching curve
             fx = x0 + dx_end * t
             fy = y0 + dy_end * (t * (1.35 - 0.35 * t))
             ix, iy = int(round(fx)), int(round(fy))
@@ -1207,10 +1466,8 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
             if 2 <= ix < 62 and 2 <= iy < 62:
                 t20[iy, ix, :3] = stem_c
                 t20[iy, ix, 3] = 255
-            # Feathered pinnae leaflets along the frond
             if 2 <= i <= steps - 1 and i % 2 == 0:
                 span = int(round(6.5 * np.sin(t * np.pi) + 1.5))
-                # Perpendicular direction
                 tx = dx_end
                 ty = dy_end * (1.35 - 0.7 * t)
                 mag = max(1e-4, float(np.hypot(tx, ty)))
@@ -1230,22 +1487,18 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
 
     # --- (col=3, row=0): Plump rounded leafy hedgerow bush ---
     t30 = np.zeros((64, 64, 4), dtype=np.uint8)
-    # Dark grounded base puffs
     for cx, cy, rx, ry in [
         (22, 50, 14, 11), (42, 50, 14, 11), (32, 52, 16, 10),
     ]:
         _draw_leaf_puff(t30, cx, cy, rx, ry, g_shadow, g_dark, g_mid, rng)
-    # Mid-canopy lush puffs
     for cx, cy, rx, ry in [
         (17, 40, 12, 11), (47, 40, 12, 11), (32, 39, 15, 13), (24, 33, 12, 11), (40, 33, 12, 11),
     ]:
         _draw_leaf_puff(t30, cx, cy, rx, ry, g_dark, g_mid, g_hi, rng)
-    # Sunlit golden-green crown puffs
     for cx, cy, rx, ry in [
         (26, 25, 10, 8), (38, 26, 10, 8), (32, 21, 9, 7),
     ]:
         _draw_leaf_puff(t30, cx, cy, rx, ry, g_mid, g_hi, g_sun, rng)
-    # Tiny warm berry/blossom accents
     for bx, by in [(21, 35), (36, 28), (44, 41), (28, 43), (33, 22)]:
         t30[by, bx, :3] = (232, 198, 92)
         t30[by, bx, 3] = 255
@@ -1254,7 +1507,6 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
 
     # --- (col=0, row=1): Rich layered conifer pine bough silhouette card ---
     t01 = np.zeros((64, 64, 4), dtype=np.uint8)
-    # 4 tiered overlapping pine boughs from bottom to top with jagged needle scallops
     tiers = [
         (46, 28, 15, p_shadow, p_dark, p_mid),
         (34, 24, 14, p_shadow, p_dark, p_mid),
@@ -1271,7 +1523,6 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
             for x in range(32 - cur_w, 32 + cur_w + 1):
                 if x < 2 or x >= 62:
                     continue
-                # Jagged drooping needle fringe along lower edge
                 droop = int(3 * abs(np.sin(x * 0.72)))
                 if dy >= tier_h - 3 and ((x + dy) % 3 == 0) and dy + droop > tier_h:
                     continue
@@ -1283,7 +1534,6 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
                     col = c2 if (x < 36) else c1
                 t01[y, x, :3] = col
                 t01[y, x, 3] = 255
-    # Pointed pine spire tip
     for y in range(4, 12):
         hw = max(0, (y - 4) // 2)
         t01[y, 32 - hw : 32 + hw + 1, :3] = p_hi
@@ -1293,17 +1543,14 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
 
     # --- (col=1, row=1): Lush broadleaf oak foliage cluster card ---
     t11 = np.zeros((64, 64, 4), dtype=np.uint8)
-    # Deep olive underside lobes
     for cx, cy, rx, ry in [
         (20, 44, 14, 12), (44, 44, 14, 12), (32, 47, 16, 12),
     ]:
         _draw_leaf_puff(t11, cx, cy, rx, ry, g_shadow, g_dark, g_mid, rng)
-    # Broad billowing oak mid-lobes
     for cx, cy, rx, ry in [
         (14, 32, 11, 11), (50, 32, 11, 11), (26, 33, 14, 12), (39, 34, 14, 12), (32, 26, 14, 12),
     ]:
         _draw_leaf_puff(t11, cx, cy, rx, ry, g_dark, g_mid, g_hi, rng)
-    # Sunlit golden-green leaf crown
     for cx, cy, rx, ry in [
         (22, 20, 10, 9), (38, 19, 10, 9), (30, 14, 10, 8), (45, 24, 8, 7), (17, 25, 8, 7),
     ]:
@@ -1311,11 +1558,9 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
     _add_pixel_outline(t11, outline_dark)
     atlas[64:128, 64:128] = t11
 
-    # --- (col=2, row=1): Hanging scalloped mossy grass cliff-lip fringe (horizontally tileable!) ---
+    # --- (col=2, row=1): Hanging scalloped mossy grass cliff-lip fringe ---
     t21 = np.zeros((64, 64, 4), dtype=np.uint8)
-    # Top 20px solid lush turf hanging down in organic scalloped grass blades over alpha
     for x in range(64):
-        # Periodic scalloped fringe depth (28..52px) wrapping seamlessly across x=0..63
         wave1 = np.sin(x * (2.0 * np.pi / 64.0) * 4.0) * 6.5
         wave2 = np.cos(x * (2.0 * np.pi / 64.0) * 9.0 + 0.7) * 3.8
         blade_jag = ((x * 5) % 7) * 1.4
@@ -1329,7 +1574,6 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
             elif y < 22:
                 col = g_mid if ((x + y) % 2 == 0) else g_dark
             else:
-                # Hanging blade shading: darker in upper recess, sunlit tips on longer blades
                 dist_tip = hang_y - 1 - y
                 if dist_tip <= 2:
                     col = g_hi if (x % 3 != 0) else g_mid
@@ -1340,7 +1584,6 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
             t21[y, x, :3] = col
             t21[y, x, 3] = 255
     _add_pixel_outline(t21, outline_dark, wrap_x=True)
-    # Keep top edge crisp green (remove outline along y=0 if any, since top is solid turf)
     t21[0, :, :3] = g_hi
     t21[0, :, 3] = 255
     atlas[64:128, 128:192] = t21
@@ -1353,13 +1596,11 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
     cattail_dark = (72, 42, 24)
     cattail_mid = (112, 66, 36)
     cattail_hi = (146, 94, 52)
-    # Tall slender sedge & reed blades
     for bx, blen, bend in [
         (14, 42, -9), (20, 50, -6), (25, 55, -2), (31, 57, 1), (37, 54, 4),
         (43, 49, 7), (49, 41, 10), (28, 44, -4), (35, 46, 5), (18, 32, -8), (46, 33, 8),
     ]:
         _draw_grass_blade(t31, bx, 62, blen, bend, 1.4, reed_dark, reed_mid, reed_hi)
-    # 3 cattail heads perched on tall stalks
     for cx, cy in [(22, 16), (33, 12), (43, 18)]:
         for dy in range(-5, 6):
             for dx in range(-1, 2):
@@ -1373,54 +1614,19 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
                         col = cattail_mid
                     t31[py, px, :3] = col
                     t31[py, px, 3] = 255
-        # Tiny top spike
         if cy - 7 >= 2:
             t31[cy - 7 : cy - 5, cx, :3] = cattail_hi
             t31[cy - 7 : cy - 5, cx, 3] = 255
     _add_pixel_outline(t31, outline_dark)
     atlas[64:128, 192:256] = t31
 
-    Image.fromarray(atlas, "RGBA").save(out_path)
+    Image.fromarray(atlas).save(out_path)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Deterministic HD-2D Surface Texture & Sprite Normal-Map Baker"
-    )
-    parser.add_argument(
-        "--incremental",
-        action="store_true",
-        help="Skip textures/normals whose outputs are newer than their inputs",
-    )
-    parser.add_argument(
-        "--textures-only",
-        action="store_true",
-        help="Only bake surface textures in assets/hd2d/textures/",
-    )
-    parser.add_argument(
-        "--normals-only",
-        action="store_true",
-        help="Only bake sprite normal maps in assets/hd2d/normals/",
-    )
-    parser.add_argument(
-        "--filter",
-        default="",
-        help="Comma-separated substring filter on output filename",
-    )
-    args = parser.parse_args()
-    filters = [f.strip().lower() for f in args.filter.split(",") if f.strip()]
-    script_mtime = Path(__file__).stat().st_mtime
-
-    def _matches(name: str) -> bool:
-        if not filters:
-            return True
-        low = name.lower()
-        return any(f in low for f in filters)
-
-    TEX_OUT_DIR.mkdir(parents=True, exist_ok=True)
-    NORM_OUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    tex_specs = [
+def get_texture_specs() -> list[tuple[str, object]]:
+    """Canonical list of all 36 128x128 wrap-seamless PBR surfaces + 2 panoramic/atlas textures."""
+    return [
+        # 29 upgraded 128x128 surfaces
         ("tex_fen_moss.png", lambda p: _sculpt_fen_moss(p)),
         ("tex_fen_peat.png", lambda p: _sculpt_fen_peat(p)),
         ("tex_fen_dirt.png", lambda p: _sculpt_fen_dirt(p)),
@@ -1446,13 +1652,83 @@ def main() -> None:
         ("tex_burlap_weave.png", lambda p: _sculpt_burlap_weave(p)),
         ("tex_tilled_soil.png", lambda p: _sculpt_tilled_soil(p)),
         ("tex_charred_soil.png", lambda p: _sculpt_charred_soil(p)),
-        ("tex_horizon_treeline.png", lambda p: _sculpt_horizon_treeline(p)),
         ("tex_cliff_earth_fluted.png", lambda p: _sculpt_cliff_earth_fluted(p)),
         ("tex_cliff_rock_strata.png", lambda p: _sculpt_cliff_rock_strata(p)),
         ("tex_turf_overhang.png", lambda p: _sculpt_turf_overhang(p)),
         ("tex_stone_stairs.png", lambda p: _sculpt_stone_stairs(p)),
+        # 7 new 128x128 surfaces
+        ("tex_wattle_plaster.png", lambda p: _sculpt_wattle_plaster(p)),
+        ("tex_leaded_glass.png", lambda p: _sculpt_leaded_glass(p)),
+        ("tex_limestone_ashlar.png", lambda p: _sculpt_limestone_ashlar(p)),
+        ("tex_cobble_flagstone.png", lambda p: _sculpt_cobble_flagstone(p)),
+        ("tex_wood_shingles.png", lambda p: _sculpt_wood_shingles(p)),
+        ("tex_woven_canvas.png", lambda p: _sculpt_woven_canvas(p)),
+        ("tex_wrought_iron.png", lambda p: _sculpt_wrought_iron(p)),
+        # Panoramic & alpha-cutout atlases
+        ("tex_horizon_treeline.png", lambda p: _sculpt_horizon_treeline(p)),
         ("tex_foliage_cards_atlas.png", lambda p: _sculpt_foliage_cards_atlas(p)),
     ]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Deterministic HD-2D 128x128 Surface Texture & Sprite Normal-Map Baker"
+    )
+    parser.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Skip textures/normals whose outputs are newer than their inputs",
+    )
+    parser.add_argument(
+        "--textures-only",
+        action="store_true",
+        help="Only bake surface textures",
+    )
+    parser.add_argument(
+        "--normals-only",
+        action="store_true",
+        help="Only bake sprite normal maps",
+    )
+    parser.add_argument(
+        "--filter",
+        default="",
+        help="Comma-separated substring filter on output filename",
+    )
+    parser.add_argument(
+        "--out-dir",
+        default="",
+        help="Optional custom output directory (writes textures into <out-dir>/textures or directly when --textures-only, without touching assets/hd2d/)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="List textures/normals that would be baked without writing any files",
+    )
+    args = parser.parse_args()
+    filters = [f.strip().lower() for f in args.filter.split(",") if f.strip()]
+    script_mtime = Path(__file__).stat().st_mtime
+
+    def _matches(name: str) -> bool:
+        if not filters:
+            return True
+        low = name.lower()
+        return any(f in low for f in filters)
+
+    if args.out_dir:
+        custom_root = Path(args.out_dir).resolve()
+        tex_out_dir = custom_root if args.textures_only else (custom_root / "textures")
+        norm_out_dir = custom_root if args.normals_only else (custom_root / "normals")
+    else:
+        tex_out_dir = TEX_OUT_DIR
+        norm_out_dir = NORM_OUT_DIR
+
+    if not args.dry_run:
+        if not args.normals_only:
+            tex_out_dir.mkdir(parents=True, exist_ok=True)
+        if not args.textures_only:
+            norm_out_dir.mkdir(parents=True, exist_ok=True)
+
+    tex_specs = get_texture_specs()
 
     tex_count = 0
     tex_skipped = 0
@@ -1460,11 +1736,14 @@ def main() -> None:
         for fname, fn in tex_specs:
             if not _matches(fname):
                 continue
-            out_p = TEX_OUT_DIR / fname
+            out_p = tex_out_dir / fname
             if args.incremental and out_p.exists() and out_p.stat().st_mtime >= script_mtime:
                 tex_skipped += 1
                 continue
-            fn(out_p)
+            if args.dry_run:
+                print(f"[DRY-RUN] texture -> {out_p}")
+            else:
+                fn(out_p)
             tex_count += 1
 
     norm_count = 0
@@ -1476,22 +1755,26 @@ def main() -> None:
                 continue
             if not _matches(name):
                 continue
-            out_n = NORM_OUT_DIR / f"{p.stem}_n.png"
+            out_n = norm_out_dir / f"{p.stem}_n.png"
             if args.incremental and out_n.exists():
                 src_t = max(p.stat().st_mtime, script_mtime)
                 if out_n.stat().st_mtime >= src_t:
                     norm_skipped += 1
                     continue
-            _bake_sprite_normal(p, out_n)
+            if args.dry_run:
+                print(f"[DRY-RUN] normal  -> {out_n}")
+            else:
+                _bake_sprite_normal(p, out_n)
             norm_count += 1
 
-    if args.incremental or args.textures_only or args.normals_only or filters:
+    tag = "HD2D_FORGE_DRY_RUN" if args.dry_run else "HD2D_FORGE_DONE"
+    if args.incremental or args.textures_only or args.normals_only or filters or args.out_dir or args.dry_run:
         print(
-            f"HD2D_FORGE_DONE textures={tex_count} (skipped={tex_skipped}) "
+            f"{tag} textures={tex_count} (skipped={tex_skipped}) "
             f"normals={norm_count} (skipped={norm_skipped})"
         )
     else:
-        print(f"HD2D_FORGE_DONE textures={tex_count} normals={norm_count}")
+        print(f"{tag} textures={tex_count} normals={norm_count}")
 
 
 if __name__ == "__main__":
