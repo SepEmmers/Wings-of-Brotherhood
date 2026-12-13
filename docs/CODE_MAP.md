@@ -41,7 +41,7 @@
 - `CustomDungeonHD2DStage.gd` (278L) — Runtime HD-2D controller for dynamic JSON dungeons (`custom_dungeon`)
 - `FrontierWildsHD2DBuilder.gd` (1009L) — Procedural 3D diorama builder for Frontier Wilds (`wilds`, 2880x2160)
 - `FrontierWildsHD2DStage.gd` (259L) — Runtime HD-2D controller for Frontier Wilds (`wilds`, 2880x2160)
-- `GhentCityHD2DBuilder.gd` (795L) — Procedural 3D diorama builder for The Grand Metropolis of Ghent (`ghent_
+- `GhentCityHD2DBuilder.gd` (797L) — Procedural 3D diorama builder for The Grand Metropolis of Ghent (`ghent_
 - `GhentCityHD2DStage.gd` (653L) — Runtime HD-2D stage controller for The Grand Metropolis of Ghent (`ghent
 - `GhentHD2DArchitecture.gd` (1256L) — Bespoke 3D Architectural Composer & Landmark Builder for The Grand Metro
 - `GhentInteriorsHD2DBuilder.gd` (455L) — Procedural 3D cutaway diorama builder for the 8-Wing Ghent Interior Suit
@@ -172,11 +172,12 @@
 - `SandboxPhysicsHelper.gd` (721L) — `SandboxPhysicsHelper` — TOTK-style universal physics, 2-point rope tethering [F], carry/paraboli
 - `WorldClockWeather.gd` (399L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
-## `scripts/tools/` (14)
+## `scripts/tools/` (15)
 - `AuditGalleryHtml.gd` (501L) — `AuditGalleryHtml` — Shared Rapid-Review + Grid-View HTML gallery generator for CanalNetworkA
 - `CanalNetworkAudit.gd` (1093L) — `CanalNetworkAudit` — Comprehensive Boat Canal Network Audit (--canal-audit / --canal-audit-vi
 - `GameplayWorldAudit.gd` (653L) — `GameplayWorldAudit` — Gameplay & World-Integrity Audit Suite (--world-audit / --world-audit-vi
 - `HeadlessSmokeRunner.gd` (935L) — `HeadlessSmokeRunner` — Automated multi-preset & multi-region headless smoke verifier (--smoke-r
+- `PerfBenchmarkAudit.gd` (846L) — `PerfBenchmarkAudit` — Dedicated HD-2D Open-World Performance, Draw-Call & Scene-Budget Benchma
 - `SmokeGhentChecks.gd` (98L) — `SmokeGhentChecks` — Headless verification for The Grand Metropolis of Ghent (`ghent_city`, 5
 - `SmokeOpenWorldChecks.gd` (421L) — `SmokeOpenWorldChecks` — Headless verification for the Seamless Connected Open World
 - `SmokePhase3Checks.gd` (228L) — `SmokePhase3Checks` — Headless verification for Phase 3 Golden Dragon Stages 2-4, Wing-Gust
@@ -186,7 +187,7 @@
 - `VisualAuditGhentShots.gd` (93L) — Helper for HD-2D Ghent Metropolis (`ghent_city`) and Cutaway Interiors (
 - `VisualAuditOpenWorldShots.gd` (152L) — Helper for HD-2D Seamless Open-World visual audit screenshots in VisualA
 - `VisualAuditRageShots.gd` (304L) — Helper for HD-2D RAGE engine visual audit screenshots & quantitative inv
-- `VisualAuditRunner.gd` (1095L) — Offscreen / quick-windowed PNG viewport capture runner (--visual-audit)
+- `VisualAuditRunner.gd` (1041L) — Offscreen / quick-windowed PNG viewport capture runner (--visual-audit)
 
 ## `scripts/ui/` (20)
 - `BorderBannerPanel.gd` (100L) — Non-blocking carved oak & brass archway signboard shown briefly after cr
@@ -211,8 +212,8 @@
 - `WorldRealmChartDraw.gd` (188L) — `WorldRealmChartDraw` — Renders the interactive Kingdom of Flanders, Brabant & Meuse Realm Chart
 
 ## `scripts/world/` (5)
-- `BorderlandConnectorLayer.gd` (950L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas
+- `BorderlandConnectorLayer.gd` (959L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas
 - `WorldAtlasData.gd` (539L) — `WorldAtlasData` — Canonical Unified Open-World Spatial Atlas for Wings of the Brotherhood
 - `WorldStreamManager.gd` (521L) — `WorldStreamManager` — Seamless 3-Ring Open-World Streaming Manager for Wings of the Brotherhoo
-- `WorldTerraceField.gd` (451L) — `WorldTerraceField` — Octopath-Style Stepped Geological Terrace Relief Field for Medieval Flan
+- `WorldTerraceField.gd` (455L) — `WorldTerraceField` — Octopath-Style Stepped Geological Terrace Relief Field for Medieval Flan
 - `WorldTerrainHeight.gd` (49L) — `WorldTerrainHeight` — 3D Open-World Elevation & Relief Facade for Medieval Flanders, Brabant &

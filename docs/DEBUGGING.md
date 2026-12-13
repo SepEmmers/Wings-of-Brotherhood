@@ -10,10 +10,14 @@ This guide documents all automated testing, **gameplay-level world-integrity aud
 | :--- | :--- | :--- | :--- |
 | `tools\smoke_test.ps1` | Compile + 52-preset / 20-region headless smoke suite | Headless | `ERRORS=0`, `SMOKE_PASS` |
 | `tools\smoke_test.ps1 -Aerial` | Headless smoke test + fog-free aerial region photos | Headless → GL | `tools/audit_shots/aerial/*.png` |
-| `tools\capture_audit.ps1 -Filter <id>` | Real GL screenshot capture for targeted audit shots | Windowed GL | `tools/audit_shots/*.png` |
+| `tools\capture_audit.ps1 -Filter <id>` | Real GL screenshot capture (`-Group openworld\|ghent\|core\|rage` supported) | Windowed GL | `tools/audit_shots/*.png` |
 | `tools\capture_audit.ps1 -Aerial` | Fog-free bird's-eye aerial photos (10 overworld regions or filtered shots) | Windowed GL | `tools/audit_shots/aerial/*.png` |
+| `tools\audit_perf.ps1` | HD-2D performance, draw-call, shadow-mesh & streaming spike profiler + baseline diff | Windowed GL | `tools/audit_shots/perf_audit/` |
+| `python tools\ab_visual_diff.py` | Visual A/B snapshot, quantitative pixel diff & interactive split-curtain HTML viewer | Python (PIL) | `tools/audit_shots/ab_diff/index.html` |
 | `tools\audit_canals.ps1` | Full 5-leg boat canal 3D clipping/water/voyage audit + Rapid Review gallery | Windowed GL | `tools/audit_shots/canal_audit/` |
 | `tools\audit_world.ps1` | Gameplay world-integrity audit (roads, seams, portals, spawns, bridges, rivers) | Headless or GL | `tools/audit_shots/world_audit/` |
+
+> **Worktree & CI Support:** All PowerShell scripts share `tools/resolve_godot.ps1`, which resolves Godot from `$env:WOTB_GODOT_EXE`, local `tools/godot/`, or the parent git worktree (`git rev-parse --git-common-dir`), and auto-initializes `.godot/global_script_class_cache.cfg` on fresh clones/worktrees.
 
 ---
 
@@ -136,16 +140,49 @@ Outputs:
 
 ---
 
-## 5. Performance Benchmark (`--perf-bench`)
-Runs `VisualAuditRunner.gd` with VSync disabled across key HD-2D regions (`bruges`, `bruges_city`, `louvain`, `brabant_fens`, `sanctuary`) and logs average FPS, frame time, draw calls, primitives, and objects:
+## 5. HD-2D Performance & Draw-Call Benchmark (`tools/audit_perf.ps1`)
+Runner: `scripts/tools/PerfBenchmarkAudit.gd` (delegated from `VisualAuditRunner.gd` on `--perf-bench` / `--perf-audit`)
+
+Benchmarks 8 canonical HD-2D open-world scenarios (`bruges_port`, `bruges_city`, `ghent_korenlei`, `ghent_flight`, `brabant_fens`, `louvain_markt`, `borderland_seam`, and `stream_traverse` live Ghent→C6→Brabant seam crossing) with VSync disabled at `1280x720` GL Compatibility. Collects avg FPS, `avg`/`p50`/`p95`/`p99`/`max` frame ms, load ms, draw calls, primitives, objects, VRAM/RAM, visible 3D node/mesh/shadow-mesh/MultiMesh/Sprite3D/light/material counts, and top-5 heaviest subtrees.
 
 ```powershell
-.\tools\godot\Godot_v4.3-stable_win64.exe --windowed --resolution 1280x720 --audio-driver Dummy --path . -- --perf-bench
+# Full 8-scenario benchmark + save baseline JSON
+powershell -ExecutionPolicy Bypass -File tools\audit_perf.ps1 -SaveBaseline tools\audit_shots\perf_audit\baseline.json
+
+# Targeted fast benchmark on specific scenarios with baseline diff & regression gates
+powershell -ExecutionPolicy Bypass -File tools\audit_perf.ps1 -Filter "bruges_city,ghent,stream_traverse" `
+  -CompareBaseline tools\audit_shots\perf_audit\baseline.json -MaxDrawCalls 900 -MinFps 55
+
+# Camera-orbit sweep mode (stresses frustum culling & shadow stability)
+powershell -ExecutionPolicy Bypass -File tools\audit_perf.ps1 -Orbit -Frames 60
 ```
+
+Outputs:
+- `tools/audit_shots/perf_audit/perf_report.txt` (human/AI-readable table + hotspot subtrees + baseline delta)
+- `tools/audit_shots/perf_audit/perf_report.json` (machine-readable full metrics)
 
 ---
 
-## 6. Adding New Gameplay Debug Checks
+## 6. Visual A/B Snapshot & Curtain Diff (`tools/ab_visual_diff.py`)
+Speeds up shader, lighting, texture, and diorama iteration by comparing before/after PNGs quantitatively and visually:
+
+```powershell
+# 1. Capture & snapshot 'before' shots
+powershell -ExecutionPolicy Bypass -File tools\capture_audit.ps1 -Group openworld
+python tools\ab_visual_diff.py snapshot
+
+# 2. Edit visuals, re-capture, and generate diff heatmaps + interactive curtain slider
+powershell -ExecutionPolicy Bypass -File tools\capture_audit.ps1 -Group openworld
+python tools\ab_visual_diff.py compare --open
+```
+
+Outputs `tools/audit_shots/ab_diff/index.html` (draggable curtain wipe, `Space` flip, `D` 4× diff heatmap, `←`/`→` shot cycling) and `ab_diff_report.json`.
+
+See also `docs/OPEN_WORLD_OPTIMIZATION_AND_WORKFLOWS.md` for performance budgets, GL Compatibility optimization priorities, and solo/agent workflow recipes.
+
+---
+
+## 7. Adding New Gameplay Debug Checks
 - For **new world/gameplay checks** (e.g., NPC pathing, quest soft-locks, shop/inventory economy invariants, dragon landing zones): add a new category method to `scripts/tools/GameplayWorldAudit.gd` and emit findings via `_add_issue(severity, code, category, location_id, global_2d, detail)`.
 - For **new visual audit shots**: add them to the appropriate `scripts/tools/VisualAudit*Shots.gd` helper and verify with `tools\capture_audit.ps1 -Filter <shot_id>`.
 - Always run `powershell -ExecutionPolicy Bypass -File tools\smoke_test.ps1` after editing any `.gd` or `.tscn` file.

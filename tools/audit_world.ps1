@@ -10,15 +10,17 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Push-Location $RepoRoot
 
-$Godot = Join-Path $RepoRoot "tools\godot\Godot_v4.3-stable_win64.exe"
+. (Join-Path $PSScriptRoot "resolve_godot.ps1")
+$Godot = Resolve-WotbGodot -RepoRoot $RepoRoot
 $OutDir = Join-Path $RepoRoot "tools\audit_shots\world_audit"
 $LogFile = "tools\world_audit.log"
 
-if (-not (Test-Path $Godot)) {
-    Write-Error "Godot executable not found at $Godot"
+if ([string]::IsNullOrWhiteSpace($Godot)) {
+    Write-Error "Godot executable not found (checked local tools\godot, git common worktree, and WOTB_GODOT_EXE). Run setup.bat first."
     Pop-Location
     exit 2
 }
+Ensure-WotbGodotCache -GodotExe $Godot -RepoRoot $RepoRoot
 
 if ($Clean -and (Test-Path $OutDir)) {
     Remove-Item "$OutDir\*.png" -ErrorAction SilentlyContinue

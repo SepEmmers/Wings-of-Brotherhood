@@ -9,6 +9,7 @@ Zero AI image generation: pure deterministic math + pixel height fields.
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -1383,49 +1384,114 @@ def _sculpt_foliage_cards_atlas(out_path: Path) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Deterministic HD-2D Surface Texture & Sprite Normal-Map Baker"
+    )
+    parser.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Skip textures/normals whose outputs are newer than their inputs",
+    )
+    parser.add_argument(
+        "--textures-only",
+        action="store_true",
+        help="Only bake surface textures in assets/hd2d/textures/",
+    )
+    parser.add_argument(
+        "--normals-only",
+        action="store_true",
+        help="Only bake sprite normal maps in assets/hd2d/normals/",
+    )
+    parser.add_argument(
+        "--filter",
+        default="",
+        help="Comma-separated substring filter on output filename",
+    )
+    args = parser.parse_args()
+    filters = [f.strip().lower() for f in args.filter.split(",") if f.strip()]
+    script_mtime = Path(__file__).stat().st_mtime
+
+    def _matches(name: str) -> bool:
+        if not filters:
+            return True
+        low = name.lower()
+        return any(f in low for f in filters)
+
     TEX_OUT_DIR.mkdir(parents=True, exist_ok=True)
     NORM_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    _sculpt_fen_moss(TEX_OUT_DIR / "tex_fen_moss.png")
-    _sculpt_fen_peat(TEX_OUT_DIR / "tex_fen_peat.png")
-    _sculpt_fen_dirt(TEX_OUT_DIR / "tex_fen_dirt.png")
-    _sculpt_flemish_cobble(TEX_OUT_DIR / "tex_flemish_cobble.png")
-    _sculpt_oak_planks(TEX_OUT_DIR / "tex_oak_planks.png", dark=False)
-    _sculpt_oak_planks(TEX_OUT_DIR / "tex_dark_timber.png", dark=True)
-    _sculpt_weir_stone(TEX_OUT_DIR / "tex_weir_stone.png")
-    _sculpt_plaster_timber(TEX_OUT_DIR / "tex_plaster_timber.png")
-    _sculpt_clay_roof(TEX_OUT_DIR / "tex_clay_roof.png")
-    _sculpt_slate_roof(TEX_OUT_DIR / "tex_slate_roof.png")
-    _sculpt_flemish_brick(TEX_OUT_DIR / "tex_flemish_brick.png")
-    _sculpt_harbor_cobble(TEX_OUT_DIR / "tex_harbor_cobble.png")
-    _sculpt_sail_canvas(TEX_OUT_DIR / "tex_sail_canvas.png")
-    _sculpt_louvain_speklagen(TEX_OUT_DIR / "tex_louvain_speklagen.png")
-    _sculpt_gothic_tracery(TEX_OUT_DIR / "tex_gothic_tracery.png")
-    _sculpt_shrine_basalt(TEX_OUT_DIR / "tex_shrine_basalt.png")
-    _sculpt_pine_needles(TEX_OUT_DIR / "tex_pine_needles.png")
-    _sculpt_tree_bark(TEX_OUT_DIR / "tex_tree_bark.png")
-    _sculpt_conifer_boughs(TEX_OUT_DIR / "tex_conifer_boughs.png")
-    _sculpt_leaf_canopy(TEX_OUT_DIR / "tex_leaf_canopy.png")
-    _sculpt_straw_thatch(TEX_OUT_DIR / "tex_straw_thatch.png")
-    _sculpt_gold_hoard(TEX_OUT_DIR / "tex_gold_hoard.png")
-    _sculpt_burlap_weave(TEX_OUT_DIR / "tex_burlap_weave.png")
-    _sculpt_tilled_soil(TEX_OUT_DIR / "tex_tilled_soil.png")
-    _sculpt_charred_soil(TEX_OUT_DIR / "tex_charred_soil.png")
-    _sculpt_horizon_treeline(TEX_OUT_DIR / "tex_horizon_treeline.png")
-    _sculpt_cliff_earth_fluted(TEX_OUT_DIR / "tex_cliff_earth_fluted.png")
-    _sculpt_cliff_rock_strata(TEX_OUT_DIR / "tex_cliff_rock_strata.png")
-    _sculpt_turf_overhang(TEX_OUT_DIR / "tex_turf_overhang.png")
-    _sculpt_stone_stairs(TEX_OUT_DIR / "tex_stone_stairs.png")
-    _sculpt_foliage_cards_atlas(TEX_OUT_DIR / "tex_foliage_cards_atlas.png")
+    tex_specs = [
+        ("tex_fen_moss.png", lambda p: _sculpt_fen_moss(p)),
+        ("tex_fen_peat.png", lambda p: _sculpt_fen_peat(p)),
+        ("tex_fen_dirt.png", lambda p: _sculpt_fen_dirt(p)),
+        ("tex_flemish_cobble.png", lambda p: _sculpt_flemish_cobble(p)),
+        ("tex_oak_planks.png", lambda p: _sculpt_oak_planks(p, dark=False)),
+        ("tex_dark_timber.png", lambda p: _sculpt_oak_planks(p, dark=True)),
+        ("tex_weir_stone.png", lambda p: _sculpt_weir_stone(p)),
+        ("tex_plaster_timber.png", lambda p: _sculpt_plaster_timber(p)),
+        ("tex_clay_roof.png", lambda p: _sculpt_clay_roof(p)),
+        ("tex_slate_roof.png", lambda p: _sculpt_slate_roof(p)),
+        ("tex_flemish_brick.png", lambda p: _sculpt_flemish_brick(p)),
+        ("tex_harbor_cobble.png", lambda p: _sculpt_harbor_cobble(p)),
+        ("tex_sail_canvas.png", lambda p: _sculpt_sail_canvas(p)),
+        ("tex_louvain_speklagen.png", lambda p: _sculpt_louvain_speklagen(p)),
+        ("tex_gothic_tracery.png", lambda p: _sculpt_gothic_tracery(p)),
+        ("tex_shrine_basalt.png", lambda p: _sculpt_shrine_basalt(p)),
+        ("tex_pine_needles.png", lambda p: _sculpt_pine_needles(p)),
+        ("tex_tree_bark.png", lambda p: _sculpt_tree_bark(p)),
+        ("tex_conifer_boughs.png", lambda p: _sculpt_conifer_boughs(p)),
+        ("tex_leaf_canopy.png", lambda p: _sculpt_leaf_canopy(p)),
+        ("tex_straw_thatch.png", lambda p: _sculpt_straw_thatch(p)),
+        ("tex_gold_hoard.png", lambda p: _sculpt_gold_hoard(p)),
+        ("tex_burlap_weave.png", lambda p: _sculpt_burlap_weave(p)),
+        ("tex_tilled_soil.png", lambda p: _sculpt_tilled_soil(p)),
+        ("tex_charred_soil.png", lambda p: _sculpt_charred_soil(p)),
+        ("tex_horizon_treeline.png", lambda p: _sculpt_horizon_treeline(p)),
+        ("tex_cliff_earth_fluted.png", lambda p: _sculpt_cliff_earth_fluted(p)),
+        ("tex_cliff_rock_strata.png", lambda p: _sculpt_cliff_rock_strata(p)),
+        ("tex_turf_overhang.png", lambda p: _sculpt_turf_overhang(p)),
+        ("tex_stone_stairs.png", lambda p: _sculpt_stone_stairs(p)),
+        ("tex_foliage_cards_atlas.png", lambda p: _sculpt_foliage_cards_atlas(p)),
+    ]
+
+    tex_count = 0
+    tex_skipped = 0
+    if not args.normals_only:
+        for fname, fn in tex_specs:
+            if not _matches(fname):
+                continue
+            out_p = TEX_OUT_DIR / fname
+            if args.incremental and out_p.exists() and out_p.stat().st_mtime >= script_mtime:
+                tex_skipped += 1
+                continue
+            fn(out_p)
+            tex_count += 1
 
     norm_count = 0
-    for p in sorted(SPRITES_DIR.glob("*.png")):
-        name = p.name
-        if name in SPRITE_EXACT or name.startswith(SPRITE_PREFIXES):
-            _bake_sprite_normal(p, NORM_OUT_DIR / f"{p.stem}_n.png")
+    norm_skipped = 0
+    if not args.textures_only:
+        for p in sorted(SPRITES_DIR.glob("*.png")):
+            name = p.name
+            if not (name in SPRITE_EXACT or name.startswith(SPRITE_PREFIXES)):
+                continue
+            if not _matches(name):
+                continue
+            out_n = NORM_OUT_DIR / f"{p.stem}_n.png"
+            if args.incremental and out_n.exists():
+                src_t = max(p.stat().st_mtime, script_mtime)
+                if out_n.stat().st_mtime >= src_t:
+                    norm_skipped += 1
+                    continue
+            _bake_sprite_normal(p, out_n)
             norm_count += 1
 
-    print(f"HD2D_FORGE_DONE textures=31 normals={norm_count}")
+    if args.incremental or args.textures_only or args.normals_only or filters:
+        print(
+            f"HD2D_FORGE_DONE textures={tex_count} (skipped={tex_skipped}) "
+            f"normals={norm_count} (skipped={norm_skipped})"
+        )
+    else:
+        print(f"HD2D_FORGE_DONE textures={tex_count} normals={norm_count}")
 
 
 if __name__ == "__main__":

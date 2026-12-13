@@ -6,20 +6,14 @@ extends RefCounted
 
 const SHOT_OUT_DIR := "tools/audit_shots"
 const AERIAL_OUT_DIR := "tools/audit_shots/aerial"
+const PerfBenchmarkAuditScript := preload("res://scripts/tools/PerfBenchmarkAudit.gd")
 
 var main = null
 var active: bool = false
-var _perf_mode: bool = false
+var _perf_runner = null
 var _aerial_mode: bool = false
 var _no_fog_mode: bool = false
 var _aerial_opts: Dictionary = {}
-var _perf_frames: int = 0
-var _perf_warmup: int = 0
-var _perf_accum_usec: int = 0
-var _perf_last_usec: int = 0
-var _perf_draws: int = 0
-var _perf_prims: int = 0
-var _perf_objs: int = 0
 var _shots: Array[Dictionary] = []
 var _shot_idx: int = -1
 var _wait_frames: int = 0
@@ -27,10 +21,12 @@ var _invariant_failures: Array[String] = []
 
 
 static func should_run() -> bool:
+	if PerfBenchmarkAuditScript.should_run():
+		return true
 	var all_args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	for arg in all_args:
 		var s := str(arg)
-		if s == "--visual-audit" or s == "--perf-bench" or s == "--audit-aerial" or s == "--audit-no-fog" or s.begins_with("--audit-filter"):
+		if s == "--visual-audit" or s == "--audit-aerial" or s == "--audit-no-fog" or s.begins_with("--audit-filter"):
 			return true
 	return false
 
@@ -52,14 +48,6 @@ static func _get_float_arg(prefix: String, default_val: float) -> float:
 	return default_val
 
 
-static func _is_perf_bench() -> bool:
-	var all_args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
-	for arg in all_args:
-		if str(arg) == "--perf-bench":
-			return true
-	return false
-
-
 static func _get_filter() -> Array[String]:
 	var out: Array[String] = []
 	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
@@ -73,20 +61,10 @@ static func _get_filter() -> Array[String]:
 func start(main_node) -> void:
 	main = main_node
 	GameState.suppress_item_banner = true
-	_perf_mode = _is_perf_bench()
-	if _perf_mode:
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-		GameState.hd2d_mode_enabled = true
-		_shots = [
-			{"id": "bruges", "preset": "bruges_free", "setup": Callable(self, "_setup_hd2d_bruges_bakery_square")},
-			{"id": "bruges_city", "preset": "act4_bruges_city", "setup": Callable(self, "_setup_polish_bruges_south_gate")},
-			{"id": "louvain", "preset": "book2_louvain_city", "setup": Callable(self, "_setup_hd2d_brabant_camp_close")},
-			{"id": "brabant_fens", "preset": "book2_brabant_hd2d", "setup": Callable(self, "_setup_hd2d_brabant_camp_close")},
-			{"id": "sanctuary", "preset": "act2_year5", "setup": Callable(self, "_setup_hd2d_sanctuary_courtyard")},
-		]
-		active = true
-		_shot_idx = -1
-		_advance_shot()
+	if PerfBenchmarkAuditScript.should_run():
+		_perf_runner = PerfBenchmarkAuditScript.new()
+		_perf_runner.start(main_node)
+		active = _perf_runner.active
 		return
 	_aerial_mode = _has_flag("--audit-aerial")
 	_no_fog_mode = _aerial_mode or _has_flag("--audit-no-fog")
@@ -207,34 +185,12 @@ func start(main_node) -> void:
 	_advance_shot()
 
 
-func step(_delta: float) -> void:
+func step(delta: float) -> void:
 	if not active or main == null:
 		return
-	if _perf_mode:
-		if _perf_warmup > 0:
-			_perf_warmup -= 1
-			if _perf_warmup == 0:
-				_perf_last_usec = Time.get_ticks_usec()
-			return
-		var now_usec := Time.get_ticks_usec()
-		var dt_usec := now_usec - _perf_last_usec
-		_perf_last_usec = now_usec
-		_perf_accum_usec += dt_usec
-		_perf_frames += 1
-		_perf_draws += int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-		_perf_prims += int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
-		_perf_objs += int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
-		if _perf_frames >= 45:
-			var spec: Dictionary = _shots[_shot_idx]
-			var avg_ms := (float(_perf_accum_usec) / float(_perf_frames)) / 1000.0
-			var avg_fps := 1000.0 / maxf(0.001, avg_ms)
-			var avg_draws := float(_perf_draws) / float(_perf_frames)
-			var avg_prims := float(_perf_prims) / float(_perf_frames)
-			var avg_objs := float(_perf_objs) / float(_perf_frames)
-			print("PERF_BENCH region=%s avg_fps=%.1f frame_ms=%.2f draw_calls=%.0f primitives=%.0f objects=%.0f" % [
-				str(spec["id"]), avg_fps, avg_ms, avg_draws, avg_prims, avg_objs
-			])
-			_advance_shot()
+	if _perf_runner != null:
+		_perf_runner.step(delta)
+		active = _perf_runner.active
 		return
 	if _wait_frames > 0:
 		_wait_frames -= 1
@@ -264,7 +220,7 @@ func _advance_shot() -> void:
 		active = false
 		if not _invariant_failures.is_empty():
 			print("AUDIT_INVARIANT_FAILS count=%d" % _invariant_failures.size())
-		print("PERF_DONE count=%d" % _shots.size() if _perf_mode else "AUDIT_DONE count=%d" % _shots.size())
+		print("AUDIT_DONE count=%d" % _shots.size())
 		main.get_tree().quit(1 if not _invariant_failures.is_empty() else 0)
 		return
 	var spec: Dictionary = _shots[_shot_idx]
@@ -272,11 +228,7 @@ func _advance_shot() -> void:
 	main._playtest_jump_to(str(spec["preset"]))
 	var cb: Callable = spec.get("setup", Callable())
 	if cb.is_valid():
-		if _perf_mode and str(spec["id"]) == "louvain":
-			main.ui.hide_all_overlays()
-			main.player.position = Vector2(1050, 960)
-		else:
-			cb.call()
+		cb.call()
 	if not (str(spec["id"]).begins_with("hatch_") or str(spec["id"]).begins_with("heist_") or str(spec["id"]) == "polish_title_screen") and main.camera != null:
 		main.camera.position = main.player.position
 		main.camera.reset_smoothing()
@@ -298,12 +250,6 @@ func _advance_shot() -> void:
 	if (_aerial_mode or _no_fog_mode) and not bool(spec.get("is_aerial_overview", false)):
 		load("res://scripts/tools/VisualAuditAerialShots.gd").apply_aerial_and_fog_overrides(main, _aerial_mode, _no_fog_mode, _aerial_opts)
 	_wait_frames = 5
-	_perf_warmup = 10
-	_perf_frames = 0
-	_perf_accum_usec = 0
-	_perf_draws = 0
-	_perf_prims = 0
-	_perf_objs = 0
 
 
 func _setup_hatch_climax() -> void:

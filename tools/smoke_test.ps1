@@ -15,14 +15,16 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Push-Location $RepoRoot
 
-$GodotGui = Join-Path $RepoRoot "tools\godot\Godot_v4.3-stable_win64.exe"
+. (Join-Path $PSScriptRoot "resolve_godot.ps1")
+$GodotGui = Resolve-WotbGodot -RepoRoot $RepoRoot
 $LogFile = "tools\godot_smoke.log"
 
-if (-not (Test-Path $GodotGui)) {
-    Write-Error "Godot executable not found at $GodotGui"
+if ([string]::IsNullOrWhiteSpace($GodotGui)) {
+    Write-Error "Godot executable not found (checked local tools\godot, git common worktree, and WOTB_GODOT_EXE). Run setup.bat first."
     Pop-Location
     exit 2
 }
+Ensure-WotbGodotCache -GodotExe $GodotGui -RepoRoot $RepoRoot
 
 $wantAerial = $Aerial -or $CaptureAerial
 $wantPhotos = $wantAerial -or $NoFog
