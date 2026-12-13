@@ -1,238 +1,180 @@
-# Wings of the Brotherhood — GTA + TOTK + Automation Sandbox Pivot Master Plan
+# Wings of the Brotherhood — Canonical Vision, Sandbox Blueprint & Roadmap
 
-> **Status:** Canonical Design Blueprint (Approved via `/grill-me` Design Interview — Ready for Implementation)  
-> **Core Pitch:** A dark-medieval 2D / HD-2D action-adventure RPG that starts as an earnest dragon-rider conspiracy tale, retrofitted from minute one with **Tears of the Kingdom systemic physics** and **GTA-style organic reactive NPCs**, until right after Leuven the burned-out 17-year-old protagonist canonically snaps—*"Fuck it g, fuck all this finding my parents bullshit, I'm too lazy for that shiz. I'm just going to live on a farm with my dragon g."*—flipping the game wide open into a satirical **medieval dragon crime, physics & mega-farm automation sandbox**.
+> **Status:** Canonical Design & Roadmap Blueprint (Locked via `/grill-me` Alignment — Waves 1–3 Shipped, Phase 6B Next)  
+> **North-Star Vision:** **"Medieval GTA + Zelda-Puzzle Open-World Playthrough"** — a seamless, original dark-medieval HD-2D open-world action-adventure across 15th-century Flanders, Brabant, and the Meuse Borderlands featuring a **Main Story of Capers & Conspiracies + Optional Side Missions + Organic Random Encounters**.  
+> **Core Pitch:** Begins as an earnest dragon-rider conspiracy tale retrofitted from minute one with **Zelda-like systemic puzzles**, **TOTK physics**, and **GTA/RDR2-style living world & witness AI**, until right after Louvain the burned-out 17-year-old protagonist canonically snaps—*"Fuck it g, fuck all this finding my parents bullshit, I'm too lazy for that shiz. I'm just going to live on a farm with my dragon g."*—opening the seamless borderland open world into a comedic **medieval caper, Zelda-heist & dragon-farm automation playthrough** where petty hustles collide head-on with the grand Devildragon conspiracy.
 
 ---
 
 ## 1. The Four-Pillar Fusion (No Tunnel Vision)
 
-Every feature we build serves the interplay of these **four equal pillars**:
+Every system serves the seamless interplay of **four equal pillars** — never tunnel-visioned on a single genre reference:
 
 ```text
-               ┌──────────────────────────────────────────────────┐
-               │           WINGS OF THE BROTHERHOOD               │
-               │   Flanders/Brabant Setting, Boy + Golden Dragon, │
-               │   Burnout Comedy Twist & Accidental Plot Clashes │
-               └────────────────────────┬─────────────────────────┘
-                                        │
-        ┌───────────────────────────────┼───────────────────────────────┐
-        ▼                               ▼                               ▼
-┌───────────────────────┐   ┌───────────────────────┐   ┌───────────────────────┐
-│   TOTK-STYLE PHYSICS  │   │  GTA ORGANIC WORLD AI │   │  FARM, HUSTLE & BIG   │
-│    & IMPROVISATION    │◄─►│   & CRIME SIMULATION  │◄─►│  MEDIEVAL AUTOMATION  │
-├───────────────────────┤   ├───────────────────────┤   ├───────────────────────┤
-│ • Universal Rope [F]  │   │ • Zero Star/Bell UI   │   │ • Squat Brabant Mill  │
-│ • Spreading Fire [R]  │   │ • Sight/Earshot &     │   │ • Stolen Livestock &  │
-│ • Pick Up & Throw [E] │   │   Personal Grudges    │   │   Shiny Junk Hoard    │
-│ • Dragon Slapstick &  │   │ • Word-of-Mouth Heat  │   │ • Rope/Pulley/Boiler  │
-│   Size-Shifting (1-4) │   │ • Faction Infighting  │   │   Factory Contraptions│
-└───────────────────────┘   └───────────────────────┘   │ • Slacker & Dragon    │
-                                                        │   Smuggling Syndicate │
-                                                        └───────────────────────┘
+               ┌──────────────────────────────────────────────────────────┐
+               │                 WINGS OF THE BROTHERHOOD                 │
+               │   Medieval GTA + Zelda-Puzzle Open-World Playthrough     │
+               │   Main Story Capers • Side Missions • Random Encounters  │
+               │   15th-C. Flanders/Brabant/Meuse • Boy + Golden Dragon   │
+               └────────────────────────────┬─────────────────────────────┘
+                                            │
+        ┌───────────────────────────────────┼───────────────────────────────────┐
+        ▼                                   ▼                                   ▼
+┌───────────────────────────┐ ┌───────────────────────────┐ ┌───────────────────────────┐
+│  ZELDA-LIKE PUZZLE CRAFT  │ │  GTA/RDR2 LIVING WORLD    │ │  BRABANT FARMSTEAD &      │
+│  & TOTK SYSTEMIC PHYSICS  │◄┼►  & ORGANIC CRIME AI      │◄┼►  DRAGON AUTOMATION       │
+├───────────────────────────┤ ├───────────────────────────┤ ├───────────────────────────┤
+│ • Sluice/Winch/Switch     │ │ • C++20 wotb_rage         │ │ • Squat Brabant Water-Mill│
+│   Heist & Dungeon Puzzles │ │   WorldBrain & 7 Dynamic  │ │ • Great Waterwheel &      │
+│ • Universal Rope [F]      │ │   Random Encounters       │ │   Rope-Pulley Conveyors   │
+│ • Carry & Throw [E]       │ │ • 6-Stage NPC Routines,   │ │ • Dragon-Fired Copper     │
+│ • Fire/Water/Powder [R]   │ │   Gossip & Greet/Antag.   │ │   Boiler Moonshine Still  │
+│ • Dragon Size-Shift (1-4) │ │ • Zero Star UI / Resets   │ │ • Slacker Workforce,      │
+│   Vent-Sneak vs Air Raid  │ │ • Witnesses, Grudges &    │ │   Shiny Hoard & Smuggling │
+└───────────────────────────┘ │   Faction Infighting      │ │ • Rube Goldberg Defenses  │
+                              └───────────────────────────┘ └───────────────────────────┘
 ```
 
 ---
 
-## 2. Narrative Structure, Tone & The "Post-Leuven Snap"
+## 2. Narrative Structure, Open-World Campaign & The "Post-Louvain Snap"
 
-### 2.1 Pre-Flip Campaign (Book I → Leuven): Rising Burnout + Sandbox Rules
-We **do not scrap** the existing Book I (`Port of Bruges` → `Willem's House` → `Sanctuary` → `Frontier Wilds` → `Bruges City`) and Book II Act I (`Brabant Fens Hatching` → `Louvain / Leuven`). Instead, we upgrade them in two ways:
-1. **Gameplay — Full Sandbox Rules From Minute One:**
-   - **No more "Spotted = Fade-to-Black Reset":** Getting seen by watchmen in Port of Bruges, Bruges City, Outskirts, or Leuven never resets the scene. It triggers organic witness/chase/brawl reactions.
-   - **Universal Physics Active Early:** Rope tethering (`[F]`), picking up and throwing props (`[E]`), spreading fire/explosions, and creative objective bypasses work across every Book I and Book II map.
-2. **Story — The "Burnout / Intrusive Thoughts" Build-Up:**
-   - Throughout Book I and Leuven, Everyone treats the Boy like an unpaid errand mule (*"Bram, haul those crates! Bram, muck the dragon stalls! Bram, carry this 40-pound egg through a blizzard! Bram, haul 3 tons of limestone up St. Peter's crane and decode 1422 Latin tax decrees in a sewer!"*).
-   - Dialogue includes deadpan, sarcastic **"Burnout / Lazy Intrusive Thought"** choices showing him getting progressively more tired of everyone's melodrama.
+### 2.1 Pre-Flip Campaign (Book I → Louvain): Rising Burnout + Sandbox Rules From Minute One
+We preserve the Book I foundation (`Port of Bruges` → `Willem's Cottage` → `Sanctuary` → `Frontier Wilds` → `Bruges Outskirts` → `Bruges City`) and Book II Act I (`Brabant Fens Hatching` → `Louvain` → `Louvain Catacombs` → `Old Heverlee`), upgraded in two ways:
+1. **Full Sandbox Rules From Minute One:** Zero *"Spotted = Fade-to-Black Reset"* stealth failures. Getting caught triggers organic witness reactions, shopkeeper brawls, watchman pursuit, or escape via rope/fire/canal. Universal rope (`[F]`), carry/throw (`[E]`), and fire chemistry (`[R]`) work across every region.
+2. **Rising Burnout Comedy (`BurnoutDialogueData.gd`):** Everyone treats the Boy (`GameState.player_name`, default Bram) like an unpaid errand mule (*haul crates, muck stalls, carry a 40-pound egg through a blizzard, crank limestone blocks up St. Peter's tower*). Sarcastic deadpan **"Burnout / Intrusive Thought"** choices escalate his exasperation all the way to Louvain.
 
-### 2.2 The Flip Moment (Right After Leuven / Old Heverlee Edge)
-- After cracking the Leuven Abbey Catacombs/Library and seeing the heavy dark-fantasy revelations pile up (murdered parents at Old Heverlee, Inquisitor blood-rituals, Clara dragged to Namur, Ancient Golden Dragon Prophecy), **something switches in the Boy's head**.
-- **The Canonical Snap:**
-  > **Boy:** *"Fuck it g, fuck all this finding my parents bullshit, I'm too lazy for that shiz. I'm just going to live on a farm with my dragon g."*
-  > **Dragon (Mind-Voice):** *"Honestly? Based. Let's go steal a cow and take a nap."*
-- **What Opens Up:**
-  - The game flips into the **Open Flemish/Brabant Sandbox**.
-  - The ruined water-mill in **Brabant Fens** becomes your squat-farm homestead and future automation megabase.
-  - All regions (`Brabant Fens`, `Louvain`, `Old Heverlee`, `Bruges City`, `Bruges Outskirts`, `Port of Bruges`, `Sanctuary`) unlock for free travel, hustles, heists, and smuggling.
+### 2.2 The Flip Moment (Right After Louvain / Old Heverlee Edge)
+- After cracking the Louvain Abbey Catacombs and Old Heverlee Shrine—uncovering the heavy dark-fantasy conspiracy (murdered parents, Inquisitor blood-rituals, sister **Clara** dragged to **Namur**, Ancient Golden Dragon Prophecy)—something finally snaps:
+  > **Boy:** *"Fuck it g, fuck all this finding my parents bullshit, I'm too lazy for that shiz. I'm just going to live on a farm with my dragon g."*  
+  > **Golden Dragon (Mind-Voice):** *"Honestly? Based. Let's go steal a cow and take a nap."*
+- **The Seamless Open World Opens:** The ruined water-mill in **Brabant Fens** becomes your squat-farm headquarters and automation syndicate hub; all connected borderland regions (`Port of Bruges`, `Bruges Outskirts`, `Bruges City`, `Ghent`, `Brabant Fens`, `Louvain`, `Old Heverlee`, `Meuse Crossroads`, and `Sanctuary`) open for seamless exploration, capers, and smuggling.
 
-### 2.3 How the Main Story Advances Post-Flip (Annoyance + Accidental Hustles)
-- **Playable Captain Anna is SCRAPPED:** 100% of gameplay focuses on the Boy and his Golden Dragon. (`AnnaSanctuaryCh1Region` and `VirelaiConvoyRaidRegion` are retired from the required campaign flow or repurposed as Boy+Dragon raids).
-- **Anna as the Exasperated "Straight Man" via Kestrel:**
-  - Captain Anna is still desperately trying to run a serious covert dragon war against the Church.
-  - She sends increasingly furious Kestrel dispatches to your farm (*"Bram! The High Inquisitor is moving blood-wagons through Hesbaye! Why did Kestrel fly back with a receipt for 40 barrels of untaxed turnip mash?!"*).
-- **The Plot Collides With You in Two Ways:**
-  1. **The Plot Annoys Your Farm:** Inquisitor tax collectors, zealot patrols, or blood-harvest convoys trespass through your fen routes, demand tithes, or trample your prize crops—forcing you to deal with them purely because they messed with your property.
-  2. **Accidental Story Progression Through Petty Hustles:** You advance the grand Devildragon/Clara storyline *by accident* while doing greedy side-hustles:
-     - *Example A:* You raid a heavily guarded Church river convoy just to steal copper boilers for your automated moonshine distillery—and accidentally steal the High Inquisitor's **Sacred Blood Reliquary**.
-     - *Example B:* You infiltrate the **Namur Cliff-Citadel** to break out your best cheese-smuggler (or recover a confiscated prize bull) and accidentally stumble into your sister **Clara**, who is furious that you came for a cow instead of her.
+### 2.3 Seamless Open-World Campaign Loop (`WorldCaperDirector.gd`)
+Like a medieval GTA/RDR2 campaign fused with Zelda puzzle-heists, the world runs three interlocking layers simultaneously:
+1. **Main Story Capers (Gold Wax-Seal Pins on `[M]` Map):** High-craft, multi-approach heists where the Boy's greedy farm schemes accidentally crash straight into the Church's Devildragon conspiracy—prompted and roasted by **Captain Anna's furious Kestrel dispatches**.
+   - *Playable Captain Anna is retired:* 100% of gameplay focuses on the Boy and his Golden Dragon. Anna remains the exasperated straight-man trying to wage a serious covert dragon war while receiving receipts for untaxed turnip mash.
+   - *Accidental Plot Collisions:* Raid an Inquisitor river barge to steal a copper moonshine boiler—accidentally heist the High Inquisitor's **Sacred Blood Reliquary**. Break into the **Namur Cliff-Citadel** to rescue a confiscated prize bull (or cheese-smuggler)—accidentally stumble into sister **Clara**, furious you came for livestock instead of her.
+2. **Optional Side Missions & Hustles (Amber/Slate Wax-Seal Pins):** Cattle raids at noble pastures, Bruges canal moonshine runs, Ghent guild turf sabotage, and slacker recruitment quests that directly feed upgrades into your Brabant automation empire.
+3. **Organic Random Encounters (C++20 `wotb_rage` WorldBrain):** Unscripted dynamic events along borderland roads, river landings, and city squares—tax-collector shakedowns, roadside ambushes, runaway carts, smuggling drops, and street brawls you can ignore, hijack, or turn to your profit.
 
 ---
 
-## 3. Pillar 2: TOTK-Style Universal Physics & Dragon Chemistry
+## 3. Pillar 2: Zelda-Like Systemic Puzzles, TOTK Physics & Dragon Chemistry
 
-Every region (`RegionBase`) shares a unified physical interaction layer (`scripts/systems/SandboxPhysicsHelper.gd`) where props, NPCs, carts, boats, livestock, and your dragon obey consistent systemic rules.
+Every caper, dungeon, and open-world encounter shares a unified physical interaction layer (`SandboxPhysicsHelper.gd`) designed for **multi-approach Zelda problem-solving**:
 
-### 3.1 Universal Rope Tethering (`[F]`)
-Instead of only snapping to pre-scripted green grapple pegs, `[F]` fires a physical rope that can **tether any two entities (`Entity A ↔ Entity B`)**:
-- **NPC-to-Vehicle / Boat / Cart:** Tie a guard's belt to a moving Bruges canal barge or runaway horse cart to yank him down the street or straight into the canal.
-- **NPC-to-NPC / Dual-Anchor Clothesline:** Tie two chasing guards together so they trip each other, or string a taut rope between two trees/lampposts across an alley to clothesline pursuing patrols.
-- **Towing & Airlifting:** Tie a crate, treasure chest, powder keg, cart, or stolen cow to yourself or your Stage 2–4 Dragon to tow or airlift it across the map and back to your farm.
-- **Structural Yanking:** Tie weak supports, market awnings, scaffolds, or bell-ropes to heavy weights or waterwheels to collapse them onto enemies.
+### 3.1 Multi-Approach Caper & Dungeon Craft
+Every heist and ruin supports both clever puzzle-stealth and full sandbox improvisation:
+- **Zelda-Style Environmental Mechanics:** Sluice gates & weir water-levels, counterweighted rope-winches, pressure pads, brittle masonry walls, hanging bells, drainage culverts, and fire/oil/water chain reactions.
+- **Stage 1 Vent-Sneak vs. Stage 3–4 Aerial Raid:** Compress your dragon to Stage 1 to crawl through a barred culvert grate and unbolt a clamp silently—or roar in at Stage 3–4 to blow guards off a pier, ignite powder kegs, and claw-airlift the objective straight across the river.
 
-### 3.2 Pick Up, Carry, Stack & Throw Anything (`[E]`)
-Building on `PlayerBoy.CARRY_PROPS`:
-- **Universal Grab:** Almost any loose world object—crates, barrels, powder kegs, chairs, cabbages, bread loaves, chickens, anvils, shiny church candlesticks, or **unconscious/tied-up NPCs**—can be picked up overhead.
-- **Directional Throw & Slapstick Impact:** Press `[E]` / `[V]` while carrying to hurl the object along a parabolic arc:
-  - Knock guards off bridges into canals (instant splash takeout for heavy-armored guards!).
-  - Toss stolen loot or unconscious VIPs directly onto the deck of a canal barge or farm cart.
-  - Stack crates/barrels to climb onto rooftops or block narrow alley gates.
-  - Throw meat/food to distract guard dogs—or toss it straight into your dragon's open jaws.
+### 3.2 Core Physical Tools
+- **Universal Rope Tethering (`[F]`):** Tether any two entities (`Entity A ↔ Entity B`)—yank a watchman onto a moving Bruges praam barge, tie two chasing guards together, rig alley tripwire clotheslines, crank sluice winches, tow stolen cattle, or collapse scaffolds. Mastered knots fire fluidly in real time; `KnotMinigame.gd` anchors knot unlocks and complex siege/rigging winches.
+- **Universal Pick-Up, Stack & Parabolic Throw (`[E]`):** Lift crates, powder kegs, chairs, loot chests, livestock, or unconscious NPCs; stack props to reach roofs; hurl guards into canals or toss contraband straight onto moving barge decks.
+- **Systemic Fire, Water & Powder Chemistry (`[R]`):** Spreading fire across dry grass, awnings, carts, oil slicks, and NPC cloaks (burning NPCs drop weapons and sprint for water, triggering bucket-brigade distractions); explosive powder kegs and flour dust cracking weak walls; sluice gates and water barrels dousing flames and washing loose loot downstream.
 
-### 3.3 Systemic Fire, Water & Explosion Chemistry (`[R]`)
-- **Spreading Fire Simulation:**
-  - World surfaces and props carry flammability tags (`dry_grass`, `crop_field`, `market_awning`, `wooden_cart`, `crate`, `oil_slick`, `npc_cloak`).
-  - Igniting one tile/prop with your dragon's ember stream (`[R]`) or a dropped lantern physically spreads fire to adjacent flammable objects.
-- **Emergent Fire Reactions:**
-  - **NPCs on Fire:** Any NPC whose cloak catches fire drops their weapon, screams, and pathfinds at double speed toward the nearest canal, river, fountain, or water trough to jump in.
-  - **Crowd Distraction:** Setting a market stall or distant hay wagon ablaze draws nearby citizens (forming bucket brigades) and guards away from guarded shops/vaults, leaving them wide open for robbery.
-- **Oil, Flour & Powder Keg Explosions:**
-  - Igniting a powder keg, alchemist flask, or flour-mill dust cloud triggers a concussive blast with radial physics knockback, launching nearby props/NPCs and cracking Weak Masonry walls.
-- **Water & Sluice Dousing:**
-  - Opening water-mill sluice gates, knocking over water barrels, or luring burning things into canals extinguishes fire and washes loose props downstream.
+### 3.3 Golden Dragon Growth (Stages 1–4), Size-Shifting & Canonical Look
+- **Canonical Visual Rule:** Across all 4 stages, the Golden Dragon (`HatchlingCompanion.gd`, `DragonFlightAirliftHelper.gd`, `HD2DDragonRig.gd`) **retains its obsidian-black scale coat accented with luminous royal-gold filigree, wing spars, and ember seams** (never broadly yellow-gold).
+- **On-Demand Size-Shifting (`[X]`):** Growth unlocks higher **Max Potential** (Stages 1–4) via Diet, Farm Hoard Value, and Shrines, without permanently locking out small spaces—compress down to Stage 1/2 to hide in the cloak-sling or crawl through vents, then burst back to Stage 3/4 inside the vault.
 
-### 3.4 Dragon Growth (Stages 1–4), Size-Shifting & Slapstick Commands
-The Golden Dragon (`HatchlingCompanion.gd`) evolves across **4 stages of Max Potential** driven by Diet + Farm Hoard Value + Relics, while retaining the ability to **shift size down/up on demand**:
-
-| Stage | Form & Size | Core Sandbox & Slapstick Abilities |
+| Stage | Form & Size | Core Sandbox & Puzzle Abilities |
 | :--- | :--- | :--- |
-| **Stage 1** | **Hatchling** *(Cat/Ferret-sized)* | Hides undetected inside your **Cloak-Sling (`[X]`)**; crawls through tiny drainage culverts & window grates; shoots short **Ember Streams**; sneaks onto shop counters/tables to snatch keys, purses, or sausages. |
-| **Stage 2** | **Fledgling** *(Wolf-sized)* | Too big for the sling unless shifted down; lunges to **tackle/pin guards**; flaps a **Wing-Gust** that blows market stalls, loose props, and NPCs off bridges into canals; helps tow handcarts and sheep. |
-| **Stage 3** | **Young Drake** *(Horse-sized)* | **Rideable Ground & Low-Flight Mount** right inside region maps! Vaults over city palisades/canals, breathes sustained **Golden Flame** (melts iron locks/shields, fires big boilers), and airlifts cows/heavy crates in its claws. |
-| **Stage 4** | **Awakened Golden Dragon** *(Apex Obsidian-and-Gold Wyrm)* | **Full Aerial Mount & Heavy Airlifter:** Take off and land anywhere in Bruges, Leuven, or Brabant; airlift entire loaded wagons or canal boats; unleash sweeping napalm strafes; dogfight Church war-dragons over city rooftops. |
-
-- **On-Demand Size-Shifting (Max Potential vs. Current Form):**
-  - Growing to Stage 3 or 4 dictates your dragon's **maximum unlocked form**, NOT a permanent lock out of small spaces.
-  - Using alchemical snacks/abilities (e.g., *Fen-Mint Compress* / *Core Venting*, or a quick posture wheel `[X]`), your dragon can **compress his ember-core to shrink back down to Stage 1 or 2** whenever you want to tuck him into your cloak, sneak into a tavern, or send him through a tiny sewer grate—and then **pop back up to Stage 3/4** inside the vault room to cause absolute mayhem!
+| **Stage 1** | **Hatchling** *(Cat/Ferret)* | Cloak-sling concealment (`[X]`); crawls through drainage culverts & window grates; precision **Ember Stream** (`[R]`) for sconces, fuses, and oil; Gold-Sense shimmer near hidden relics. |
+| **Stage 2** | **Fledgling** *(Wolf)* | Guard tackle/pin & knot-combo strike; **Wing-Gust** blasting props and armored guards off bridges into canals; resonance chime cracks brittle masonry; assists towing carts/livestock. |
+| **Stage 3** | **Young Drake** *(Horse)* | **Rideable Ground & Low-Flight Mount** inside open-world regions; vaults city walls & canals; sustained **Golden Flame** (melts iron latches, fires copper boilers); airlifts cattle & heavy crates. |
+| **Stage 4** | **Awakened Golden Dragon** *(Apex Wyrm)* | **Full Aerial Mount & Heavy Airlifter:** seamless flight across Flanders/Brabant/Meuse; airlifts loaded wagons/barges; sweeping flame strafes; aerial clashes with Church war-dragons. |
 
 ---
 
-## 4. Pillar 3: GTA-Style Organic Living World & Crime Simulation
+## 4. Pillar 3: GTA/RDR2 Organic Living World & Crime Simulation
 
-We explicitly **reject** an artificial arcade "1-to-5 Bell/Star UI meter" where police magically spawn out of thin air. Instead, crime, reactions, and reputation work **organically like real life** (`scripts/systems/OrganicCrimeHelper.gd`).
+We explicitly reject artificial "1-to-5 star" arcade heat meters and teleporting police. Crime, social life, and world reaction run organically through **`OrganicCrimeHelper.gd`**, **`LivingWorldRoutineHelper.gd`**, **`WorldClockWeather.gd`**, and the native **C++20 `wotb_rage` WorldBrain (`RageRuntimeBridge.gd`)**:
 
-### 4.1 Real Sight, Earshot & Personality Simulation
-Every NPC in the world runs a lightweight state machine driven by **Sight/Sound Perception** + **Personality Traits (`Courage`, `Greed`, `Faction`, `GrudgeMemory`)**:
-1. **If Nobody Sees or Hears It, Nobody Knows:**
-   - Steal a wheel of cheese behind a shopkeeper's back, or yank a lone watchman into a canal at night when no one is looking? Zero magical heat.
-2. **Proportional, Human Reactions (Blurred Lines, Not Rigid Tiers):**
-   - **Petty Slight / Shoving / Minor Theft:** If only a baker sees you swipe a loaf or bump his stall, he doesn't summon the army—he yells *"Hey! You little shit!"* and chases you himself with a rolling pin or calls out to the single watchman at the end of the lane.
-   - **Self-Preservation vs. Bravery:** A lone, underpaid municipal watchman who sees your Stage 3 dragon roast a cart won't suicidal-charge you—he'll freeze, say *"Nope, they pay me two groschen a week"*, and either look the other way or sprint toward the guardhouse for backup.
-   - **Physical Witness Propagation:** For a localized crime to become a neighborhood manhunt, a witness or fleeing guard must **physically run within earshot of a patrol or reach a parish alarm rope**. If you tackle them, tether them to a signpost with `[F]`, bribe them with a few coins, or intimidate them with your dragon, the alarm never spreads.
-   - **Opportunistic Citizens:** Greedy beggars, rival merchants, or dock thieves will actually **loot knocked-out guards or burning market stalls** during the chaos you create (and sometimes get blamed by arriving guards!).
-
-### 4.2 Emergent Faction Infighting
-NPCs belong to distinct factions with pre-existing tensions:
-- **Factions:** *Townfolk/Peasants*, *Merchants & Butchers' Guild*, *Municipal City Watch*, *Smugglers/Underworld*, and *Church Inquisitors/Catchpoles*.
-- **Collateral Damage Brawls:** If a City Watchman swings at you and accidentally hits a Butcher, or if your dragon tricks an Inquisitor crossbowman into shooting a Guild guard, **the two factions immediately start brawling with each other in the street**, letting you slip away (or loot the winners).
-
-### 4.3 Personal Grudges & Word-of-Mouth Neighborhood Notoriety
-- **Face Memory & Personal Grudges:**
-  - Individual NPCs you rob, beat up, or tie to barges remember you. Next time you walk down their street, that specific baker will curse you out, refuse to trade, hike prices, or immediately shout for nearby guards.
-- **Slow Word-of-Mouth Notoriety (Over Days):**
-  - If you repeatedly cause high-profile chaos in a district and leave lots of witnesses talking, word gradually spreads through local taverns and guardhouses over in-game days.
-  - Patrols in *that specific town/district* start recognizing your description ("kid in a green jerkin with an obsidian-and-gold dragon") on sight, and rough chalk wanted sketches appear on walls.
-- **Organic Ways to Cool Off or Manipulate Reputation:**
-  - Lay low at your Brabant Farmstead for a few days while your automated empire runs.
-  - Change your outfit/cloak dye or tuck your shrunk Stage 1 dragon out of sight.
-  - Tear down chalk sketches before patrols read them.
-  - **Bribe or Intimidate the Local Bailiff / Tavern Fence** to "lose" the witness reports.
-- **Getting "Busted / Knocked Out" (No Game-Over Screen):**
-  - If guards manage to knock you out, you wake up outside the local bailiff's lockup (or dumped in a canal/back at your farm) minus a pocket fine and your confiscated contraband—which is physically sitting in the bailiff's evidence chest waiting for you to break back in and steal it back!
+- **Real Sight, Earshot & Physical Witness Propagation:** If nobody sees or hears a theft or canal shove, nobody knows. Witnesses react proportionally to their `Courage`, `Greed`, and `Faction`—bakers chase with rolling pins, underpaid watchmen hesitate against a Stage 3 dragon, and alarms only spread if a fleeing witness physically reaches a patrol or alarm rope (interceptable via tackle, rope, bribe, or dragon intimidation).
+- **Living Medieval Schedules & Social Life:** Continuous day/night clock and dynamic weather drive **6-stage NPC daily routines** (dawn stall opening, daytime trade/chores, rain-awning sheltering, dusk tavern gatherings, night lantern patrols), **2-NPC street gossip**, **Greet / Antagonize / Defuse** interactions, and **7 dynamic medieval random encounters** across roads, canals, and squares.
+- **Faction Infighting, Personal Grudges & Organic Heat:** Collateral hits between *Townfolk*, *Merchants/Butchers*, *City Watch*, *Smugglers*, and *Church Inquisitors* spark live street brawls. Robbed NPCs hold personal grudges; repeated witnessed crimes spread neighborhood word-of-mouth and chalk wanted sketches over in-game days. Cool off by laying low at the farm, swapping cloak dye, tearing down sketches, or bribing the bailiff—and if knocked out, wake outside lockup with your confiscated contraband sitting physically inside the bailiff's evidence chest ready to steal back.
 
 ---
 
-## 5. Pillar 4: The Brabant Farmstead, Hustles & "Go BIGGG" Medieval-Dragon Automation
+## 5. Pillar 4: Brabant Farmstead & Medieval-Dragon Automation Syndicate
 
-When the Boy snaps after Leuven (*"I'm too lazy for quests, I'm living on a farm"*), his laziness drives the ultimate comedic progression: **because he's too lazy to farm by hand, he engineers a massive automated medieval agro-industrial & smuggling syndicate**.
+Too lazy to farm by hand after snapping at Louvain, the Boy engineers an expanding **medieval agro-industrial & smuggling syndicate** (`FarmCatalog.gd`, `FarmHomesteadManager.gd`, `FarmLivestockHoardHelper.gd`, `BrabantFarmHD2DLayer.gd`, `FarmBuildPanel.gd`):
 
-### 5.1 Squatting & Expanding the Brabant Fens Megabase
-- **Starting Plot:** The ruined water-mill and marshland in `BrabantFensRegion.gd`.
-- **"Go BIGGG" Territory Expansion:**
-  - You aren't stuck in a tiny 10×10 crop patch. By repairing weirs, draining fen quadrants, clearing timber/ruins, and buying (or forging deeds for) adjacent marshlands, river docks, and windmills, you can expand your buildable homestead across the **entire Brabant Fens region**—and eventually purchase secret **warehouse fronts and underground cellars inside Leuven and Bruges**.
-
-### 5.2 Dragon-Assisted Farming & "Acquired" Livestock
-- **Crops & Soil Chemistry:** Plant turnips, barley, hops, flax, and alchemical fen-herbs. Your dragon can **char-fertilize** fields with low ember sweeps (2× growth speed) and roast crows/pests.
-- **Livestock (Bought or Stolen):** Build pens for chickens, pigs, sheep, and prize Flemish dairy cows. You can buy them legally at market—or **tie them to your dragon with `[F]` at night and airlift them straight out of a rich noble's pasture**.
-
-### 5.3 Contraption, Pulley & Dragon-Boiler Automation (Factorio / Create-Mod Style)
-Using the Boy's Bruges Ropewalk engineering background and modular build pieces (`scripts/systems/FarmAutomationHelper.gd`):
-- **Mechanical Power & Rope/Pulley Networks:**
-  - Repair the **Great Waterwheel** and build **Flemish Windmills** to generate rotational torque.
-  - String **Rope-and-Pulley Overhead Conveyors**, **Wooden Sluice Flumes**, and **Hopper Chutes** that physically move harvested crops, milk jugs, wool, meat, and ore from fields/pens into processing sheds.
-- **Automated Processing Stations:**
-  - **Auto-Millstones & Mash Vats:** Grind barley and mash hops using waterwheel power.
-  - **Auto-Butcher & Cheese Presses:** Mechanical cleaver rigs (automating the butcher block!) and weighted rope-presses aging massive wheels of Brabant Gold Cheese.
-  - **Dragon-Fired Boilers, Distilleries & Smelters:** High-output copper stills and kilns powered either by your dragon breathing into the firebox or by **assigning rescued lesser fire-drakes** to keep the boilers roaring 24/7.
-
-### 5.4 Slacker NPC & Rescued Dragon Workforce (Palworld / Schedule I Style)
-Recruit colorful dropouts, misfits, and rescued dragons you meet in taverns, jails, or Church raids to run the empire while you goof off:
-- **Recruitable Slackers:** Disgraced Leuven alchemists, lazy ex-watchmen who quit after seeing your dragon, runaway brewery apprentices, and dock smugglers.
-- **Rescued Lesser Dragons:** Wild Greylings, Fen-Drakes, and River-Wyrms freed from Church blood-barges can live at your farm—tending fire-boilers, guarding livestock, or hauling heavy cargo.
-- **Automated Smuggling & Distribution Routes:**
-  - Assign workers, canal barges, or cargo-drakes to run **automated smuggling routes** carrying your untaxed Fen-Moonshine, Spiced Cheese, and Black-Market Gear into Bruges and Leuven front-shops.
-  - If a route gets harassed by Inquisitor river-tolls or rival thieves, you can ride out on your dragon and physically clear the blockade yourself!
-
-### 5.5 The Dragon's Shiny Junk Hoard & Rube Goldberg Base Defense
-- **The Physical Shiny Hoard Pile:**
-  - Inside your barn/mill roost, your Golden Dragon maintains a physical **Hoard Mound**.
-  - Every stolen gold coin, silver church candlestick, gilded chalice, shiny guard helmet, and golden statue you toss onto the pile visibly expands the mound—boosting your dragon's passive stats, unlocking higher Max Potential stages, and making him visibly smugger.
-- **Rube Goldberg Tax-Collector Defense Traps:**
-  - When your farm gets huge and rich, corrupt bailiffs, thieves, and Church Inquisitor squads occasionally march in to collect taxes or seize your contraband.
-  - Wire up **tripwires, swinging pulley logs, spring-loaded catapults, oil-slick sluices, and dragon-flame jets** at your farm gates to automatically launch tax collectors straight into the river without even waking up from your porch chair!
+- **Brabant Water-Mill Megabase & Territory Expansion:** Drain fen quadrants, clear ruins, plant dragon char-fertilized crops (turnips, barley, hops, flax, fen-herbs), and stock livestock pens with bought or airlifted chickens, pigs, sheep, and prize Flemish cattle.
+- **Tactile Medieval-Dragon Contraptions:**
+  - **Great Mill Waterwheel:** Restores millrace torque (`+100%` processing/crop throughput).
+  - **Dragon-Fired Copper Boiler Still:** Unlocked via *The Copper Boiler & Blood-Barge Heist*; brews high-value *Brabant Fen-Moonshine* automatically when powered and dragon-fired.
+  - **Overhead Rope-Pulley Chutes & Conveyors:** Bruges Ropewalk engineering linking crop plots and pens directly into mills and stills with suspended wicker baskets.
+  - **Auto-Millstones, Cheese Presses & Kilns:** Waterwheel- and fire-drake-driven processing chains.
+- **Slacker Workforce & Automated Smuggling:** Recruit colorful dropouts (e.g., **"Lazy Hendrik"** the brewery apprentice, disgraced Louvain alchemists, quit watchmen) and rescued lesser dragons to tend boilers, harvest goods, run canal/airlift smuggling routes into Bruges, Louvain, and Ghent front-shops, and deposit passive coin + shiny trinkets directly into your roost.
+- **Physical Dragon Shiny Hoard & Rube Goldberg Base Defense:** Every stolen candlestick, chalice, helmet, and coin visibly grows the **Hoard Mound** in your barn (raising dragon Max Potential). Wire tripwires, swinging pulley logs, spring-catapults, oil-slick sluices, and dragon-flame jets at the farm gates to yeet raiding Inquisitor tax collectors into the river automatically.
 
 ---
 
-## 6. Keep vs. Cut Audit (Existing Codebase Mapping)
+## 6. UX, Camera & Staging Standards (Locked In)
 
-| Existing Asset / System | Action in Pivot | How It Evolves |
+### 6.1 Dual-Mode Modern HD-2D Camera (`HD2DCameraRig.gd`, `HD2DRegionHost.gd`, `HD2DWorldHost.gd`)
+1. **Default — Smooth Octopath/Zelda Tilted Diorama:** Crisp `34°–42°` pitch with critically-damped focus, velocity look-ahead ahead of movement, smooth elevation damping, and **soft foreground building cutaway/fade** when walking behind tall Flemish townhomes—eliminating violent 1-frame wall-bump zoom-ins and micro-jitter.
+2. **On-Demand — Seamless RDR2/GTA Over-the-Shoulder 3D:** Smooth **RMB / Q-E orbit** and scroll-zoom (or camera toggle) glide organically below ~`9.5m` into a grounded over-the-shoulder 3D perspective (lower `14°–22°` pitch, subtle shoulder framing, wider `48°–54°` FOV, clean ground clearance), gliding seamlessly back out to Diorama anytime.
+3. **Dynamic Contextual Framing:** Automatic smooth pullback and wider FOV when galloping on horses/carts or soaring in Stage 3–4 Dragon Flight, while preserving 100% compatibility with `[V]` vista toggles and automated visual audit camera overrides.
+
+### 6.2 Strict Interior Isolation (All 6 Interior Suites)
+Every interior space isolates **ONLY the active room or wing** so the player never glimpses adjacent buildings, neighboring wings, or exterior void:
+- **Covered Suites:** 8-Wing Ghent Interior Suite (`GhentInteriorsHD2D*` — per-wing `WingRoot_<wing_id>` visibility toggling), Louvain Abbey Catacombs (`LouvainCatacombsHD2D*` — active floor/chamber isolation), Old Heverlee Golden Shrine (`OldHeverleeShrineHD2D*`), Uncle Willem's Cottage (`WillemHouseHD2D*`), Watchtower Hearth (`WatchtowerHearthHD2D*`), and Sanctuary Hall (`AnnaSanctuaryCh1HD2D*`).
+- **Enclosed Atmosphere & Locked Room Camera Bounds:** Opaque dark surround skirts (`Color(0.02, 0.02, 0.03)`), warm interior mood lighting (zero exterior sky bleed), clean active-room front/side wall cutaway, and `set_interior_room_bounds(room_xz: Rect2)` clamping the camera pivot intimately inside the current room envelope.
+
+### 6.3 Diegetic Craft & Zero Hand-Holding
+- **Words Only Where Real-Life Words Exist:** Spoken speech, Dragon Mind-Voice telepathy, and physical in-world writing (Kestrel letters via `ParchmentNotePanel`, tavern boards, chalk sketches, `[M]` parchment map woodcut stamps & wax-seal pins).
+- **Zero Keybind Spoilers in Dialogue:** Dialogue and Mind-Voice clues describe physical affordances (*"that rusted weir winch looks loose"*), never raw keycaps (`[E]`/`[F]`/`[R]`).
+
+---
+
+## 7. Codebase Architecture Mapping (Keep vs. Evolve)
+
+| System / Asset | Status | Role in the Seamless Open-World Playthrough |
 | :--- | :--- | :--- |
-| **12 World Regions & `bruges_map_builder.html`** | **KEEP & EXPAND** | Instant sandbox playgrounds! Remove rigid progression blockers; open bidirectional portals (`docs/WORLD_TOPOLOGY.md`) after the Leuven flip; turn `BrabantFensRegion` into the expandable Farmstead + Automation hub. |
-| **`PlayerBoy.gd` (Movement, Knife, Roll, `CARRY_PROPS`, Rope `[F]`)** | **KEEP & SUPERCHARGE** | Upgrade `[F]` from fixed puzzle targets to Universal 2-Point Rope Tethering (`Entity A ↔ Entity B`); upgrade `CARRY_PROPS` `[E]` to universal pick-up & parabolic throw. |
-| **`HatchlingCompanion.gd` (Follow, `[R]` Ember/Vent, `[X]` Sling, Eat)** | **KEEP & SUPERCHARGE** | Add Stages 2–4 sprites/physics (Wing-Gust, Tackle, Rideable In-Map Flight, Airlift) + On-Demand Size-Shifting (`Stage 1..MaxStage`) + Farm Shiny Hoard link. |
-| **`PortOfBrugesAmbush`, `BrugesOutskirts`, `BrugesCity`, `LouvainCity` Stealth Resets** | **REPLACE RESET W/ ORGANIC AI** | Keep the raycast vision cones (`RegionNavHelper.gd`), but **delete every fade-to-black stealth reset**. Route detection into `OrganicCrimeHelper.gd` (witness reactions, shopkeeper brawls, guard pursuit/hesitation, faction infighting). |
-| **`BrugesCityBoats.gd` (Canal Barges)** | **KEEP & MAKE HIJACKABLE** | Let the Boy hijack canal barges, load stolen crates/cows onto decks, or tie guards to passing boats. |
-| **`CustomDungeonLogic.gd` / `CustomDungeonHazards.gd`** | **REUSE FOR AUTOMATION & TRAPS** | Reuse conveyors, pressure pads, flame jets, logic wires (`ALL/ANY`), and boulders as placeable **Farm Automation & Rube Goldberg Defense Contraptions**! |
-| **2D Pixel Art (832 PNGs) + Optional HD-2D Mode (`[H]`)** | **KEEP** | Continue using `kit_buildings.py`, `kit_npcs.py`, `kit_interiors.py`, and `sprite_placeholders.py` (`docs/SPRITE_TRACKER.md`) for new contraptions, livestock, and Stage 2–4 dragon forms. |
-| **Playable Captain Anna (`AnnaSanctuaryCh1Region`, `VirelaiConvoyRaidRegion`)** | **SCRAP PLAYABLE ANNA** | Keep 100% playable focus on the Boy + Golden Dragon. Anna sends exasperated Kestrel dispatches and reacts as an NPC foil; repurpose river-barge raids as Boy + Dragon airlift/boiler-heist sandboxes. |
+| **Unified HD-2D Open World (`HD2DWorldHost`, `WorldStreamManager`, `BorderlandConnectorLayer`, `WorldAtlasData`)** | **SHIPPED** | 3-ring seamless streaming across Bruges, Ghent, Brabant Fens, Louvain, Old Heverlee, Meuse Crossroads & Frontier Wilds with continuous stepped terraces, rivers, and 18 borderland landmarks. |
+| **`PlayerBoy.gd` + `SandboxPhysicsHelper.gd`** | **SHIPPED** | Top-down/HD-2D protagonist with 3-hit knife/roll combat, universal 2-point rope tethering (`[F]`), carry/stack/throw (`[E]`), and spreading fire/water/powder chemistry (`[R]`). |
+| **`HatchlingCompanion.gd` + `DragonFlightAirliftHelper.gd` + `HD2DDragonRig.gd`** | **SHIPPED** | Full Stages 1–4 Golden Dragon (canonical obsidian-and-gold coat), on-demand size-shifting (`[X]`), Wing-Gust, rideable in-map flight, and claw-airlifting. |
+| **C++20 `wotb_rage` WorldBrain + `OrganicCrimeHelper.gd` + `LivingWorldRoutineHelper.gd` + `WorldClockWeather.gd`** | **SHIPPED** | Native world simulation, MultiMesh renderer (`RageHD2DRenderer`), 6-stage NPC routines, 2-NPC gossip, Greet/Antagonize/Defuse, 7 dynamic random encounters, zero stealth resets, organic witness/grudge/faction AI. |
+| **`WorldCaperDirector.gd` + `ForestMapPanel.gd`** | **SHIPPED (Wave 3)** | Seamless Main Story & Optional Side-Caper orchestrator with diegetic `[M]` woodcut landmark stamps & medieval wax-seal caper pins. |
+| **`FarmCatalog.gd` + `FarmHomesteadManager.gd` + `BrabantFarmHD2DLayer.gd` + `FarmBuildPanel.gd`** | **SHIPPED (Wave 3)** | Brabant Water-Mill homestead, crops, livestock pens, Dragon Shiny Hoard, plus Wave 1 Automation (Waterwheel, Copper Boiler Still, Rope-Pulley Chute, Lazy Hendrik). |
+| **`HD2DCameraRig.gd` + 6 Isolated Interior Suites** | **SHIPPED (Wave 3)** | Dual-Mode Diorama ↔ Over-Shoulder 3D camera, foreground cutaway, dynamic mount/flight framing, and strict single-room interior isolation with locked room bounds. |
+| **Playable Captain Anna (`AnnaSanctuaryCh1Region`, `VirelaiConvoyRaidRegion`)** | **RETIRED FROM MAIN LOOP** | 100% playable Boy + Golden Dragon campaign; Anna acts as exasperated NPC foil via Kestrel letters, and river barge raids are repurposed as Boy + Dragon heists. |
 
 ---
 
-## 7. Phased Implementation Roadmap (Starting Tomorrow)
+## 8. Implementation Status & Roadmap
 
-### Phase 1 — The TOTK Physics & Organic GTA Crime Core (`SandboxPhysicsHelper` + `OrganicCrimeHelper`)
-1. **Universal Rope Tether (`[F]`):** Connect any two props/NPCs/boats/carts/livestock/trees; implement tension pull, dual-anchor tripwire clotheslining, towing, and yanking NPCs into canals.
-2. **Universal Pick-Up & Parabolic Throw (`[E]`):** Lift, carry, stack, and hurl loose props, kegs, livestock, and knocked-out NPCs with impact physics and water splashes.
-3. **Spreading Fire, Water & Keg Explosions (`[R]`):** Flammable tags on grass/stalls/carts/NPC cloaks, burning NPCs sprinting into canals, and explosive powder/oil barrels.
-4. **Zero Stealth Resets + Organic Witness/Grudge AI:** Replace fade-to-black stealth failures across Bruges & Leuven with live shopkeeper brawls, cowardly/brave guard reactions, physical witness-to-patrol reporting, personal victim grudges, and faction infighting.
+### SHIPPED & VERIFIED (Phases 1–6A / Waves 1–3)
 
-### Phase 2 — The "Burnout" Dialogue Pass & The Post-Leuven Snap
-1. **Burnout / Intrusive Thought Dialogue Choices:** Add sarcastic deadpan options across Book I → Leuven showing the Boy getting sick of endless chores.
-2. **The Post-Leuven Flip Cutscene & Open World Unlock:** Right after Leuven, trigger the Boy's canonical *"Fuck it g, fuck all this finding my parents bullshit... I'm just going to live on a farm with my dragon g"* snap, unlocking free travel across all regions, retiring playable Anna into angry Kestrel dispatches, and claiming the Brabant Water-Mill Farmstead.
+- [x] **Phase 1 — TOTK Physics & Organic GTA Crime Core:** Universal 2-point rope tethering (`[F]`), pick-up/parabolic throw (`[E]`), spreading fire/water/powder explosions (`[R]`), zero fade-to-black stealth resets, sight/earshot witnesses, personal grudges, and faction infighting (`SandboxPhysicsHelper.gd`, `OrganicCrimeHelper.gd`).
+- [x] **Phase 2 — Rising Burnout Dialogue & The Post-Louvain Snap:** Sarcastic burnout choices across Book I → Louvain (`BurnoutDialogueData.gd`), canonical Post-Louvain farm flip, open-world unlock, and Anna's exasperated Kestrel dispatch loop.
+- [x] **Phase 3 — Golden Dragon Stages 1–4, Size-Shifting & Shiny Hoard:** Wing-Gust, Guard Tackle, rideable in-map flight, cattle/crate airlifting, on-demand Stage 1–4 size compression (`DragonFlightAirliftHelper.gd`, `HD2DDragonRig.gd`), and the growing physical Hoard Mound (`FarmLivestockHoardHelper.gd`).
+- [x] **Wave 1–2 — Seamless Connected HD-2D Open World, Visual Craft & C++20 `wotb_rage` Engine:**
+  - Seamless 3-ring streamed HD-2D open world (`HD2DWorldHost`, `WorldStreamManager`, `BorderlandConnectorLayer`, `WorldTerraceField`) including `MeuseCrossroadsRegion` and the Grand Metropolis of `Ghent`.
+  - 128×128 seamless PBR textures, normal-forge sync, pitched medieval architecture, leaded glass, sculpted 3D props, Bruges praam barges, textured cart cargo, Fresnel water, backlit foliage, and Ghent MultiMesh + baked vertex AO performance optimizations.
+  - 18 diegetic borderland landmarks + `[M]` parchment woodcut ink-stamps + wayside stops.
+  - Native C++20 `wotb_rage` WorldBrain + `RageHD2DRenderer` MultiMesh + `WorldClockWeather` + `LivingWorldRoutineHelper`: 6-stage NPC routines, 2-NPC gossip, Greet/Antagonize/Defuse, and 7 dynamic medieval random encounters.
+  - Automated 25-Stop Full-Playthrough & 3D Geometry Audit (`PlaythroughVisualAudit.gd`), Perf Profiler (`PerfBenchmarkAudit.gd`), Visual A/B Diff, and Rapid-Review HTML gallery.
+- [x] **Wave 3 — Dual-Mode Camera, Isolated Interiors, Flagship Open-World Capers & Farm Automation Wave 1:**
+  - **Dual-Mode Modern HD-2D Camera:** Smooth Octopath/Zelda tilted diorama with velocity look-ahead & soft building cutaway ↔ seamless RMB/Q-E orbit & zoom into RDR2/GTA over-the-shoulder 3D + dynamic horse/dragon-flight pullback.
+  - **Strict Interior Isolation:** Single-room/single-wing visibility isolation, opaque dark surroundings, and locked intimate room camera bounds across all 6 interior suites (8-Wing Ghent Suite, Louvain Catacombs, Old Heverlee Shrine, Willem's Cottage, Watchtower Hearth, Sanctuary Hall).
+  - **Open-World Caper Director (`WorldCaperDirector.gd`) & First 3 Playable Capers:** Diegetic `[M]` wax-seal pins + `[F1]` jump presets for Flagship Main Story Caper #1 (*The Copper Boiler & Blood-Barge Heist* — weir sluice rope-winch / Stage 1 culvert sneak / Stage 3 dragon raid accidentally uncovering the Sacred Blood Reliquary), Optional Side Caper #1 (*Lord Van Dalen's Prize Bull* in Meuse Crossroads), and Optional Side Caper #2 (*Bruges Canal Moonshine Run* in Bruges City).
+  - **Brabant Farm Automation Wave 1:** Rotating 3D Great Waterwheel, Dragon-Fired Copper Boiler Still, Overhead Rope-Pulley Conveyor, Recruitable Slacker Apprentice ("Lazy Hendrik"), live automation production loop, and Syndicate & Automation Homestead Ledger UI.
 
-### Phase 3 — Golden Dragon Stages 1–4, Size-Shifting & In-Map Flight/Airlift
-1. **Stage 2–4 Dragon Mechanics:** Wing-Gust bridge knockbacks, Guard Tackle, Stage 3–4 in-map rideable flight over city walls, and claw-airlifting cows/crates/carts.
-2. **On-Demand Size-Shifting:** Ability/snack toggle to compress the dragon back to Stage 1/2 for cloak-sling stealth and vent-crawling anytime, then pop back up to max unlocked stage.
-3. **The Physical Shiny Junk Hoard:** Interactive hoard mound at the Brabant mill that grows visually as you dump stolen candlesticks, helmets, chalices, and gold onto it.
+---
 
-### Phase 4 — The Brabant Farmstead & "Go BIGGG" Automation Syndicate
-1. **Buildable Farm Grid & Territory Expansion:** Drain fens and expand from the Water-Mill across Brabant; build crop fields (with dragon char-fertilizing) and livestock pens for bought/stolen animals.
-2. **Pulley, Waterwheel & Dragon-Boiler Automation:** Build waterwheels, overhead rope-pulley conveyors, sluice chutes, auto-choppers, cheese presses, and dragon-fired moonshine stills/boilers.
-3. **Slacker Workforce, Smuggling Routes & Rube Goldberg Defenses:** Recruit dropout NPCs and rescued lesser dragons to automate stations and run canal-boat/airlift smuggling routes into Bruges & Leuven front-shops, plus wire up automated traps to yeet Inquisitor tax collectors into the river.
+### NEXT PLAYABLE CAMPAIGN MILESTONES (Phase 6B → Endgame)
 
-### Phase 5 — The Living World, NPC Daily Routines & World Expansion
-1. **In-Game Living World Clock, Day/Night & Dynamic Weather (`WorldClockWeather.gd`):** Continuous medieval day/night cycle (`Dawn`, `Morning`, `Noon`, `Afternoon`, `Dusk`, `Night`) and dynamic weather (`Clear`, `Overcast`, `Drizzle`, `Rain`) driving HD-2D sun angle/color, 2D region lighting tints, night lantern activation, and RAGE wet-road puddle physics across open-world regions, paired with a compact medieval HUD sun/moon dial and quick time-skip controls.
-2. **Scheduled NPC Daily Routines & Emergent Street Life (`LivingWorldRoutineHelper.gd`):** Named townsfolk, merchants, tavernkeepers, blacksmiths, scholars, and watch shifts follow multi-phase daily schedules (opening stalls at dawn, market haggling & chores by day, gathering at inns/squares at dusk, lantern patrols & heading home at night), organically reacting to rain (taking shelter under awnings), nearby fire/crime, and dragon flyovers — fully bridged with `OrganicCrimeHelper` and `RageRuntimeBridge`.
-3. **World Expansion — Meuse Toll-Bridge & Noble Crossroads (`meuse_crossroads`) + Traveling Convoys:** Expand the playable world southeast of Old Heverlee along the road toward Namur with a full HD-2D borderland region featuring **The Gilded Boar Crossroads Inn**, a fortified **Meuse Stone Toll-Bridge** with watch shift changes, **Lord Van Dalen's Noble Estate & Prize Pastures** (stealable cattle, horses, and shiny manor loot), and live passing RAGE merchant/tax convoys connected 1:1 on the parchment world map (`docs/WORLD_TOPOLOGY.md`).
-
-### Phase 6 — Accidental Story Collisions & Endgame Sandbox Clashes
-1. **Hustle-Driven Story Heists:** Wire main story beats (stealing the Blood Reliquary, discovering Clara in Namur, crashing the Devildragon ritual) so they trigger organically as the chaotic fallout of your greedy boiler heists, cattle raids, and turf defenses inside the living, scheduled world.
+1. **Milestone 6B.1 — *Namur Cliff-Citadel: The Clara & Prize-Cow Rescue* (Main Story Caper #2):**
+   - Build the limestone cliff fortress overlooking the Meuse (`namur_citadel`) with multi-approach Zelda-puzzle architecture: cable-hoist counterweights, foundry furnace sluice valves, Stage 1 drainage-grate infiltration, and Stage 3–4 cliffside aerial raid.
+   - Comedic accidental plot collision: infiltrating the fortress to spring a confiscated prize bull / cheese-smuggler drops the Boy straight into the Church captive-harness yard where sister **Clara** is being held—and she is livid he came for a cow first.
+2. **Milestone 6B.2 — *Rube Goldberg Tax-Collector Raid Defense* (Farm Syndicate Wave 2):**
+   - Repurpose `CustomDungeonLogic` / `CustomDungeonHazards` into placeable farm-gate defense contraptions (tripwires, swinging pulley logs, spring-loaded catapults, oil-slick sluices, dragon-flame jets).
+   - Wire escalating Inquisitor tithe squads & corrupt bailiff raids on the Brabant Water-Mill that players can either fight hands-on or watch get automatically launched into the river from their porch chair.
+3. **Milestone 6B.3 — *Ghent Guild Turf & Rival Smugglers* (Urban Open-World Capers):**
+   - Populate the Grand Metropolis of Ghent (`ghent_city` + its newly isolated 8-Wing Interior Suite) with Main/Side Capers: rival smuggler canal-toll blockades, secret warehouse fronts, Gravensteen evidence-vault heists, and automated Bruges–Ghent–Louvain smuggling routes feeding the Brabant ledger.
+4. **Milestone 6B.4 — *Full Campaign End-to-End Flow (`Port of Bruges` → `Final Devildragon Climax`):***
+   - Stitch the complete seamless playthrough arc from Port of Bruges harbor arrival through the Post-Louvain Snap, escalating Kestrel-dispatch capers, Clara's Namur sabotage, and the Stage 4 Awakened Golden Dragon climax against the Church's Devildragon ritual at the Blood-Citadel—uniting Anna, Clara, _Virelai_, _Kestrel_, and your entire absurd Brabant slacker-and-dragon syndicate for the finale.
