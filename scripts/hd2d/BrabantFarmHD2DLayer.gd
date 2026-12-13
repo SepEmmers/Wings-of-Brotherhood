@@ -9,6 +9,7 @@ extends RefCounted
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const DioramaBuilder := preload("res://scripts/hd2d/BrabantFensHD2DBuilder.gd")
 const FarmCatalogScript := preload("res://scripts/data/FarmCatalog.gd")
+const FarmMgrScript := preload("res://scripts/systems/FarmHomesteadManager.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
 
 const TEX_DIR := "res://assets/hd2d/textures/"
@@ -181,6 +182,9 @@ static func build(world_3d: Node3D, assets) -> Dictionary:
 	# 6. 2 3D Fenced Livestock Pens (static) + 12 Pooled Sprite3D Livestock Actors (dynamic)
 	var livestock_pool := _build_livestock_pens_and_pool(farm_root, farm_static_root, assets)
 
+	# 7. Phase 4 Medieval-Dragon Automation Contraptions (visible once built)
+	var auto_pack := _build_automation_stations(farm_root, assets)
+
 	# Batch all static farm boxes (~100+ draw calls) into ~4-6 merged chunk meshes
 	MeshBatcher.bake_static_diorama_meshes(farm_static_root, {}, 36.0)
 	farm_root.visible = GameState.post_leuven_flipped
@@ -193,6 +197,7 @@ static func build(world_3d: Node3D, assets) -> Dictionary:
 		"_last_tier": -1,
 	}
 	out.merge(hoard_pack)
+	out.merge(auto_pack)
 	return out
 
 
@@ -720,6 +725,317 @@ static func sync(handles: Dictionary, _region, assets, t_now: float) -> void:
 			lspr.set_meta("_last_tex", fname)
 			HD2DLib.apply_sprite3d_frame(lspr, assets.get_tex(fname), fname, 0.0)
 
+	# Sync Phase 4 Medieval-Dragon Automation Contraptions
+	_sync_automation_stations(handles, assets, t_now)
+
+
+static func _make_pooled_metal_mat(col: Color, metallic: float, rough: float, emit: Color = Color.BLACK, emit_e: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metallic
+	m.roughness = rough
+	if emit_e > 0.0:
+		m.emission_enabled = true
+		m.emission = emit
+		m.emission_energy_multiplier = emit_e
+	return m
+
+
+static func _build_automation_stations(farm_root: Node3D, assets) -> Dictionary:
+	# Pooled shared materials to keep draw/material overhead lean
+	var copper_mat := _make_pooled_metal_mat(Color(0.84, 0.44, 0.22), 0.86, 0.24, Color(0.92, 0.42, 0.14), 0.08)
+	var brass_mat := _make_pooled_metal_mat(Color(0.88, 0.72, 0.30), 0.84, 0.28)
+	var iron_mat := _make_pooled_metal_mat(Color(0.24, 0.25, 0.29), 0.62, 0.52)
+	var ember_mat := _make_pooled_metal_mat(Color(1.0, 0.48, 0.14), 0.05, 0.40, Color(1.0, 0.46, 0.12), 1.45)
+	var rope_mat := _make_pooled_metal_mat(Color(0.68, 0.56, 0.36), 0.0, 0.90)
+
+	# 1. Great Mill Waterwheel (rotates smoothly in millrace with splash motes)
+	var wheel_pos: Vector3 = DioramaBuilder.to_3d(FarmCatalogScript.WATERWHEEL_POS, DioramaBuilder.ground_y_at(FarmCatalogScript.WATERWHEEL_POS))
+	var wheel_root := Node3D.new()
+	wheel_root.name = "AutoWaterwheelRoot"
+	wheel_root.position = wheel_pos
+	wheel_root.visible = false
+	farm_root.add_child(wheel_root)
+
+	# Stone weir flume & timber A-frame bearings
+	var flume_base := HD2DLib.make_textured_box(Vector3(1.55, 0.22, 2.25), TEX_DIR + "tex_weir_stone.png", 0.75)
+	flume_base.position = Vector3(0.0, 0.05, 0.0)
+	flume_base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wheel_root.add_child(flume_base)
+	var race_water := HD2DLib.make_color_box(Vector3(1.22, 0.10, 2.15), Color(0.18, 0.44, 0.62), 0.18)
+	race_water.position = Vector3(0.0, 0.15, 0.0)
+	race_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wheel_root.add_child(race_water)
+	for sx: float in [-0.72, 0.72]:
+		var pier := HD2DLib.make_textured_box(Vector3(0.20, 1.48, 0.24), TEX_DIR + "tex_dark_timber.png", 0.8)
+		pier.position = Vector3(sx, 0.74, 0.0)
+		wheel_root.add_child(pier)
+	var torque_shaft := HD2DLib.make_textured_cylinder(0.11, 0.11, 2.40, TEX_DIR + "tex_dark_timber.png", 0.8)
+	torque_shaft.rotation_degrees.z = 90.0
+	torque_shaft.position = Vector3(0.80, 1.24, 0.0)
+	torque_shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wheel_root.add_child(torque_shaft)
+
+	var wheel_rotor := Node3D.new()
+	wheel_rotor.position = Vector3(0.0, 1.24, 0.0)
+	wheel_root.add_child(wheel_rotor)
+	var hub := MeshInstance3D.new()
+	hub.mesh = MeshBatcher.make_uv_cylinder_mesh(0.22, 0.22, 1.05, 1.0, 8)
+	hub.material_override = iron_mat
+	hub.rotation_degrees.z = 90.0
+	hub.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wheel_rotor.add_child(hub)
+	for si in range(4):
+		var spoke := HD2DLib.make_textured_box(Vector3(0.88, 2.44, 0.14), TEX_DIR + "tex_dark_timber.png", 0.8)
+		spoke.rotation_degrees.x = float(si) * 45.0
+		spoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wheel_rotor.add_child(spoke)
+	for pi in range(10):
+		var ang := float(pi) * TAU / 10.0
+		var paddle := HD2DLib.make_textured_box(Vector3(0.92, 0.14, 0.68), TEX_DIR + "tex_oak_planks.png", 0.8)
+		paddle.position = Vector3(0.0, cos(ang) * 1.16, sin(ang) * 1.16)
+		paddle.rotation.x = ang
+		paddle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wheel_rotor.add_child(paddle)
+
+	var wheel_splash := HD2DLib.make_sea_spray_particles(Vector3(0.55, 0.16, 0.70), 14)
+	wheel_splash.position = Vector3(0.0, 0.30, 0.65)
+	wheel_root.add_child(wheel_splash)
+
+	# 2. Dragon-Fired Copper Boiler Still (copper alembic + brass pipes + ember glow + steam)
+	var boiler_pos: Vector3 = DioramaBuilder.to_3d(FarmCatalogScript.BOILER_STILL_POS, DioramaBuilder.ground_y_at(FarmCatalogScript.BOILER_STILL_POS))
+	var boiler_root := Node3D.new()
+	boiler_root.name = "AutoBoilerStillRoot"
+	boiler_root.position = boiler_pos
+	boiler_root.visible = false
+	farm_root.add_child(boiler_root)
+
+	var hearth := HD2DLib.make_textured_box(Vector3(1.55, 0.44, 1.25), TEX_DIR + "tex_weir_stone.png", 0.75)
+	hearth.position = Vector3(0.0, 0.22, 0.0)
+	boiler_root.add_child(hearth)
+	var firebox := MeshInstance3D.new()
+	var fb_box := BoxMesh.new()
+	fb_box.size = Vector3(0.62, 0.28, 0.14)
+	firebox.mesh = fb_box
+	firebox.material_override = ember_mat
+	firebox.position = Vector3(-0.22, 0.24, 0.60)
+	firebox.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	boiler_root.add_child(firebox)
+
+	var vessel := MeshInstance3D.new()
+	vessel.mesh = MeshBatcher.make_uv_cylinder_mesh(0.42, 0.48, 0.86, 1.0, 12)
+	vessel.material_override = copper_mat
+	vessel.position = Vector3(-0.22, 0.86, 0.0)
+	boiler_root.add_child(vessel)
+	var dome := MeshInstance3D.new()
+	dome.mesh = MeshBatcher.make_uv_cylinder_mesh(0.18, 0.42, 0.36, 1.0, 12)
+	dome.material_override = copper_mat
+	dome.position = Vector3(-0.22, 1.46, 0.0)
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	boiler_root.add_child(dome)
+	var neck := MeshInstance3D.new()
+	var neck_m := BoxMesh.new()
+	neck_m.size = Vector3(0.82, 0.10, 0.10)
+	neck.mesh = neck_m
+	neck.material_override = brass_mat
+	neck.position = Vector3(0.20, 1.56, 0.0)
+	neck.rotation_degrees.z = -18.0
+	neck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	boiler_root.add_child(neck)
+	var down_pipe := MeshInstance3D.new()
+	var dp_m := BoxMesh.new()
+	dp_m.size = Vector3(0.09, 0.62, 0.09)
+	down_pipe.mesh = dp_m
+	down_pipe.material_override = brass_mat
+	down_pipe.position = Vector3(0.56, 1.18, 0.0)
+	down_pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	boiler_root.add_child(down_pipe)
+	var cond_vat := HD2DLib.make_textured_cylinder(0.28, 0.30, 0.66, TEX_DIR + "tex_oak_planks.png", 0.85)
+	cond_vat.position = Vector3(0.56, 0.76, 0.0)
+	cond_vat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	boiler_root.add_child(cond_vat)
+
+	var boiler_casks: Array[Node3D] = []
+	for ci in range(4):
+		var cpos := Vector3(-0.62 + float(ci % 2) * 0.42, 0.22 + float(ci / 2) * 0.34, 0.82)
+		var cask := HD2DLib.make_textured_cylinder(0.16, 0.18, 0.34, TEX_DIR + "tex_oak_planks.png", 0.90)
+		cask.position = cpos
+		cask.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cask.visible = false
+		boiler_root.add_child(cask)
+		boiler_casks.append(cask)
+
+	var boiler_halo := HD2DLib.make_soft_glow_halo(Vector3(-0.22, 0.34, 0.68), 0.70, Color(1.0, 0.56, 0.18), 0.28)
+	boiler_root.add_child(boiler_halo)
+	var boiler_steam := HD2DLib.make_smoke_particles(Vector3(0.16, 0.10, 0.16), 10)
+	boiler_steam.position = Vector3(-0.22, 1.66, 0.0)
+	boiler_root.add_child(boiler_steam)
+
+	# 3. Overhead Rope-Pulley Conveyor (timber A-frames + catenary rope + gliding basket)
+	var p_start: Vector3 = DioramaBuilder.to_3d(FarmCatalogScript.PULLEY_START_POS, DioramaBuilder.ground_y_at(FarmCatalogScript.PULLEY_START_POS))
+	var p_end: Vector3 = DioramaBuilder.to_3d(FarmCatalogScript.PULLEY_END_POS, DioramaBuilder.ground_y_at(FarmCatalogScript.PULLEY_END_POS))
+	var pulley_root := Node3D.new()
+	pulley_root.name = "AutoPulleyConveyorRoot"
+	pulley_root.visible = false
+	farm_root.add_child(pulley_root)
+
+	var pulley_wheels: Array[MeshInstance3D] = []
+	var top_a := p_start + Vector3(0.0, 2.35, 0.0)
+	var top_b := p_end + Vector3(0.0, 2.35, 0.0)
+	for base_pt: Vector3 in [p_start, p_end]:
+		var frame := Node3D.new()
+		frame.position = base_pt
+		pulley_root.add_child(frame)
+		for leg_z: float in [-0.36, 0.36]:
+			var leg := HD2DLib.make_textured_box(Vector3(0.14, 2.52, 0.14), TEX_DIR + "tex_dark_timber.png", 0.8)
+			leg.position = Vector3(0.0, 1.22, leg_z)
+			leg.rotation_degrees.x = -signf(leg_z) * 14.0
+			frame.add_child(leg)
+		var cap := HD2DLib.make_textured_box(Vector3(0.24, 0.14, 0.62), TEX_DIR + "tex_oak_planks.png", 0.85)
+		cap.position = Vector3(0.0, 2.42, 0.0)
+		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		frame.add_child(cap)
+		var pw := MeshInstance3D.new()
+		pw.mesh = MeshBatcher.make_uv_cylinder_mesh(0.26, 0.26, 0.12, 1.0, 10)
+		pw.material_override = brass_mat
+		pw.position = Vector3(0.0, 2.32, 0.0)
+		pw.rotation_degrees.x = 90.0
+		pw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		frame.add_child(pw)
+		pulley_wheels.append(pw)
+
+	var span_vec := top_b - top_a
+	var span_len := span_vec.length()
+	var rope_mesh := MeshInstance3D.new()
+	var r_box := BoxMesh.new()
+	r_box.size = Vector3(0.06, 0.06, span_len)
+	rope_mesh.mesh = r_box
+	rope_mesh.material_override = rope_mat
+	rope_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rope_mesh.position = (top_a + top_b) * 0.5
+	pulley_root.add_child(rope_mesh)
+	rope_mesh.look_at(top_b, Vector3.UP)
+
+	var basket := Node3D.new()
+	basket.position = (top_a + top_b) * 0.5
+	pulley_root.add_child(basket)
+	var b_hanger := MeshInstance3D.new()
+	var bh_m := BoxMesh.new()
+	bh_m.size = Vector3(0.05, 0.58, 0.05)
+	b_hanger.mesh = bh_m
+	b_hanger.material_override = rope_mat
+	b_hanger.position = Vector3(0.0, -0.29, 0.0)
+	b_hanger.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	basket.add_child(b_hanger)
+	var b_crate := HD2DLib.make_textured_box(Vector3(0.46, 0.34, 0.46), TEX_DIR + "tex_burlap_weave.png", 0.9, 0.85, Color(0.86, 0.72, 0.48))
+	b_crate.position = Vector3(0.0, -0.68, 0.0)
+	b_crate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	basket.add_child(b_crate)
+	var b_crop := HD2DLib.make_color_box(Vector3(0.32, 0.14, 0.32), Color(0.76, 0.84, 0.34), 0.85)
+	b_crop.position = Vector3(0.0, -0.48, 0.0)
+	b_crop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	basket.add_child(b_crop)
+
+	# 4. Lazy Hendrik NPC (lounging/tending beside the still with idle sway)
+	var hendrik_pos: Vector3 = DioramaBuilder.to_3d(FarmCatalogScript.HENDRIK_POS, DioramaBuilder.ground_y_at(FarmCatalogScript.HENDRIK_POS))
+	var hendrik_root := Node3D.new()
+	hendrik_root.name = "AutoHendrikRoot"
+	hendrik_root.position = hendrik_pos
+	hendrik_root.visible = false
+	farm_root.add_child(hendrik_root)
+
+	var h_stool := HD2DLib.make_textured_cylinder(0.22, 0.24, 0.34, TEX_DIR + "tex_oak_planks.png", 0.85)
+	h_stool.position = Vector3(0.36, 0.17, 0.12)
+	h_stool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hendrik_root.add_child(h_stool)
+	var h_jug := HD2DLib.make_textured_cylinder(0.09, 0.12, 0.22, TEX_DIR + "tex_burlap_weave.png", 1.0, 0.7, Color(0.76, 0.54, 0.36))
+	h_jug.position = Vector3(0.36, 0.45, 0.12)
+	h_jug.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hendrik_root.add_child(h_jug)
+	var hendrik_spr := HD2DLib.make_sprite3d(assets.get_tex("npc_city_apprentice_0.png"), "npc_city_apprentice_0.png", 0.056, true)
+	hendrik_spr.set_meta("_last_tex", "npc_city_apprentice_0.png")
+	hendrik_root.add_child(hendrik_spr)
+
+	return {
+		"auto_waterwheel_root": wheel_root,
+		"auto_waterwheel_rotor": wheel_rotor,
+		"auto_boiler_root": boiler_root,
+		"auto_boiler_ember_mat": ember_mat,
+		"auto_boiler_halo": boiler_halo,
+		"auto_boiler_casks": boiler_casks,
+		"auto_pulley_root": pulley_root,
+		"auto_pulley_wheels": pulley_wheels,
+		"auto_pulley_basket": basket,
+		"auto_pulley_top_a": top_a,
+		"auto_pulley_top_b": top_b,
+		"auto_hendrik_root": hendrik_root,
+		"auto_hendrik_spr": hendrik_spr,
+	}
+
+
+static func _sync_automation_stations(handles: Dictionary, assets, t_now: float) -> void:
+	var summary := FarmMgrScript.get_automation_summary()
+	var built: Dictionary = summary.get("built", {})
+
+	var w_root: Node3D = handles.get("auto_waterwheel_root")
+	if w_root != null:
+		var wb := bool(built.get("great_waterwheel", false))
+		w_root.visible = wb
+		if wb:
+			var rotor: Node3D = handles.get("auto_waterwheel_rotor")
+			if rotor != null:
+				rotor.rotation.x = t_now * 1.65
+
+	var b_root: Node3D = handles.get("auto_boiler_root")
+	if b_root != null:
+		var bb := bool(built.get("copper_boiler_still", false))
+		b_root.visible = bb
+		if bb:
+			var fired := bool(summary.get("boiler_dragon_fired", false))
+			var emat: StandardMaterial3D = handles.get("auto_boiler_ember_mat")
+			if emat != null:
+				var pulse := 0.85 + 0.25 * sin(t_now * (7.0 if fired else 3.2))
+				emat.emission_energy_multiplier = (2.4 if fired else 1.25) * pulse
+			var bhalo: MeshInstance3D = handles.get("auto_boiler_halo")
+			if bhalo != null:
+				var hsc := (1.22 if fired else 0.85) + 0.08 * sin(t_now * 4.5)
+				bhalo.scale = Vector3(hsc, hsc, hsc)
+			var casks: Array = handles.get("auto_boiler_casks", [])
+			var cask_cnt := int(summary.get("moonshine_casks", 0))
+			for ci in range(casks.size()):
+				(casks[ci] as Node3D).visible = cask_cnt > ci * 2
+
+	var p_root: Node3D = handles.get("auto_pulley_root")
+	if p_root != null:
+		var pb := bool(built.get("rope_pulley_conveyor", false))
+		p_root.visible = pb
+		if pb:
+			var speed := 0.55 if bool(built.get("great_waterwheel", false)) else 0.36
+			var u := 0.5 - 0.5 * cos(t_now * speed)
+			var top_a: Vector3 = handles.get("auto_pulley_top_a", Vector3.ZERO)
+			var top_b: Vector3 = handles.get("auto_pulley_top_b", Vector3.ZERO)
+			var basket: Node3D = handles.get("auto_pulley_basket")
+			if basket != null:
+				var sag := sin(u * PI) * 0.18
+				basket.position = top_a.lerp(top_b, u) - Vector3(0.0, sag, 0.0)
+				basket.rotation.z = sin(t_now * 2.4) * 0.05
+			for pw: MeshInstance3D in handles.get("auto_pulley_wheels", []):
+				pw.rotation.y = t_now * speed * 4.2
+
+	var h_root: Node3D = handles.get("auto_hendrik_root")
+	if h_root != null:
+		var hb := bool(built.get("slacker_brewery_hand", false))
+		h_root.visible = hb
+		if hb:
+			var hspr: Sprite3D = handles.get("auto_hendrik_spr")
+			if hspr != null:
+				var hframe := int(t_now * 1.4) % 2
+				var htex := "npc_city_apprentice_%d.png" % hframe
+				if str(hspr.get_meta("_last_tex", "")) != htex:
+					hspr.set_meta("_last_tex", htex)
+					HD2DLib.apply_sprite3d_frame(hspr, assets.get_tex(htex), htex, 0.0)
+				hspr.rotation.z = sin(t_now * 1.8) * 0.035
+
 
 static func draw_hd2d_prompts(stage, canvas: Node2D, font: Font, assets) -> void:
 	if not GameState.post_leuven_flipped or stage.region == null or stage.region.player == null:
@@ -738,4 +1054,12 @@ static func draw_hd2d_prompts(stage, canvas: Node2D, font: Font, assets) -> void
 				var sp = stage._project_world_pt(pp, 1.55)
 				if sp is Vector2:
 					assets.draw_interact_bubble(canvas, sp, msg, font)
-				break
+				return
+	if FarmMgrScript.is_station_built("copper_boiler_still"):
+		var bpos := FarmCatalogScript.BOILER_STILL_POS
+		if ppos.distance_to(bpos) <= 96.0:
+			var summary := FarmMgrScript.get_automation_summary()
+			if not bool(summary.get("boiler_dragon_fired", false)):
+				var sp_b = stage._project_world_pt(bpos, 1.75)
+				if sp_b is Vector2:
+					assets.draw_interact_bubble(canvas, sp_b, "[%s] Fire Copper Boiler Still" % cmd_k, font)

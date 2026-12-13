@@ -32,6 +32,19 @@ var _kpi_rations_lbl: Label
 var _tab_btns: Array[Button] = []
 var _crops_cols: Control
 var _livestock_cols: Control
+var _auto_cols: Control
+
+# Tab 2 (Syndicate & Automation) controls
+var _station_rows: Dictionary = {}
+var _auto_power_lbl: Label
+var _auto_boiler_lbl: Label
+var _auto_boiler_bar: ProgressBar
+var _auto_hendrik_lbl: Label
+var _auto_hendrik_bar: ProgressBar
+var _auto_casks_lbl: Label
+var _auto_coins_lbl: Label
+var _auto_stats_lbl: Label
+var _auto_collect_btn: Button
 
 # Tab 0 controls
 var sell_all_btn: Button
@@ -215,11 +228,16 @@ func setup(assets_ref, ui_ref) -> void:
 	tab_row.add_theme_constant_override("separation", 10)
 	root.add_child(tab_row)
 	_tab_btns.clear()
-	for ti in range(2):
+	var tab_titles: Array[String] = [
+		"1. Crops & Seeds",
+		"2. Livestock & Hoard",
+		"3. Syndicate & Automation",
+	]
+	for ti in range(tab_titles.size()):
 		var tb := Button.new()
 		tb.custom_minimum_size = Vector2(0, 32)
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tb.text = "1. Crops, Seeds & Field Expansion" if ti == 0 else "2. Livestock Pens & Dragon Hoard"
+		tb.text = tab_titles[ti]
 		var idx: int = ti
 		tb.pressed.connect(func():
 			active_tab = idx
@@ -243,6 +261,9 @@ func setup(assets_ref, ui_ref) -> void:
 
 	_livestock_cols = _build_livestock_tab()
 	root.add_child(_livestock_cols)
+
+	_auto_cols = _build_automation_tab()
+	root.add_child(_auto_cols)
 
 	# 4. Transaction Feedback Footer
 	var foot := PanelContainer.new()
@@ -704,7 +725,7 @@ func _set_status(msg: String, col: Color = Color(0.86, 0.92, 0.78)) -> void:
 
 func open_ledger(tab_idx: int = 0) -> void:
 	GameState.ensure_farm_initialized()
-	active_tab = clampi(tab_idx, 0, 1)
+	active_tab = clampi(tab_idx, 0, 2)
 	visible = true
 	SoundManager.play_journal()
 	refresh()
@@ -739,11 +760,14 @@ func refresh() -> void:
 		_tab_btns[ti].modulate = Color(1.18, 1.02, 0.62) if ti == active_tab else Color(0.76, 0.74, 0.70)
 	_crops_cols.visible = (active_tab == 0)
 	_livestock_cols.visible = (active_tab == 1)
+	_auto_cols.visible = (active_tab == 2)
 
 	if active_tab == 0:
 		_refresh_crops_tab()
-	else:
+	elif active_tab == 1:
 		_refresh_livestock_tab()
+	else:
+		_refresh_automation_tab()
 
 
 func _refresh_crops_tab() -> void:
@@ -911,4 +935,248 @@ func _on_shift_stage_pressed() -> void:
 	var ns := GameState.cycle_companion_stage()
 	SoundManager.play_dragon_purr() if ns == 1 else SoundManager.play_dragon_cry()
 	_set_status("%s shifted to Stage %d!" % [GameState.gold_dragon_name, ns], Color(1.0, 0.86, 0.44))
+	refresh()
+
+
+# ── Tab 2: Syndicate & Medieval-Dragon Automation ───────────────────────────
+
+func _build_automation_tab() -> Control:
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 12)
+
+	var left_vb := _make_section_box(cols, "SYNDICATE CONTRAPTIONS & CAPER PROVENANCE", 1.32)
+	for sid: String in FarmCatalogScript.AUTOMATION_ORDER:
+		_build_station_row(left_vb, sid)
+
+	var right_vb := _make_section_box(cols, "MOONSHINE VAULT & SYNDICATE PAYOUT", 0.90)
+
+	var status_card := PanelContainer.new()
+	status_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.13, 0.11, 0.09, 0.92), Color(0.56, 0.44, 0.24, 0.85), 10, 8, 5, 1))
+	right_vb.add_child(status_card)
+	var sc_vb := VBoxContainer.new()
+	sc_vb.add_theme_constant_override("separation", 5)
+	status_card.add_child(sc_vb)
+
+	_auto_power_lbl = Label.new()
+	_auto_power_lbl.add_theme_font_size_override("font_size", 12)
+	_auto_power_lbl.add_theme_color_override("font_color", Color(0.68, 0.90, 0.98))
+	sc_vb.add_child(_auto_power_lbl)
+
+	_auto_boiler_lbl = Label.new()
+	_auto_boiler_lbl.add_theme_font_size_override("font_size", 11)
+	_auto_boiler_lbl.add_theme_color_override("font_color", Color(0.98, 0.78, 0.42))
+	sc_vb.add_child(_auto_boiler_lbl)
+	_auto_boiler_bar = _make_progress_bar(Color(0.92, 0.52, 0.18), 11)
+	sc_vb.add_child(_auto_boiler_bar)
+
+	_auto_hendrik_lbl = Label.new()
+	_auto_hendrik_lbl.add_theme_font_size_override("font_size", 11)
+	_auto_hendrik_lbl.add_theme_color_override("font_color", Color(0.84, 0.92, 0.68))
+	sc_vb.add_child(_auto_hendrik_lbl)
+	_auto_hendrik_bar = _make_progress_bar(Color(0.48, 0.78, 0.36), 11)
+	sc_vb.add_child(_auto_hendrik_bar)
+
+	var vault_card := PanelContainer.new()
+	vault_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vault_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.15, 0.11, 0.07, 0.95), Color(0.86, 0.68, 0.28, 0.92), 10, 8, 6, 2))
+	right_vb.add_child(vault_card)
+	var vc_vb := VBoxContainer.new()
+	vc_vb.add_theme_constant_override("separation", 6)
+	vault_card.add_child(vc_vb)
+
+	_auto_casks_lbl = Label.new()
+	_auto_casks_lbl.add_theme_font_size_override("font_size", 13)
+	_auto_casks_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.44))
+	vc_vb.add_child(_auto_casks_lbl)
+
+	_auto_coins_lbl = Label.new()
+	_auto_coins_lbl.add_theme_font_size_override("font_size", 12)
+	_auto_coins_lbl.add_theme_color_override("font_color", Color(0.82, 0.96, 0.72))
+	vc_vb.add_child(_auto_coins_lbl)
+
+	_auto_stats_lbl = Label.new()
+	_auto_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_auto_stats_lbl.add_theme_font_size_override("font_size", 11)
+	_auto_stats_lbl.add_theme_color_override("font_color", Color(0.82, 0.78, 0.68))
+	vc_vb.add_child(_auto_stats_lbl)
+
+	var v_sp := Control.new()
+	v_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vc_vb.add_child(v_sp)
+
+	_auto_collect_btn = Button.new()
+	_auto_collect_btn.custom_minimum_size = Vector2(0, 36)
+	_auto_collect_btn.pressed.connect(_on_collect_payout_pressed)
+	vc_vb.add_child(_auto_collect_btn)
+
+	var tip_card := PanelContainer.new()
+	tip_card.add_theme_stylebox_override("panel", _make_card_style(Color(0.12, 0.10, 0.08, 0.90), Color(0.52, 0.40, 0.22, 0.75), 8, 6, 4, 1))
+	right_vb.add_child(tip_card)
+	var tip_l := Label.new()
+	tip_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip_l.add_theme_font_size_override("font_size", 10)
+	tip_l.add_theme_color_override("font_color", Color(0.88, 0.82, 0.68))
+	tip_l.text = "Syndicate Tip: Breathe dragon embers [R] onto the Copper Boiler for 2.4x overdrive. Operations keep running while you roam Flanders!"
+	tip_card.add_child(tip_l)
+
+	return cols
+
+
+func _build_station_row(parent: VBoxContainer, sid: String) -> void:
+	var spec := FarmCatalogScript.get_station(sid)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _make_card_style(Color(0.13, 0.11, 0.10, 0.90), Color(0.46, 0.36, 0.22, 0.78), 8, 6, 4, 1))
+	parent.add_child(card)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	card.add_child(row)
+
+	row.add_child(_make_icon_badge(str(spec.get("icon", "prop_rope_coil.png")), 28))
+
+	var info_vb := VBoxContainer.new()
+	info_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_vb.add_theme_constant_override("separation", 1)
+	row.add_child(info_vb)
+
+	var name_lbl := Label.new()
+	name_lbl.add_theme_font_size_override("font_size", 12)
+	name_lbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.80))
+	info_vb.add_child(name_lbl)
+
+	var power_lbl := Label.new()
+	power_lbl.add_theme_font_size_override("font_size", 10)
+	power_lbl.add_theme_color_override("font_color", Color(0.74, 0.88, 0.70))
+	power_lbl.text = str(spec.get("power_label", ""))
+	info_vb.add_child(power_lbl)
+
+	var prov_lbl := Label.new()
+	prov_lbl.add_theme_font_size_override("font_size", 10)
+	prov_lbl.add_theme_color_override("font_color", Color(0.94, 0.78, 0.44))
+	info_vb.add_child(prov_lbl)
+
+	var build_btn := Button.new()
+	build_btn.custom_minimum_size = Vector2(126, 30)
+	build_btn.clip_text = true
+	build_btn.add_theme_font_size_override("font_size", 12)
+	build_btn.pressed.connect(func():
+		var res := FarmMgrScript.build_station(sid, _get_active_region())
+		if bool(res.get("ok", false)):
+			_set_status("Constructed %s! Head outside to see it running at the mill." % str(spec.get("name", sid)), Color(0.76, 0.96, 0.64))
+		else:
+			_set_status(str(res.get("reason", "Cannot build yet.")), Color(0.96, 0.62, 0.46))
+		refresh()
+	)
+	row.add_child(build_btn)
+
+	_station_rows[sid] = {
+		"card": card,
+		"name_lbl": name_lbl,
+		"prov_lbl": prov_lbl,
+		"build_btn": build_btn,
+	}
+
+
+func _get_active_region():
+	if ui != null and ui.get("current_region") != null:
+		return ui.get("current_region")
+	return null
+
+
+func _refresh_automation_tab() -> void:
+	var summary := FarmMgrScript.get_automation_summary()
+	var built: Dictionary = summary.get("built", {})
+
+	for sid: String in FarmCatalogScript.AUTOMATION_ORDER:
+		var spec := FarmCatalogScript.get_station(sid)
+		var sr: Dictionary = _station_rows[sid]
+		var is_built := bool(built.get(sid, false))
+		var unlock := FarmMgrScript.get_station_unlock_status(sid)
+		var is_unlocked := bool(unlock.get("unlocked", false))
+		var cost := int(unlock.get("cost", spec.get("cost", 0)))
+
+		var tag := "ACTIVE" if is_built else ("READY" if is_unlocked else "LOCKED")
+		sr["name_lbl"].text = "%s  [%s]" % [str(spec.get("name", sid)), tag]
+		sr["prov_lbl"].text = str(unlock.get("provenance", ""))
+		sr["prov_lbl"].add_theme_color_override(
+			"font_color",
+			Color(0.68, 0.94, 0.58) if bool(unlock.get("via_caper", false)) else (Color(0.92, 0.80, 0.48) if is_unlocked else Color(0.86, 0.56, 0.46))
+		)
+
+		var card: PanelContainer = sr["card"]
+		card.add_theme_stylebox_override(
+			"panel",
+			_make_card_style(
+				Color(0.14, 0.16, 0.12, 0.94) if is_built else Color(0.13, 0.11, 0.10, 0.90),
+				Color(0.56, 0.84, 0.42, 0.92) if is_built else (Color(0.68, 0.54, 0.28, 0.85) if is_unlocked else Color(0.38, 0.30, 0.24, 0.72)),
+				8, 6, 4, 1
+			)
+		)
+
+		var btn: Button = sr["build_btn"]
+		if is_built:
+			btn.text = "Running"
+			btn.disabled = true
+		elif not is_unlocked:
+			btn.text = "Locked"
+			btn.disabled = true
+		else:
+			btn.text = "Build (%d Gr)" % cost
+			btn.disabled = GameState.player_coins < cost
+
+	var pwr := int(summary.get("power_pct", 100))
+	var wheel_on := bool(built.get("great_waterwheel", false))
+	var pulley_on := bool(built.get("rope_pulley_conveyor", false))
+	_auto_power_lbl.text = "Mill Torque: %d%% %s  •  Pulley Chute: %s" % [
+		pwr,
+		"(Waterwheel Active)" if wheel_on else "(Manual)",
+		"Auto-Hauling" if pulley_on else "Not Built",
+	]
+
+	var boiler_on := bool(built.get("copper_boiler_still", false))
+	var fired := bool(summary.get("boiler_dragon_fired", false))
+	if not boiler_on:
+		_auto_boiler_lbl.text = "Copper Boiler Still: Not Built"
+		_auto_boiler_bar.value = 0.0
+	else:
+		var state_txt := "DRAGON-FIRED OVERDRIVE (%ds)" % int(ceil(float(summary.get("boiler_fired_t", 0.0)))) if fired else "Simmering Fen-Mash"
+		_auto_boiler_lbl.text = "Copper Boiler: %s" % state_txt
+		_auto_boiler_bar.value = float(summary.get("boiler_progress", 0.0)) * 100.0
+
+	var hendrik_on := bool(built.get("slacker_brewery_hand", false))
+	if not hendrik_on:
+		_auto_hendrik_lbl.text = "Lazy Hendrik: Not Hired"
+		_auto_hendrik_bar.value = 0.0
+	else:
+		_auto_hendrik_lbl.text = "Lazy Hendrik: Skimming Stash & Hoard"
+		_auto_hendrik_bar.value = float(summary.get("hendrik_progress", 0.0)) * 100.0
+
+	var casks := int(summary.get("moonshine_casks", 0))
+	var uprice := int(summary.get("moonshine_unit_price", 48))
+	var mval := int(summary.get("moonshine_value", 0))
+	var smuggle_tag := " (Bruges Smuggle Bonus!)" if bool(summary.get("smuggle_route_active", false)) else ""
+	_auto_casks_lbl.text = "Brabant Fen-Moonshine: %d / 24 Casks  (%d Gr ea%s = %d Gr)" % [casks, uprice, smuggle_tag, mval]
+
+	var scoins := int(summary.get("stored_coins", 0))
+	_auto_coins_lbl.text = "Hendrik's Smuggling Purse: %d Gr" % scoins
+	_auto_stats_lbl.text = "Lifetime Output: %d Casks Brewed  •  %d Crops Pulley-Hauled  •  +%d Hoard Val by Hendrik" % [
+		int(summary.get("total_casks_brewed", 0)),
+		int(summary.get("total_pulley_hauled", 0)),
+		int(summary.get("total_shinies_deposited", 0)),
+	]
+
+	var payout := int(summary.get("pending_payout", 0))
+	_auto_collect_btn.text = "Collect Syndicate Payout (+%d Gr)" % payout
+	_auto_collect_btn.disabled = payout <= 0
+
+
+func _on_collect_payout_pressed() -> void:
+	var res := FarmMgrScript.collect_syndicate_payout()
+	if bool(res.get("ok", false)):
+		SoundManager.play_chime()
+		SoundManager.play_dragon_purr()
+		var total := int(res.get("coins_collected", 0))
+		var casks := int(res.get("casks_sold", 0))
+		_set_status("Collected +%d Groschen from your Brabant Syndicate (%d moonshine casks + smuggling proceeds)!" % [total, casks], Color(1.0, 0.88, 0.42))
 	refresh()
