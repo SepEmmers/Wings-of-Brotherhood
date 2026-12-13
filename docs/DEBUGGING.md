@@ -15,6 +15,7 @@ This guide documents all automated testing, **gameplay-level world-integrity aud
 | `tools\audit_perf.ps1` | HD-2D performance, draw-call, shadow-mesh & streaming spike profiler + baseline diff | Windowed GL | `tools/audit_shots/perf_audit/` |
 | `python tools\ab_visual_diff.py` | Visual A/B snapshot, quantitative pixel diff & interactive split-curtain HTML viewer | Python (PIL) | `tools/audit_shots/ab_diff/index.html` |
 | `tools\audit_canals.ps1` | Full 5-leg boat canal 3D clipping/water/voyage audit + Rapid Review gallery | Windowed GL | `tools/audit_shots/canal_audit/` |
+| `tools\audit_playthrough.ps1` | Automated full-playthrough 3D geometry audit (clipping, floating, walls/UV, Z-fighting, blocked paths) + Rapid Review gallery | Windowed GL / Headless | `tools/audit_shots/playthrough_audit/` |
 | `tools\audit_world.ps1` | Gameplay world-integrity audit (roads, seams, portals, spawns, bridges, rivers) | Headless or GL | `tools/audit_shots/world_audit/` |
 
 > **Worktree & CI Support:** All PowerShell scripts share `tools/resolve_godot.ps1`, which resolves Godot from `$env:WOTB_GODOT_EXE`, local `tools/godot/`, or the parent git worktree (`git rev-parse --git-common-dir`), and auto-initializes `.godot/global_script_class_cache.cfg` on fresh clones/worktrees.
@@ -105,6 +106,45 @@ powershell -ExecutionPolicy Bypass -File tools\audit_canals.ps1 -Headless
   - **`↓`**: Skip, **`G`**: Toggle Grid View.
   - **Copy Bad (N)**: Copies all bad shot IDs to clipboard so the user can paste them straight back to an agent.
   - **Agent Rule**: When running bulk visual galleries (50–100+ shots), read `canal_audit_report.txt` / `.json` for programmatic findings and let the user triage the PNGs via `index.html` instead of burning tokens reading dozens of PNGs.
+
+---
+
+## 3b. Automated Full-Playthrough & 3D Geometry Audit (`tools/audit_playthrough.ps1`)
+Runner: `scripts/tools/PlaythroughVisualAudit.gd` (dispatched via `VisualAuditRunner.gd` on `--playthrough-audit` / `--playthrough-audit-visual`)
+
+Automatically tours the full playable campaign and connected open world (25 stops covering Port of Bruges, Willem's Cottage, Walled Bruges, Outskirts, Brotherhood Sanctuary, Frontier Wilds, Watchtower Hearth, Borderland Connectors C1–C9, Ghent Metropolis & Cutaway Interiors, Brabant Fens & Farmstead, Circular Louvain & Catacombs, Old Heverlee Woods & Golden Dragon Shrine, and Meuse Crossroads — or 6 key stops in `-Quick` mode) and inspects live HD-2D 3D SceneTree geometry for structural defects.
+
+### Programmatic 3D Defect Detectors
+| Issue Code | Severity | What It Detects |
+| :--- | :--- | :--- |
+| `CLIPPING` | CRITICAL / WARN | MultiMesh trees/rocks/fences, living actor `Sprite3D`s, or distinct unbatched props/carts embedded inside building footprints or severely interpenetrating. |
+| `FLOATING_PROP` / `SUNKEN_PROP` | WARN | Grounded props, trees, fences, or actors hovering `> 0.50m` above terrain/floor with no supporting slab/roof beneath, or buried underground. |
+| `UNFINISHED_WALL` / `UNTEXTURED_MESH` / `UV_STRETCH` | CRITICAL / WARN | Null/default white placeholder materials, broken `<=2px` textures, null shaders, paper-thin single-sided vertical walls, uncapped hollow building shells, and unscaled stretched `BoxMesh` UVs (`uv1_triplanar=false`, `uv1_scale=(1,1,1)`). |
+| `Z_FIGHTING` | CRITICAL / WARN | Distinct coplanar horizontal slabs/quads separated by `<= 0.015m` vertically with `>= 0.25m^2` overlapping XZ footprint. |
+| `BLOCKED_PATH` | CRITICAL / WARN | Spawns, portals, or connector road centerlines blocked by 2D colliders or solid 3D structures, or bridges with excessive approach elevation steps. |
+
+### Usage
+```powershell
+# Fast 6-stop smoke tour with fog-free POV, Diorama & [DEFECT] closeup gallery
+powershell -ExecutionPolicy Bypass -File tools\audit_playthrough.ps1 -Quick -Visual -Open
+
+# Full 25-stop campaign + open-world tour with Rapid Review gallery
+powershell -ExecutionPolicy Bypass -File tools\audit_playthrough.ps1 -Visual -Clean -Open
+
+# Filter specific regions/stops (programmatic 3D scan only, no PNGs)
+powershell -ExecutionPolicy Bypass -File tools\audit_playthrough.ps1 -Filter "bruges,ghent,louvain"
+
+# Fast headless 2D navigation/portal/playthrough smoke pass (skips 3D world_3d meshes)
+powershell -ExecutionPolicy Bypass -File tools\audit_playthrough.ps1 -Headless -Quick
+```
+
+### Outputs & Interactive Rapid Review Gallery
+- **Programmatic reports (AI-readable)**:
+  - `tools/audit_shots/playthrough_audit/playthrough_audit_report.txt`
+  - `tools/audit_shots/playthrough_audit/playthrough_audit_report.json`
+- **Human Rapid Review Gallery**: `tools/audit_shots/playthrough_audit/gallery.html`
+  - Captures **POV**, **Diorama Sweep**, and auto-focused **`[DEFECT]`** closeup shots per stop.
+  - Keyboard triage: **`→`** Good, **`←`** Bad, **`1–7`** issue category tags (`Clipping`, `Floating / Sunken`, `Unfinished Wall`, `Bad Texture / UV`, `Z-Fighting`, `Lighting`, `Blocked Path`), **`Shift+1–7`** Tag Bad & Next, **`C`** Comment, **`G`** Grid View, and **Copy Bad Report** grouped by category.
 
 ---
 

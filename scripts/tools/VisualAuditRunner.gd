@@ -7,10 +7,12 @@ extends RefCounted
 const SHOT_OUT_DIR := "tools/audit_shots"
 const AERIAL_OUT_DIR := "tools/audit_shots/aerial"
 const PerfBenchmarkAuditScript := preload("res://scripts/tools/PerfBenchmarkAudit.gd")
+const PlaythroughAuditScript := preload("res://scripts/tools/PlaythroughVisualAudit.gd")
 
 var main = null
 var active: bool = false
 var _perf_runner = null
+var _playthrough_runner = null
 var _aerial_mode: bool = false
 var _no_fog_mode: bool = false
 var _aerial_opts: Dictionary = {}
@@ -22,6 +24,8 @@ var _invariant_failures: Array[String] = []
 
 static func should_run() -> bool:
 	if PerfBenchmarkAuditScript.should_run():
+		return true
+	if PlaythroughAuditScript.should_run():
 		return true
 	var all_args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	for arg in all_args:
@@ -65,6 +69,11 @@ func start(main_node) -> void:
 		_perf_runner = PerfBenchmarkAuditScript.new()
 		_perf_runner.start(main_node)
 		active = _perf_runner.active
+		return
+	if PlaythroughAuditScript.should_run():
+		_playthrough_runner = PlaythroughAuditScript.new()
+		_playthrough_runner.start(main_node)
+		active = _playthrough_runner.active
 		return
 	_aerial_mode = _has_flag("--audit-aerial")
 	_no_fog_mode = _aerial_mode or _has_flag("--audit-no-fog")
@@ -191,6 +200,10 @@ func step(delta: float) -> void:
 	if _perf_runner != null:
 		_perf_runner.step(delta)
 		active = _perf_runner.active
+		return
+	if _playthrough_runner != null:
+		_playthrough_runner.step(delta)
+		active = _playthrough_runner.active
 		return
 	if _wait_frames > 0:
 		_wait_frames -= 1

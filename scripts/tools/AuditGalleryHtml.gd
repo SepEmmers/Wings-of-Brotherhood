@@ -1,24 +1,48 @@
 class_name AuditGalleryHtml
 extends RefCounted
 
-## Shared Rapid-Review + Grid-View HTML gallery generator for CanalNetworkAudit
-## and GameplayWorldAudit. Supports:
+## Shared Rapid-Review + Grid-View HTML gallery generator for CanalNetworkAudit,
+## GameplayWorldAudit, and PlaythroughVisualAudit. Supports:
 ##   - Keyboard triage: Right = Good, Left = Bad, 1..7 = Category tag, Shift+1..7 = Tag+Next, C = Comment, G = Grid
 ##   - Inline category chips & comments in both Rapid Review and Grid View
 ##   - Custom category creation + localStorage persistence
 ##   - One-click "Copy Bad Report" formatted as a category-grouped Markdown summary (with coords & comments)
 ##     so agents can fix grouped root causes without having to inspect every screenshot.
 
+const FALLBACK_DEFAULT_CATS: Array[String] = [
+	"Clipping",
+	"No Water / Land",
+	"Water Height",
+	"Bridge / Arch",
+	"Road / Seam",
+	"Pier / Spawn",
+	"Visual / Other",
+]
 
-static func write_gallery(html_path: String, title: String, store_key: String, filter_buttons: Array[Array], report: Dictionary) -> void:
-	var html := build_html(title, store_key, filter_buttons, JSON.stringify(report))
+
+static func write_gallery(
+	html_path: String,
+	title: String,
+	store_key: String,
+	filter_buttons: Array[Array],
+	report: Dictionary,
+	default_categories: Array[String] = []
+) -> void:
+	var html := build_html(title, store_key, filter_buttons, JSON.stringify(report), default_categories)
 	var hf := FileAccess.open(html_path, FileAccess.WRITE)
 	if hf != null:
 		hf.store_string(html)
 		hf.close()
 
 
-static func build_html(title: String, store_key: String, filter_buttons: Array[Array], data_json: String) -> String:
+static func build_html(
+	title: String,
+	store_key: String,
+	filter_buttons: Array[Array],
+	data_json: String,
+	default_categories: Array[String] = []
+) -> String:
+	var cats: Array[String] = default_categories if not default_categories.is_empty() else FALLBACK_DEFAULT_CATS
 	var btn_html := ""
 	for i in range(filter_buttons.size()):
 		var pair: Array = filter_buttons[i]
@@ -52,6 +76,7 @@ static func build_html(title: String, store_key: String, filter_buttons: Array[A
   .review-meta { width: 100%; max-width: 1220px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; flex-shrink: 0; }
   .shot-id { font-family: ui-monospace, monospace; font-size: 13px; color: #79c0ff; font-weight: 700; }
   .lbl { font-size: 12px; color: #adbac7; }
+  .detail-line { font-family: ui-monospace, monospace; font-size: 11px; color: #d2a8ff; margin-top: 2px; }
   .badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .badge { font-size: 11px; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
   .b-ok { background: #1b4721; color: #56d364; }
@@ -125,6 +150,7 @@ __FILTER_BUTTONS__
     <div>
       <span class="shot-id" id="rId"></span>
       <span class="lbl" id="rLbl" style="margin-left:8px;"></span>
+      <div class="detail-line" id="rDetail" style="display:none;"></div>
     </div>
     <div class="badges" id="rBadges"></div>
   </div>
@@ -153,15 +179,8 @@ __FILTER_BUTTONS__
 <script>
 const REPORT = __REPORT_JSON__;
 const STORE_KEY = '__STORE_KEY__';
-const DEFAULT_CATS = [
-  'Clipping',
-  'No Water / Land',
-  'Water Height',
-  'Bridge / Arch',
-  'Road / Seam',
-  'Pier / Spawn',
-  'Visual / Other'
-];
+const DEFAULT_CATS = __DEFAULT_CATS_JSON__;
+const WARN_CODES = new Set(['BANK_SCRAPE', 'WATER_Y_JUMP', 'FLOATING_PROP', 'SUNKEN_PROP', 'UV_STRETCH', 'UNTEXTURED_MESH']);
 
 let state = { verdicts: {}, cats: {}, notes: {}, customCats: [] };
 try {
@@ -185,12 +204,18 @@ function getFilteredShots() {
   return REPORT.shots.filter(s => {
     const hasIss = s.issues && s.issues.length > 0;
     const v = state.verdicts[s.id] || '';
+    if (curFilter === 'all') return true;
     if (curFilter === 'unreviewed') return !v;
     if (curFilter === 'bad') return v === 'bad';
     if (curFilter === 'issues') return hasIss;
-    if (['pier','chase','aerial','roads','seams','portals','rivers'].includes(curFilter)) return s.kind === curFilter;
     if (curFilter.startsWith('leg')) return s.leg === parseInt(curFilter.slice(3));
-    return true;
+    if (curFilter.startsWith('code:')) {
+      const wants = curFilter.slice(5).split(',');
+      return hasIss && wants.some(w => s.issues.includes(w));
+    }
+    if (s.kind === curFilter) return true;
+    if (s.tier && s.tier === curFilter) return true;
+    return false;
   });
 }
 
@@ -213,7 +238,8 @@ function buildGroupedBadReport() {
       const note = (state.notes[s.id] || '').trim();
       const auto = (s.issues && s.issues.length) ? ` [auto: ${s.issues.join(', ')}]` : '';
       const coord = (s.x !== undefined && s.y !== undefined) ? ` (${s.rid} @ ${s.x},${s.y})` : '';
-      lines.push(`- \`${s.id}\`${coord}${auto}${note ? ' — ' + note : ''}`);
+      const det = (s.detail && String(s.detail).trim()) ? ` {${String(s.detail).trim()}}` : '';
+      lines.push(`- \`${s.id}\`${coord}${auto}${det}${note ? ' — ' + note : ''}`);
     }
   }
   return lines.join('\n');
@@ -271,6 +297,9 @@ function renderReview() {
     empty.style.display = 'block';
     document.getElementById('rId').textContent = 'Done';
     document.getElementById('rLbl').textContent = '';
+    const rDetEmpty = document.getElementById('rDetail');
+    rDetEmpty.textContent = '';
+    rDetEmpty.style.display = 'none';
     document.getElementById('rBadges').innerHTML = '';
     document.getElementById('rCats').innerHTML = '';
     noteEl.value = '';
@@ -293,12 +322,20 @@ function renderReview() {
   img.src = s.file;
   document.getElementById('rId').textContent = s.id;
   document.getElementById('rLbl').textContent = s.label;
+  const rDet = document.getElementById('rDetail');
+  if (s.detail && String(s.detail).trim().length > 0) {
+    rDet.textContent = s.detail;
+    rDet.style.display = 'block';
+  } else {
+    rDet.textContent = '';
+    rDet.style.display = 'none';
+  }
   let bHtml = '';
   if (v === 'good') bHtml += '<span class="badge b-good">GOOD</span>';
   else if (v === 'bad') bHtml += '<span class="badge b-bad">BAD</span>';
   for (const c of scats) bHtml += `<span class="badge b-cat">${c}</span>`;
   bHtml += hasIss
-    ? s.issues.map(c => `<span class="badge ${c === 'BANK_SCRAPE' || c === 'WATER_Y_JUMP' ? 'b-warn' : 'b-err'}">${c}</span>`).join('')
+    ? s.issues.map(c => `<span class="badge ${WARN_CODES.has(c) ? 'b-warn' : 'b-err'}">${c}</span>`).join('')
     : '<span class="badge b-ok">AUTO CLEAN</span>';
   document.getElementById('rBadges').innerHTML = bHtml;
   noteEl.value = state.notes[s.id] || '';
@@ -325,8 +362,11 @@ function renderGrid() {
     card.className = 'card' + (v === 'bad' ? ' v-bad' : (v === 'good' ? ' v-good' : ''));
 
     let badges = hasIss
-      ? s.issues.map(c => `<span class="badge ${c === 'BANK_SCRAPE' || c === 'WATER_Y_JUMP' ? 'b-warn' : 'b-err'}">${c}</span>`).join('')
+      ? s.issues.map(c => `<span class="badge ${WARN_CODES.has(c) ? 'b-warn' : 'b-err'}">${c}</span>`).join('')
       : '<span class="badge b-ok">CLEAN</span>';
+    const detHtml = (s.detail && String(s.detail).trim().length > 0)
+      ? `<div class="detail-line">${String(s.detail).replace(/</g, '&lt;')}</div>`
+      : '';
 
     card.innerHTML = `
       <img src="${s.file}" loading="lazy" alt="${s.id}" title="Click to open in Rapid Review" />
@@ -340,6 +380,7 @@ function renderGrid() {
         </div>
         <div class="badges">${badges}</div>
         <div class="lbl">${s.label}</div>
+        ${detHtml}
         <div class="g-cats"></div>
         <input type="text" class="g-note" placeholder="Why is it bad? (comment...)" value="${(state.notes[s.id] || '').replace(/"/g, '&quot;')}" />
       </div>`;
@@ -497,5 +538,6 @@ refresh(true);
 		.replace("__TITLE__", title)
 		.replace("__STORE_KEY__", store_key)
 		.replace("__FILTER_BUTTONS__", btn_html)
+		.replace("__DEFAULT_CATS_JSON__", JSON.stringify(cats))
 		.replace("__REPORT_JSON__", data_json)
 	)
