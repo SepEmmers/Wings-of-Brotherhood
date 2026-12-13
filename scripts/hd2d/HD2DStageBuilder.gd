@@ -6,6 +6,7 @@ extends RefCounted
 
 const PropFactory := preload("res://scripts/hd2d/HD2DPropFactory.gd")
 const MeshBatcher := preload("res://scripts/hd2d/HD2DMeshBatcher.gd")
+const CameraRig := preload("res://scripts/hd2d/HD2DCameraRig.gd")
 
 static var _tex_cache: Dictionary = {}
 static var _sprite_mat_cache: Dictionary = {}
@@ -37,6 +38,10 @@ static var _cliff_boulder_mesh: ArrayMesh = null
 static var _foliage_sway_shader: Shader = null
 static var _foliage_mat_cache: Dictionary = {}
 static var _last_wind_sync_t: float = -10.0
+static var _last_atmos_sync_t: float = -10.0
+static var _last_sky_reflect: Color = Color(0.46, 0.62, 0.78)
+static var _last_sun_tint: Color = Color(1.0, 0.94, 0.80)
+static var _last_water_wetness: float = 0.0
 
 const FOLIAGE_ATLAS_PATH := "res://assets/hd2d/textures/tex_foliage_cards_atlas.png"
 const FOLIAGE_SWAY_SHADER_PATH := "res://assets/shaders/hd2d_foliage_sway.gdshader"
@@ -89,7 +94,7 @@ static func create_light_pool(parent: Node3D, slot_count: int = LIGHT_POOL_SLOTS
 		var lgt := OmniLight3D.new()
 		lgt.name = "PooledLight_%d" % i
 		lgt.shadow_enabled = false
-		lgt.light_specular = 0.35
+		lgt.light_specular = 0.52
 		lgt.omni_range = 8.0
 		lgt.omni_attenuation = 1.55
 		lgt.light_energy = 2.0
@@ -146,12 +151,17 @@ static func sync_light_pool(
 		if i < scored.size() and i < active_cap:
 			var d: Dictionary = scored[i]["data"]
 			var energy: float = float(d.get("energy", 2.0))
+			var base_col: Color = Color(d.get("color", Color(1.0, 0.78, 0.42)))
 			var ph: float = float(d.get("flicker_phase", -1.0))
 			if ph >= 0.0:
 				var amp: float = float(d.get("flicker_amp", 0.08))
-				energy *= 1.0 + amp * sin(t_now * 7.1 + ph) + (amp * 0.5) * cos(t_now * 13.4 + ph)
+				var wave: float = sin(t_now * 7.1 + ph) + 0.5 * cos(t_now * 13.4 + ph)
+				energy *= 1.0 + amp * wave
+				# Subtle warm ember color-temperature shift as flame breathes
+				var temp_t: float = clampf(0.5 - wave * 0.28, 0.0, 1.0)
+				base_col = base_col.lerp(Color(base_col.r, base_col.g * 0.86, base_col.b * 0.68), temp_t * 0.24)
 			lgt.position = Vector3(d.get("pos", Vector3.ZERO))
-			lgt.light_color = Color(d.get("color", Color(1.0, 0.78, 0.42)))
+			lgt.light_color = base_col
 			lgt.light_energy = energy
 			lgt.omni_range = float(d.get("range", 8.0))
 			lgt.omni_attenuation = float(d.get("attenuation", 1.55))
@@ -160,17 +170,20 @@ static func sync_light_pool(
 			lgt.visible = false
 
 
-static func load_png(res_path: String, _gen_mipmaps: bool = false) -> Texture2D:
-	if _tex_cache.has(res_path):
-		return _tex_cache[res_path]
+static func load_png(res_path: String, gen_mipmaps: bool = false) -> Texture2D:
+	var ckey: String = ("%s|mip" % res_path) if gen_mipmaps else res_path
+	if _tex_cache.has(ckey):
+		return _tex_cache[ckey]
 	var abs_path: String = ProjectSettings.globalize_path(res_path)
 	if not FileAccess.file_exists(abs_path):
 		return null
 	var img := Image.load_from_file(abs_path)
 	if img == null or img.is_empty():
 		return null
+	if gen_mipmaps:
+		img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	_tex_cache[res_path] = tex
+	_tex_cache[ckey] = tex
 	return tex
 
 
@@ -202,9 +215,12 @@ static func make_sprite_material(tex: Texture2D, tex_name: String, emissive_boos
 	mat.alpha_scissor_threshold = 0.5
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.vertex_color_use_as_albedo = true
+	mat.diffuse_mode = BaseMaterial3D.DIFFUSE_BURLEY
 	mat.albedo_texture = tex
-	mat.roughness = 0.68
-	mat.metallic = 0.06
+	mat.roughness = 0.78
+	mat.metallic = 0.02
+	mat.backlight_enabled = true
+	mat.backlight = Color(0.08, 0.07, 0.06)
 	if fixed_y_billboard:
 		mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
 		mat.billboard_keep_scale = true
@@ -263,8 +279,8 @@ static func _get_contact_shadow_tex() -> Texture2D:
 			var dx := (float(x) - half) / half
 			var dy := (float(y) - half) / half
 			var r := sqrt(dx * dx + dy * dy)
-			var a := pow(maxf(0.0, 1.0 - r), 1.85)
-			img.set_pixel(x, y, Color(0.03, 0.04, 0.07, a))
+			var a := pow(maxf(0.0, 1.0 - r), 1.55)
+			img.set_pixel(x, y, Color(0.03, 0.04, 0.08, a))
 	_contact_shadow_tex = ImageTexture.create_from_image(img)
 	return _contact_shadow_tex
 
@@ -403,47 +419,80 @@ static func setup_diorama_environment(
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = sky_top
 	sky_mat.sky_horizon_color = sky_horizon
-	sky_mat.ground_bottom_color = fog_color.darkened(0.45)
-	sky_mat.ground_horizon_color = sky_horizon.darkened(0.25)
+	sky_mat.sky_curve = 0.11
+	sky_mat.sky_energy_multiplier = 1.06
+	sky_mat.ground_bottom_color = Color(
+		fog_color.r * 0.44,
+		fog_color.g * 0.42,
+		fog_color.b * 0.38
+	)
+	sky_mat.ground_horizon_color = sky_horizon.lerp(fog_color, 0.35)
+	sky_mat.ground_curve = 0.04
+	sky_mat.sun_angle_max = 18.0
+	sky_mat.sun_curve = 0.09
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.48
+	env.ambient_light_sky_contribution = 0.78
+	env.ambient_light_color = sky_top.lerp(Color(0.22, 0.34, 0.54), 0.48)
+	env.ambient_light_energy = 0.44
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.06
+	env.tonemap_white = 4.2
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.01
+	env.adjustment_contrast = 1.11
+	env.adjustment_saturation = 1.18
 	env.glow_enabled = true
-	env.glow_intensity = 0.45
-	env.glow_bloom = 0.22
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.glow_intensity = 0.52
+	env.glow_bloom = 0.18
+	env.glow_hdr_threshold = 0.90
+	env.glow_hdr_scale = 1.85
 	env.set_glow_level(0, 0.0)
-	env.set_glow_level(1, 1.0)
-	env.set_glow_level(2, 0.6)
-	env.set_glow_level(3, 0.0)
+	env.set_glow_level(1, 0.85)
+	env.set_glow_level(2, 0.65)
+	env.set_glow_level(3, 0.35)
 	env.set_glow_level(4, 0.0)
 	env.set_glow_level(5, 0.0)
 	env.set_glow_level(6, 0.0)
 	env.fog_enabled = true
 	env.fog_light_color = fog_color
 	env.fog_density = fog_density
+	env.fog_aerial_perspective = 0.48
+	env.fog_sun_scatter = 0.42
+	env.fog_sky_affect = 0.32
+	env.fog_height = -1.2
+	env.fog_height_density = 0.06 if fog_density > 0.0001 else 0.0
 	env_node.environment = env
 	parent.add_child(env_node)
 
 	var sun := DirectionalLight3D.new()
 	sun.light_color = sun_color
 	sun.light_energy = sun_energy
+	sun.light_specular = 0.62
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = 0.34
-	sun.directional_shadow_blend_splits = false
+	sun.directional_shadow_blend_splits = true
 	sun.directional_shadow_max_distance = 36.0
-	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 0.50
-	sun.shadow_blur = 0.8
+	sun.shadow_bias = 0.025
+	sun.shadow_normal_bias = 0.38
+	sun.shadow_blur = 1.05
 	sun.rotation_degrees = Vector3(-44.0, -32.0, 0.0)
 	parent.add_child(sun)
 
-	return {"env_node": env_node, "env": env, "sky_mat": sky_mat, "sun": sun}
+	var tilt_mat: ShaderMaterial = null
+	var vp_parent: Node = parent.get_parent()
+	if vp_parent is SubViewport:
+		var cont: Node = vp_parent.get_parent()
+		if cont is SubViewportContainer and (cont as SubViewportContainer).material is ShaderMaterial:
+			tilt_mat = (cont as SubViewportContainer).material as ShaderMaterial
+
+	return {"env_node": env_node, "env": env, "sky_mat": sky_mat, "sun": sun, "tilt_mat": tilt_mat}
 
 
 static func apply_environment_mood(
@@ -460,27 +509,82 @@ static func apply_environment_mood(
 	var sky_mat: ProceduralSkyMaterial = env_pack.get("sky_mat")
 	var sun: DirectionalLight3D = env_pack.get("sun")
 	var env: Environment = env_pack.get("env")
+
+	# Octopath warm-sun vs cool-indigo shadow separation: gently enrich sunlit warmth
+	# in clear daytime without disturbing cool moonlight or stormy blue-grey moods.
+	var day_w: float = clampf((sun_energy - 0.55) / 0.65, 0.0, 1.0)
+	var warm_bias: float = clampf((sun_col.r - sun_col.b) * 1.8 + day_w * 0.42, 0.0, 1.0)
+	var rich_sun_col: Color = sun_col.lerp(Color(1.0, 0.90, 0.70), day_w * 0.34)
+	var rich_sun_energy: float = sun_energy * (1.0 + day_w * 0.10)
+	var cool_shadow_amb: Color = sky_top.lerp(Color(0.18, 0.29, 0.48), 0.48)
+	var rich_fog_col: Color = fog_col.lerp(sky_horizon, 0.22).lerp(Color(0.76, 0.72, 0.62), day_w * 0.18)
+
 	if sky_mat != null:
 		if not sky_mat.sky_top_color.is_equal_approx(sky_top):
 			sky_mat.sky_top_color = sky_top
 		if not sky_mat.sky_horizon_color.is_equal_approx(sky_horizon):
 			sky_mat.sky_horizon_color = sky_horizon
-		if not sky_mat.ground_horizon_color.is_equal_approx(sky_horizon):
-			sky_mat.ground_horizon_color = sky_horizon
+		var gh_col: Color = sky_horizon.lerp(rich_fog_col, 0.35)
+		if not sky_mat.ground_horizon_color.is_equal_approx(gh_col):
+			sky_mat.ground_horizon_color = gh_col
+		var gb_col := Color(fog_col.r * 0.44, fog_col.g * 0.42, fog_col.b * 0.38)
+		if not sky_mat.ground_bottom_color.is_equal_approx(gb_col):
+			sky_mat.ground_bottom_color = gb_col
+
+	var fog_off: bool = (fog_density >= 0.0 and fog_density <= 0.0001)
 	if env != null:
-		if not env.fog_light_color.is_equal_approx(fog_col):
-			env.fog_light_color = fog_col
+		if not env.fog_light_color.is_equal_approx(rich_fog_col):
+			env.fog_light_color = rich_fog_col
 		if fog_density >= 0.0 and not is_equal_approx(env.fog_density, fog_density):
 			env.fog_density = fog_density
-		if ambient_energy >= 0.0 and not is_equal_approx(env.ambient_light_energy, ambient_energy):
-			env.ambient_light_energy = ambient_energy
+		var want_scatter: float = 0.0 if fog_off else clampf(0.16 + warm_bias * 0.44, 0.14, 0.62)
+		if absf(env.fog_sun_scatter - want_scatter) > 0.02:
+			env.fog_sun_scatter = want_scatter
+		var want_hd: float = 0.0 if fog_off else clampf(0.045 + (1.0 - day_w) * 0.045 + (maxf(0.0, fog_density) * 3.5), 0.035, 0.11)
+		if absf(env.fog_height_density - want_hd) > 0.01:
+			env.fog_height_density = want_hd
+		if not env.ambient_light_color.is_equal_approx(cool_shadow_amb):
+			env.ambient_light_color = cool_shadow_amb
+		if ambient_energy >= 0.0:
+			var eff_amb: float = ambient_energy * (1.0 - day_w * 0.12)
+			if not is_equal_approx(env.ambient_light_energy, eff_amb):
+				env.ambient_light_energy = eff_amb
+
 	if sun != null:
-		if not is_equal_approx(sun.light_energy, sun_energy):
-			sun.light_energy = sun_energy
-		if not sun.light_color.is_equal_approx(sun_col):
-			sun.light_color = sun_col
+		if not is_equal_approx(sun.light_energy, rich_sun_energy):
+			sun.light_energy = rich_sun_energy
+		if not sun.light_color.is_equal_approx(rich_sun_col):
+			sun.light_color = rich_sun_col
 		if sun_rot_deg.is_finite() and not sun.rotation_degrees.is_equal_approx(sun_rot_deg):
 			sun.rotation_degrees = sun_rot_deg
+
+	_last_sky_reflect = sky_horizon.lerp(sky_top, 0.35)
+	_last_sun_tint = rich_sun_col
+
+	# Sync cohesive Octopath post-process color warmth, bloom lift & crisp tilt-shift bounds
+	var tilt_mat: ShaderMaterial = env_pack.get("tilt_mat") as ShaderMaterial
+	if tilt_mat != null:
+		var grade: Dictionary = CameraRig.compute_diorama_grade(rich_sun_col, rich_sun_energy, _last_water_wetness, fog_off)
+		var cur_w: float = float(tilt_mat.get_shader_parameter("warmth"))
+		var want_w: float = float(grade["warmth"])
+		if absf(cur_w - want_w) > 0.004:
+			tilt_mat.set_shader_parameter("warmth", want_w)
+		var cur_bl: float = float(tilt_mat.get_shader_parameter("bloom_lift"))
+		var want_bl: float = float(grade["bloom_lift"])
+		if absf(cur_bl - want_bl) > 0.006:
+			tilt_mat.set_shader_parameter("bloom_lift", want_bl)
+		var cur_vig: float = float(tilt_mat.get_shader_parameter("vignette_strength"))
+		var want_vig: float = float(grade["vignette_strength"])
+		if absf(cur_vig - want_vig) > 0.008:
+			tilt_mat.set_shader_parameter("vignette_strength", want_vig)
+		var cur_blur: float = float(tilt_mat.get_shader_parameter("blur_strength"))
+		var blur_cap: float = float(grade["blur_cap"])
+		if cur_blur > blur_cap + 0.08 and blur_cap > 0.05:
+			tilt_mat.set_shader_parameter("blur_strength", blur_cap)
+		var cur_band: float = float(tilt_mat.get_shader_parameter("focus_band"))
+		var want_band: float = float(grade["focus_band"])
+		if cur_band < want_band - 0.01 and not fog_off:
+			tilt_mat.set_shader_parameter("focus_band", want_band)
 
 
 static func make_textured_box(size_vec: Vector3, tex_path: String, uv_density: float = 0.55, rough: float = 0.88, tint: Color = Color.WHITE) -> MeshInstance3D:
@@ -531,6 +635,126 @@ static func make_color_box(size_vec: Vector3, albedo: Color, rough: float = 0.78
 	return mi
 
 
+static func _get_water_shader() -> Shader:
+	if _water_shader != null:
+		return _water_shader
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode specular_schlick_ggx, cull_back;
+
+uniform vec3 deep_color : source_color = vec3(0.05, 0.14, 0.22);
+uniform vec3 crest_color : source_color = vec3(0.11, 0.26, 0.36);
+uniform vec3 foam_color : source_color = vec3(0.62, 0.78, 0.85);
+uniform vec3 sky_reflect_color : source_color = vec3(0.46, 0.62, 0.78);
+uniform vec3 sun_tint : source_color = vec3(1.0, 0.94, 0.80);
+uniform float wave_speed : hint_range(0.1, 4.0) = 0.95;
+uniform float wave_height : hint_range(0.01, 1.0) = 0.05;
+uniform float foam_threshold : hint_range(0.1, 1.0) = 0.76;
+uniform float rain_wetness : hint_range(0.0, 1.0) = 0.0;
+
+varying vec3 v_world_pos;
+
+float hash21(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float ripple_fn(vec2 p, float t) {
+	float a = sin(p.x * 0.88 + t * 1.10) * cos(p.y * 0.76 - t * 0.90);
+	float b = sin((p.x * 1.55 - p.y * 1.35) + t * 1.75) * 0.45;
+	float c = cos(p.x * 2.85 + p.y * 2.40 - t * 2.25) * 0.25;
+	return (a + b + c) * 0.34 + 0.5;
+}
+
+void vertex() {
+	vec3 wp3 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec2 wp = wp3.xz;
+	float safe_t = mod(TIME, 3600.0);
+	float t = safe_t * wave_speed;
+	float a = wp.x * 0.52 + t * 1.15;
+	float b = wp.y * 0.40 - t * 0.82;
+	float c = (wp.x + wp.y) * 0.85 - t * 1.50;
+	float sa = sin(a);
+	float ca = cos(a);
+	float sb = sin(b);
+	float cb = cos(b);
+	float sc = sin(c);
+	float cc = cos(c);
+	float h = (sa * cb + sc * 0.38) * 0.52;
+	VERTEX.y += h * wave_height;
+	v_world_pos = wp3 + vec3(0.0, h * wave_height, 0.0);
+
+	float dh_dx = (0.52 * ca * cb + 0.32 * cc) * 0.22 * wave_height;
+	float dh_dz = (-0.40 * sa * sb + 0.32 * cc) * 0.22 * wave_height;
+	NORMAL = normalize(vec3(-dh_dx, 1.0, -dh_dz));
+}
+
+void fragment() {
+	float safe_t = mod(TIME, 3600.0);
+	float wt = safe_t * wave_speed;
+
+	// World-space pixel-quantized Octopath water ripples (seamless across adjacent slabs)
+	vec2 flow_p = v_world_pos.xz + vec2(wt * 0.14, wt * 0.24);
+	vec2 q_xz = floor(flow_p * 9.0) / 9.0;
+	vec2 q_fine = floor((v_world_pos.xz - vec2(wt * 0.11, -wt * 0.19)) * 11.0) / 11.0;
+
+	float r1 = ripple_fn(q_xz, wt);
+	float r2 = ripple_fn(q_fine * 1.65 + vec2(4.7, 9.1), wt * 1.18);
+	float caustic = clamp(r1 * 0.60 + r2 * 0.40, 0.0, 1.0);
+	float q_band = floor(caustic * 6.0) / 6.0;
+
+	// Rich medieval Flemish Zwin/canal emerald-indigo depth (prevents midday baby-blue washout)
+	vec3 rich_deep = deep_color * vec3(0.54, 0.68, 0.78);
+	vec3 rich_crest = crest_color * vec3(0.66, 0.80, 0.88);
+	vec3 water_col = mix(rich_deep, rich_crest, q_band);
+
+	// Subtle dark current ribbons for underwater depth illusion
+	float depth_ribbon = smoothstep(0.24, 0.76, sin(v_world_pos.x * 0.26 + v_world_pos.z * 0.20 + wt * 0.28) * 0.5 + 0.5);
+	water_col *= mix(0.80, 1.08, depth_ribbon);
+
+	// Subtle crisp horizontal wave-crest shimmer bands
+	float wave_streak = smoothstep(0.64, 0.82, r1) * smoothstep(0.50, 0.76, r2);
+	water_col = mix(water_col, mix(rich_crest, foam_color, 0.45), wave_streak * 0.36);
+
+	// Controlled Schlick Fresnel sky reflection (preserves deep water clarity)
+	float ndv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
+	float fresnel = pow(1.0 - ndv, 3.6);
+	water_col = mix(water_col, sky_reflect_color * 0.74, fresnel * 0.28);
+
+	// Crisp Octopath pixel-art foam lace & tiny sunlit diamond sparkles (zero blobby specular glare)
+	float foam_mask = smoothstep(foam_threshold, foam_threshold + 0.11, r1) * smoothstep(0.56, 0.75, r2);
+	float sparkle_cell = hash21(floor(v_world_pos.xz * 7.5));
+	float sparkle_twinkle = sin(safe_t * 3.8 + sparkle_cell * 6.28318) * 0.5 + 0.5;
+	float glint = step(0.82, caustic) * step(0.76, sparkle_twinkle) * (0.40 + 0.60 * fresnel);
+
+	// Rain-drop concentric dimples on water when raining
+	float rain_ring = 0.0;
+	if (rain_wetness > 0.15) {
+		vec2 rcell = floor(v_world_pos.xz * 1.45);
+		vec2 rloc = fract(v_world_pos.xz * 1.45) - vec2(0.5);
+		float rseed = hash21(rcell);
+		float rphase = fract(safe_t * (1.25 + rseed * 0.65) + rseed * 3.7);
+		float rdist = length(rloc);
+		rain_ring = smoothstep(0.06, 0.0, abs(rdist - rphase * 0.46)) * (1.0 - rphase) * rain_wetness;
+	}
+
+	vec3 albedo = mix(water_col, foam_color, clamp(foam_mask * 0.48 + rain_ring * 0.36, 0.0, 0.82));
+
+	// Pixel-quantized ripple normal perturbation breaks up smooth specular blobs into crisp shimmer
+	vec3 n_mod = normalize(NORMAL + vec3((r1 - 0.5) * 0.28, 0.0, (r2 - 0.5) * 0.28));
+	NORMAL = n_mod;
+	ALBEDO = albedo;
+	EMISSION = sun_tint * (glint * 0.42 + rain_ring * 0.08);
+	ROUGHNESS = mix(0.42, 0.82, clamp(foam_mask + rain_ring * 0.4, 0.0, 1.0));
+	SPECULAR = 0.24;
+	METALLIC = 0.04;
+}
+"""
+	_water_shader = sh
+	return _water_shader
+
+
 static func make_water_plane(size_vec: Vector2, deep: Color, crest: Color, foam: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -539,17 +763,19 @@ static func make_water_plane(size_vec: Vector2, deep: Color, crest: Color, foam:
 	pm.subdivide_depth = clampi(int(ceil(size_vec.y * 0.4)), 4, 16)
 	mi.mesh = pm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if _water_shader == null:
-		_water_shader = load("res://assets/shaders/hd2d_fen_water.gdshader")
+	var sh := _get_water_shader()
 	var wkey := "%s|%s|%s" % [_qcol(deep), _qcol(crest), _qcol(foam)]
 	var mat: ShaderMaterial = _water_mat_cache.get(wkey)
 	if mat == null:
 		_cap_cache(_water_mat_cache)
 		mat = ShaderMaterial.new()
-		mat.shader = _water_shader
+		mat.shader = sh
 		mat.set_shader_parameter("deep_color", deep)
 		mat.set_shader_parameter("crest_color", crest)
 		mat.set_shader_parameter("foam_color", foam)
+		mat.set_shader_parameter("sky_reflect_color", _last_sky_reflect)
+		mat.set_shader_parameter("sun_tint", _last_sun_tint)
+		mat.set_shader_parameter("rain_wetness", _last_water_wetness)
 		_water_mat_cache[wkey] = mat
 	mi.material_override = mat
 	return mi
@@ -630,7 +856,9 @@ static func _get_soft_radial_tex() -> Texture2D:
 			var dx := (float(x) - half) / half
 			var dy := (float(y) - half) / half
 			var r := sqrt(dx * dx + dy * dy)
-			var a := pow(maxf(0.0, 1.0 - r), 2.2)
+			var core := pow(maxf(0.0, 1.0 - r), 4.6) * 0.62
+			var corona := pow(maxf(0.0, 1.0 - r), 1.65) * 0.56
+			var a := clampf(core + corona, 0.0, 1.0)
 			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
 	_soft_radial_tex = ImageTexture.create_from_image(img)
 	return _soft_radial_tex
@@ -741,11 +969,13 @@ static func _get_god_ray_tex() -> Texture2D:
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	for y in range(h):
 		var v := float(y) / float(h - 1)
-		var vert_fade := pow(sin(v * PI), 1.35) * (1.0 - v * 0.35)
+		var vert_fade := pow(sin(v * PI), 1.35) * (1.0 - v * 0.32)
 		for x in range(w):
 			var u := (float(x) / float(w - 1)) * 2.0 - 1.0
-			var horiz_fade := pow(maxf(0.0, 1.0 - absf(u)), 1.8)
-			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(vert_fade * horiz_fade, 0.0, 1.0)))
+			var horiz_fade := pow(maxf(0.0, 1.0 - absf(u)), 1.65)
+			# Painterly 3-shaft volumetric beam striations
+			var stria := 0.72 + 0.28 * sin(u * 5.2 + v * 1.4) * cos(u * 2.4 - 0.5)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(vert_fade * horiz_fade * stria, 0.0, 1.0)))
 	_god_ray_tex = ImageTexture.create_from_image(img)
 	return _god_ray_tex
 
@@ -1159,11 +1389,10 @@ static func build_shader_warmup_rig(parent: Node3D) -> Node3D:
 	mats.append(MeshBatcher._get_vcol_material(true))
 	mats.append(make_sprite_material(_get_contact_shadow_tex(), "", 0.0, true))
 
-	if _water_shader == null:
-		_water_shader = load("res://assets/shaders/hd2d_fen_water.gdshader")
-	if _water_shader != null:
+	var w_sh := _get_water_shader()
+	if w_sh != null:
 		var wmat := ShaderMaterial.new()
-		wmat.shader = _water_shader
+		wmat.shader = w_sh
 		mats.append(wmat)
 
 	var cel_shader := load("res://assets/shaders/hd2d_cel_surface.gdshader") as Shader
@@ -1208,12 +1437,70 @@ static func load_foliage_atlas_tex() -> Texture2D:
 static func load_foliage_sway_shader() -> Shader:
 	if _foliage_sway_shader != null:
 		return _foliage_sway_shader
-	var abs_path: String = ProjectSettings.globalize_path(FOLIAGE_SWAY_SHADER_PATH)
-	if not FileAccess.file_exists(abs_path) and not ResourceLoader.exists(FOLIAGE_SWAY_SHADER_PATH):
-		return null
-	var sh := load(FOLIAGE_SWAY_SHADER_PATH) as Shader
-	if sh != null:
-		_foliage_sway_shader = sh
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D albedo_tex : source_color, filter_nearest, repeat_disable;
+uniform float alpha_scissor : hint_range(0.0, 1.0) = 0.45;
+uniform float sway_amp : hint_range(0.0, 0.5) = 0.08;
+uniform float sway_speed : hint_range(0.0, 6.0) = 1.6;
+uniform float base_ao : hint_range(0.0, 1.0) = 0.62;
+uniform vec2 wind_dir = vec2(0.86, 0.51);
+uniform vec3 sun_tint : source_color = vec3(1.0, 0.93, 0.76);
+uniform float wetness : hint_range(0.0, 1.0) = 0.0;
+
+varying float v_crown;
+varying vec2 v_world_xz;
+
+void vertex() {
+	// Support both 2-row 4x2 foliage atlas UVs (Row 0: [0,0.5], Row 1: [0.5,1.0])
+	// and full-tile UVs: local_v = 0.0 at crown top, 1.0 at rooted base.
+	float local_v = (UV.y < 0.5) ? (UV.y * 2.0) : ((UV.y - 0.5) * 2.0);
+	float crown = clamp(1.0 - local_v, 0.0, 1.0);
+	v_crown = crown;
+
+	float t = mod(TIME, 3600.0) * sway_speed;
+	vec2 world_xz = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	v_world_xz = world_xz;
+
+	// Travelling macro wind-wave across meadows + fine leaf-tip flutter
+	float wave_coord = dot(world_xz, wind_dir) * 0.24 - t * 1.05;
+	float phase = world_xz.x * 0.42 + world_xz.y * 0.31;
+	float gust = sin(wave_coord) * 0.65 + sin(t * 1.95 + phase * 1.45) * 0.35;
+	float flutter = cos(t * 1.47 + phase * 0.85) * 0.42;
+	float bend = crown * crown * sway_amp;
+
+	VERTEX.x += (gust * wind_dir.x + flutter * 0.35) * bend;
+	VERTEX.z += (gust * wind_dir.y + flutter * 0.45) * bend;
+}
+
+void fragment() {
+	vec4 tex = texture(albedo_tex, UV);
+	ALPHA = tex.a;
+	ALPHA_SCISSOR_THRESHOLD = alpha_scissor;
+
+	// Rich Octopath cool-moss root AO to sunlit warm-gold crown gradient
+	float base_lit = (base_ao < 0.45) ? (1.0 - base_ao) : base_ao;
+	vec3 root_tint = vec3(base_lit * 0.80, base_lit * 0.90, base_lit * 1.02);
+	vec3 tip_tint = vec3(1.10, 1.07, 0.92);
+	vec3 ao_col = mix(root_tint, tip_tint, pow(v_crown, 0.88));
+
+	// Subtle world-space botanical hue variation so groves never read flat
+	float macro_var = sin(v_world_xz.x * 0.14 + v_world_xz.y * 0.11) * 0.5 + 0.5;
+	vec3 grove_shift = mix(vec3(0.92, 0.99, 0.98), vec3(1.06, 1.02, 0.90), macro_var);
+
+	// Wet rain darkening + glossy rain-leaf sheen
+	float wet_dark = mix(1.0, 0.82, wetness);
+	vec3 col = tex.rgb * COLOR.rgb * ao_col * grove_shift * wet_dark;
+
+	ALBEDO = col;
+	BACKLIGHT = col * sun_tint * (0.14 + 0.28 * v_crown) * (1.0 - wetness * 0.35);
+	ROUGHNESS = mix(0.88, 0.50, wetness);
+	METALLIC = 0.0;
+}
+"""
+	_foliage_sway_shader = sh
 	return _foliage_sway_shader
 
 
@@ -1241,6 +1528,8 @@ static func make_foliage_sway_material(
 		smat.set_shader_parameter("sway_amp", sway_amp)
 		smat.set_shader_parameter("sway_speed", sway_speed)
 		smat.set_shader_parameter("base_ao", base_ao)
+		smat.set_shader_parameter("sun_tint", _last_sun_tint)
+		smat.set_shader_parameter("wetness", _last_water_wetness)
 		smat.set_meta("base_sway_amp", sway_amp)
 		smat.set_meta("base_sway_speed", sway_speed)
 		mat = smat
@@ -1265,7 +1554,7 @@ static func make_foliage_sway_material(
 	return mat
 
 
-static func update_foliage_wind(t_now: float, wind_strength: float) -> void:
+static func update_foliage_wind(t_now: float, wind_strength: float, wind_dir: Vector2 = Vector2(0.86, 0.51), wetness: float = -1.0) -> void:
 	if _foliage_mat_cache.is_empty():
 		return
 	if absf(t_now - _last_wind_sync_t) < 0.10:
@@ -1273,6 +1562,8 @@ static func update_foliage_wind(t_now: float, wind_strength: float) -> void:
 	_last_wind_sync_t = t_now
 	var amp_mul := clampf(wind_strength, 0.55, 2.75)
 	var spd_mul := clampf(0.75 + (wind_strength - 0.85) * 0.45, 0.72, 1.85)
+	var w_dir := wind_dir.normalized() if wind_dir.length_squared() > 0.001 else Vector2(0.86, 0.51)
+	var eff_wet := clampf(wetness, 0.0, 1.0) if wetness >= 0.0 else _last_water_wetness
 	for mat_v in _foliage_mat_cache.values():
 		if mat_v is ShaderMaterial:
 			var smat := mat_v as ShaderMaterial
@@ -1280,3 +1571,19 @@ static func update_foliage_wind(t_now: float, wind_strength: float) -> void:
 			var b_spd := float(smat.get_meta("base_sway_speed", 1.6))
 			smat.set_shader_parameter("sway_amp", minf(0.45, b_amp * amp_mul))
 			smat.set_shader_parameter("sway_speed", minf(5.5, b_spd * spd_mul))
+			smat.set_shader_parameter("wind_dir", w_dir)
+			smat.set_shader_parameter("sun_tint", _last_sun_tint)
+			smat.set_shader_parameter("wetness", eff_wet)
+
+
+static func update_atmosphere_shaders(t_now: float, wetness: float) -> void:
+	_last_water_wetness = clampf(wetness, 0.0, 1.0)
+	if absf(t_now - _last_atmos_sync_t) < 0.15:
+		return
+	_last_atmos_sync_t = t_now
+	for wmat_v in _water_mat_cache.values():
+		if wmat_v is ShaderMaterial:
+			var wmat := wmat_v as ShaderMaterial
+			wmat.set_shader_parameter("sky_reflect_color", _last_sky_reflect)
+			wmat.set_shader_parameter("sun_tint", _last_sun_tint)
+			wmat.set_shader_parameter("rain_wetness", _last_water_wetness)

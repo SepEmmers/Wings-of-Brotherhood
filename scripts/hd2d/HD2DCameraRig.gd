@@ -18,6 +18,7 @@ const PULL_IN_RATE := 26.0
 const PULL_OUT_RATE := 5.2
 const LEAD_SMOOTH_RATE := 5.5
 const MAX_LEAD_M := 0.38
+const PIVOT_Y_SMOOTH_RATE := 8.5
 
 var _occluders: Array[Dictionary] = []
 var _arm_dist_cur: float = 15.2
@@ -27,6 +28,8 @@ var _lead_offset: Vector3 = Vector3.ZERO
 var _last_player_pos: Vector3 = Vector3.ZERO
 var _has_last_player_pos: bool = false
 var _last_collision_ratio: float = 1.0
+var _pivot_y_cur: float = 0.0
+var _has_pivot_y: bool = false
 
 
 func clear() -> void:
@@ -36,6 +39,8 @@ func clear() -> void:
 	_lead_offset = Vector3.ZERO
 	_has_last_player_pos = false
 	_last_collision_ratio = 1.0
+	_pivot_y_cur = 0.0
+	_has_pivot_y = false
 
 
 func get_occluder_count() -> int:
@@ -58,6 +63,48 @@ func reset_state(init_dist: float, player_pos3: Vector3 = Vector3.ZERO) -> void:
 	_last_player_pos = player_pos3
 	_has_last_player_pos = true
 	_last_collision_ratio = 1.0
+	_pivot_y_cur = player_pos3.y
+	_has_pivot_y = true
+
+
+## Computes cohesive Octopath-style HD-2D tilt-shift, warmth, bloom lift & vignette
+## parameters from live sun color, sun energy, weather wetness & framing state.
+static func compute_diorama_grade(
+	sun_col: Color,
+	sun_energy: float,
+	wetness: float = 0.0,
+	fog_disabled: bool = false
+) -> Dictionary:
+	# Golden-hour warmth peaks when sunlight is warm amber (dawn/dusk) and eases at bright noon/night.
+	var sun_warmth_idx: float = clampf((sun_col.r - sun_col.b) * 2.2, 0.0, 1.0)
+	var day_factor: float = clampf((sun_energy - 0.42) / 0.78, 0.0, 1.0)
+	var night_factor: float = 1.0 - day_factor
+	var wet: float = clampf(wetness, 0.0, 1.0)
+
+	var warmth: float = lerpf(0.032, 0.072, day_factor) + sun_warmth_idx * 0.048 * (0.45 + 0.55 * day_factor)
+	warmth = clampf(warmth * (1.0 - wet * 0.45), 0.018, 0.135)
+
+	# Bloom lift breathes higher during dusk/night/golden hour so warm street lanterns & glints sing.
+	var bloom_lift: float = clampf(0.15 + night_factor * 0.12 + sun_warmth_idx * 0.06 - wet * 0.03, 0.10, 0.30)
+
+	# Gentle cinema vignette: lighter in bright midday, deeper & moodier at night or during storms.
+	var vignette: float = clampf(0.24 + night_factor * 0.11 + wet * 0.07, 0.20, 0.40)
+	if fog_disabled:
+		vignette = minf(vignette, 0.20)
+
+	# Keep the central diorama focal band crisp so mid-ground Flemish gables never over-blur.
+	var focus_y: float = 0.50
+	var focus_band: float = 0.26 if not fog_disabled else 0.34
+	var blur_cap: float = 0.0 if fog_disabled else (1.72 if day_factor > 0.35 else 1.55)
+
+	return {
+		"warmth": warmth,
+		"bloom_lift": bloom_lift,
+		"vignette_strength": vignette,
+		"focus_y": focus_y,
+		"focus_band": focus_band,
+		"blur_cap": blur_cap,
+	}
 
 
 func rebuild_occluders(world_root: Node3D) -> void:
@@ -198,13 +245,25 @@ func compute_velocity_lead(player_pos3: Vector3, delta: float, allow_lead: bool)
 		var vel := (player_pos3 - _last_player_pos) / delta
 		vel.y = 0.0
 		var spd := vel.length()
-		if spd > 0.35:
-			var frac := clampf((spd - 0.35) / 3.2, 0.0, 1.0)
+		if spd > 0.42:
+			var frac := clampf((spd - 0.42) / 3.1, 0.0, 1.0)
+			frac = frac * frac * (3.0 - 2.0 * frac)
 			target_lead = vel.normalized() * (MAX_LEAD_M * frac)
 	_last_player_pos = player_pos3
 	var lead_alpha := exp_alpha(LEAD_SMOOTH_RATE, delta)
 	_lead_offset = _lead_offset.lerp(target_lead, lead_alpha)
 	return _lead_offset
+
+
+func smooth_pivot_y(target_y: float, delta: float, snap: bool = false) -> float:
+	if snap or not _has_pivot_y or delta >= 0.5:
+		_pivot_y_cur = target_y
+		_has_pivot_y = true
+		return _pivot_y_cur
+	var dy := absf(target_y - _pivot_y_cur)
+	var rate := PIVOT_Y_SMOOTH_RATE * (1.45 if dy > 1.25 else 1.0)
+	_pivot_y_cur = lerpf(_pivot_y_cur, target_y, exp_alpha(rate, delta))
+	return _pivot_y_cur
 
 
 func resolve_camera_placement(

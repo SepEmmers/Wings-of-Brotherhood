@@ -12,6 +12,7 @@ extends RefCounted
 ##   6. Tactile footstep dust/rain-splash puffs & Golden Dragon wing downwash bursts
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
+const TerrainSplat := preload("res://scripts/hd2d/HD2DTerrainSplat.gd")
 
 const INTERIOR_REGIONS := [
 	"house",
@@ -29,6 +30,7 @@ const BUTTERFLY_COUNT := 8
 const CLOUD_SHADOW_COUNT := 4
 const RAIN_RIPPLE_COUNT := 14
 const FOOT_PUFF_COUNT := 16
+const SUN_SHAFT_COUNT := 5
 
 static var _soft_cloud_tex: Texture2D = null
 static var _ripple_ring_tex: Texture2D = null
@@ -146,10 +148,13 @@ static func create_rig(parent_3d: Node3D, assets_ref) -> Dictionary:
 		"cloud_shadows": [],
 		"rain_ripples": [],
 		"foot_puffs": [],
+		"sun_shafts": [],
+		"sun_shaft_mat": null,
 		"rain_gpu": null,
 		"rain_pm": null,
 		"leaf_gpu": null,
 		"leaf_pm": null,
+		"leaf_mat": null,
 		"firefly_gpu": null,
 		"bird_mat_gull": null,
 		"bird_mat_crow": null,
@@ -318,6 +323,7 @@ static func create_rig(parent_3d: Node3D, assets_ref) -> Dictionary:
 		cmat.no_depth_test = false
 		cmat.albedo_texture = cloud_tex
 		cmat.albedo_color = Color(0.08, 0.11, 0.18, 0.13)
+		cmat.render_priority = 1
 		mi.material_override = cmat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visible = false
@@ -382,6 +388,7 @@ static func create_rig(parent_3d: Node3D, assets_ref) -> Dictionary:
 	lmat.albedo_color = Color(0.88, 0.78, 0.44, 0.78)
 	lquad.material = lmat
 	leaf_gpu.draw_pass_1 = lquad
+	rig["leaf_mat"] = lmat
 	var leaf_pm := ParticleProcessMaterial.new()
 	leaf_pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	leaf_pm.emission_box_extents = Vector3(15.0, 3.2, 15.0)
@@ -397,13 +404,54 @@ static func create_rig(parent_3d: Node3D, assets_ref) -> Dictionary:
 	rig["leaf_gpu"] = leaf_gpu
 	rig["leaf_pm"] = leaf_pm
 
-	# 7. Dusk/Night warm-gold fireflies following camera focus
+	# 7. Dusk/Night warm-gold bioluminescent fireflies following camera focus
 	var firefly_gpu := HD2DLib.make_firefly_particles(Vector3(14.0, 1.5, 14.0), 34)
 	firefly_gpu.name = "LivingNightFireflies"
+	if firefly_gpu.draw_pass_1 is QuadMesh:
+		var ff_qm := (firefly_gpu.draw_pass_1 as QuadMesh).duplicate() as QuadMesh
+		if ff_qm.material is StandardMaterial3D:
+			var ff_mat := (ff_qm.material as StandardMaterial3D).duplicate() as StandardMaterial3D
+			ff_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			ff_mat.albedo_color = Color(1.0, 0.88, 0.40, 0.92)
+			ff_qm.material = ff_mat
+		firefly_gpu.draw_pass_1 = ff_qm
 	firefly_gpu.emitting = false
 	firefly_gpu.visible = false
 	root.add_child(firefly_gpu)
 	rig["firefly_gpu"] = firefly_gpu
+
+	# 7b. Volumetric Octopath Sunbeam God-Ray Shafts (pooled additive quads, sunlit clear skies only)
+	var shaft_qm := QuadMesh.new()
+	shaft_qm.size = Vector2(3.6, 13.5)
+	var shaft_mat := StandardMaterial3D.new()
+	shaft_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shaft_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shaft_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	shaft_mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	shaft_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	shaft_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shaft_mat.albedo_texture = HD2DLib._get_god_ray_tex()
+	shaft_mat.albedo_color = Color(1.0, 0.90, 0.62, 0.08)
+	var sun_shafts: Array = []
+	for i in range(SUN_SHAFT_COUNT):
+		var smi := MeshInstance3D.new()
+		smi.name = "SunShaft_%d" % i
+		smi.mesh = shaft_qm
+		smi.material_override = shaft_mat
+		smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		smi.visible = false
+		root.add_child(smi)
+		var ang_s: float = (float(i) / float(SUN_SHAFT_COUNT)) * TAU + 0.45
+		sun_shafts.append({
+			"mi": smi,
+			"off_x": cos(ang_s) * randf_range(5.5, 13.5),
+			"off_z": sin(ang_s) * randf_range(4.5, 11.5) - 2.0,
+			"phase": randf() * TAU,
+			"scale_w": randf_range(0.82, 1.35),
+			"scale_h": randf_range(0.90, 1.25),
+		})
+	rig["sun_shafts"] = sun_shafts
+	rig["sun_shaft_mat"] = shaft_mat
 
 	# 8. Ground rain-splash ripples pool
 	var ring_tex := _get_ripple_ring_tex()
@@ -512,7 +560,10 @@ static func sync_rig(
 	var gust_wave := 1.0 + sin(t_now * 0.42) * 0.18 + sin(t_now * 1.13 + 1.4) * 0.10
 	var wind_strength := base_wind * gust_wave
 	rig["wind_strength"] = wind_strength
-	HD2DLib.update_foliage_wind(t_now, wind_strength)
+	var wdir: Vector2 = Vector2(rig.get("wind_dir", Vector2(0.86, 0.51)))
+	HD2DLib.update_foliage_wind(t_now, wind_strength, wdir, wetness)
+	HD2DLib.update_atmosphere_shaders(t_now, wetness)
+	TerrainSplat.update_wetness(wetness)
 
 	# 1. Sky Flocks (biome-aware gulls / crows / swallows)
 	_sync_sky_birds(rig, dt, t_now, region_id, cam_focus, weather_kind, is_night)
@@ -520,11 +571,12 @@ static func sync_rig(
 	# 2. Startle-on-approach pecking ground birds
 	_sync_ground_birds(rig, dt, t_now, region_id, cam_focus, boy_pos3, boy_visible, dragon_pos3, dragon_active, ground_y_fn, assets_ref, is_raining, is_night)
 
-	# 3. Butterflies (clear/overcast day) & Dusk/Night fireflies + drifting leaves
-	_sync_micro_life(rig, dt, t_now, region_id, cam_focus, ground_y_fn, is_raining, is_dusk_or_night, wind_strength)
+	# 3. Butterflies (clear/overcast day) & Dusk/Night fireflies + drifting leaves/golden motes
+	_sync_micro_life(rig, dt, t_now, region_id, cam_focus, ground_y_fn, is_raining, is_dusk_or_night, wind_strength, hour_now)
 
-	# 4. Sunlit drifting cloud shadows
-	_sync_cloud_shadows(rig, dt, cam_focus, ground_y_fn, weather_kind, is_night)
+	# 4. Sunlit drifting cloud shadows & volumetric golden-hour sunbeams
+	_sync_cloud_shadows(rig, dt, cam_focus, ground_y_fn, weather_kind, is_night, hour_now)
+	_sync_sun_shafts(rig, t_now, region_id, cam_focus, ground_y_fn, weather_kind, hour_now, env_pack)
 
 	# 5. Volumetric rain streaks, ground splash ripples & storm lightning/thunder
 	_sync_weather_fx(rig, dt, cam_focus, ground_y_fn, is_raining, is_storm, wind_strength, env_pack)
@@ -732,7 +784,8 @@ static func _sync_micro_life(
 	ground_y_fn: Callable,
 	is_raining: bool,
 	is_dusk_or_night: bool,
-	wind_strength: float
+	wind_strength: float,
+	hour_now: float = 11.0
 ) -> void:
 	var is_rural := region_id in ["wilds", "old_heverlee", "brabant_fens", "outskirts", "sanctuary", "meuse_crossroads"]
 	var bfly_want := (BUTTERFLY_COUNT if is_rural else 3) if (not is_raining and not is_dusk_or_night) else 0
@@ -771,9 +824,10 @@ static func _sync_micro_life(
 		(bf["wl"] as MeshInstance3D).rotation.z = -absf(flutter)
 		(bf["wr"] as MeshInstance3D).rotation.z = absf(flutter)
 
-	# Drifting windborne leaves / sunlit dust motes
+	# Drifting windborne leaves / golden sunlit pollen motes
 	var leaf_gpu: GPUParticles3D = rig.get("leaf_gpu")
 	var leaf_pm: ParticleProcessMaterial = rig.get("leaf_pm")
+	var leaf_mat: StandardMaterial3D = rig.get("leaf_mat")
 	if leaf_gpu != null and is_instance_valid(leaf_gpu):
 		var show_leaves := not is_raining and not is_dusk_or_night
 		leaf_gpu.visible = show_leaves
@@ -783,6 +837,19 @@ static func _sync_micro_life(
 			if leaf_pm != null:
 				leaf_pm.initial_velocity_min = 0.55 * wind_strength
 				leaf_pm.initial_velocity_max = 1.45 * wind_strength
+			if leaf_mat != null:
+				var is_golden := (hour_now < 8.5 or hour_now > 15.8)
+				var want_lcol: Color
+				if is_golden:
+					want_lcol = Color(1.0, 0.84, 0.44, 0.78)
+				elif region_id in ["wilds", "old_heverlee"]:
+					want_lcol = Color(0.84, 0.74, 0.36, 0.82)
+				elif region_id in ["bruges", "outskirts", "brabant_fens"]:
+					want_lcol = Color(0.92, 0.90, 0.74, 0.64)
+				else:
+					want_lcol = Color(0.96, 0.88, 0.62, 0.68)
+				if not leaf_mat.albedo_color.is_equal_approx(want_lcol):
+					leaf_mat.albedo_color = want_lcol
 
 	# Dusk/Night warm-gold fireflies
 	var ff_gpu: GPUParticles3D = rig.get("firefly_gpu")
@@ -800,13 +867,16 @@ static func _sync_cloud_shadows(
 	cam_focus: Vector3,
 	ground_y_fn: Callable,
 	weather_kind: int,
-	is_night: bool
+	is_night: bool,
+	hour_now: float = 11.0
 ) -> void:
 	var clouds: Array = rig["cloud_shadows"]
 	var show := (weather_kind <= 1) and not is_night
 	var wdir: Vector2 = Vector2(rig["wind_dir"])
 	var w_spd: float = 1.65 * float(rig["wind_strength"])
 	var alpha_scale := 1.0 if weather_kind == 0 else 0.65
+	var is_warm_hour := (hour_now < 8.0 or hour_now > 16.5)
+	var shadow_rgb := Color(0.10, 0.09, 0.19) if is_warm_hour else Color(0.07, 0.11, 0.20)
 
 	for c_v in clouds:
 		var c: Dictionary = c_v
@@ -831,12 +901,76 @@ static func _sync_cloud_shadows(
 		var pz := cam_focus.z + oz
 		var gy := float(ground_y_fn.call(Vector3(px, cam_focus.y, pz))) if ground_y_fn.is_valid() else cam_focus.y
 		mi.visible = true
-		mi.position = Vector3(px, gy + 0.09, pz)
+		mi.position = Vector3(px, gy + 0.08, pz)
 		var cmat: StandardMaterial3D = c["mat"]
 		# Soft edge fade near wrap bounds so shadows never pop in/out
 		var edge_fade := clampf(1.0 - maxf(absf(ox) / 27.0, absf(oz) / 23.0), 0.0, 1.0)
 		edge_fade = smoothstep(0.0, 0.35, edge_fade)
-		cmat.albedo_color.a = float(c["base_alpha"]) * alpha_scale * edge_fade
+		cmat.albedo_color = Color(shadow_rgb.r, shadow_rgb.g, shadow_rgb.b, float(c["base_alpha"]) * alpha_scale * edge_fade)
+
+
+static func _sync_sun_shafts(
+	rig: Dictionary,
+	t_now: float,
+	region_id: String,
+	cam_focus: Vector3,
+	ground_y_fn: Callable,
+	weather_kind: int,
+	hour_now: float,
+	env_pack: Dictionary
+) -> void:
+	var shafts: Array = rig.get("sun_shafts", [])
+	var smat: StandardMaterial3D = rig.get("sun_shaft_mat") as StandardMaterial3D
+	if shafts.is_empty() or smat == null:
+		return
+
+	# Volumetric sunbeams shine in clear weather from dawn through golden-hour dusk
+	var day_vis: float = 0.0
+	if weather_kind == 0 and hour_now >= 6.0 and hour_now <= 19.2:
+		var dawn_in: float = smoothstep(6.0, 7.2, hour_now)
+		var dusk_out: float = 1.0 - smoothstep(18.0, 19.2, hour_now)
+		var golden_boost: float = 1.0 + 0.55 * maxf(1.0 - smoothstep(6.0, 9.5, hour_now), smoothstep(15.2, 18.6, hour_now))
+		var biome_mul: float = 1.25 if region_id in ["wilds", "old_heverlee", "sanctuary", "meuse_crossroads"] else 0.85
+		day_vis = dawn_in * dusk_out * golden_boost * biome_mul
+
+	var show := day_vis > 0.04
+	if not show:
+		for s_v in shafts:
+			((s_v as Dictionary)["mi"] as MeshInstance3D).visible = false
+		return
+
+	# Color shifts from rose-amber dawn -> sunlit honey midday -> warm fiery dusk
+	var shaft_col: Color
+	if hour_now < 8.5:
+		shaft_col = Color(1.0, 0.80, 0.54)
+	elif hour_now > 16.0:
+		shaft_col = Color(1.0, 0.72, 0.40)
+	else:
+		shaft_col = Color(1.0, 0.94, 0.72)
+
+	var base_alpha: float = clampf(0.068 * day_vis, 0.02, 0.145)
+	smat.albedo_color = Color(shaft_col.r, shaft_col.g, shaft_col.b, base_alpha)
+
+	var tilt_z: float = -0.34
+	var sun_n = env_pack.get("sun") if not env_pack.is_empty() else null
+	if sun_n is DirectionalLight3D:
+		var sun_yaw_deg: float = (sun_n as DirectionalLight3D).rotation_degrees.y
+		tilt_z = clampf(deg_to_rad(-sun_yaw_deg * 0.35), -0.48, 0.48)
+
+	for s_v in shafts:
+		var s: Dictionary = s_v
+		var mi: MeshInstance3D = s["mi"]
+		var ph: float = float(s["phase"])
+		var drift_x: float = sin(t_now * 0.14 + ph) * 1.4
+		var drift_z: float = cos(t_now * 0.11 + ph) * 1.1
+		var sx: float = cam_focus.x + float(s["off_x"]) + drift_x
+		var sz: float = cam_focus.z + float(s["off_z"]) + drift_z
+		var gy: float = float(ground_y_fn.call(Vector3(sx, cam_focus.y, sz))) if ground_y_fn.is_valid() else cam_focus.y
+		var breathe: float = 0.92 + 0.12 * sin(t_now * 0.55 + ph)
+		mi.visible = true
+		mi.position = Vector3(sx, gy + 5.2, sz)
+		mi.rotation = Vector3(0.0, 0.0, tilt_z)
+		mi.scale = Vector3(float(s["scale_w"]) * breathe, float(s["scale_h"]), 1.0)
 
 
 static func _sync_weather_fx(

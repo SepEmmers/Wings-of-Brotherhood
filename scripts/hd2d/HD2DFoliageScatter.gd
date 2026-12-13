@@ -276,6 +276,19 @@ static func _make_octo_pine_canopy_mesh() -> ArrayMesh:
 			u0, v_top, u1, v_bot, n_up
 		)
 
+	# Overhead pitched pine needle crown cap (fills top-down diorama silhouette without harsh X seams)
+	var v_cap_bot: float = lerpf(v_top, v_bot, 0.56)
+	var n_cap := Vector3(0.0, 0.94, 0.34).normalized()
+	var cap_r: float = 1.48
+	_append_quad(
+		st,
+		Vector3(-cap_r, 2.35, cap_r * 0.72),
+		Vector3(cap_r, 2.35, cap_r * 0.72),
+		Vector3(cap_r * 0.85, 3.15, -cap_r * 0.72),
+		Vector3(-cap_r * 0.85, 3.15, -cap_r * 0.72),
+		u0, v_top, u1, v_cap_bot, n_cap
+	)
+
 	st.index()
 	_octo_pine_canopy_mesh = st.commit()
 	return _octo_pine_canopy_mesh
@@ -311,7 +324,8 @@ static func _make_octo_oak_canopy_mesh() -> ArrayMesh:
 			u0, v_top, u1, v_bot, n_up
 		)
 
-	# Top canopy dome cards (gently pitched overhead foliage caps so elevated diorama camera sees lush fullness)
+	# Top canopy dome cards (use upper-crown V coordinates so overhead caps stay sunlit & warm)
+	var v_cap_bot: float = lerpf(v_top, v_bot, 0.54)
 	var n_cap := Vector3(0.0, 0.96, 0.28).normalized()
 	var cap_r: float = 1.72
 	var cap_y_lo: float = 3.65
@@ -322,7 +336,7 @@ static func _make_octo_oak_canopy_mesh() -> ArrayMesh:
 		Vector3(cap_r, cap_y_lo, cap_r * 0.72),
 		Vector3(cap_r * 0.92, cap_y_hi, -cap_r * 0.72),
 		Vector3(-cap_r * 0.92, cap_y_hi, -cap_r * 0.72),
-		u0, v_top, u1, v_bot, n_cap
+		u0, v_top, u1, v_cap_bot, n_cap
 	)
 	_append_quad(
 		st,
@@ -330,7 +344,7 @@ static func _make_octo_oak_canopy_mesh() -> ArrayMesh:
 		Vector3(cap_r * 0.78, cap_y_hi - 0.08, -cap_r * 0.78),
 		Vector3(cap_r * 0.78, cap_y_hi - 0.08, cap_r * 0.78),
 		Vector3(-cap_r * 0.78, cap_y_lo + 0.12, cap_r * 0.78),
-		u0, v_top, u1, v_bot, n_cap
+		u0, v_top, u1, v_cap_bot, n_cap
 	)
 
 	st.index()
@@ -502,7 +516,14 @@ static func build_grass_and_flora_multimeshes(
 		var sc: float = maxf(0.15, float(p.get("scale", 1.0)))
 		var yaw: float = float(p.get("yaw", 0.0))
 		var tint: Color = Color(p.get("tint", Color.WHITE))
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc, sc))
+		var basis := Basis(Vector3.UP, yaw)
+		if kind != "cliff_fringe":
+			# Subtle organic wind-lean & tuft pitch variation so meadows look handcrafted
+			var lean_amp: float = 0.11 if kind == "reeds" else (0.085 if kind == "grass" or kind == "flower" else 0.055)
+			var lean_x: float = sin(pos.x * 1.37 + pos.z * 0.91) * lean_amp
+			var lean_z: float = cos(pos.x * 0.83 - pos.z * 1.49) * lean_amp
+			basis = basis * Basis(Vector3.RIGHT, lean_x) * Basis(Vector3.FORWARD, lean_z)
+		basis = basis.scaled(Vector3(sc, sc, sc))
 		(buckets_xf[kind] as Array[Transform3D]).append(Transform3D(basis, pos))
 		(buckets_col[kind] as Array[Color]).append(tint)
 
@@ -581,15 +602,25 @@ static func build_octopath_trees_multimesh(
 		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc * h_var, sc))
 		var xf := Transform3D(basis, pos)
 
-		# Subtle warm-sunlit vs deep-forest shadow variation
-		var shade_f: float = 0.84 + 0.22 * (0.5 + 0.5 * sin(pos.x * 0.17 - pos.z * 0.19))
-		var bark_c := Color(0.88 * shade_f, 0.84 * shade_f, 0.80 * shade_f, 1.0)
-		var canopy_c := Color(
-			clampf(tint.r * shade_f * 1.03, 0.35, 1.15),
-			clampf(tint.g * shade_f * 1.02, 0.35, 1.15),
-			clampf(tint.b * shade_f * 0.96, 0.35, 1.15),
-			1.0
-		)
+		# Rich Octopath sunlit-golden vs deep Flemish woodland emerald variation
+		var shade_f: float = 0.80 + 0.24 * (0.5 + 0.5 * sin(pos.x * 0.17 - pos.z * 0.19))
+		var warm_f: float = 0.5 + 0.5 * cos(pos.x * 0.11 + pos.z * 0.13)
+		var bark_c := Color(0.86 * shade_f, 0.80 * shade_f, 0.74 * shade_f, 1.0)
+		var canopy_c: Color
+		if kind == "oak":
+			canopy_c = Color(
+				clampf(tint.r * shade_f * lerpf(0.92, 1.08, warm_f), 0.34, 1.14),
+				clampf(tint.g * shade_f * lerpf(0.96, 1.02, warm_f), 0.36, 1.12),
+				clampf(tint.b * shade_f * lerpf(0.90, 0.78, warm_f), 0.28, 1.02),
+				1.0
+			)
+		else:
+			canopy_c = Color(
+				clampf(tint.r * shade_f * lerpf(0.76, 0.90, warm_f), 0.28, 1.02),
+				clampf(tint.g * shade_f * lerpf(0.88, 0.98, warm_f), 0.34, 1.08),
+				clampf(tint.b * shade_f * lerpf(0.84, 0.78, warm_f), 0.30, 1.00),
+				1.0
+			)
 
 		if kind == "oak":
 			oak_xfs.append(xf)
@@ -889,13 +920,13 @@ static func scatter_along_terraces(
 					out_v = out_v.normalized()
 				var rim_yaw: float = atan2(out_v.x, out_v.y)
 
-				# Hanging mossy grass cliff-lip fringe
+				# Hanging mossy grass cliff-lip fringe (rich overhanging emerald-olive)
 				flora_placements.append({
-					"pos": pos3 + Vector3(out_v.x * 0.24, 0.0, out_v.y * 0.24),
+					"pos": pos3 + Vector3(out_v.x * 0.22, 0.02, out_v.y * 0.22),
 					"kind": "cliff_fringe",
-					"scale": 0.95 + 0.35 * r2,
+					"scale": 1.05 + 0.36 * r2,
 					"yaw": rim_yaw,
-					"tint": _mul_tint(Color(0.96, 1.0, 0.90), biome_tint),
+					"tint": _mul_tint(Color(0.94, 1.02, 0.86), biome_tint),
 				})
 				# Rim grass & wildflower accent cluster
 				for gi in range(2):
@@ -960,15 +991,18 @@ static func scatter_along_terraces(
 					})
 				continue
 
-			# 4) Road verge -> charming roadside tufts, wildflowers, occasional signpost
+			# 4) Road verge -> charming roadside tufts & wildflowers (avoid bulky bushes clipping road edges)
 			if near_road and flora_placements.size() < max_flora:
 				if r2 < 0.78 * density:
+					var verge_kind: String = "flower" if r0 < 0.38 else ("bush" if r0 > 0.93 else "grass")
+					var verge_sc: float = (0.76 + 0.24 * r1) if verge_kind == "bush" else (0.82 + 0.36 * r1)
+					var verge_tint: Color = Color(1.06, 1.02, 0.90) if verge_kind == "flower" else Color(0.96, 1.00, 0.88)
 					flora_placements.append({
 						"pos": pos3,
-						"kind": "flower" if r0 < 0.34 else ("bush" if r0 > 0.86 else "grass"),
-						"scale": 0.82 + 0.36 * r1,
+						"kind": verge_kind,
+						"scale": verge_sc,
 						"yaw": r2 * TAU,
-						"tint": _mul_tint(Color(1.0, 1.0, 0.94), biome_tint),
+						"tint": _mul_tint(verge_tint, biome_tint),
 					})
 				if spawn_dressing and r2 > 0.965 and signposts.size() < 24:
 					signposts.append({
@@ -979,21 +1013,28 @@ static func scatter_along_terraces(
 					})
 				continue
 
-			# 5) Open terraces & meadows -> organic clumped flora + Octopath pine/oak groves
+			# 5) Open terraces & meadows -> organic sunlit/shaded clumped flora + Octopath pine/oak groves
 			if flora_placements.size() < max_flora and patch_n > 0.28:
 				var grass_prob: float = clampf((patch_n - 0.22) * 1.15 * density, 0.0, 0.92)
 				if r2 < grass_prob:
 					var kind: String = "grass"
-					var col_v := Color(0.96, 1.0, 0.92)
-					if patch_n > 0.72 and r0 < 0.32:
+					var sun_patch: float = _vnoise2(wx * 0.0024 + 5.1, wy * 0.0024 - 3.7, seed_v + 449)
+					var col_v := Color(0.84, 0.94, 0.82).lerp(Color(1.06, 1.04, 0.86), sun_patch)
+					if patch_n > 0.68 and r0 < 0.34:
 						kind = "flower"
-						col_v = Color(1.04, 1.02, 0.98)
+						# Storybook Flemish meadow wildflowers: buttercup gold, clover cream, heather rose, flax blue
+						var f_pick: int = int(floor(r1 * 4.0)) % 4
+						match f_pick:
+							0: col_v = Color(1.10, 1.04, 0.82)
+							1: col_v = Color(1.06, 1.05, 0.98)
+							2: col_v = Color(1.08, 0.92, 0.96)
+							_: col_v = Color(0.92, 0.98, 1.08)
 					elif h >= tree_min_elev + 0.6 and r0 < 0.26:
 						kind = "fern"
-						col_v = Color(0.88, 0.94, 0.86)
+						col_v = Color(0.80, 0.92, 0.78)
 					elif patch_n > 0.64 and r0 > 0.86:
 						kind = "bush"
-						col_v = Color(0.90, 0.96, 0.86)
+						col_v = Color(0.82, 0.94, 0.78).lerp(Color(0.96, 1.00, 0.82), sun_patch)
 					flora_placements.append({
 						"pos": pos3,
 						"kind": kind,

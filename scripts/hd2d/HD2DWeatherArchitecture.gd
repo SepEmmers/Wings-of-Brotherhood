@@ -179,8 +179,10 @@ static func sync_rig(
 			continue
 		(n as Node3D).visible = show_embers
 		if show_embers:
-			var pulse := 0.88 + 0.16 * sin(t_now * 7.5 + p3.x * 1.3 + p3.z * 0.9)
-			(n as Node3D).scale = Vector3(1.0, pulse, 1.0)
+			var wave := sin(t_now * 7.5 + p3.x * 1.3 + p3.z * 0.9) + 0.45 * cos(t_now * 13.8 + p3.x * 0.7)
+			var pulse_y := 0.90 + 0.14 * wave
+			var pulse_xz := 0.96 + 0.05 * wave
+			(n as Node3D).scale = Vector3(pulse_xz, pulse_y, pulse_xz)
 
 	# 4. Curling Chimney Smoke Plumes (thicker & faster in dusk/evening/rain!)
 	var smoke_intensity: float = 1.0 if (is_rain or is_dusk_or_night) else 0.38
@@ -210,18 +212,20 @@ static func sync_rig(
 			pf["age"] = 0.0
 			pf["max_age"] = 3.4 if smoke_intensity > 0.7 else 2.5
 			pf["origin"] = origin
-			var wind_x := 1.15 if is_storm else (0.72 if is_rain else 0.36)
+			var gust_mul := 1.0 + 0.25 * sin(t_now * 0.48 + origin.x * 0.15)
+			var wind_x := (1.18 if is_storm else (0.74 if is_rain else 0.38)) * gust_mul
 			var rise_y := 1.15 if smoke_intensity > 0.7 else 0.82
-			pf["vel"] = Vector3(wind_x, rise_y, -0.22)
+			pf["vel"] = Vector3(wind_x, rise_y, -0.22 * gust_mul)
 			pf["base_scale"] = 0.78 if smoke_intensity > 0.7 else 0.48
 			pf["alpha"] = 0.56 if smoke_intensity > 0.7 else 0.28
-			pf["tint"] = Color(0.54, 0.56, 0.62) if is_rain else (Color(0.68, 0.66, 0.70) if is_dusk_or_night else Color(0.84, 0.85, 0.88))
+			pf["tint"] = Color(0.54, 0.56, 0.62) if is_rain else (Color(0.66, 0.65, 0.72) if is_dusk_or_night else Color(0.86, 0.86, 0.88))
+			pf["hearth_glow"] = 0.38 if (is_dusk_or_night or is_rain) else 0.08
 			var spr: Sprite3D = pf["spr"]
 			spr.position = origin
 			spr.visible = true
 	rig["spawn_acc"] = spawn_acc
 
-	# Animate active smoke puffs
+	# Animate active smoke puffs (warm hearth underglow at chimney mouth cooling into curling sky smoke)
 	for pf: Dictionary in rig.get("puffs", []):
 		if not bool(pf["active"]):
 			continue
@@ -245,4 +249,7 @@ static func sync_rig(
 			var fade_in := clampf(frac / 0.15, 0.0, 1.0)
 			var fade_out := clampf((1.0 - frac) / 0.45, 0.0, 1.0)
 			var tc: Color = pf["tint"]
+			var hglow: float = float(pf.get("hearth_glow", 0.0)) * (1.0 - smoothstep(0.0, 0.38, frac))
+			if hglow > 0.01:
+				tc = tc.lerp(Color(1.0, 0.74, 0.42), hglow)
 			spr.modulate = Color(tc.r, tc.g, tc.b, float(pf["alpha"]) * fade_in * fade_out)
