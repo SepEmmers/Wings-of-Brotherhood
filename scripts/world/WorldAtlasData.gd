@@ -303,7 +303,9 @@ const BORDERLAND_CONNECTORS: Array[Dictionary] = [
 			Rect2(2920.0, 3560.0, 180.0, 732.0),
 			Rect2(2920.0, 4132.0, 2120.0, 160.0),
 		],
-		"bridge_rects": [],
+		"bridge_rects": [
+			Rect2(3196.0, 4120.0, 128.0, 184.0),
+		],
 		"story_gate": "book1_ghent_toll_chain",
 	},
 	{
@@ -388,6 +390,201 @@ const BORDERLAND_CONNECTORS: Array[Dictionary] = [
 		"water_rects": [],
 		"bridge_rects": [],
 		"story_gate": "",
+	},
+]
+
+## Canonical Borderland Landmarks, Crossroads Fingerposts, Wayside Shrines & Sightlines (C2..C9).
+## Single source of truth for BorderlandConnectorLayer 3D vignettes, diegetic wayfinding arms,
+## and future cartographic discovery / compass pins. All coordinates verified clear of roads,
+## bridges, water_rects, waterfall gorges, and RiverTravelSystem navigable channels.
+const BORDERLAND_LANDMARKS: Array[Dictionary] = [
+	{
+		"id": "c2_zwin_postmill",
+		"name": "Zwin Meadow Post-Mill",
+		"connector": "C2",
+		"kind": "windmill",
+		"pos": Vector2(3540.0, 2240.0),
+		"yaw_deg": -28.0,
+		"biome": "coastal_meadow",
+	},
+	{
+		"id": "c2_sluice_lockhouse",
+		"name": "Damme Sluice Lock-Cottage",
+		"connector": "C2",
+		"kind": "lockhouse",
+		"pos": Vector2(2760.0, 2940.0),
+		"yaw_deg": 90.0,
+		"biome": "coastal_meadow",
+	},
+	{
+		"id": "c2_crossroads_sign",
+		"name": "Zwin Towpath Crossroads",
+		"connector": "C2",
+		"kind": "fingerpost",
+		"pos": Vector2(3356.0, 2368.0),
+		"biome": "coastal_meadow",
+		"arms": [
+			{"dir": Vector2.LEFT, "heraldry": "bruges"},
+			{"dir": Vector2.UP, "heraldry": "outskirts"},
+			{"dir": Vector2.DOWN, "heraldry": "ghent"},
+		],
+	},
+	{
+		"id": "c3_canal_tollhouse",
+		"name": "Grand Canal Tollhouse",
+		"connector": "C3",
+		"kind": "tollhouse",
+		"pos": Vector2(4066.0, 4564.0),
+		"yaw_deg": 0.0,
+		"biome": "canal_dike",
+	},
+	{
+		"id": "c3_bend_sign",
+		"name": "Bruges-Ghent Canal Fork",
+		"connector": "C3",
+		"kind": "fingerpost",
+		"pos": Vector2(3356.0, 4496.0),
+		"biome": "canal_dike",
+		"arms": [
+			{"dir": Vector2.UP, "heraldry": "bruges"},
+			{"dir": Vector2.RIGHT, "heraldry": "ghent"},
+		],
+	},
+	{
+		"id": "c4_brotherhood_cairn",
+		"name": "Brotherhood Cliff Signal-Cairn",
+		"connector": "C4",
+		"kind": "signal_cairn",
+		"pos": Vector2(7320.0, 1096.0),
+		"yaw_deg": 12.0,
+		"biome": "pine_gorge",
+	},
+	{
+		"id": "c4_gorge_sign",
+		"name": "Sanctuary-Pines Gorge Post",
+		"connector": "C4",
+		"kind": "fingerpost",
+		"pos": Vector2(7290.0, 1360.0),
+		"biome": "pine_gorge",
+		"arms": [
+			{"dir": Vector2.LEFT, "heraldry": "sanctuary"},
+			{"dir": Vector2.RIGHT, "heraldry": "wilds"},
+		],
+	},
+	{
+		"id": "c5_ruined_watchtower",
+		"name": "North Ghent Ruined Watchtower",
+		"connector": "C5",
+		"kind": "ruined_tower",
+		"pos": Vector2(7360.0, 2240.0),
+		"yaw_deg": -15.0,
+		"biome": "pine_woods",
+	},
+	{
+		"id": "c5_woodcutter_camp",
+		"name": "Pines Spur Woodcutter's Camp",
+		"connector": "C5",
+		"kind": "woodcutter_camp",
+		"pos": Vector2(9520.0, 2248.0),
+		"yaw_deg": 18.0,
+		"biome": "pine_woods",
+	},
+	{
+		"id": "c5_pines_sign",
+		"name": "Whispering Pines Spur Fork",
+		"connector": "C5",
+		"kind": "fingerpost",
+		"pos": Vector2(9156.0, 2556.0),
+		"biome": "pine_woods",
+		"arms": [
+			{"dir": Vector2.UP, "heraldry": "wilds"},
+			{"dir": Vector2.DOWN, "heraldry": "ghent"},
+			{"dir": Vector2.RIGHT, "heraldry": "brabant"},
+		],
+	},
+	{
+		"id": "c6_fen_fisherman_jetty",
+		"name": "Scheldt-Dijle Eel Weir & Stilt-Jetty",
+		"connector": "C6",
+		"kind": "fisherman_jetty",
+		"pos": Vector2(11044.0, 4240.0),
+		"yaw_deg": 0.0,
+		"biome": "reed_fens",
+	},
+	{
+		"id": "c6_marsh_sign",
+		"name": "Brabantpoort Marsh Causeway Post",
+		"connector": "C6",
+		"kind": "fingerpost",
+		"pos": Vector2(10960.0, 4564.0),
+		"biome": "reed_fens",
+		"arms": [
+			{"dir": Vector2.LEFT, "heraldry": "ghent"},
+			{"dir": Vector2.RIGHT, "heraldry": "brabant"},
+		],
+	},
+	{
+		"id": "c7_dijle_shrine",
+		"name": "Dijle Dike Wayside Chapel",
+		"connector": "C7",
+		"kind": "wayside_shrine",
+		"pos": Vector2(14200.0, 4296.0),
+		"yaw_deg": 0.0,
+		"biome": "river_dike",
+	},
+	{
+		"id": "c7_dike_sign",
+		"name": "Brusselsepoort Approach Post",
+		"connector": "C7",
+		"kind": "fingerpost",
+		"pos": Vector2(13820.0, 4552.0),
+		"biome": "river_dike",
+		"arms": [
+			{"dir": Vector2.LEFT, "heraldry": "brabant"},
+			{"dir": Vector2.RIGHT, "heraldry": "louvain"},
+		],
+	},
+	{
+		"id": "c8_abbey_cross",
+		"name": "Naamsepoort Abbey Boundary Cross",
+		"connector": "C8",
+		"kind": "abbey_cross",
+		"pos": Vector2(15280.0, 5690.0),
+		"yaw_deg": 0.0,
+		"biome": "oak_woods",
+	},
+	{
+		"id": "c8_trail_sign",
+		"name": "Old Heverlee Trailhead Post",
+		"connector": "C8",
+		"kind": "fingerpost",
+		"pos": Vector2(15556.0, 5696.0),
+		"biome": "oak_woods",
+		"arms": [
+			{"dir": Vector2.UP, "heraldry": "louvain"},
+			{"dir": Vector2.DOWN, "heraldry": "heverlee"},
+		],
+	},
+	{
+		"id": "c9_meuse_beacon",
+		"name": "Hesbaye Frontier Watch-Beacon",
+		"connector": "C9",
+		"kind": "watch_beacon",
+		"pos": Vector2(16720.0, 6784.0),
+		"yaw_deg": 0.0,
+		"biome": "hesbaye_woods",
+	},
+	{
+		"id": "c9_highroad_sign",
+		"name": "Meuse Highroad Crossroads Post",
+		"connector": "C9",
+		"kind": "fingerpost",
+		"pos": Vector2(17120.0, 7058.0),
+		"biome": "hesbaye_woods",
+		"arms": [
+			{"dir": Vector2.LEFT, "heraldry": "heverlee"},
+			{"dir": Vector2.RIGHT, "heraldry": "meuse"},
+		],
 	},
 ]
 
@@ -537,3 +734,29 @@ static func get_connector_at_global_pos(global_pos: Vector2) -> Dictionary:
 		if Rect2(conn["rect"]).has_point(global_pos):
 			return conn
 	return {}
+
+
+static func get_borderland_landmarks() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	out.assign(BORDERLAND_LANDMARKS)
+	return out
+
+
+static func get_landmarks_for_connector(cid: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for lm: Dictionary in BORDERLAND_LANDMARKS:
+		if str(lm.get("connector", "")) == cid:
+			out.append(lm)
+	return out
+
+
+static func get_nearest_landmark(global_pos: Vector2, max_dist_px: float = 420.0) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d_sq: float = max_dist_px * max_dist_px
+	for lm: Dictionary in BORDERLAND_LANDMARKS:
+		var p: Vector2 = Vector2(lm["pos"])
+		var d_sq: float = global_pos.distance_squared_to(p)
+		if d_sq <= best_d_sq:
+			best_d_sq = d_sq
+			best = lm
+	return best

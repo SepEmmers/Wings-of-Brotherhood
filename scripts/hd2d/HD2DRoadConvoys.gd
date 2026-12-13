@@ -13,6 +13,7 @@ extends RefCounted
 
 const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
+const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
 
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
@@ -21,8 +22,18 @@ const TEX_CANVAS := "res://assets/hd2d/textures/tex_sail_canvas.png"
 const CULL_DIST_M := 64.0
 const CULL_DIST_SQ := CULL_DIST_M * CULL_DIST_M
 const C3_TOLL_STOP_X := 3920.0
+const DRAWBRIDGE_CENTERS: Array[Vector2] = [
+	Vector2(3010.0, 2452.0),  # C2 canal drawbridge
+	Vector2(3260.0, 4212.0),  # C3 canal drawbridge
+]
 
 static var _routes_cache: Array[Dictionary] = []
+static var _wheel_mesh_cache: ArrayMesh = null
+static var _wheel_mat_cache: StandardMaterial3D = null
+static var _cart_oak_mesh_cache: ArrayMesh = null
+static var _cart_timber_mesh_cache: ArrayMesh = null
+static var _lantern_box_cache: BoxMesh = null
+static var _pilgrim_lantern_box_cache: BoxMesh = null
 
 
 static func _get_routes() -> Array[Dictionary]:
@@ -88,6 +99,22 @@ static func _get_routes() -> Array[Dictionary]:
 			],
 			"c3_gated": false,
 		},
+		{
+			"id": "pines_ghent",
+			"pts": [
+				Vector2(9260.0, 2170.0),
+				Vector2(9260.0, 2870.0),
+			],
+			"c3_gated": false,
+		},
+		{
+			"id": "pines_spur",
+			"pts": [
+				Vector2(9260.0, 2456.0),
+				Vector2(10780.0, 2456.0),
+			],
+			"c3_gated": false,
+		},
 	]
 	for r: Dictionary in _routes_cache:
 		var pts: Array = r["pts"]
@@ -140,77 +167,170 @@ static func _make_sprite(assets, tex_name: String, fallback: String, px_size: fl
 	return spr
 
 
+static func _append_vcol_box(st: SurfaceTool, xf: Transform3D, sz: Vector3, col: Color) -> void:
+	var bm: ArrayMesh = HD2DLib.MeshBatcher.make_uv_box_mesh(sz, 0.5)
+	var arrays: Array = bm.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var n_mat: Basis = xf.basis.inverse().transposed()
+	for idx: int in indices:
+		st.set_color(col)
+		if idx < norms.size():
+			st.set_normal((n_mat * norms[idx]).normalized())
+		st.add_vertex(xf * verts[idx])
+
+
+static func _get_shared_wheel_mesh() -> ArrayMesh:
+	if _wheel_mesh_cache != null:
+		return _wheel_mesh_cache
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rim_col := Color(0.26, 0.19, 0.13)
+	var iron_col := Color(0.18, 0.19, 0.21)
+	var spoke_col := Color(0.48, 0.35, 0.21)
+	# Octagonal iron-rimmed timber wagon wheel (1 single draw call per wheel!)
+	var r_outer: float = 0.37
+	for s in range(8):
+		var ang: float = float(s) * (TAU / 8.0)
+		var rxf := Transform3D(Basis(Vector3.RIGHT, ang), Vector3(0.0, sin(ang) * r_outer, cos(ang) * r_outer))
+		_append_vcol_box(st, rxf, Vector3(0.09, 0.30, 0.08), rim_col)
+		_append_vcol_box(st, Transform3D(Basis(Vector3.RIGHT, ang), Vector3(0.0, sin(ang) * (r_outer + 0.03), cos(ang) * (r_outer + 0.03))), Vector3(0.095, 0.31, 0.03), iron_col)
+	# 4 diametric spokes (8 radial spokes) + central axle hub
+	for sp in range(4):
+		var sang: float = float(sp) * (PI / 4.0)
+		_append_vcol_box(st, Transform3D(Basis(Vector3.RIGHT, sang), Vector3.ZERO), Vector3(0.06, 0.07, 0.72), spoke_col)
+	_append_vcol_box(st, Transform3D.IDENTITY, Vector3(0.16, 0.16, 0.16), iron_col)
+	_wheel_mesh_cache = st.commit()
+	return _wheel_mesh_cache
+
+
+static func _get_shared_wheel_mat() -> StandardMaterial3D:
+	if _wheel_mat_cache == null:
+		_wheel_mat_cache = StandardMaterial3D.new()
+		_wheel_mat_cache.vertex_color_use_as_albedo = true
+		_wheel_mat_cache.vertex_color_is_srgb = true
+		_wheel_mat_cache.roughness = 0.84
+		_wheel_mat_cache.metallic = 0.12
+	return _wheel_mat_cache
+
+
+static func _get_shared_cart_oak_mesh() -> ArrayMesh:
+	if _cart_oak_mesh_cache != null:
+		return _cart_oak_mesh_cache
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(1.18, 0.14, 1.94), 0.85), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.56, 0.0)))
+	st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(1.10, 0.12, 0.34), 0.88), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.94, 0.72)))
+	# Draft shafts extending forward toward horse + front footboard
+	for sx: float in [-0.36, 0.36]:
+		st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.07, 0.07, 1.48), 0.88), 0, Transform3D(Basis.IDENTITY, Vector3(sx, 0.62, 1.56)))
+	st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.92, 0.07, 0.24), 0.88), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.68, 0.98)))
+	_cart_oak_mesh_cache = st.commit()
+	return _cart_oak_mesh_cache
+
+
+static func _get_shared_cart_timber_mesh() -> ArrayMesh:
+	if _cart_timber_mesh_cache != null:
+		return _cart_timber_mesh_cache
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for sx: float in [-0.56, 0.56]:
+		st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.09, 0.42, 1.90), 0.85), 0, Transform3D(Basis.IDENTITY, Vector3(sx, 0.82, 0.0)))
+		for pz: float in [-0.84, 0.0, 0.84]:
+			st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.12, 0.48, 0.10), 0.85), 0, Transform3D(Basis.IDENTITY, Vector3(sx, 0.82, pz)))
+	st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(1.16, 0.38, 0.09), 0.85), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.80, -0.92)))
+	# Under-chassis axle beams
+	for az: float in [-0.56, 0.54]:
+		st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(1.36, 0.11, 0.11), 0.85), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.42, az)))
+	_cart_timber_mesh_cache = st.commit()
+	return _cart_timber_mesh_cache
+
+
 static func _build_merchant_cart(root: Node3D, assets, cargo_kind: String, driver_tex: String) -> Dictionary:
 	var pivot := Node3D.new()
 	root.add_child(pivot)
 
-	# 3D wagon chassis & timber bed
+	# 3D wagon chassis (2 batched static ArrayMesh draw calls instead of 10 individual boxes!)
 	var cart_body := Node3D.new()
 	pivot.add_child(cart_body)
 
-	var bed := HD2DLib.make_textured_box(Vector3(1.18, 0.14, 1.92), TEX_OAK, 0.85, 0.88)
-	bed.position = Vector3(0.0, 0.56, 0.0)
-	cart_body.add_child(bed)
+	var oak_mi := MeshInstance3D.new()
+	oak_mi.mesh = _get_shared_cart_oak_mesh()
+	oak_mi.material_override = HD2DLib.make_surface_material(TEX_OAK, 0.85, 0.88, Color(0.88, 0.78, 0.66), false)
+	oak_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	cart_body.add_child(oak_mi)
 
-	# Timber side rails
-	for sx: float in [-0.56, 0.56]:
-		var rail := HD2DLib.make_textured_box(Vector3(0.09, 0.42, 1.88), TEX_TIMBER, 0.85, 0.88)
-		rail.position = Vector3(sx, 0.82, 0.0)
-		cart_body.add_child(rail)
-	var tail := HD2DLib.make_textured_box(Vector3(1.16, 0.38, 0.09), TEX_TIMBER, 0.85, 0.88)
-	tail.position = Vector3(0.0, 0.80, -0.92)
-	cart_body.add_child(tail)
-	var bench := HD2DLib.make_textured_box(Vector3(1.10, 0.12, 0.34), TEX_OAK, 0.88, 0.86)
-	bench.position = Vector3(0.0, 0.94, 0.72)
-	cart_body.add_child(bench)
+	var tim_mi := MeshInstance3D.new()
+	tim_mi.mesh = _get_shared_cart_timber_mesh()
+	tim_mi.material_override = HD2DLib.make_surface_material(TEX_TIMBER, 0.85, 0.88, Color(0.84, 0.76, 0.68), false)
+	tim_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	cart_body.add_child(tim_mi)
 
-	# Draft shafts extending forward toward horse
-	for sx: float in [-0.36, 0.36]:
-		var shaft := HD2DLib.make_textured_box(Vector3(0.07, 0.07, 1.45), TEX_OAK, 0.88, 0.86)
-		shaft.position = Vector3(sx, 0.62, 1.56)
-		cart_body.add_child(shaft)
-
-	# Cargo load (covered canvas tilt, wine barrels, or Flemish cloth bales)
+	# Cargo load (merged into 1 draw call per cart!)
+	var cargo_st := SurfaceTool.new()
+	cargo_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if cargo_kind == "covered":
-		var tilt_col := Color(0.84, 0.78, 0.66)
-		var arch := HD2DLib.make_textured_box(Vector3(1.14, 0.76, 1.52), TEX_CANVAS, 0.72, 0.90, tilt_col)
-		arch.position = Vector3(0.0, 1.30, -0.14)
-		cart_body.add_child(arch)
-		var ridge := HD2DLib.make_textured_box(Vector3(0.88, 0.24, 1.54), TEX_CANVAS, 0.72, 0.90, tilt_col.lightened(0.06))
-		ridge.position = Vector3(0.0, 1.76, -0.14)
-		cart_body.add_child(ridge)
+		cargo_st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(1.14, 0.72, 1.54), 0.72), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.28, -0.14)))
+		cargo_st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.86, 0.26, 1.56), 0.72), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.74, -0.14)))
+		var cmi := MeshInstance3D.new()
+		cmi.mesh = cargo_st.commit()
+		cmi.material_override = HD2DLib.make_surface_material(TEX_CANVAS, 0.72, 0.90, Color(0.86, 0.80, 0.68), false)
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		cart_body.add_child(cmi)
 	elif cargo_kind == "barrels":
 		for bi in range(3):
-			var bz := -0.52 + float(bi) * 0.46
-			var cask := HD2DLib.make_textured_box(Vector3(0.86, 0.52, 0.38), TEX_OAK, 0.88, 0.86, Color(0.76, 0.56, 0.36))
-			cask.position = Vector3(0.0, 0.88, bz)
-			cart_body.add_child(cask)
+			var bz: float = -0.52 + float(bi) * 0.46
+			cargo_st.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.24, 0.26, 0.86, 0.82, 8), 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.86, bz)))
+		var cmi := MeshInstance3D.new()
+		cmi.mesh = cargo_st.commit()
+		cmi.material_override = HD2DLib.make_surface_material(TEX_OAK, 0.85, 0.86, Color(0.76, 0.56, 0.36), false)
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		cart_body.add_child(cmi)
+	elif cargo_kind == "timber":
+		# Debarked Whispering Pines timber log stack lashed onto the wagon bed
+		for row in range(2):
+			var cnt: int = 3 - row
+			for li in range(cnt):
+				var lx: float = (float(li) - float(cnt - 1) * 0.5) * 0.34
+				var ly: float = 0.78 + float(row) * 0.28
+				cargo_st.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.15, 0.16, 1.88, 0.80, 7), 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(lx, ly, -0.10)))
+		var cmi := MeshInstance3D.new()
+		cmi.mesh = cargo_st.commit()
+		cmi.material_override = HD2DLib.make_surface_material(TEX_TIMBER, 0.82, 0.88, Color(0.74, 0.56, 0.38), false)
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		cart_body.add_child(cmi)
 	else:
-		var bale_cols := [Color(0.68, 0.22, 0.20), Color(0.24, 0.38, 0.58), Color(0.82, 0.66, 0.28)]
+		# Flemish dyed cloth bales bound with dark hemp twine straps (muted medieval wool palette)
+		var bale_cols: Array[Color] = [Color(0.58, 0.20, 0.19), Color(0.22, 0.34, 0.50), Color(0.72, 0.56, 0.24)]
 		for ci in range(3):
-			var bale := HD2DLib.make_color_box(Vector3(0.92, 0.34, 0.42), bale_cols[ci], 0.88)
-			bale.position = Vector3(0.0, 0.80 + float(ci % 2) * 0.26, -0.46 + float(ci) * 0.40)
-			cart_body.add_child(bale)
+			var bpos := Vector3(0.0, 0.78 + float(ci % 2) * 0.24, -0.48 + float(ci) * 0.42)
+			_append_vcol_box(cargo_st, Transform3D(Basis.IDENTITY, bpos), Vector3(0.92, 0.34, 0.40), bale_cols[ci])
+			_append_vcol_box(cargo_st, Transform3D(Basis.IDENTITY, bpos), Vector3(0.95, 0.36, 0.06), Color(0.26, 0.20, 0.14))
+		var cmi := MeshInstance3D.new()
+		cmi.mesh = cargo_st.commit()
+		cmi.material_override = _get_shared_wheel_mat()
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		cart_body.add_child(cmi)
 
-	# 4 rotating timber wheels
+	# 4 rotating octagonal spoked timber wheels (1 shared ArrayMesh each -> 4 draw calls total instead of 12!)
 	var wheels: Array[Node3D] = []
+	var w_mesh := _get_shared_wheel_mesh()
+	var w_mat := _get_shared_wheel_mat()
 	for wx: float in [-0.66, 0.66]:
 		for wz: float in [-0.56, 0.54]:
-			var wp := Node3D.new()
-			wp.position = Vector3(wx, 0.42, wz)
-			cart_body.add_child(wp)
-			var rim := HD2DLib.make_color_box(Vector3(0.09, 0.76, 0.76), Color(0.28, 0.20, 0.13), 0.88)
-			rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			wp.add_child(rim)
-			var spoke := HD2DLib.make_color_box(Vector3(0.11, 0.72, 0.10), Color(0.46, 0.34, 0.20), 0.86)
-			spoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			wp.add_child(spoke)
-			var spoke2 := HD2DLib.make_color_box(Vector3(0.11, 0.10, 0.72), Color(0.46, 0.34, 0.20), 0.86)
-			spoke2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			wp.add_child(spoke2)
-			wheels.append(wp)
+			var wmi := MeshInstance3D.new()
+			wmi.mesh = w_mesh
+			wmi.material_override = w_mat
+			wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			wmi.position = Vector3(wx, 0.42, wz)
+			cart_body.add_child(wmi)
+			wheels.append(wmi)
 
 	# Warm brass side-lantern (scales emission at dusk/night/rain)
+	if _lantern_box_cache == null:
+		_lantern_box_cache = BoxMesh.new()
+		_lantern_box_cache.size = Vector3(0.14, 0.20, 0.14)
 	var lant_mat := StandardMaterial3D.new()
 	lant_mat.albedo_color = Color(0.96, 0.78, 0.36)
 	lant_mat.roughness = 0.30
@@ -218,9 +338,7 @@ static func _build_merchant_cart(root: Node3D, assets, cargo_kind: String, drive
 	lant_mat.emission = Color(1.0, 0.74, 0.28)
 	lant_mat.emission_energy_multiplier = 0.2
 	var lant := MeshInstance3D.new()
-	var lbox := BoxMesh.new()
-	lbox.size = Vector3(0.14, 0.20, 0.14)
-	lant.mesh = lbox
+	lant.mesh = _lantern_box_cache
 	lant.material_override = lant_mat
 	lant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lant.position = Vector3(0.62, 1.18, 0.76)
@@ -258,6 +376,7 @@ static func create_rig(parent: Node3D, assets) -> Dictionary:
 		{"route_idx": 2, "frac": 0.45, "dir": 1.0, "speed": 56.0, "cargo": "cloth",   "driver": "npc_city_merchant.png", "lane": 15.0},
 		{"route_idx": 3, "frac": 0.55, "dir": -1.0,"speed": 52.0, "cargo": "covered", "driver": "npc_city_porter.png", "lane": -15.0},
 		{"route_idx": 5, "frac": 0.35, "dir": 1.0, "speed": 60.0, "cargo": "barrels", "driver": "npc_city_merchant.png", "lane": 16.0},
+		{"route_idx": 8, "frac": 0.42, "dir": -1.0,"speed": 50.0, "cargo": "timber",  "driver": "npc_city_porter.png", "lane": 14.0},
 	]
 	for i in range(cart_specs.size()):
 		var sp: Dictionary = cart_specs[i]
@@ -284,6 +403,8 @@ static func create_rig(parent: Node3D, assets) -> Dictionary:
 		{"route_idx": 5, "frac": 0.72, "dir": -1.0, "speed": 36.0, "tex": "npc_city_weaver.png",   "lane": -22.0, "lantern": false},
 		{"route_idx": 5, "frac": 0.15, "dir": 1.0,  "speed": 31.0, "tex": "npc_city_friar.png",    "lane": 24.0,  "lantern": true},
 		{"route_idx": 6, "frac": 0.50, "dir": 1.0,  "speed": 33.0, "tex": "npc_city_scholar.png",  "lane": 18.0,  "lantern": true},
+		{"route_idx": 7, "frac": 0.44, "dir": 1.0,  "speed": 34.0, "tex": "npc_city_friar.png",    "lane": -18.0, "lantern": true},
+		{"route_idx": 8, "frac": 0.72, "dir": 1.0,  "speed": 35.0, "tex": "npc_city_porter.png",   "lane": -18.0, "lantern": true},
 	]
 	for pi in range(pilgrim_specs.size()):
 		var psp: Dictionary = pilgrim_specs[pi]
@@ -298,15 +419,16 @@ static func create_rig(parent: Node3D, assets) -> Dictionary:
 		var lmat: StandardMaterial3D = null
 		var lmesh: MeshInstance3D = null
 		if bool(psp["lantern"]):
+			if _pilgrim_lantern_box_cache == null:
+				_pilgrim_lantern_box_cache = BoxMesh.new()
+				_pilgrim_lantern_box_cache.size = Vector3(0.11, 0.15, 0.11)
 			lmat = StandardMaterial3D.new()
 			lmat.albedo_color = Color(0.98, 0.80, 0.38)
 			lmat.emission_enabled = true
 			lmat.emission = Color(1.0, 0.74, 0.26)
 			lmat.emission_energy_multiplier = 0.0
 			lmesh = MeshInstance3D.new()
-			var lb := BoxMesh.new()
-			lb.size = Vector3(0.11, 0.15, 0.11)
-			lmesh.mesh = lb
+			lmesh.mesh = _pilgrim_lantern_box_cache
 			lmesh.material_override = lmat
 			lmesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			lmesh.position = Vector3(0.32, 0.78, 0.12)
@@ -340,6 +462,18 @@ static func _pick_horse_tex(assets, dir2: Vector2) -> Texture2D:
 	return assets.get_tex("animal_horse_s.png" if dir2.y >= 0.0 else "animal_horse_n.png", "animal_horse_e.png")
 
 
+static func _should_yield_for_drawbridge(pos2: Vector2, tan2: Vector2) -> bool:
+	if not RiverTravel.is_voyage_active():
+		return false
+	for bc: Vector2 in DRAWBRIDGE_CENTERS:
+		var to_br: Vector2 = bc - pos2
+		var dist: float = to_br.length()
+		if dist > 96.0 and dist < 210.0 and to_br.normalized().dot(tan2) > 0.45:
+			if RiverTravel.get_drawbridge_open_amount(bc) > 0.06:
+				return true
+	return false
+
+
 static func sync_rig(
 	rig: Dictionary,
 	delta: float,
@@ -361,7 +495,7 @@ static func sync_rig(
 	var wc = GameState.world_clock
 	var is_rain: bool = wc != null and wc.is_raining()
 	var lantern_gain: float = wc.get_lantern_gain() if wc != null else 0.45
-	var rain_pace: float = 1.22 if is_rain else 1.0
+	var rain_pace: float = 1.22 if is_rain else (0.86 if lantern_gain > 0.60 else 1.0)
 	var c3_locked: bool = not GameState.book2_started and not GameState.free_travel_unlocked
 	var routes := _get_routes()
 
@@ -384,9 +518,11 @@ static func sync_rig(
 		var pivot: Node3D = c["pivot"]
 		pivot.visible = near_cam
 
-		# Yield smoothly if Boy or Dragon is right in front of the horse
+		# Yield smoothly if Boy, Dragon, or a lifting Flemish drawbridge is right ahead
 		var speed_mul: float = rain_pace
-		if near_cam:
+		if _should_yield_for_drawbridge(lane_pos2, tan2):
+			speed_mul = 0.0
+		elif near_cam:
 			var fwd3 := Vector3(tan2.x, 0.0, tan2.y).normalized()
 			if boy_vis:
 				var to_boy := Vector3(boy_pos_3d.x - approx_p3.x, 0.0, boy_pos_3d.z - approx_p3.z)
@@ -433,6 +569,13 @@ static func sync_rig(
 
 		var cbody: Node3D = c["cart_body"]
 		cbody.position.y = absf(sin(t_now * 7.5 + ph)) * (0.045 if moving else 0.008)
+		# Gently pitch wagon to follow graded connector ramps & stairs
+		if ground_y_fn.is_valid():
+			var fwd_step := Vector3(tan2.x, 0.0, tan2.y).normalized() * 1.15
+			var gy_ahead: float = float(ground_y_fn.call(approx_p3 + fwd_step))
+			var gy_behind: float = float(ground_y_fn.call(approx_p3 - fwd_step))
+			var slope_pitch: float = clampf(-atan2(gy_ahead - gy_behind, 2.30), -0.26, 0.26)
+			cbody.rotation.x = lerpf(cbody.rotation.x, slope_pitch, minf(1.0, delta * 8.0))
 
 		var hspr: Sprite3D = c["horse_spr"]
 		var htex := _pick_horse_tex(assets, tan2)
@@ -468,7 +611,9 @@ static func sync_rig(
 
 		var speed_mul: float = rain_pace
 		var shy_offset := Vector3.ZERO
-		if near_cam:
+		if _should_yield_for_drawbridge(lane_pos2, tan2):
+			speed_mul = 0.0
+		elif near_cam:
 			if boy_vis:
 				var to_boy := Vector3(boy_pos_3d.x - approx_p3.x, 0.0, boy_pos_3d.z - approx_p3.z)
 				if to_boy.length() < 2.1:

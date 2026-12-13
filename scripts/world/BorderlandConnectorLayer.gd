@@ -21,6 +21,7 @@ const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
 const TEX_BRICK := "res://assets/hd2d/textures/tex_flemish_brick.png"
 const TEX_SLATE := "res://assets/hd2d/textures/tex_slate_roof.png"
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
+const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
 
 const C3_TOLL_BARRIER_RECT := Rect2(4048.0, 4328.0, 36.0, 144.0)
 
@@ -29,6 +30,9 @@ var cliff_collider_body: StaticBody2D = null
 var c3_toll_gate_body: StaticBody2D = null
 var _c3_toll_3d_node: Node3D = null
 var _hlod_nodes: Dictionary = {}
+var _windmill_sail_hubs: Array[Node3D] = []
+var _warm_glow_mat: StandardMaterial3D = null
+var _anim_t: float = 0.0
 var _built_2d: bool = false
 
 
@@ -186,17 +190,34 @@ func _biome_ground_color_2d(biome: String) -> Color:
 func build_hd2d_connectors_and_skirts(connectors_root: Node3D, hlod_root: Node3D) -> Dictionary:
 	var handles: Dictionary = {}
 	_hlod_nodes.clear()
+	_windmill_sail_hubs.clear()
+	_warm_glow_mat = null
 	if connectors_root != null:
 		_build_sculpted_terrain_meshes(connectors_root)
 		BrugesCanalBasin.build(connectors_root)
 		_build_sea_and_connector_waters(connectors_root)
 		_build_road_ribbons_and_bridges(connectors_root, handles)
 		_build_terrace_stairs_bridges_and_waterfalls(connectors_root)
+		_build_borderland_landmarks_and_wayfinding(connectors_root)
 		_build_overworld_forests_and_boulders(connectors_root)
 	if hlod_root != null:
 		_build_kingdom_hlod_silhouettes(hlod_root)
 	sync_story_gates()
+	set_process(not _windmill_sail_hubs.is_empty() or _warm_glow_mat != null)
 	return handles
+
+
+func _process(delta: float) -> void:
+	_anim_t += delta
+	for hub: Node3D in _windmill_sail_hubs:
+		if hub != null and is_instance_valid(hub):
+			hub.rotation.z -= delta * 0.42
+	if _warm_glow_mat != null:
+		var wc = GameState.world_clock
+		var lgain: float = wc.get_lantern_gain() if wc != null else 0.45
+		var is_rain: bool = wc != null and wc.is_raining()
+		var base_e: float = clampf(lgain * 2.15 + (0.55 if is_rain else 0.0), 0.18, 2.45)
+		_warm_glow_mat.emission_energy_multiplier = base_e * (0.92 + 0.08 * sin(_anim_t * 5.2))
 
 
 func _build_sculpted_terrain_meshes(parent: Node3D) -> void:
@@ -205,9 +226,8 @@ func _build_sculpted_terrain_meshes(parent: Node3D) -> void:
 	var inset_regions: Array[Rect2] = []
 	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
 		var r: Rect2 = Atlas.get_region_rect(rid)
-		# Bruges City has a 72-112px outer defensive castle moat ring around its perimeter:
-		# skip OctoTerrace right up to its outer edge so grass never covers the castle moats!
-		var margin: float = -8.0 if rid == "bruges_city" else -96.0
+		# Walled cities & low reed-fens need tight OctoTerrace margins so grass lips never protrude into moats/walls
+		var margin: float = -8.0 if rid in ["bruges_city", "ghent_city", "brabant_fens"] else -64.0
 		var inset: Rect2 = r.grow(margin)
 		if inset.size.x > 32.0 and inset.size.y > 32.0:
 			inset_regions.append(inset)
@@ -319,6 +339,9 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 				var ramp_x0: float = 4720.0
 				_append_water_quad(st, Rect2(wr.position.x, wr.position.y, ramp_x0 - wr.position.x, wr.size.y), -0.78)
 				_append_sloped_water_quad_x(st, Rect2(ramp_x0, wr.position.y, wr.end.x - ramp_x0, wr.size.y), -0.78, -0.02)
+			elif cid_w == "C6":
+				# Match Ghent (-0.02m) -> Brabant Fens (-0.34m) cleanly with zero raised water slabs
+				_append_sloped_water_quad_x(st, wr, -0.06, -0.34)
 			else:
 				var wy: float = -0.78 if coastal_canal else clampf(TerrainHeight.sample_height(wr.get_center()) - 0.52, -0.78, 0.35)
 				_append_water_quad(st, wr, wy)
@@ -331,8 +354,9 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 			_append_water_quad(st, Rect2(13960.0, 4390.0, 160.0, 140.0), -0.10)
 			has_water = true
 
-	# Add sunken stepped river gorge water pools for C4, C6, C9
+	# Add sunken stepped river gorge water pools for C4, C6, C9 (clamped strictly clear of C6 north/south water_rects)
 	for gorge: Dictionary in TerraceField.WATERFALL_GORGES:
+		var gid: String = str(gorge.get("id", ""))
 		var crect: Rect2 = Rect2(gorge["channel_rect"])
 		var drops: Array = gorge.get("waterfall_drops", [])
 		if drops.size() >= 2:
@@ -340,9 +364,15 @@ func _build_sea_and_connector_waters(parent: Node3D) -> void:
 			var d1: Dictionary = drops[1]
 			var y_d0: float = Vector2(d0["p_a"]).y
 			var y_d1: float = Vector2(d1["p_a"]).y
-			_append_water_quad(st, Rect2(crect.position.x, crect.position.y, crect.size.x, maxf(16.0, y_d0 - crect.position.y)), float(d0["y_top"]) - 0.16)
-			_append_water_quad(st, Rect2(crect.position.x, y_d0, crect.size.x, maxf(16.0, y_d1 - y_d0)), float(d0["y_bot"]) - 0.16)
-			_append_water_quad(st, Rect2(crect.position.x, y_d1, crect.size.x, maxf(16.0, crect.end.y - y_d1)), float(d1["y_bot"]) - 0.16)
+			if gid == "gorge_c6_marsh":
+				# Upper weir sluice box (y = 4068..4120) -> middle marsh channel (4120..4740) -> plunge apron (4740..4764)
+				_append_water_quad(st, Rect2(crect.position.x, 4068.0, crect.size.x, maxf(16.0, y_d0 - 4068.0)), float(d0["y_top"]) - 0.04)
+				_append_water_quad(st, Rect2(crect.position.x, y_d0, crect.size.x, maxf(16.0, y_d1 - y_d0)), float(d0["y_bot"]) - 0.04)
+				_append_water_quad(st, Rect2(crect.position.x, y_d1, crect.size.x, 28.0), float(d1["y_bot"]) + 0.06)
+			else:
+				_append_water_quad(st, Rect2(crect.position.x, crect.position.y, crect.size.x, maxf(16.0, y_d0 - crect.position.y)), float(d0["y_top"]) - 0.16)
+				_append_water_quad(st, Rect2(crect.position.x, y_d0, crect.size.x, maxf(16.0, y_d1 - y_d0)), float(d0["y_bot"]) - 0.16)
+				_append_water_quad(st, Rect2(crect.position.x, y_d1, crect.size.x, maxf(16.0, crect.end.y - y_d1)), float(d1["y_bot"]) - 0.16)
 			has_water = true
 
 	if has_water:
@@ -404,6 +434,16 @@ func _build_canal_bank_polish(parent: Node3D) -> void:
 		# C3 E-W Bruges-Ghent Grand Canal north & south quay walls (x: 3100..5040)
 		{"r": Rect2(3100.0, 4120.0, 1940.0, 14.0), "y0": -1.35, "y1": 0.62, "bollards": false, "horiz": true},
 		{"r": Rect2(3100.0, 4290.0, 1940.0, 14.0), "y0": -1.35, "y1": 0.62, "bollards": true, "horiz": true},
+		# C7 Dijle River Dike stone embankments flanking the approach bridge
+		{"r": Rect2(13946.0, 3860.0, 14.0, 520.0), "y0": -1.25, "y1": 0.25, "bollards": true, "horiz": false},
+		{"r": Rect2(14120.0, 3860.0, 14.0, 520.0), "y0": -1.25, "y1": 0.25, "bollards": false, "horiz": false},
+		{"r": Rect2(13946.0, 4536.0, 14.0, 520.0), "y0": -1.25, "y1": 0.25, "bollards": true, "horiz": false},
+		{"r": Rect2(14120.0, 4536.0, 14.0, 520.0), "y0": -1.25, "y1": 0.25, "bollards": false, "horiz": false},
+		# C6 Scheldt-Dijle stone weir cheek-walls framing the marsh gorge channel (flush with 0.8m west & 0.0m east banks)
+		{"r": Rect2(11066.0, 4088.0, 16.0, 296.0), "y0": -1.10, "y1": 0.82, "bollards": true, "horiz": false},
+		{"r": Rect2(11238.0, 4088.0, 16.0, 296.0), "y0": -1.10, "y1": 0.08, "bollards": false, "horiz": false},
+		{"r": Rect2(11066.0, 4534.0, 16.0, 232.0), "y0": -1.10, "y1": 0.82, "bollards": true, "horiz": false},
+		{"r": Rect2(11238.0, 4534.0, 16.0, 232.0), "y0": -1.10, "y1": 0.08, "bollards": false, "horiz": false},
 	]
 
 	for bs in bank_strips:
@@ -570,6 +610,30 @@ func _append_height_ribbon(st: SurfaceTool, rect2d: Rect2, y_lift: float, uv_den
 func _append_box_to_st(st: SurfaceTool, center: Vector3, sz: Vector3, uv_dens: float = 0.55) -> void:
 	var bm: ArrayMesh = HD2DLib.MeshBatcher.make_uv_box_mesh(sz, uv_dens)
 	st.append_from(bm, 0, Transform3D(Basis.IDENTITY, center))
+
+
+func _append_xform_box(st: SurfaceTool, xf: Transform3D, sz: Vector3, uv_dens: float = 0.65) -> void:
+	var bm: ArrayMesh = HD2DLib.MeshBatcher.make_uv_box_mesh(sz, uv_dens)
+	st.append_from(bm, 0, xf)
+
+
+func _append_xform_cyl(st: SurfaceTool, xf: Transform3D, rt: float, rb: float, h: float, uv_dens: float = 0.65, segs: int = 8) -> void:
+	var cm: ArrayMesh = HD2DLib.MeshBatcher.make_uv_cylinder_mesh(rt, rb, h, uv_dens, segs)
+	st.append_from(cm, 0, xf)
+
+
+func _append_vcol_box(st: SurfaceTool, xf: Transform3D, sz: Vector3, col: Color) -> void:
+	var bm: ArrayMesh = HD2DLib.MeshBatcher.make_uv_box_mesh(sz, 0.5)
+	var arrays: Array = bm.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var n_mat: Basis = xf.basis.inverse().transposed()
+	for idx: int in indices:
+		st.set_color(col)
+		if idx < norms.size():
+			st.set_normal((n_mat * norms[idx]).normalized())
+		st.add_vertex(xf * verts[idx])
 
 
 func _build_road_ribbons_and_bridges(parent: Node3D, handles: Dictionary) -> void:
@@ -768,39 +832,478 @@ func _build_terrace_stairs_bridges_and_waterfalls(parent: Node3D) -> void:
 	)
 	c9_stairs.name = "C9MeuseStoneStairs"
 
-	# 8. Animated white-foam waterfall curtains across C6, C4, and C9 stepped river gorges
+	# 8. Animated white-foam waterfall curtains + batched rocky cascade framing & plunge-pool foam across C6, C4, C9
+	var wf_rock_st := SurfaceTool.new()
+	wf_rock_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wf_foam_st := SurfaceTool.new()
+	wf_foam_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_wf_decor := false
 	var wf_idx: int = 0
 	for gorge: Dictionary in TerraceField.WATERFALL_GORGES:
 		for drop_var in gorge.get("waterfall_drops", []):
 			var drop: Dictionary = drop_var
+			var pa2: Vector2 = Vector2(drop["p_a"])
+			var pb2: Vector2 = Vector2(drop["p_b"])
+			var yt: float = float(drop["y_top"])
+			var yb: float = float(drop["y_bot"])
 			var wf := TerraceMesh.build_waterfall_curtain_3d(
 				feat_root,
-				Vector2(drop["p_a"]),
-				Vector2(drop["p_b"]),
-				float(drop["y_top"]),
-				float(drop["y_bot"]),
+				pa2,
+				pb2,
+				yt,
+				yb,
 				to_3d_fn
 			)
 			wf.name = "WaterfallCurtain_%s_%d" % [str(gorge.get("id", "wf")), wf_idx]
+
+			# Frame every waterfall lip with sculpted mossy cascade boulders & a frothy plunge-pool apron
+			var h_drop: float = maxf(0.35, yt - yb)
+			var mid2: Vector2 = (pa2 + pb2) * 0.5
+			# Left & right stone abutment boulders hiding flat curtain edges
+			for side_pt: Vector2 in [pa2, pb2]:
+				var s_sign: float = -1.0 if side_pt == pa2 else 1.0
+				_append_box_to_st(wf_rock_st, Atlas.global_2d_to_3d(side_pt + Vector2(s_sign * 8.0, -4.0), (yt + yb) * 0.5 + 0.08), Vector3(0.95, h_drop + 0.55, 0.92), 0.72)
+				_append_box_to_st(wf_rock_st, Atlas.global_2d_to_3d(side_pt + Vector2(s_sign * 20.0, 10.0), yb + 0.24), Vector3(0.76, 0.62, 0.84), 0.78)
+				_append_box_to_st(wf_rock_st, Atlas.global_2d_to_3d(side_pt + Vector2(-s_sign * 14.0, 14.0), yb + 0.14), Vector3(0.58, 0.42, 0.54), 0.80)
+			# Crested stone weir lip & mid-stream split rock breaking up rectangular waterfall profile
+			var span_m: float = pa2.distance_to(pb2) / px_per_m
+			_append_box_to_st(wf_rock_st, Atlas.global_2d_to_3d(mid2 + Vector2(0.0, -10.0), yt - 0.14), Vector3(span_m + 0.35, 0.34, 0.48), 0.75)
+			var split_x: float = lerpf(pa2.x, pb2.x, 0.36 if (wf_idx % 2 == 0) else 0.64)
+			_append_box_to_st(wf_rock_st, Atlas.global_2d_to_3d(Vector2(split_x, mid2.y + 8.0), yb + h_drop * 0.28), Vector3(0.54, h_drop * 0.62 + 0.25, 0.56), 0.82)
+			# Plunge-pool foaming whitewater cushion pads right at waterfall base
+			_append_box_to_st(wf_foam_st, Atlas.global_2d_to_3d(mid2 + Vector2(0.0, 12.0), yb + 0.05), Vector3(span_m * 0.96, 0.10, 0.72), 0.9)
+			_append_box_to_st(wf_foam_st, Atlas.global_2d_to_3d(mid2 + Vector2(-span_m * 9.0, 22.0), yb + 0.03), Vector3(span_m * 0.38, 0.06, 0.54), 0.9)
+			_append_box_to_st(wf_foam_st, Atlas.global_2d_to_3d(mid2 + Vector2(span_m * 9.0, 24.0), yb + 0.03), Vector3(span_m * 0.34, 0.06, 0.48), 0.9)
+			has_wf_decor = true
 			wf_idx += 1
+
+	if has_wf_decor:
+		var rmi := MeshInstance3D.new()
+		rmi.name = "WaterfallCascadeRocks"
+		rmi.mesh = wf_rock_st.commit()
+		rmi.material_override = HD2DLib.make_surface_material(TEX_STONE, 0.75, 0.92, Color(0.66, 0.70, 0.64), false)
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		feat_root.add_child(rmi)
+
+		var fmat := StandardMaterial3D.new()
+		fmat.albedo_color = Color(0.88, 0.96, 0.99, 0.84)
+		fmat.roughness = 0.25
+		fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fmat.emission_enabled = true
+		fmat.emission = Color(0.72, 0.90, 0.98)
+		fmat.emission_energy_multiplier = 0.22
+		var fmi := MeshInstance3D.new()
+		fmi.name = "WaterfallPlungeFoam"
+		fmi.mesh = wf_foam_st.commit()
+		fmi.material_override = fmat
+		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		feat_root.add_child(fmi)
+
+	# Spatially batch all static staircase, timber-step, plank-bridge & cascade-rock meshes
+	# (slashing 550+ always-live renderables down to distance-culled 36m spatial chunks!)
+	HD2DLib.MeshBatcher.bake_static_diorama_meshes(feat_root, {}, 36.0)
+	var sbc := feat_root.get_node_or_null("StaticBatchedChunks")
+	if sbc != null:
+		for ch in sbc.get_children():
+			if ch is MeshInstance3D:
+				var cmi := ch as MeshInstance3D
+				if cmi.visibility_range_end <= 0.0:
+					cmi.visibility_range_end = 155.0
+					cmi.visibility_range_end_margin = 16.0
+
+
+func _heraldry_color(tag: String) -> Color:
+	match tag:
+		"bruges": return Color(0.76, 0.22, 0.20)
+		"outskirts": return Color(0.32, 0.54, 0.66)
+		"sanctuary": return Color(0.24, 0.32, 0.56)
+		"wilds": return Color(0.20, 0.44, 0.26)
+		"ghent": return Color(0.86, 0.72, 0.24)
+		"brabant": return Color(0.42, 0.58, 0.30)
+		"louvain": return Color(0.74, 0.24, 0.26)
+		"heverlee": return Color(0.62, 0.44, 0.22)
+		"meuse": return Color(0.78, 0.56, 0.26)
+		_: return Color(0.78, 0.68, 0.46)
+
+
+func _build_borderland_landmarks_and_wayfinding(parent: Node3D) -> void:
+	## Builds all 18 canonical open-world landmarks, diegetic crossroads fingerposts,
+	## limestone league-milestones, and gorge/stairway guard bollards from WorldAtlasData
+	## merged into just 7 batched ArrayMesh draw calls + 1 animated windmill sail hub.
+	var lm_root := Node3D.new()
+	lm_root.name = "BorderlandLandmarks"
+	parent.add_child(lm_root)
+
+	var st_stone := SurfaceTool.new()
+	st_stone.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_brick := SurfaceTool.new()
+	st_brick.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_oak := SurfaceTool.new()
+	st_oak.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_timber := SurfaceTool.new()
+	st_timber.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_slate := SurfaceTool.new()
+	st_slate.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_color := SurfaceTool.new()
+	st_color.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_glow := SurfaceTool.new()
+	st_glow.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var counts := {"stone": 0, "brick": 0, "oak": 0, "timber": 0, "slate": 0, "color": 0, "glow": 0}
+
+	for lm: Dictionary in Atlas.BORDERLAND_LANDMARKS:
+		var kind: String = str(lm.get("kind", ""))
+		var p2d: Vector2 = Vector2(lm["pos"])
+		var gy: float = TerrainHeight.sample_height(p2d)
+		var base_p3: Vector3 = Atlas.global_2d_to_3d(p2d, gy)
+		var yaw: float = deg_to_rad(float(lm.get("yaw_deg", 0.0)))
+		var xf_base := Transform3D(Basis(Vector3.UP, yaw), base_p3)
+
+		match kind:
+			"fingerpost":
+				# Carved oak crossroads fingerpost + limestone base plinth + heraldic pointed arms + crook lantern
+				_append_xform_box(st_stone, Transform3D(Basis.IDENTITY, base_p3 + Vector3(0.0, 0.16, 0.0)), Vector3(0.68, 0.36, 0.68), 0.80)
+				_append_xform_box(st_timber, Transform3D(Basis.IDENTITY, base_p3 + Vector3(0.0, 1.48, 0.0)), Vector3(0.20, 2.72, 0.20), 0.85)
+				_append_xform_box(st_slate, Transform3D(Basis.IDENTITY, base_p3 + Vector3(0.0, 2.88, 0.0)), Vector3(0.36, 0.12, 0.36), 0.85)
+				counts["stone"] += 1
+				counts["timber"] += 1
+				counts["slate"] += 1
+
+				var arms: Array = lm.get("arms", [])
+				for ai in range(arms.size()):
+					var arm_d: Dictionary = arms[ai]
+					var dir2: Vector2 = Vector2(arm_d.get("dir", Vector2.RIGHT)).normalized()
+					var arm_yaw: float = atan2(dir2.x, dir2.y)
+					var arm_y: float = 2.48 - float(ai) * 0.30
+					var arm_xf := Transform3D(Basis(Vector3.UP, arm_yaw), base_p3 + Vector3(0.0, arm_y, 0.0))
+					_append_xform_box(st_oak, arm_xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.54)), Vector3(0.09, 0.22, 0.96), 0.90)
+					_append_vcol_box(st_color, arm_xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.98)), Vector3(0.11, 0.19, 0.20), _heraldry_color(str(arm_d.get("heraldry", ""))))
+					counts["oak"] += 1
+					counts["color"] += 1
+
+				# Wrought-iron crook & hanging warm brass dusk lantern
+				_append_vcol_box(st_color, Transform3D(Basis.IDENTITY, base_p3 + Vector3(0.24, 2.66, 0.0)), Vector3(0.42, 0.06, 0.06), Color(0.18, 0.19, 0.22))
+				_append_vcol_box(st_color, Transform3D(Basis.IDENTITY, base_p3 + Vector3(0.42, 2.58, 0.0)), Vector3(0.18, 0.07, 0.18), Color(0.22, 0.22, 0.25))
+				_append_xform_box(st_glow, Transform3D(Basis.IDENTITY, base_p3 + Vector3(0.42, 2.44, 0.0)), Vector3(0.15, 0.22, 0.15), 0.80)
+				counts["color"] += 1
+				counts["glow"] += 1
+
+			"windmill":
+				# Classic Flemish Post-Windmill ("Standerdmolen") with brick trestle, oak millhouse, slate roof & rotating sails
+				_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.65, 0.0)), Vector3(3.2, 1.4, 3.2), 0.65)
+				for sx: float in [-1.25, 1.25]:
+					for sz: float in [-1.25, 1.25]:
+						_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(sx, 1.55, sz)), Vector3(0.32, 1.2, 0.32), 0.80)
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.85, 0.0)), Vector3(0.65, 2.2, 0.65), 0.80)
+				_append_xform_box(st_oak, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 3.55, 0.0)), Vector3(2.85, 3.25, 3.10), 0.62)
+				# Steep Flemish cap roof & tailpole staircase
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 5.45, 0.0)), Vector3(3.05, 0.72, 3.30), 0.68)
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 6.02, 0.0)), Vector3(1.95, 0.56, 3.15), 0.68)
+				_append_xform_box(st_oak, xf_base * Transform3D(Basis(Vector3.RIGHT, 0.52), Vector3(0.0, 1.45, -2.15)), Vector3(1.15, 0.20, 2.75), 0.78)
+				# Warm miller's window & grain sacks
+				_append_xform_box(st_glow, xf_base * Transform3D(Basis.IDENTITY, Vector3(1.46, 3.45, 0.40)), Vector3(0.08, 0.52, 0.42), 0.8)
+				_append_vcol_box(st_color, xf_base * Transform3D(Basis.IDENTITY, Vector3(-1.85, 0.42, 0.85)), Vector3(0.62, 0.78, 0.54), Color(0.76, 0.68, 0.50))
+				_append_vcol_box(st_color, xf_base * Transform3D(Basis.IDENTITY, Vector3(-2.35, 0.36, 0.42)), Vector3(0.54, 0.64, 0.50), Color(0.70, 0.62, 0.46))
+				counts["brick"] += 1
+				counts["timber"] += 1
+				counts["oak"] += 1
+				counts["slate"] += 1
+				counts["glow"] += 1
+				counts["color"] += 1
+
+				# Animated wooden sail hub (1 single batched MeshInstance3D rotated gently in _process)
+				var sail_hub := Node3D.new()
+				sail_hub.name = "WindmillSails_%s" % str(lm["id"])
+				sail_hub.transform = xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 4.35, 1.78))
+				var sail_st := SurfaceTool.new()
+				sail_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+				_append_vcol_box(sail_st, Transform3D.IDENTITY, Vector3(0.36, 0.36, 0.42), Color(0.28, 0.21, 0.15))
+				for ang_deg: float in [0.0, 90.0, 180.0, 270.0]:
+					var rxf := Transform3D(Basis(Vector3.BACK, deg_to_rad(ang_deg)), Vector3.ZERO)
+					_append_vcol_box(sail_st, rxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.65, 0.0)), Vector3(0.14, 3.30, 0.10), Color(0.32, 0.23, 0.15))
+					_append_vcol_box(sail_st, rxf * Transform3D(Basis.IDENTITY, Vector3(0.34, 1.95, 0.03)), Vector3(0.56, 2.35, 0.04), Color(0.86, 0.81, 0.70))
+				var sail_mi := MeshInstance3D.new()
+				sail_mi.mesh = sail_st.commit()
+				var sail_mat := StandardMaterial3D.new()
+				sail_mat.vertex_color_use_as_albedo = true
+				sail_mat.vertex_color_is_srgb = true
+				sail_mat.roughness = 0.86
+				sail_mi.material_override = sail_mat
+				sail_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				sail_hub.add_child(sail_mi)
+				lm_root.add_child(sail_hub)
+				_windmill_sail_hubs.append(sail_hub)
+
+			"lockhouse", "tollhouse":
+				# Stepped-gable Flemish brick watchbox / canal lock-cottage with slate roof, chimney & crates
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.26, 0.0)), Vector3(3.8, 0.56, 3.0), 0.72)
+				_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.50, 0.0)), Vector3(3.5, 2.05, 2.7), 0.68)
+				for g_sz: float in [-1.30, 1.30]:
+					_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.82, g_sz)), Vector3(2.65, 0.62, 0.24), 0.72)
+					_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 3.34, g_sz)), Vector3(1.55, 0.52, 0.24), 0.72)
+					_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 3.76, g_sz)), Vector3(0.66, 0.36, 0.24), 0.72)
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis(Vector3.FORWARD, 0.58), Vector3(-0.92, 3.05, 0.0)), Vector3(2.15, 0.18, 2.88), 0.70)
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis(Vector3.FORWARD, -0.58), Vector3(0.92, 3.05, 0.0)), Vector3(2.15, 0.18, 2.88), 0.70)
+				_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(1.15, 3.65, -0.65)), Vector3(0.55, 1.45, 0.55), 0.78)
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.12, 1.38)), Vector3(0.92, 1.56, 0.12), 0.85)
+				_append_xform_box(st_glow, xf_base * Transform3D(Basis.IDENTITY, Vector3(-1.05, 1.56, 1.38)), Vector3(0.56, 0.62, 0.08), 0.8)
+				_append_xform_box(st_glow, xf_base * Transform3D(Basis.IDENTITY, Vector3(1.05, 1.56, 1.38)), Vector3(0.56, 0.62, 0.08), 0.8)
+				# Stacked trade crates & herring casks beside the doorway
+				_append_xform_box(st_oak, xf_base * Transform3D(Basis.IDENTITY, Vector3(-2.22, 0.42, 0.55)), Vector3(0.76, 0.74, 0.72), 0.82)
+				_append_xform_box(st_oak, xf_base * Transform3D(Basis.IDENTITY, Vector3(-2.15, 1.06, 0.52)), Vector3(0.58, 0.54, 0.56), 0.85)
+				_append_xform_cyl(st_oak, xf_base * Transform3D(Basis.IDENTITY, Vector3(2.18, 0.44, 0.75)), 0.30, 0.32, 0.82, 0.82, 8)
+				counts["stone"] += 1
+				counts["brick"] += 1
+				counts["slate"] += 1
+				counts["timber"] += 1
+				counts["glow"] += 1
+				counts["oak"] += 1
+
+			"signal_cairn":
+				# Brotherhood highland stone obelisk with faint royal-gold inlaid seam & stacked cliff cairn stones
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.25, 0.0)), Vector3(2.10, 0.56, 2.10), 0.70)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.78, 0.0)), Vector3(1.42, 0.56, 1.42), 0.75)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.15, 0.0)), Vector3(0.78, 2.35, 0.78), 0.78)
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 3.48, 0.0)), Vector3(0.52, 0.42, 0.52), 0.82)
+				# Subtle royal-gold filigree vertical inlay echoing the Golden Prophecy & Brotherhood mark
+				_append_vcol_box(st_color, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.10, 0.41)), Vector3(0.12, 1.85, 0.05), Color(0.92, 0.76, 0.28))
+				_append_vcol_box(st_color, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.10, -0.41)), Vector3(0.12, 1.85, 0.05), Color(0.92, 0.76, 0.28))
+				_append_xform_box(st_glow, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 3.74, 0.0)), Vector3(0.28, 0.18, 0.28), 0.8)
+				counts["stone"] += 1
+				counts["slate"] += 1
+				counts["color"] += 1
+				counts["glow"] += 1
+
+			"ruined_tower":
+				# Dramatic weathered borderland stone watchtower ruin crowning the C5 north-Ghent ridge
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.45, 0.0)), Vector3(4.8, 1.0, 4.8), 0.58)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 3.35, 0.0)), Vector3(3.8, 5.1, 3.8), 0.56)
+				# Broken crenellated parapet walls & fallen masonry chunks
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(-1.45, 6.25, -1.45)), Vector3(1.1, 1.25, 1.1), 0.68)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(1.45, 6.05, -1.45)), Vector3(1.1, 0.85, 1.1), 0.68)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(-1.45, 5.95, 1.45)), Vector3(1.1, 0.65, 1.1), 0.68)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis(Vector3.UP, 0.45), Vector3(2.95, 0.42, 1.65)), Vector3(1.15, 0.82, 0.92), 0.72)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis(Vector3.UP, -0.35), Vector3(-2.85, 0.35, 2.05)), Vector3(0.95, 0.68, 0.85), 0.72)
+				# Timber lookout scaffolding & dusk signal brazier on the broken parapet
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 5.65, 0.0)), Vector3(3.3, 0.18, 3.3), 0.76)
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis(Vector3.RIGHT, 0.36), Vector3(2.15, 2.25, 0.0)), Vector3(0.18, 4.6, 0.18), 0.80)
+				_append_xform_box(st_glow, xf_base * Transform3D(Basis.IDENTITY, Vector3(-1.45, 6.96, -1.45)), Vector3(0.42, 0.28, 0.42), 0.8)
+				counts["stone"] += 1
+				counts["timber"] += 1
+				counts["glow"] += 1
+
+			"woodcutter_camp":
+				# Pines Spur woodcutter's lean-to shelter, stacked debarked pine logs, chopping block & glowing stone hearth
+				for sx: float in [-1.55, 1.55]:
+					_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(sx, 1.18, -0.85)), Vector3(0.20, 2.36, 0.20), 0.85)
+					_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(sx, 0.88, 0.85)), Vector3(0.20, 1.76, 0.20), 0.85)
+				_append_xform_box(st_oak, xf_base * Transform3D(Basis(Vector3.RIGHT, 0.32), Vector3(0.0, 2.08, 0.0)), Vector3(3.55, 0.16, 2.25), 0.72)
+				# Stacked pine log pyramid beside the shelter
+				for row in range(3):
+					var cnt: int = 3 - row
+					for li in range(cnt):
+						var lx: float = 2.65 + (float(li) - float(cnt - 1) * 0.5) * 0.42
+						var ly: float = 0.22 + float(row) * 0.35
+						_append_xform_cyl(st_timber, xf_base * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(lx, ly, 0.10)), 0.18, 0.19, 2.20, 0.82, 7)
+				# Chopping stump + stone campfire ring + smoldering embers
+				_append_xform_cyl(st_oak, xf_base * Transform3D(Basis.IDENTITY, Vector3(-2.15, 0.32, 0.82)), 0.34, 0.38, 0.64, 0.84, 8)
+				_append_xform_cyl(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(-0.35, 0.14, 2.25)), 0.68, 0.76, 0.28, 0.80, 8)
+				_append_xform_box(st_glow, xf_base * Transform3D(Basis.IDENTITY, Vector3(-0.35, 0.26, 2.25)), Vector3(0.56, 0.24, 0.56), 0.8)
+				counts["timber"] += 1
+				counts["oak"] += 1
+				counts["stone"] += 1
+				counts["glow"] += 1
+
+			"fisherman_jetty":
+				# C6 Marsh Fisherman's timber stilt-jetty, wicker eel-traps, drying rack & marsh lantern post
+				var deck_y: float = maxf(0.18, gy + 0.04)
+				var jbase := Vector3(base_p3.x, deck_y, base_p3.z)
+				_append_xform_box(st_oak, Transform3D(Basis.IDENTITY, jbase + Vector3(1.15, 0.0, 0.0)), Vector3(2.90, 0.16, 1.55), 0.78)
+				for px_o: float in [-0.10, 1.15, 2.40]:
+					for pz_o: float in [-0.66, 0.66]:
+						_append_xform_box(st_timber, Transform3D(Basis.IDENTITY, jbase + Vector3(px_o, -0.58, pz_o)), Vector3(0.18, 1.52, 0.18), 0.85)
+				# Net drying frame & eel baskets + dusk bank lantern
+				_append_xform_box(st_timber, Transform3D(Basis.IDENTITY, jbase + Vector3(-0.65, 1.15, -0.45)), Vector3(0.14, 2.25, 0.14), 0.85)
+				_append_xform_box(st_timber, Transform3D(Basis.IDENTITY, jbase + Vector3(-0.65, 1.15, 0.55)), Vector3(0.14, 2.25, 0.14), 0.85)
+				_append_xform_box(st_timber, Transform3D(Basis.IDENTITY, jbase + Vector3(-0.65, 2.15, 0.05)), Vector3(0.12, 0.12, 1.20), 0.85)
+				_append_vcol_box(st_color, Transform3D(Basis.IDENTITY, jbase + Vector3(-0.65, 1.45, 0.05)), Vector3(0.06, 1.25, 0.96), Color(0.68, 0.64, 0.52))
+				_append_xform_cyl(st_oak, Transform3D(Basis.IDENTITY, jbase + Vector3(0.55, 0.30, -0.35)), 0.24, 0.28, 0.48, 0.86, 8)
+				_append_xform_box(st_timber, Transform3D(Basis.IDENTITY, jbase + Vector3(2.40, 0.88, 0.66)), Vector3(0.14, 1.68, 0.14), 0.86)
+				_append_xform_box(st_glow, Transform3D(Basis.IDENTITY, jbase + Vector3(2.40, 1.76, 0.66)), Vector3(0.18, 0.24, 0.18), 0.8)
+				counts["oak"] += 1
+				counts["timber"] += 1
+				counts["color"] += 1
+				counts["glow"] += 1
+
+			"wayside_shrine":
+				# Classic Flemish Roadside Niche-Chapel ("Veldkapel") with stepped brick gable, votive niche & pilgrim bench
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.22, 0.0)), Vector3(2.15, 0.48, 1.95), 0.78)
+				_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.38, -0.18)), Vector3(1.65, 1.96, 1.28), 0.76)
+				_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(-0.62, 1.38, 0.56)), Vector3(0.40, 1.96, 0.34), 0.78)
+				_append_xform_box(st_brick, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.62, 1.38, 0.56)), Vector3(0.40, 1.96, 0.34), 0.78)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.96, 0.48)), Vector3(0.90, 0.16, 0.42), 0.84)
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis(Vector3.FORWARD, 0.55), Vector3(-0.55, 2.66, 0.05)), Vector3(1.25, 0.16, 1.85), 0.76)
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis(Vector3.FORWARD, -0.55), Vector3(0.55, 2.66, 0.05)), Vector3(1.25, 0.16, 1.85), 0.76)
+				# Warm votive candle inside the arched niche + oak pilgrim bench beside chapel
+				_append_xform_box(st_glow, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.22, 0.46)), Vector3(0.24, 0.36, 0.20), 0.8)
+				_append_xform_box(st_oak, xf_base * Transform3D(Basis.IDENTITY, Vector3(1.95, 0.46, 0.25)), Vector3(1.45, 0.12, 0.48), 0.84)
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(1.40, 0.22, 0.25)), Vector3(0.14, 0.44, 0.42), 0.85)
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(2.50, 0.22, 0.25)), Vector3(0.14, 0.44, 0.42), 0.85)
+				counts["stone"] += 1
+				counts["brick"] += 1
+				counts["slate"] += 1
+				counts["glow"] += 1
+				counts["oak"] += 1
+				counts["timber"] += 1
+
+			"abbey_cross":
+				# Carved limestone Louvain Abbey boundary cross on stepped plinth + covered timber pilgrim well
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.18, 0.0)), Vector3(1.75, 0.38, 1.75), 0.78)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.56, 0.0)), Vector3(1.12, 0.40, 1.12), 0.80)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.92, 0.0)), Vector3(0.36, 2.45, 0.36), 0.82)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.48, 0.0)), Vector3(1.38, 0.34, 0.34), 0.82)
+				# Covered timber pilgrim well just west of the cross
+				var woff := Vector3(-2.45, 0.0, 0.35)
+				_append_xform_cyl(st_stone, xf_base * Transform3D(Basis.IDENTITY, woff + Vector3(0.0, 0.46, 0.0)), 0.72, 0.78, 0.92, 0.80, 10)
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, woff + Vector3(-0.68, 1.38, 0.0)), Vector3(0.14, 1.75, 0.14), 0.86)
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, woff + Vector3(0.68, 1.38, 0.0)), Vector3(0.14, 1.75, 0.14), 0.86)
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis(Vector3.RIGHT, 0.48), Vector3(woff.x, 2.34, woff.z - 0.38)), Vector3(1.72, 0.14, 0.96), 0.78)
+				_append_xform_box(st_slate, xf_base * Transform3D(Basis(Vector3.RIGHT, -0.48), Vector3(woff.x, 2.34, woff.z + 0.38)), Vector3(1.72, 0.14, 0.96), 0.78)
+				counts["stone"] += 1
+				counts["timber"] += 1
+				counts["slate"] += 1
+
+			"watch_beacon":
+				# Meuse Frontier Stone Watch-Beacon (iron fire-basket brazier) + caravanserai hitching rail & stone water trough
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.32, 0.0)), Vector3(2.35, 0.68, 2.35), 0.72)
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.42, 0.0)), Vector3(1.48, 1.65, 1.48), 0.76)
+				_append_vcol_box(st_color, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.52, 0.0)), Vector3(1.05, 0.56, 1.05), Color(0.18, 0.19, 0.22))
+				_append_xform_box(st_glow, xf_base * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.66, 0.0)), Vector3(0.84, 0.48, 0.84), 0.8)
+				# Caravanserai oak hitching rail & stone horse water trough
+				_append_xform_box(st_stone, xf_base * Transform3D(Basis.IDENTITY, Vector3(2.45, 0.34, 0.75)), Vector3(1.65, 0.68, 0.78), 0.80)
+				_append_vcol_box(st_color, xf_base * Transform3D(Basis.IDENTITY, Vector3(2.45, 0.64, 0.75)), Vector3(1.38, 0.10, 0.52), Color(0.18, 0.42, 0.56))
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(1.72, 0.58, -0.55)), Vector3(0.16, 1.16, 0.16), 0.86)
+				_append_xform_box(st_timber, xf_base * Transform3D(Basis.IDENTITY, Vector3(3.18, 0.58, -0.55)), Vector3(0.16, 1.16, 0.16), 0.86)
+				_append_xform_box(st_oak, xf_base * Transform3D(Basis.IDENTITY, Vector3(2.45, 1.04, -0.55)), Vector3(1.78, 0.12, 0.12), 0.86)
+				counts["stone"] += 1
+				counts["color"] += 1
+				counts["glow"] += 1
+				counts["timber"] += 1
+				counts["oak"] += 1
+
+	# Carved limestone league-milestones & oak guard-bollards framing bridge & staircase approaches
+	var milestone_pts: Array[Vector2] = [
+		Vector2(3354.0, 3140.0),  # C2-C3 mid towpath milestone
+		Vector2(4580.0, 4496.0),  # C3 east approach to Ghent Brugsepoort
+		Vector2(7390.0, 1188.0),  # C4 west gorge bridge head
+		Vector2(7654.0, 1344.0),  # C4 east stone stairs head
+		Vector2(9180.0, 2660.0),  # C5 Ghent north forest gate approach
+		Vector2(10120.0, 2536.0), # C5 east spur timber steps milestone
+		Vector2(11036.0, 4376.0), # C6 west bridge north guard stone
+		Vector2(11036.0, 4544.0), # C6 west bridge south guard stone
+		Vector2(11284.0, 4376.0), # C6 east bridge north guard stone
+		Vector2(11284.0, 4544.0), # C6 east bridge south guard stone
+		Vector2(14140.0, 4532.0), # C7 Louvain Brusselsepoort stair foot
+		Vector2(15382.0, 5832.0), # C8 Old Heverlee oak trailhead stone
+		Vector2(16796.0, 6888.0), # C9 Meuse gorge west bridge head
+		Vector2(17036.0, 7036.0), # C9 Meuse gorge east stairs head
+	]
+	for mp: Vector2 in milestone_pts:
+		var my: float = TerrainHeight.sample_height(mp)
+		var mp3: Vector3 = Atlas.global_2d_to_3d(mp, my)
+		_append_xform_box(st_stone, Transform3D(Basis.IDENTITY, mp3 + Vector3(0.0, 0.36, 0.0)), Vector3(0.42, 0.78, 0.32), 0.82)
+		_append_xform_box(st_stone, Transform3D(Basis.IDENTITY, mp3 + Vector3(0.0, 0.80, 0.0)), Vector3(0.32, 0.14, 0.28), 0.85)
+		counts["stone"] += 1
+
+	# Commit each populated material bucket as ONE batched MeshInstance3D
+	if counts["stone"] > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = "BorderlandLandmarks_Stone"
+		mi.mesh = st_stone.commit()
+		mi.material_override = HD2DLib.make_surface_material(TEX_STONE, 0.72, 0.90, Color(0.86, 0.85, 0.81), false)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		lm_root.add_child(mi)
+	if counts["brick"] > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = "BorderlandLandmarks_Brick"
+		mi.mesh = st_brick.commit()
+		mi.material_override = HD2DLib.make_surface_material(TEX_BRICK, 0.72, 0.88, Color(0.88, 0.80, 0.74), false)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		lm_root.add_child(mi)
+	if counts["oak"] > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = "BorderlandLandmarks_Oak"
+		mi.mesh = st_oak.commit()
+		mi.material_override = HD2DLib.make_surface_material(TEX_OAK, 0.80, 0.86, Color(0.86, 0.76, 0.62), false)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		lm_root.add_child(mi)
+	if counts["timber"] > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = "BorderlandLandmarks_Timber"
+		mi.mesh = st_timber.commit()
+		mi.material_override = HD2DLib.make_surface_material(TEX_TIMBER, 0.82, 0.88, Color(0.82, 0.74, 0.64), false)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		lm_root.add_child(mi)
+	if counts["slate"] > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = "BorderlandLandmarks_Slate"
+		mi.mesh = st_slate.commit()
+		mi.material_override = HD2DLib.make_surface_material(TEX_SLATE, 0.75, 0.86, Color(0.74, 0.78, 0.84), false)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		lm_root.add_child(mi)
+	if counts["color"] > 0:
+		var cmat := StandardMaterial3D.new()
+		cmat.vertex_color_use_as_albedo = true
+		cmat.vertex_color_is_srgb = true
+		cmat.roughness = 0.78
+		cmat.metallic = 0.14
+		var mi := MeshInstance3D.new()
+		mi.name = "BorderlandLandmarks_Heraldry"
+		mi.mesh = st_color.commit()
+		mi.material_override = cmat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lm_root.add_child(mi)
+	if counts["glow"] > 0:
+		_warm_glow_mat = StandardMaterial3D.new()
+		_warm_glow_mat.albedo_color = Color(0.98, 0.82, 0.42)
+		_warm_glow_mat.roughness = 0.28
+		_warm_glow_mat.emission_enabled = true
+		_warm_glow_mat.emission = Color(1.0, 0.72, 0.26)
+		_warm_glow_mat.emission_energy_multiplier = 0.85
+		var mi := MeshInstance3D.new()
+		mi.name = "BorderlandLandmarks_WarmGlow"
+		mi.mesh = st_glow.commit()
+		mi.material_override = _warm_glow_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lm_root.add_child(mi)
 
 
 func _build_overworld_forests_and_boulders(parent: Node3D) -> void:
-	# Pre-expanded exclusion buffers so foliage/trees/fences NEVER obstruct cities, roads, stairs, or bridges
+	# Pre-expanded exclusion buffers so foliage/trees/fences dress narrow borderland seams (C6..C9)
+	# while NEVER obstructing cities, roads, stairs, bridges, or handcrafted borderland landmarks.
 	var region_excl: Array[Rect2] = []
 	for rid: String in Atlas.OVERWORLD_REGION_ORDER:
-		region_excl.append(Atlas.get_region_rect(rid).grow(140.0))
+		var rpad: float = 84.0 if rid == "bruges_city" else 48.0
+		region_excl.append(Atlas.get_region_rect(rid).grow(rpad))
 
 	var road_excl: Array[Rect2] = []
 	var water_excl: Array[Rect2] = []
 	for conn: Dictionary in Atlas.BORDERLAND_CONNECTORS:
 		for rd_var in conn.get("roads", []):
-			road_excl.append(Rect2(rd_var).grow(96.0))
+			road_excl.append(Rect2(rd_var).grow(52.0))
 		for br_var in conn.get("bridge_rects", []):
-			road_excl.append(Rect2(br_var).grow(96.0))
+			road_excl.append(Rect2(br_var).grow(62.0))
 		for wr_var in conn.get("water_rects", []):
-			water_excl.append(Rect2(wr_var).grow(36.0))
+			water_excl.append(Rect2(wr_var).grow(18.0))
 	road_excl.append(Rect2(5160.0, 1140.0, 220.0, 240.0))
+
+	# Keep handcrafted borderland landmarks clear of random scattered trees
+	var landmark_excl: Array[Rect2] = []
+	for lm: Dictionary in Atlas.BORDERLAND_LANDMARKS:
+		var lp: Vector2 = Vector2(lm["pos"])
+		var lkind: String = str(lm.get("kind", ""))
+		var lrad: float = 42.0 if lkind == "fingerpost" else (68.0 if lkind == "fisherman_jetty" else 108.0)
+		landmark_excl.append(Rect2(lp - Vector2(lrad, lrad), Vector2(lrad * 2.0, lrad * 2.0)))
 
 	var height_fn := func(wx: float, wy: float) -> float:
 		return TerraceField.sample_terrace_height(Vector2(wx, wy))
@@ -816,6 +1319,9 @@ func _build_overworld_forests_and_boulders(parent: Node3D) -> void:
 			return true
 		for r: Rect2 in region_excl:
 			if r.has_point(p):
+				return true
+		for lr: Rect2 in landmark_excl:
+			if lr.has_point(p):
 				return true
 		return false
 
@@ -841,22 +1347,22 @@ func _build_overworld_forests_and_boulders(parent: Node3D) -> void:
 	FoliageScatter.scatter_along_terraces(
 		parent,
 		Rect2(120.0, -180.0, 19980.0, 8460.0),
-		190.0,
+		175.0,
 		height_fn,
 		to_3d_fn,
 		{
 			"name_prefix": "OverworldOctoFoliage",
 			"seed": 14250917,
-			"density": 1.15,
-			"probe_px": 115.0,
-			"cliff_delta_m": 0.72,
-			"tree_min_elev": 0.35,
-			"tree_spacing_px": 240.0,
+			"density": 1.25,
+			"probe_px": 110.0,
+			"cliff_delta_m": 0.68,
+			"tree_min_elev": -0.05,
+			"tree_spacing_px": 215.0,
 			"pine_ratio": 0.56,
 			"spawn_trees": true,
 			"spawn_fences": true,
-			"max_flora": 4200,
-			"max_trees": 460,
+			"max_flora": 4800,
+			"max_trees": 640,
 			"is_road_fn": is_road_fn,
 			"is_water_fn": is_water_fn,
 			"is_excluded_fn": is_excluded_fn,
@@ -906,7 +1412,31 @@ func _build_kingdom_hlod_silhouettes(hlod_root: Node3D) -> void:
 	])
 	_register_hlod("sanctuary", "HLOD_SanctuaryKeep", Vector2(6180.0, 1314.0), TerrainHeight.get_region_base_elevation("sanctuary"), sanc_mesh, hlod_root)
 
-	# 5. Namur Cliff-Citadel Horizon Silhouette (Eastern Frontier beyond Meuse Crossroads)
+	# 5. Whispering Pines Frontier Watchtower (wilds — auto-hidden when mounted)
+	var wilds_mesh := _build_hlod_mesh([
+		{"type": "box", "pos": Vector3(0.0, 4.2, 0.0), "sz": Vector3(4.6, 8.4, 4.6), "mat": stone_mat},
+		{"type": "cyl", "pos": Vector3(0.0, 10.2, 0.0), "rt": 0.4, "rb": 2.6, "h": 3.8, "mat": slate_mat},
+		{"type": "box", "pos": Vector3(-4.2, 2.2, 1.5), "sz": Vector3(4.2, 4.4, 3.6), "mat": brick_mat},
+	])
+	_register_hlod("wilds", "HLOD_WildsWatchtower", Vector2(10420.0, 420.0), TerrainHeight.get_region_base_elevation("wilds"), wilds_mesh, hlod_root)
+
+	# 6. Brabant Reed-Fens Stepped-Gable Watermill (brabant_fens — auto-hidden when mounted)
+	var fens_mesh := _build_hlod_mesh([
+		{"type": "box", "pos": Vector3(0.0, 2.2, 0.0), "sz": Vector3(6.2, 4.4, 4.4), "mat": brick_mat},
+		{"type": "box", "pos": Vector3(0.0, 5.2, 0.0), "sz": Vector3(5.6, 1.8, 4.6), "mat": slate_mat},
+		{"type": "box", "pos": Vector3(4.6, 1.8, -1.8), "sz": Vector3(4.2, 3.6, 3.4), "mat": stone_mat},
+	])
+	_register_hlod("brabant_fens", "HLOD_BrabantWatermill", Vector2(12540.0, 4390.0), TerrainHeight.get_region_base_elevation("brabant_fens"), fens_mesh, hlod_root)
+
+	# 7. Meuse Crossroads Hilltop Manor & Toll-Tower (meuse_crossroads — auto-hidden when mounted)
+	var meuse_mesh := _build_hlod_mesh([
+		{"type": "box", "pos": Vector3(0.0, 3.4, 0.0), "sz": Vector3(8.2, 6.8, 4.8), "mat": brick_mat},
+		{"type": "box", "pos": Vector3(0.0, 7.6, 0.0), "sz": Vector3(8.4, 2.0, 4.2), "mat": slate_mat},
+		{"type": "cyl", "pos": Vector3(-5.8, 5.6, 2.2), "rt": 1.3, "rb": 1.6, "h": 9.2, "mat": stone_mat},
+	])
+	_register_hlod("meuse_crossroads", "HLOD_MeuseManorTower", Vector2(18960.0, 6680.0), TerrainHeight.get_region_base_elevation("meuse_crossroads"), meuse_mesh, hlod_root)
+
+	# 8. Namur Cliff-Citadel Horizon Silhouette (Eastern Frontier beyond Meuse Crossroads)
 	var namur_p2d := Vector2(21000.0, 6964.0)
 	var namur_h: float = TerrainHeight.sample_height(namur_p2d)
 	var namur_mesh := _build_hlod_mesh([
@@ -915,6 +1445,16 @@ func _build_kingdom_hlod_silhouettes(hlod_root: Node3D) -> void:
 		{"type": "cyl", "pos": Vector3(-3.8, 13.5, 2.0), "rt": 1.6, "rb": 2.0, "h": 7.5, "mat": slate_mat},
 	])
 	_register_hlod("namur_horizon", "HLOD_NamurCitadel", namur_p2d, namur_h - 0.5, namur_mesh, hlod_root)
+
+	# 9. Distant Ardennes Ridge Abbey & Watch-Spire Horizon Silhouette (SE frontier vista)
+	var ard_p2d := Vector2(20400.0, 9120.0)
+	var ard_h: float = TerrainHeight.sample_height(ard_p2d)
+	var ard_mesh := _build_hlod_mesh([
+		{"type": "box", "pos": Vector3(0.0, 4.0, 0.0), "sz": Vector3(12.0, 8.0, 6.4), "mat": stone_mat},
+		{"type": "cyl", "pos": Vector3(3.2, 11.5, 0.0), "rt": 0.45, "rb": 2.2, "h": 9.0, "mat": slate_mat},
+		{"type": "box", "pos": Vector3(-4.2, 6.8, -1.2), "sz": Vector3(4.2, 5.6, 4.2), "mat": stone_mat},
+	])
+	_register_hlod("ardennes_horizon", "HLOD_ArdennesSpire", ard_p2d, ard_h - 0.5, ard_mesh, hlod_root)
 
 
 func _build_hlod_mesh(parts: Array[Dictionary]) -> ArrayMesh:

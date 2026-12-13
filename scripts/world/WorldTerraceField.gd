@@ -60,10 +60,10 @@ const WATERFALL_GORGES: Array[Dictionary] = [
 		"connector": "C6",
 		"channel_rect": Rect2(11080.0, 3750.0, 160.0, 1440.0),
 		"bridge_rect": Rect2(11060.0, 4388.0, 200.0, 144.0),
-		"bed_drop_m": 1.4,
+		"bed_drop_m": 1.1,
 		"waterfall_drops": [
-			{"p_a": Vector2(11084.0, 4120.0), "p_b": Vector2(11236.0, 4120.0), "y_top": 0.8, "y_bot": -0.6},
-			{"p_a": Vector2(11084.0, 4740.0), "p_b": Vector2(11236.0, 4740.0), "y_top": 0.0, "y_bot": -1.4},
+			{"p_a": Vector2(11084.0, 4120.0), "p_b": Vector2(11236.0, 4120.0), "y_top": 0.16, "y_bot": -0.22},
+			{"p_a": Vector2(11084.0, 4740.0), "p_b": Vector2(11236.0, 4740.0), "y_top": -0.22, "y_bot": -0.44},
 		],
 	},
 	{
@@ -313,6 +313,14 @@ static func sample_terrace_height(global_p2d: Vector2) -> float:
 	if ocean > 0.28:
 		q_h = minf(q_h, 0.0)
 
+	# 5b. Keep C6 Scheldt-Dijle Marsh Causeway flush between Ghent (0.8m) and Brabant Fens (0.0m)
+	#     so quantization never creates 1.4m blocky mud plateaus towering over Ghent's east wall or the fen bridge.
+	if global_p2d.x >= 10800.0 and global_p2d.x <= 11520.0 and global_p2d.y >= 3750.0 and global_p2d.y <= 5190.0:
+		if global_p2d.x < 11080.0:
+			q_h = minf(q_h, 0.8)
+		else:
+			q_h = minf(q_h, 0.0)
+
 	# 6. Carve sunken stepped river gorge channels (outside bridges)
 	var gorge_drop: float = _sample_gorge_drop(global_p2d)
 	if gorge_drop > 0.0:
@@ -361,6 +369,13 @@ static func sample_terrace_mesh_height(global_p2d: Vector2) -> float:
 	# Carve Ghent Rabot West Watergate seam (C3 -> Ghent West Canal) so zero OctoTerrace lips poke into the watergate
 	if Rect2(4920.0, 4110.0, 320.0, 200.0).has_point(global_p2d):
 		h = minf(h, -1.35)
+
+	# Carve recessed Dijle-Meuse river barge channels across C8 & C9 (outside roads/bridges)
+	if not is_on_stair_or_ramp(global_p2d):
+		if Rect2(14808.0, 5520.0, 176.0, 360.0).has_point(global_p2d):
+			h = minf(h, 0.55)
+		elif Rect2(16550.0, 7104.0, 720.0, 176.0).has_point(global_p2d):
+			h = minf(h, 0.90)
 
 	return h
 
@@ -426,22 +441,51 @@ static func sample_biome_color(global_p2d: Vector2, h: float, normal: Vector3 = 
 	var pine_moss := Color(0.14, 0.24, 0.13).lerp(Color(0.10, 0.19, 0.10), n_var)
 	var peat_fen := Color(0.19, 0.24, 0.14).lerp(Color(0.14, 0.18, 0.10), n_var)
 	var coastal_dune := Color(0.48, 0.41, 0.27).lerp(Color(0.38, 0.33, 0.21), n_var)
+	var hesbaye_loam := Color(0.32, 0.31, 0.16).lerp(Color(0.24, 0.23, 0.13), n_var)
 	var highland_heather := Color(0.26, 0.25, 0.16).lerp(Color(0.21, 0.21, 0.14), n_var)
+	var river_silt := Color(0.18, 0.24, 0.15).lerp(Color(0.14, 0.19, 0.12), n_var)
+	var road_verge := Color(0.33, 0.28, 0.18).lerp(Color(0.26, 0.22, 0.15), n_var)
 	var cliff_stone := Color(0.30, 0.28, 0.24).lerp(Color(0.22, 0.20, 0.18), n_var)
 
 	var dune_w: float = (1.0 - _smoothstep01(2200.0, 5000.0, global_p2d.x)) * (1.0 - _smoothstep01(1800.0, 3600.0, global_p2d.y))
 	dune_w *= (1.0 - _smoothstep01(1.8, 4.2, h))
-	var fen_w: float = 1.0 - _smoothstep01(800.0, 2100.0, global_p2d.distance_to(Vector2(12400.0, 4460.0)))
+	var fen_w: float = 1.0 - _smoothstep01(800.0, 2400.0, global_p2d.distance_to(Vector2(12100.0, 4460.0)))
 	var pine_w: float = clampf(
-		_smoothstep01(5600.0, 8600.0, global_p2d.x) * (1.0 - _smoothstep01(2000.0, 3600.0, global_p2d.y))
-		+ _smoothstep01(13800.0, 17400.0, global_p2d.x) * _smoothstep01(4800.0, 6800.0, global_p2d.y),
+		_smoothstep01(5600.0, 8600.0, global_p2d.x) * (1.0 - _smoothstep01(2000.0, 3600.0, global_p2d.y)),
 		0.0, 1.0
 	)
+	var hesbaye_w: float = _smoothstep01(13800.0, 16600.0, global_p2d.x) * _smoothstep01(5100.0, 6600.0, global_p2d.y)
 
 	var col: Color = deep_meadow.lerp(warm_ochre_grass, n_patch * 0.42)
 	col = col.lerp(pine_moss, pine_w * 0.82)
+	col = col.lerp(hesbaye_loam, hesbaye_w * 0.68)
 	col = col.lerp(peat_fen, fen_w * 0.88)
 	col = col.lerp(coastal_dune, dune_w * 0.56)
+
+	# Subtle damp moss/silt tint right along waterfall gorges & low marsh banks
+	for gorge: Dictionary in WATERFALL_GORGES:
+		var gr: Rect2 = Rect2(gorge["channel_rect"])
+		var dg: float = _dist_to_rect(global_p2d, gr)
+		if dg < 130.0:
+			var gw: float = (1.0 - _smoothstep01(0.0, 130.0, dg)) * 0.52
+			col = col.lerp(river_silt, gw)
+			break
+
+	# Warm worn-earth verge feathering just outside borderland connector roads/stairs
+	for spec: Dictionary in STAIR_AND_RAMP_SPECS:
+		var a: Vector2 = spec["a"]
+		var b: Vector2 = spec["b"]
+		var ab: Vector2 = b - a
+		var lsq: float = ab.length_squared()
+		if lsq < 0.001:
+			continue
+		var t: float = clampf((global_p2d - a).dot(ab) / lsq, 0.0, 1.0)
+		var dr: float = global_p2d.distance_to(a + ab * t)
+		var hw: float = float(spec["half_w"])
+		if dr < hw + 56.0:
+			var rw: float = (1.0 - _smoothstep01(hw * 0.65, hw + 56.0, dr)) * 0.34
+			col = col.lerp(road_verge, rw)
+			break
 
 	# Upper terrace warm sunlit moss / heather contrast
 	var alt_t: float = _smoothstep01(5.6, 12.6, h)

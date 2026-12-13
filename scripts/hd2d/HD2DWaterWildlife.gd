@@ -13,13 +13,23 @@ extends RefCounted
 
 const Atlas := preload("res://scripts/world/WorldAtlasData.gd")
 const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
+const HD2DLib := preload("res://scripts/hd2d/HD2DStageBuilder.gd")
 
 const CULL_DIST_M := 52.0
 const CULL_DIST_SQ := CULL_DIST_M * CULL_DIST_M
-const RIPPLE_POOL_COUNT := 20
+const RIPPLE_POOL_COUNT := 26
 
 static var _ripple_tex: Texture2D = null
 static var _last_splash_ms: int = 0
+static var _matte_mat: StandardMaterial3D = null
+static var _fish_mat: StandardMaterial3D = null
+static var _swan_body_mesh: ArrayMesh = null
+static var _swan_wing_mesh: ArrayMesh = null
+static var _duck_body_mesh: ArrayMesh = null
+static var _duck_wing_mesh: ArrayMesh = null
+static var _heron_body_mesh: ArrayMesh = null
+static var _heron_wing_mesh: ArrayMesh = null
+static var _fish_mesh: ArrayMesh = null
 
 
 static func _get_ripple_tex() -> Texture2D:
@@ -47,96 +57,161 @@ static func _global_2d_to_3d(p2d: Vector2, y_val: float) -> Vector3:
 	)
 
 
-static func _box(sz: Vector3, col: Color, rough: float = 0.72, metal: float = 0.0) -> MeshInstance3D:
+static func _append_vcol_box(st: SurfaceTool, xf: Transform3D, sz: Vector3, col: Color) -> void:
+	var bm: ArrayMesh = HD2DLib.MeshBatcher.make_uv_box_mesh(sz, 0.5)
+	var arrays: Array = bm.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var n_mat: Basis = xf.basis.inverse().transposed()
+	for idx: int in indices:
+		st.set_color(col)
+		if idx < norms.size():
+			st.set_normal((n_mat * norms[idx]).normalized())
+		st.add_vertex(xf * verts[idx])
+
+
+static func _get_matte_mat() -> StandardMaterial3D:
+	if _matte_mat == null:
+		_matte_mat = StandardMaterial3D.new()
+		_matte_mat.vertex_color_use_as_albedo = true
+		_matte_mat.vertex_color_is_srgb = true
+		_matte_mat.roughness = 0.78
+		_matte_mat.metallic = 0.02
+	return _matte_mat
+
+
+static func _get_fish_mat() -> StandardMaterial3D:
+	if _fish_mat == null:
+		_fish_mat = StandardMaterial3D.new()
+		_fish_mat.vertex_color_use_as_albedo = true
+		_fish_mat.vertex_color_is_srgb = true
+		_fish_mat.roughness = 0.24
+		_fish_mat.metallic = 0.55
+	return _fish_mat
+
+
+static func _ensure_cached_meshes() -> void:
+	if _swan_body_mesh != null:
+		return
+	# 1. Mute Swan body & wing (1 mesh each -> 3 draw calls total instead of 7!)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var white := Color(0.96, 0.95, 0.92)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.11, 0.0)), Vector3(0.32, 0.22, 0.56), white)
+	_append_vcol_box(st, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(22.0)), Vector3(0.0, 0.18, -0.30)), Vector3(0.18, 0.12, 0.20), white.darkened(0.05))
+	_append_vcol_box(st, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-10.0)), Vector3(0.0, 0.34, 0.24)), Vector3(0.09, 0.42, 0.09), white)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.54, 0.30)), Vector3(0.12, 0.12, 0.16), white)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.52, 0.41)), Vector3(0.07, 0.06, 0.11), Color(0.92, 0.48, 0.14))
+	_swan_body_mesh = st.commit()
+
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.02, -0.02)), Vector3(0.06, 0.16, 0.42), white.darkened(0.04))
+	_swan_wing_mesh = st.commit()
+
+	# 2. Mallard Duck body & wing
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.07, 0.0)), Vector3(0.22, 0.15, 0.36), Color(0.46, 0.36, 0.26))
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.18, 0.15)), Vector3(0.09, 0.16, 0.09), Color(0.14, 0.42, 0.26))
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.26, 0.18)), Vector3(0.11, 0.10, 0.13), Color(0.12, 0.44, 0.26))
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.24, 0.26)), Vector3(0.06, 0.04, 0.09), Color(0.88, 0.68, 0.18))
+	_duck_body_mesh = st.commit()
+
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_vcol_box(st, Transform3D.IDENTITY, Vector3(0.04, 0.10, 0.26), Color(0.34, 0.28, 0.22))
+	_duck_wing_mesh = st.commit()
+
+	# 3. Standing Grey Heron (Flanders & Brabant reed-fen sentinel)
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var h_slate := Color(0.56, 0.60, 0.65)
+	var h_white := Color(0.90, 0.90, 0.88)
+	var h_leg := Color(0.54, 0.46, 0.30)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(-0.06, 0.24, 0.0)), Vector3(0.035, 0.48, 0.035), h_leg)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.06, 0.24, 0.0)), Vector3(0.035, 0.48, 0.035), h_leg)
+	_append_vcol_box(st, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-18.0)), Vector3(0.0, 0.56, 0.0)), Vector3(0.20, 0.22, 0.44), h_slate)
+	_append_vcol_box(st, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-12.0)), Vector3(0.0, 0.86, 0.16)), Vector3(0.07, 0.42, 0.07), h_white)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.08, 0.20)), Vector3(0.10, 0.10, 0.14), h_white)
+	_append_vcol_box(st, Transform3D(Basis(Vector3.RIGHT, deg_to_rad(14.0)), Vector3(0.0, 1.11, 0.08)), Vector3(0.04, 0.04, 0.16), Color(0.22, 0.25, 0.30))
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.06, 0.36)), Vector3(0.045, 0.045, 0.22), Color(0.88, 0.64, 0.22))
+	_heron_body_mesh = st.commit()
+
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_vcol_box(st, Transform3D.IDENTITY, Vector3(0.05, 0.18, 0.42), h_slate.darkened(0.12))
+	_heron_wing_mesh = st.commit()
+
+	# 4. Streamlined Silver Fish with dorsal fin & forked tail (1 draw call!)
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var silver := Color(0.78, 0.88, 0.94)
+	_append_vcol_box(st, Transform3D.IDENTITY, Vector3(0.08, 0.12, 0.34), silver)
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.07, 0.02)), Vector3(0.03, 0.06, 0.12), silver.darkened(0.18))
+	_append_vcol_box(st, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.21)), Vector3(0.04, 0.15, 0.12), silver.darkened(0.14))
+	_fish_mesh = st.commit()
+
+
+static func _make_mesh_node(mesh: ArrayMesh, mat: Material, pos: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = rough
-	mat.metallic = metal
+	mi.mesh = mesh
 	mi.material_override = mat
+	mi.position = pos
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
 
 static func _build_waterfowl_node(parent: Node3D, is_swan: bool) -> Dictionary:
+	_ensure_cached_meshes()
 	var root := Node3D.new()
 	parent.add_child(root)
+	var mat := _get_matte_mat()
+
+	var body := _make_mesh_node(_swan_body_mesh if is_swan else _duck_body_mesh, mat)
+	root.add_child(body)
 
 	var wing_l := Node3D.new()
 	var wing_r := Node3D.new()
 	if is_swan:
-		var white := Color(0.96, 0.95, 0.92)
-		var body := _box(Vector3(0.32, 0.22, 0.56), white, 0.78)
-		body.position = Vector3(0.0, 0.11, 0.0)
-		root.add_child(body)
-		var tail := _box(Vector3(0.18, 0.12, 0.20), white.darkened(0.05), 0.80)
-		tail.position = Vector3(0.0, 0.18, -0.30)
-		tail.rotation_degrees.x = 22.0
-		root.add_child(tail)
-		var neck := _box(Vector3(0.09, 0.42, 0.09), white, 0.76)
-		neck.position = Vector3(0.0, 0.34, 0.24)
-		neck.rotation_degrees.x = -10.0
-		root.add_child(neck)
-		var head := _box(Vector3(0.12, 0.12, 0.16), white, 0.76)
-		head.position = Vector3(0.0, 0.54, 0.30)
-		root.add_child(head)
-		var bill := _box(Vector3(0.07, 0.06, 0.11), Color(0.92, 0.48, 0.14), 0.62)
-		bill.position = Vector3(0.0, 0.52, 0.41)
-		root.add_child(bill)
-
 		wing_l.position = Vector3(-0.15, 0.18, -0.02)
 		wing_r.position = Vector3(0.15, 0.18, -0.02)
-		root.add_child(wing_l)
-		root.add_child(wing_r)
-		var wl := _box(Vector3(0.06, 0.16, 0.42), white.darkened(0.04), 0.78)
-		wl.position = Vector3(-0.04, 0.02, -0.02)
-		wing_l.add_child(wl)
-		var wr := _box(Vector3(0.06, 0.16, 0.42), white.darkened(0.04), 0.78)
-		wr.position = Vector3(0.04, 0.02, -0.02)
-		wing_r.add_child(wr)
+		wing_l.add_child(_make_mesh_node(_swan_wing_mesh, mat, Vector3(-0.04, 0.0, 0.0)))
+		wing_r.add_child(_make_mesh_node(_swan_wing_mesh, mat, Vector3(0.04, 0.0, 0.0)))
 	else:
-		# Mallard duck: chestnut/ochre body, emerald head, golden bill
-		var body := _box(Vector3(0.22, 0.15, 0.36), Color(0.46, 0.36, 0.26), 0.82)
-		body.position = Vector3(0.0, 0.07, 0.0)
-		root.add_child(body)
-		var neck := _box(Vector3(0.09, 0.16, 0.09), Color(0.14, 0.42, 0.26), 0.72)
-		neck.position = Vector3(0.0, 0.18, 0.15)
-		root.add_child(neck)
-		var head := _box(Vector3(0.11, 0.10, 0.13), Color(0.12, 0.44, 0.26), 0.68)
-		head.position = Vector3(0.0, 0.26, 0.18)
-		root.add_child(head)
-		var bill := _box(Vector3(0.06, 0.04, 0.09), Color(0.88, 0.68, 0.18), 0.60)
-		bill.position = Vector3(0.0, 0.24, 0.26)
-		root.add_child(bill)
-
 		wing_l.position = Vector3(-0.11, 0.11, 0.0)
 		wing_r.position = Vector3(0.11, 0.11, 0.0)
-		root.add_child(wing_l)
-		root.add_child(wing_r)
-		var wl := _box(Vector3(0.04, 0.10, 0.26), Color(0.34, 0.28, 0.22), 0.82)
-		wl.position = Vector3(-0.02, 0.0, 0.0)
-		wing_l.add_child(wl)
-		var wr := _box(Vector3(0.04, 0.10, 0.26), Color(0.34, 0.28, 0.22), 0.82)
-		wr.position = Vector3(0.02, 0.0, 0.0)
-		wing_r.add_child(wr)
+		wing_l.add_child(_make_mesh_node(_duck_wing_mesh, mat, Vector3(-0.02, 0.0, 0.0)))
+		wing_r.add_child(_make_mesh_node(_duck_wing_mesh, mat, Vector3(0.02, 0.0, 0.0)))
+	root.add_child(wing_l)
+	root.add_child(wing_r)
+	return {"root": root, "wing_l": wing_l, "wing_r": wing_r}
 
+
+static func _build_heron_node(parent: Node3D) -> Dictionary:
+	_ensure_cached_meshes()
+	var root := Node3D.new()
+	parent.add_child(root)
+	var mat := _get_matte_mat()
+	root.add_child(_make_mesh_node(_heron_body_mesh, mat))
+	var wing_l := Node3D.new()
+	var wing_r := Node3D.new()
+	wing_l.position = Vector3(-0.11, 0.62, -0.02)
+	wing_r.position = Vector3(0.11, 0.62, -0.02)
+	wing_l.add_child(_make_mesh_node(_heron_wing_mesh, mat, Vector3(-0.03, 0.0, 0.0)))
+	wing_r.add_child(_make_mesh_node(_heron_wing_mesh, mat, Vector3(0.03, 0.0, 0.0)))
+	root.add_child(wing_l)
+	root.add_child(wing_r)
 	return {"root": root, "wing_l": wing_l, "wing_r": wing_r}
 
 
 static func _build_fish_node(parent: Node3D) -> Node3D:
-	var root := Node3D.new()
-	root.visible = false
-	parent.add_child(root)
-	var silver := Color(0.76, 0.86, 0.92)
-	var body := _box(Vector3(0.08, 0.12, 0.34), silver, 0.24, 0.55)
-	root.add_child(body)
-	var tail := _box(Vector3(0.04, 0.14, 0.12), silver.darkened(0.14), 0.30, 0.45)
-	tail.position = Vector3(0.0, 0.0, -0.21)
-	root.add_child(tail)
-	return root
+	_ensure_cached_meshes()
+	var mi := _make_mesh_node(_fish_mesh, _get_fish_mat())
+	mi.visible = false
+	parent.add_child(mi)
+	return mi
 
 
 static func _get_waterfowl_specs() -> Array[Dictionary]:
@@ -155,22 +230,48 @@ static func _get_waterfowl_specs() -> Array[Dictionary]:
 		{"rid": "ghent_city",  "a": Vector2(3180, 1352), "b": Vector2(4060, 1352), "swan": false, "water_y": -0.82},
 		# Port of Bruges — Zwin Harbor Basin
 		{"rid": "bruges",      "a": Vector2(118, 220),  "b": Vector2(118, 360),  "swan": false, "water_y": -0.78},
+		# Brabant Reed-Fens — North & South Fen Marsh (exact WATER_Y = -0.34)
+		{"rid": "brabant_fens","a": Vector2(360, 142),  "b": Vector2(1020, 142), "swan": true,  "water_y": -0.34},
+		{"rid": "brabant_fens","a": Vector2(1180, 1220),"b": Vector2(1640, 1220),"swan": false, "water_y": -0.34},
+		# Louvain — Dijle Vismarkt Basin
+		{"rid": "louvain",     "a": Vector2(492, 420),  "b": Vector2(492, 740),  "swan": true,  "water_y": -0.80},
+		# Borderland Canals (global 2D coords & exact world water_y!)
+		{"global": true, "a": Vector2(1560, 2316), "b": Vector2(2120, 2316), "swan": true,  "water_y": -0.78}, # C1 Bruges-Port Canal
+		{"global": true, "a": Vector2(3010, 2660), "b": Vector2(3010, 3520), "swan": false, "water_y": -0.78}, # C2 Towpath Canal
+		{"global": true, "a": Vector2(3420, 4212), "b": Vector2(4480, 4212), "swan": true,  "water_y": -0.78}, # C3 Bruges-Ghent Grand Canal
 	]
 	return specs
 
 
-static func _get_fish_zones() -> Array[Dictionary]:
-	# Water zones for jumping silver fish in Brabant Fens, Louvain Dijle & Meuse River
+static func _get_heron_specs() -> Array[Dictionary]:
+	# Standing Grey Herons perched motionless along quiet marsh & riverbanks
 	return [
-		{"rid": "brabant_fens",     "rect": Rect2(180, 72, 1720, 140),  "water_y": -0.78},
-		{"rid": "brabant_fens",     "rect": Rect2(180, 1130, 1720, 210),"water_y": -0.78},
-		{"rid": "brabant_fens",     "rect": Rect2(1756, 300, 96, 330),  "water_y": -0.78},
-		{"rid": "brabant_fens",     "rect": Rect2(1756, 800, 96, 240),  "water_y": -0.78},
+		{"rid": "brabant_fens", "pos": Vector2(246, 212),  "water_y": -0.34, "yaw": 2.4},
+		{"rid": "brabant_fens", "pos": Vector2(1690, 1086),"water_y": -0.34, "yaw": -0.7},
+		{"global": true,        "pos": Vector2(11260, 4224),"water_y": -0.22,"yaw": -1.3}, # C6 Marsh bank
+		{"global": true,        "pos": Vector2(13962, 4120),"water_y": -0.10,"yaw": 1.6},  # C7 Dijle bank
+		{"rid": "old_heverlee", "pos": Vector2(1020, 740), "water_y": -1.40, "yaw": 0.4},  # Zoet Water Creek
+	]
+
+
+static func _get_fish_zones() -> Array[Dictionary]:
+	# Water zones for jumping silver fish (exact WATER_Y matched to each HD2DBuilder & borderland pool!)
+	return [
+		{"rid": "brabant_fens",     "rect": Rect2(180, 72, 1720, 140),  "water_y": -0.34},
+		{"rid": "brabant_fens",     "rect": Rect2(180, 1130, 1720, 210),"water_y": -0.34},
+		{"rid": "brabant_fens",     "rect": Rect2(1756, 300, 96, 330),  "water_y": -0.34},
+		{"rid": "brabant_fens",     "rect": Rect2(1756, 800, 96, 240),  "water_y": -0.34},
 		{"rid": "louvain",          "rect": Rect2(448, 800, 100, 172),  "water_y": -0.80},
 		{"rid": "louvain",          "rect": Rect2(468, 160, 62, 500),   "water_y": -0.80},
 		{"rid": "louvain",          "rect": Rect2(468, 1390, 62, 520),  "water_y": -0.80},
-		{"rid": "meuse_crossroads", "rect": Rect2(1070, 140, 190, 480), "water_y": -0.82},
-		{"rid": "meuse_crossroads", "rect": Rect2(1070, 870, 190, 620), "water_y": -0.82},
+		{"rid": "old_heverlee",     "rect": Rect2(760, 690, 1120, 100), "water_y": -1.40},
+		{"rid": "meuse_crossroads", "rect": Rect2(1070, 140, 190, 160), "water_y": -0.35},
+		{"rid": "meuse_crossroads", "rect": Rect2(1070, 350, 190, 270), "water_y": -1.35},
+		{"rid": "meuse_crossroads", "rect": Rect2(1070, 870, 190, 620), "water_y": -1.35},
+		# Borderland waterfall plunge pools (global 2D coords & exact world water_y)
+		{"global": true,            "rect": Rect2(11096, 4150, 124, 210), "water_y": -0.26}, # C6 marsh pool
+		{"global": true,            "rect": Rect2(11096, 4560, 124, 168), "water_y": -0.26}, # C6 south pool
+		{"global": true,            "rect": Rect2(16862, 7256, 120, 320), "water_y": 1.24},  # C9 Meuse gorge pool
 	]
 
 
@@ -184,9 +285,13 @@ static func create_rig(parent: Node3D) -> Dictionary:
 	var specs := _get_waterfowl_specs()
 	for i in range(specs.size()):
 		var sp: Dictionary = specs[i]
-		var rid: String = String(sp["rid"])
-		var off: Vector2 = Atlas.get_region_offset(rid)
-		var base_y: float = float(Atlas.get_region_meta(rid).get("base_elevation_m", 0.0))
+		var is_glob: bool = bool(sp.get("global", false))
+		var off: Vector2 = Vector2.ZERO
+		var base_y: float = 0.0
+		if not is_glob:
+			var rid: String = String(sp["rid"])
+			off = Atlas.get_region_offset(rid)
+			base_y = float(Atlas.get_region_meta(rid).get("base_elevation_m", 0.0))
 		var wy: float = base_y + float(sp["water_y"])
 		var pa: Vector3 = _global_2d_to_3d(off + Vector2(sp["a"]), wy)
 		var pb: Vector3 = _global_2d_to_3d(off + Vector2(sp["b"]), wy)
@@ -208,14 +313,45 @@ static func create_rig(parent: Node3D) -> Dictionary:
 			"water_y": wy,
 		})
 
+	# 1b. Standing Marsh Grey Herons
+	var herons: Array[Dictionary] = []
+	var hspecs := _get_heron_specs()
+	for hi in range(hspecs.size()):
+		var hsp: Dictionary = hspecs[hi]
+		var is_glob_h: bool = bool(hsp.get("global", false))
+		var hoff: Vector2 = Vector2.ZERO
+		var hbase_y: float = 0.0
+		if not is_glob_h:
+			var hrid: String = String(hsp["rid"])
+			hoff = Atlas.get_region_offset(hrid)
+			hbase_y = float(Atlas.get_region_meta(hrid).get("base_elevation_m", 0.0))
+		var hwy: float = hbase_y + float(hsp["water_y"])
+		var hp3: Vector3 = _global_2d_to_3d(hoff + Vector2(hsp["pos"]), hwy)
+		var hbuilt := _build_heron_node(root)
+		(hbuilt["root"] as Node3D).position = hp3
+		(hbuilt["root"] as Node3D).rotation.y = float(hsp.get("yaw", 0.0))
+		herons.append({
+			"root": hbuilt["root"],
+			"wing_l": hbuilt["wing_l"],
+			"wing_r": hbuilt["wing_r"],
+			"home_p3": hp3,
+			"base_yaw": float(hsp.get("yaw", 0.0)),
+			"startle_t": 0.0,
+			"phase": float(hi) * 2.13,
+		})
+
 	# 2. Jumping Silver Fish (pooled per zone)
 	var fishes: Array[Dictionary] = []
 	var zones := _get_fish_zones()
 	for zi in range(zones.size()):
 		var z: Dictionary = zones[zi]
-		var rid: String = String(z["rid"])
-		var off: Vector2 = Atlas.get_region_offset(rid)
-		var base_y: float = float(Atlas.get_region_meta(rid).get("base_elevation_m", 0.0))
+		var is_glob_f: bool = bool(z.get("global", false))
+		var off: Vector2 = Vector2.ZERO
+		var base_y: float = 0.0
+		if not is_glob_f:
+			var rid: String = String(z["rid"])
+			off = Atlas.get_region_offset(rid)
+			base_y = float(Atlas.get_region_meta(rid).get("base_elevation_m", 0.0))
 		var wy: float = base_y + float(z["water_y"])
 		var r2: Rect2 = Rect2(z["rect"])
 		var p_min := _global_2d_to_3d(off + r2.position, wy)
@@ -262,6 +398,7 @@ static func create_rig(parent: Node3D) -> Dictionary:
 	return {
 		"root": root,
 		"birds": birds,
+		"herons": herons,
 		"fishes": fishes,
 		"ripples": ripples,
 		"ripple_cursor": 0,
@@ -325,6 +462,11 @@ static func _collect_boat_obstacles_3d(mounted_regions: Dictionary) -> Array[Dic
 		var poff: Vector2 = Atlas.get_region_offset(prid)
 		var dc3: Vector3 = _global_2d_to_3d(poff + Vector2(p["dock_local"]), 0.0)
 		obs.append({"cx": dc3.x, "cz": dc3.z, "hx": 1.35, "hz": 2.15})
+
+	# 3. Active sailing river barge so swans & ducks gracefully part ahead of Bargemaster Willem
+	if RiverTravel.is_voyage_active():
+		var vg3: Vector3 = _global_2d_to_3d(Vector2(RiverTravel.voyage["cur_global_2d"]), 0.0)
+		obs.append({"cx": vg3.x, "cz": vg3.z, "hx": 2.15, "hz": 2.65})
 	return obs
 
 
@@ -436,6 +578,38 @@ static func sync_rig(
 			wacc = 0.0
 			_spawn_ripple(rig, cur_p, 0.85, 0.85 if bool(b["is_swan"]) else 0.60)
 		b["wake_acc"] = wacc
+
+	# 1b. Animate Standing Marsh Grey Herons (alert sentinel bob + startled wing-flare hop)
+	for h: Dictionary in rig.get("herons", []):
+		var hp3: Vector3 = h["home_p3"]
+		var hdcx := hp3.x - cam_focus.x
+		var hdcz := hp3.z - cam_focus.z
+		var hnear: bool = (hdcx * hdcx + hdcz * hdcz) <= CULL_DIST_SQ
+		var hnode: Node3D = h["root"]
+		hnode.visible = hnear
+		if not hnear:
+			continue
+		var st_t: float = maxf(0.0, float(h["startle_t"]) - delta)
+		if st_t <= 0.05:
+			var trig := false
+			if boy_vis and Vector2(boy_pos_3d.x - hp3.x, boy_pos_3d.z - hp3.z).length() < 4.2:
+				trig = true
+			elif rope_active and rope_tip_3d.is_finite() and Vector2(rope_tip_3d.x - hp3.x, rope_tip_3d.z - hp3.z).length() < 5.8:
+				trig = true
+			if trig:
+				st_t = 1.4
+				_spawn_ripple(rig, hp3, 0.90, 1.15)
+				_play_splash_throttled(-11.0)
+		h["startle_t"] = st_t
+		var hph: float = float(h["phase"])
+		var hop_y: float = sin((st_t / 1.4) * PI) * 0.42 if st_t > 0.0 else 0.0
+		hnode.position = Vector3(hp3.x, hp3.y + hop_y, hp3.z)
+		hnode.rotation.y = float(h["base_yaw"]) + sin(t_now * 0.75 + hph) * 0.24
+		var hwl: Node3D = h["wing_l"]
+		var hwr: Node3D = h["wing_r"]
+		var hflap: float = (0.55 + 0.36 * sin(t_now * 16.0 + hph)) if st_t > 0.0 else 0.03
+		hwl.rotation.z = hflap
+		hwr.rotation.z = -hflap
 
 	# 2. Step Jumping Silver Fish
 	for f: Dictionary in rig.get("fishes", []):
