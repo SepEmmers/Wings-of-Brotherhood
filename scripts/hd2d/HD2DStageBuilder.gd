@@ -440,18 +440,18 @@ static func setup_diorama_environment(
 	env.ambient_light_color = sky_top.lerp(Color(0.22, 0.34, 0.54), 0.48)
 	env.ambient_light_energy = 0.44
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.06
-	env.tonemap_white = 4.2
+	env.tonemap_exposure = 0.94
+	env.tonemap_white = 4.8
 	env.adjustment_enabled = true
-	env.adjustment_brightness = 1.01
-	env.adjustment_contrast = 1.11
-	env.adjustment_saturation = 1.18
+	env.adjustment_brightness = 0.98
+	env.adjustment_contrast = 1.10
+	env.adjustment_saturation = 1.15
 	env.glow_enabled = true
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	env.glow_intensity = 0.52
-	env.glow_bloom = 0.18
-	env.glow_hdr_threshold = 0.90
-	env.glow_hdr_scale = 1.85
+	env.glow_intensity = 0.44
+	env.glow_bloom = 0.12
+	env.glow_hdr_threshold = 1.10
+	env.glow_hdr_scale = 1.70
 	env.set_glow_level(0, 0.0)
 	env.set_glow_level(1, 0.85)
 	env.set_glow_level(2, 0.65)
@@ -473,7 +473,7 @@ static func setup_diorama_environment(
 	var sun := DirectionalLight3D.new()
 	sun.light_color = sun_color
 	sun.light_energy = sun_energy
-	sun.light_specular = 0.62
+	sun.light_specular = 0.56
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = 0.34
@@ -511,13 +511,13 @@ static func apply_environment_mood(
 	var env: Environment = env_pack.get("env")
 
 	# Octopath warm-sun vs cool-indigo shadow separation: gently enrich sunlit warmth
-	# in clear daytime without disturbing cool moonlight or stormy blue-grey moods.
+	# in clear daytime while rolling back peak noon highlight blowout on roofs & cream trim.
 	var day_w: float = clampf((sun_energy - 0.55) / 0.65, 0.0, 1.0)
-	var warm_bias: float = clampf((sun_col.r - sun_col.b) * 1.8 + day_w * 0.42, 0.0, 1.0)
-	var rich_sun_col: Color = sun_col.lerp(Color(1.0, 0.90, 0.70), day_w * 0.34)
-	var rich_sun_energy: float = sun_energy * (1.0 + day_w * 0.10)
+	var warm_bias: float = clampf((sun_col.r - sun_col.b) * 1.8 + day_w * 0.36, 0.0, 1.0)
+	var rich_sun_col: Color = sun_col.lerp(Color(1.0, 0.91, 0.74), day_w * 0.26)
+	var rich_sun_energy: float = sun_energy * (1.0 - day_w * 0.09)
 	var cool_shadow_amb: Color = sky_top.lerp(Color(0.18, 0.29, 0.48), 0.48)
-	var rich_fog_col: Color = fog_col.lerp(sky_horizon, 0.22).lerp(Color(0.76, 0.72, 0.62), day_w * 0.18)
+	var rich_fog_col: Color = fog_col.lerp(sky_horizon, 0.22).lerp(Color(0.76, 0.72, 0.62), day_w * 0.16)
 
 	if sky_mat != null:
 		if not sky_mat.sky_top_color.is_equal_approx(sky_top):
@@ -549,6 +549,14 @@ static func apply_environment_mood(
 			var eff_amb: float = ambient_energy * (1.0 - day_w * 0.12)
 			if not is_equal_approx(env.ambient_light_energy, eff_amb):
 				env.ambient_light_energy = eff_amb
+		# Gentle diurnal exposure & bloom-threshold balance: keeps terracotta roofs and
+		# limestone/plaster trim rich at noon while letting dusk/night lanterns & windows glow.
+		var want_exp: float = lerpf(1.03, 0.89, day_w)
+		if absf(env.tonemap_exposure - want_exp) > 0.004:
+			env.tonemap_exposure = want_exp
+		var want_hdr_thr: float = lerpf(0.94, 1.16, day_w)
+		if absf(env.glow_hdr_threshold - want_hdr_thr) > 0.006:
+			env.glow_hdr_threshold = want_hdr_thr
 
 	if sun != null:
 		if not is_equal_approx(sun.light_energy, rich_sun_energy):

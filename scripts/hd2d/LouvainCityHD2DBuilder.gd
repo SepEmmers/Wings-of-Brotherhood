@@ -26,6 +26,12 @@ const TEX_HARBOR_COBBLE := "res://assets/hd2d/textures/tex_harbor_cobble.png"
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
 const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
+const TEX_FLAGSTONE := "res://assets/hd2d/textures/tex_cobble_flagstone.png"
+const TEX_LIMESTONE := "res://assets/hd2d/textures/tex_limestone_ashlar.png"
+const TEX_SHINGLES := "res://assets/hd2d/textures/tex_wood_shingles.png"
+const TEX_IRON := "res://assets/hd2d/textures/tex_wrought_iron.png"
+const TEX_CANVAS := "res://assets/hd2d/textures/tex_woven_canvas.png"
+const TEX_BURLAP := "res://assets/hd2d/textures/tex_burlap_weave.png"
 const TEX_PLASTER := "res://assets/hd2d/textures/tex_plaster_timber.png"
 const TEX_CLAY_ROOF := "res://assets/hd2d/textures/tex_clay_roof.png"
 const TEX_SLATE_ROOF := "res://assets/hd2d/textures/tex_slate_roof.png"
@@ -133,12 +139,12 @@ static func _build_splat_material(cobble_rects: Array, water_rects: Array, out_r
 		"tex_r": TEX_HARBOR_COBBLE,
 		"tex_g": TEX_PINE_NEEDLES,
 		"tex_b": TEX_FLEMISH_COBBLE,
-		"tex_a": TEX_STONE,
+		"tex_a": TEX_FLAGSTONE,
 		"tint_base": Color(0.86, 0.92, 0.78),
 		"tint_r": Color(0.95, 0.93, 0.90),
 		"tint_g": Color(0.82, 0.89, 0.76),
 		"tint_b": Color(0.98, 0.94, 0.88),
-		"tint_a": Color(1.06, 0.98, 0.86),
+		"tint_a": Color(1.02, 0.96, 0.86),
 		"uv_base": 0.46,
 		"uv_r": 0.60,
 		"uv_g": 0.44,
@@ -233,7 +239,7 @@ static func _build_ground_and_dijle(root: Node3D, is_ow: bool = false) -> void:
 
 	# Stone quay embankment rims lining the intra-muros Dijle & Vismarkt harbor
 	for qr: Rect2 in quay_rim_rects:
-		_add_slab(root, qr, 0.014, 1.70, TEX_STONE, 0.65, Color(0.90, 0.86, 0.80))
+		_add_slab(root, qr, 0.014, 1.70, TEX_LIMESTONE, 0.68, Color(0.92, 0.88, 0.80))
 
 	# Animated shader water planes for Dijle reaches & Vismarkt inner harbor
 	for wr: Rect2 in water_rects:
@@ -262,23 +268,23 @@ static func _build_ground_and_dijle(root: Node3D, is_ow: bool = false) -> void:
 static func _build_bridges(root: Node3D) -> void:
 	for br: Dictionary in LouvainMapData.get_bridges():
 		var r: Rect2 = br["rect"]
-		# Main stone bridge deck at y = 0.08
-		_add_slab(root, r, 0.08, 0.28, TEX_STONE, 0.72, Color(0.98, 0.95, 0.88))
-		# Low stone parapets on North & South non-walk sides
-		_add_slab(root, Rect2(r.position.x, r.position.y, r.size.x, 8.0), 0.34, 0.26, TEX_STONE, 0.80, Color(0.94, 0.90, 0.84))
-		_add_slab(root, Rect2(r.position.x, r.end.y - 8.0, r.size.x, 8.0), 0.34, 0.26, TEX_STONE, 0.80, Color(0.94, 0.90, 0.84))
+		# Main dressed flagstone bridge deck at y = 0.08
+		_add_slab(root, r, 0.08, 0.28, TEX_FLAGSTONE, 0.72, Color(0.96, 0.93, 0.87))
+		# Low dressed Gobertange limestone parapets on North & South non-walk sides
+		_add_slab(root, Rect2(r.position.x, r.position.y, r.size.x, 8.0), 0.34, 0.26, TEX_LIMESTONE, 0.82, Color(0.96, 0.92, 0.84))
+		_add_slab(root, Rect2(r.position.x, r.end.y - 8.0, r.size.x, 8.0), 0.34, 0.26, TEX_LIMESTONE, 0.82, Color(0.96, 0.92, 0.84))
 
 
 static func _build_fortifications(root: Node3D, handles: Dictionary) -> void:
-	var sand_tint := Color(1.04, 0.96, 0.84)
+	var sand_tint := Color(1.00, 0.94, 0.83)
 	var wall_h := 2.40
 
-	# Cardinal Gobertange sandstone ring-wall segments
+	# Cardinal Gobertange limestone ring-wall segments
 	for wr: Rect2 in LouvainMapData.get_cardinal_walls():
-		var wm := HD2DLib.make_textured_box(Vector3(wr.size.x / PX_PER_M, wall_h, wr.size.y / PX_PER_M), TEX_STONE, 0.65, 0.88, sand_tint)
+		var wm := HD2DLib.make_textured_box(Vector3(wr.size.x / PX_PER_M, wall_h, wr.size.y / PX_PER_M), TEX_LIMESTONE, 0.66, 0.88, sand_tint)
 		wm.position = to_3d(wr.get_center(), wall_h * 0.5)
 		root.add_child(wm)
-		var coping := HD2DLib.make_textured_box(Vector3(wr.size.x / PX_PER_M + 0.08, 0.18, wr.size.y / PX_PER_M + 0.08), TEX_STONE, 0.78, 0.90)
+		var coping := HD2DLib.make_textured_box(Vector3(wr.size.x / PX_PER_M + 0.08, 0.18, wr.size.y / PX_PER_M + 0.08), TEX_LIMESTONE, 0.80, 0.90, Color(0.98, 0.94, 0.86))
 		coping.position = to_3d(wr.get_center(), wall_h + 0.09)
 		root.add_child(coping)
 
@@ -307,9 +313,9 @@ static func _build_fortifications(root: Node3D, handles: Dictionary) -> void:
 		else:
 			_add_angled_wall_segment(root, a, b, wall_h, sand_tint)
 
-	# 16 Cylindrical Gobertange wall towers w/ slate cones
+	# 16 Cylindrical Gobertange limestone wall towers w/ slate cones
 	for tp: Vector2 in LouvainMapData.get_wall_towers():
-		var cyl := HD2DLib.make_textured_cylinder(0.82, 0.88, 3.65, TEX_STONE, 0.68, 0.88)
+		var cyl := HD2DLib.make_textured_cylinder(0.82, 0.88, 3.65, TEX_LIMESTONE, 0.68, 0.88, sand_tint)
 		cyl.position = to_3d(tp, 1.825)
 		root.add_child(cyl)
 		var roof := HD2DLib.make_textured_cylinder(0.10, 0.98, 1.45, TEX_SLATE_ROOF, 0.72, 0.84)
@@ -321,29 +327,29 @@ static func _build_fortifications(root: Node3D, handles: Dictionary) -> void:
 		var r: Rect2 = po["rect"]
 		var is_h: bool = String(po["tex"]) == "prop_louvain_poort_h.png"
 		var gate_r := Rect2(r.get_center() - Vector2(72, 24), Vector2(144, 48)) if is_h else Rect2(r.get_center() - Vector2(24, 72), Vector2(48, 144))
-		_build_3d_arch_gate(root, gate_r, "gatehouse", TEX_STONE)
+		_build_3d_arch_gate(root, gate_r, "gatehouse", TEX_LIMESTONE)
 
 	# 2 Dijle Waterpoorten spanning NW & SW river gaps
 	for wp: Vector2 in LouvainMapData.get_watergates():
 		var wg_r := Rect2(wp - Vector2(64, 22), Vector2(128, 44))
-		_build_3d_arch_gate(root, wg_r, "watergate", TEX_STONE)
+		_build_3d_arch_gate(root, wg_r, "watergate", TEX_LIMESTONE)
 
 	# Abbey Cloister enclosure walls
 	for aw: Rect2 in LouvainMapData.get_abbey_walls():
-		var awm := HD2DLib.make_textured_box(Vector3(aw.size.x / PX_PER_M, 2.15, aw.size.y / PX_PER_M), TEX_STONE, 0.68, 0.88)
+		var awm := HD2DLib.make_textured_box(Vector3(aw.size.x / PX_PER_M, 2.15, aw.size.y / PX_PER_M), TEX_LIMESTONE, 0.68, 0.88, sand_tint)
 		awm.position = to_3d(aw.get_center(), 1.075)
 		root.add_child(awm)
-		var acap := HD2DLib.make_textured_box(Vector3(aw.size.x / PX_PER_M + 0.06, 0.16, aw.size.y / PX_PER_M + 0.06), TEX_STONE, 0.78, 0.90)
+		var acap := HD2DLib.make_textured_box(Vector3(aw.size.x / PX_PER_M + 0.06, 0.16, aw.size.y / PX_PER_M + 0.06), TEX_LIMESTONE, 0.80, 0.90)
 		acap.position = to_3d(aw.get_center(), 2.23)
 		root.add_child(acap)
 
 	# Animated iron Abbey portcullis (ABBEY_GATE_RECT)
 	var ag: Rect2 = LouvainMapData.ABBEY_GATE_RECT
 	for sx: float in [-ag.size.x * 0.5 / PX_PER_M - 0.18, ag.size.x * 0.5 / PX_PER_M + 0.18]:
-		var pier := HD2DLib.make_textured_box(Vector3(0.38, 2.55, 0.78), TEX_STONE, 0.72, 0.88)
+		var pier := HD2DLib.make_textured_box(Vector3(0.38, 2.55, 0.78), TEX_LIMESTONE, 0.72, 0.88, sand_tint)
 		pier.position = to_3d(ag.get_center(), 1.275) + Vector3(sx, 0.0, 0.0)
 		root.add_child(pier)
-	var lintel := HD2DLib.make_textured_box(Vector3(ag.size.x / PX_PER_M + 0.72, 0.42, 0.76), TEX_STONE, 0.75, 0.88)
+	var lintel := HD2DLib.make_textured_box(Vector3(ag.size.x / PX_PER_M + 0.72, 0.42, 0.76), TEX_LIMESTONE, 0.75, 0.88, sand_tint)
 	lintel.position = to_3d(ag.get_center(), 2.34)
 	root.add_child(lintel)
 
@@ -353,11 +359,11 @@ static func _build_fortifications(root: Node3D, handles: Dictionary) -> void:
 	var pw := ag.size.x / PX_PER_M
 	for bi in range(7):
 		var bx := -pw * 0.42 + (pw * 0.84) * (float(bi) / 6.0)
-		var bar := HD2DLib.make_color_box(Vector3(0.08, 1.95, 0.08), Color(0.18, 0.20, 0.24), 0.50, Color.BLACK, 0.0, 0.60)
+		var bar := HD2DLib.make_textured_box(Vector3(0.08, 1.95, 0.08), TEX_IRON, 1.4, 0.50)
 		bar.position = Vector3(bx, 0.98, 0.0)
 		port_root.add_child(bar)
 	for ry: float in [0.45, 1.05, 1.65]:
-		var rail := HD2DLib.make_color_box(Vector3(pw * 0.92, 0.07, 0.10), Color(0.20, 0.22, 0.26), 0.52, Color.BLACK, 0.0, 0.55)
+		var rail := HD2DLib.make_textured_box(Vector3(pw * 0.92, 0.07, 0.10), TEX_IRON, 1.4, 0.52)
 		rail.position = Vector3(0.0, ry, 0.0)
 		port_root.add_child(rail)
 	handles["abbey_portcullis"] = port_root
@@ -365,11 +371,11 @@ static func _build_fortifications(root: Node3D, handles: Dictionary) -> void:
 
 	# Drain grate (ABBEY_VENT_POS) & Lever arm (ABBEY_LEVER_POS)
 	var vp: Vector2 = LouvainMapData.ABBEY_VENT_POS
-	var grate_frame := HD2DLib.make_color_box(Vector3(0.76, 0.52, 1.12), Color(0.16, 0.17, 0.20), 0.80)
+	var grate_frame := HD2DLib.make_textured_box(Vector3(0.76, 0.52, 1.12), TEX_IRON, 1.3, 0.58)
 	grate_frame.position = to_3d(vp, 0.26)
 	root.add_child(grate_frame)
 	for gi: float in [-0.22, -0.07, 0.07, 0.22]:
-		var gbar := HD2DLib.make_color_box(Vector3(0.05, 0.44, 1.18), Color(0.32, 0.34, 0.38), 0.55, Color.BLACK, 0.0, 0.55)
+		var gbar := HD2DLib.make_textured_box(Vector3(0.05, 0.44, 1.18), TEX_IRON, 1.4, 0.52)
 		gbar.position = to_3d(vp, 0.28) + Vector3(gi, 0.0, 0.0)
 		root.add_child(gbar)
 	var vent_halo := HD2DLib.make_soft_glow_halo(to_3d(vp + Vector2(0, 12), 0.32), 0.55, Color(0.98, 0.80, 0.34), 0.32)
@@ -377,13 +383,13 @@ static func _build_fortifications(root: Node3D, handles: Dictionary) -> void:
 	handles["abbey_vent_halo"] = vent_halo
 
 	var lp: Vector2 = LouvainMapData.ABBEY_LEVER_POS
-	var lbase := HD2DLib.make_textured_box(Vector3(0.36, 0.24, 0.36), TEX_STONE, 0.85, 0.90)
+	var lbase := HD2DLib.make_textured_box(Vector3(0.36, 0.24, 0.36), TEX_LIMESTONE, 0.85, 0.90)
 	lbase.position = to_3d(lp, 0.12)
 	root.add_child(lbase)
 	var larm_pivot := Node3D.new()
 	larm_pivot.position = to_3d(lp, 0.24)
 	root.add_child(larm_pivot)
-	var lrod := HD2DLib.make_color_box(Vector3(0.07, 0.62, 0.07), Color(0.45, 0.42, 0.38), 0.58, Color.BLACK, 0.0, 0.45)
+	var lrod := HD2DLib.make_textured_box(Vector3(0.07, 0.62, 0.07), TEX_IRON, 1.4, 0.54)
 	lrod.position = Vector3(0.0, 0.31, 0.0)
 	larm_pivot.add_child(lrod)
 	var lknob := HD2DLib.make_color_box(Vector3(0.14, 0.14, 0.14), Color(0.76, 0.24, 0.20), 0.65)
@@ -415,11 +421,11 @@ static func _add_angled_wall_segment(root: Node3D, a: Vector2, b: Vector2, wall_
 	if seg_len < 0.1:
 		return
 	var ang := atan2(diff.x, diff.y)
-	var wm := HD2DLib.make_textured_box(Vector3(1.0, wall_h, seg_len), TEX_STONE, 0.65, 0.88, tint)
+	var wm := HD2DLib.make_textured_box(Vector3(1.0, wall_h, seg_len), TEX_LIMESTONE, 0.66, 0.88, tint)
 	wm.position = to_3d(mid, wall_h * 0.5)
 	wm.rotation.y = ang
 	root.add_child(wm)
-	var coping := HD2DLib.make_textured_box(Vector3(1.08, 0.18, seg_len + 0.08), TEX_STONE, 0.78, 0.90)
+	var coping := HD2DLib.make_textured_box(Vector3(1.08, 0.18, seg_len + 0.08), TEX_LIMESTONE, 0.80, 0.90)
 	coping.position = to_3d(mid, wall_h + 0.09)
 	coping.rotation.y = ang
 	root.add_child(coping)
@@ -449,7 +455,7 @@ static func _build_3d_arch_gate(root: Node3D, r: Rect2, kind: String, wall_tex: 
 		roof.position = c3 + Vector3(0.0, pier_h + 0.18, 0.0)
 		root.add_child(roof)
 		for bi: float in [-0.42, 0.0, 0.42]:
-			var bar := HD2DLib.make_color_box(Vector3(0.06, 0.42, 0.06), Color(0.16, 0.17, 0.20), 0.52, Color.BLACK, 0.0, 0.55)
+			var bar := HD2DLib.make_textured_box(Vector3(0.06, 0.42, 0.06), TEX_IRON, 1.4, 0.52)
 			bar.position = c3 + Vector3(bi, pier_h - 1.05, 0.0)
 			root.add_child(bar)
 	else:
@@ -469,20 +475,24 @@ static func _build_3d_arch_gate(root: Node3D, r: Rect2, kind: String, wall_tex: 
 		roof.position = c3 + Vector3(0.0, pier_h + 0.18, 0.0)
 		root.add_child(roof)
 		for bi: float in [-0.42, 0.0, 0.42]:
-			var bar := HD2DLib.make_color_box(Vector3(0.06, 0.42, 0.06), Color(0.16, 0.17, 0.20), 0.52, Color.BLACK, 0.0, 0.55)
+			var bar := HD2DLib.make_textured_box(Vector3(0.06, 0.42, 0.06), TEX_IRON, 1.4, 0.52)
 			bar.position = c3 + Vector3(0.0, pier_h - 1.05, bi)
 			root.add_child(bar)
 
 
-static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color, energy: float = 0.78) -> void:
-	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.12, win_sz.y + 0.12, 0.05), Color(0.18, 0.12, 0.08), 0.86)
+static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, _emit_col: Color, _energy: float = 0.78) -> void:
+	var frame := HD2DLib.make_textured_box(Vector3(win_sz.x + 0.14, win_sz.y + 0.14, 0.05), TEX_LIMESTONE, 0.90, 0.88)
+	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	frame.position = wall_pos + Vector3(0.0, 0.0, 0.025)
 	parent.add_child(frame)
-	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.04), emit_col.darkened(0.22), 0.28, emit_col, minf(energy, 0.88), 0.05)
+	var glass := MeshInstance3D.new()
+	glass.mesh = MeshBatcher.make_uv_box_mesh(Vector3(win_sz.x, win_sz.y, 0.04), 1.40)
+	glass.material_override = BuildingComposer.get_dusk_window_mat(1)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	glass.position = wall_pos + Vector3(0.0, 0.0, 0.065)
 	parent.add_child(glass)
 	var v_bar := HD2DLib.make_color_box(Vector3(0.045, win_sz.y + 0.03, 0.04), Color(0.16, 0.10, 0.07), 0.86)
+	v_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.095)
 	parent.add_child(v_bar)
 
@@ -616,9 +626,9 @@ static func _build_city_buildings(root: Node3D, handles: Dictionary) -> void:
 
 
 static func _build_landmarks_and_props(root: Node3D, assets_ref, handles: Dictionary) -> void:
-	# 1. Grote Markt Sculpted 3D Stone Fountain (no flat billboard)
+	# 1. Grote Markt Sculpted 3D Gobertange Limestone Fountain (no flat billboard)
 	var fpos: Vector2 = LouvainMapData.FOUNTAIN_POS
-	var f_basin := HD2DLib.make_textured_cylinder(1.02, 1.08, 0.44, TEX_STONE, 0.78, 0.88)
+	var f_basin := HD2DLib.make_textured_cylinder(1.02, 1.08, 0.44, TEX_LIMESTONE, 0.80, 0.88, Color(0.98, 0.94, 0.86))
 	f_basin.position = to_3d(fpos, 0.22)
 	root.add_child(f_basin)
 
@@ -640,13 +650,13 @@ static func _build_landmarks_and_props(root: Node3D, assets_ref, handles: Dictio
 	f_water_mi.position = to_3d(fpos, 0.41)
 	root.add_child(f_water_mi)
 
-	var f_shaft := HD2DLib.make_textured_cylinder(0.22, 0.30, 0.68, TEX_STONE, 0.76, 0.88)
+	var f_shaft := HD2DLib.make_textured_cylinder(0.22, 0.30, 0.68, TEX_LIMESTONE, 0.78, 0.88, Color(0.98, 0.94, 0.86))
 	f_shaft.position = to_3d(fpos, 0.62)
 	root.add_child(f_shaft)
-	var f_bowl := HD2DLib.make_textured_cylinder(0.46, 0.20, 0.18, TEX_STONE, 0.78, 0.88)
+	var f_bowl := HD2DLib.make_textured_cylinder(0.46, 0.20, 0.18, TEX_LIMESTONE, 0.80, 0.88, Color(0.98, 0.94, 0.86))
 	f_bowl.position = to_3d(fpos, 0.98)
 	root.add_child(f_bowl)
-	var f_finial := HD2DLib.make_textured_cylinder(0.07, 0.14, 0.36, TEX_STONE, 0.78, 0.88)
+	var f_finial := HD2DLib.make_textured_cylinder(0.07, 0.14, 0.36, TEX_LIMESTONE, 0.80, 0.88, Color(0.98, 0.94, 0.86))
 	f_finial.position = to_3d(fpos, 1.24)
 	root.add_child(f_finial)
 
@@ -754,9 +764,16 @@ static func _build_river_barges(root: Node3D, handles: Dictionary) -> void:
 		b_node.add_child(deck)
 
 		if has_cargo:
-			var crate := HD2DLib.make_textured_box(Vector3(minf(bw, bd) * 0.46, 0.34, minf(bw, bd) * 0.46), TEX_OAK, 0.85, 0.88)
-			crate.position = Vector3(0.0, 0.51, 0.0)
-			b_node.add_child(crate)
+			var sack := HD2DLib.make_textured_cylinder(0.15, 0.21, 0.40, TEX_BURLAP, 1.30, 0.92, Color(0.94, 0.88, 0.76))
+			sack.position = Vector3(0.24, 0.50, -0.18)
+			sack.rotation_degrees = Vector3(10.0, 14.0, -8.0)
+			b_node.add_child(sack)
+			var cask := HD2DLib.make_textured_cylinder(0.18, 0.20, 0.48, TEX_OAK, 0.96, 0.86, Color(0.76, 0.58, 0.38))
+			cask.position = Vector3(-0.24, 0.56, 0.18)
+			b_node.add_child(cask)
+			var tarp := HD2DLib.make_textured_box(Vector3(minf(bw, bd) * 0.48, 0.28, minf(bw, bd) * 0.44), TEX_CANVAS, 0.95, 0.90, Color(0.84, 0.78, 0.66))
+			tarp.position = Vector3(0.0, 0.48, 0.0)
+			b_node.add_child(tarp)
 
 		barge_nodes.append(b_node)
 	handles["barge_nodes"] = barge_nodes

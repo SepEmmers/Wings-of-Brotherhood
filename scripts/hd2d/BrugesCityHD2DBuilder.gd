@@ -25,6 +25,12 @@ const TEX_HARBOR_COBBLE := "res://assets/hd2d/textures/tex_harbor_cobble.png"
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
 const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
+const TEX_FLAGSTONE := "res://assets/hd2d/textures/tex_cobble_flagstone.png"
+const TEX_LIMESTONE := "res://assets/hd2d/textures/tex_limestone_ashlar.png"
+const TEX_SHINGLES := "res://assets/hd2d/textures/tex_wood_shingles.png"
+const TEX_IRON := "res://assets/hd2d/textures/tex_wrought_iron.png"
+const TEX_CANVAS := "res://assets/hd2d/textures/tex_woven_canvas.png"
+const TEX_BURLAP := "res://assets/hd2d/textures/tex_burlap_weave.png"
 const TEX_PLASTER := "res://assets/hd2d/textures/tex_plaster_timber.png"
 const TEX_CLAY_ROOF := "res://assets/hd2d/textures/tex_clay_roof.png"
 const TEX_SLATE_ROOF := "res://assets/hd2d/textures/tex_slate_roof.png"
@@ -34,6 +40,12 @@ const TEX_HORIZON := "res://assets/hd2d/textures/tex_horizon_treeline.png"
 
 static var _cached_bridge_walks: Array[Rect2] = []
 static var _cached_canals: Array[Rect2] = []
+static var _praam_hull_mesh: ArrayMesh = null
+static var _praam_deck_mesh: ArrayMesh = null
+static var _praam_cargo_burlap_mesh: ArrayMesh = null
+static var _praam_cargo_oak_mesh: ArrayMesh = null
+static var _praam_cargo_iron_mesh: ArrayMesh = null
+static var _praam_cargo_canvas_mesh: ArrayMesh = null
 
 
 static func ground_y_at(p2d: Vector2) -> float:
@@ -130,12 +142,12 @@ static func _build_splat_material(canal_rects: Array) -> ShaderMaterial:
 		"tex_r": TEX_HARBOR_COBBLE,
 		"tex_g": TEX_PINE_NEEDLES,
 		"tex_b": TEX_FLEMISH_COBBLE,
-		"tex_a": TEX_STONE,
+		"tex_a": TEX_FLAGSTONE,
 		"tint_base": Color(0.88, 0.94, 0.82),
 		"tint_r": Color(0.95, 0.94, 0.92),
 		"tint_g": Color(0.84, 0.90, 0.78),
-		"tint_b": Color(1.02, 0.99, 0.95),
-		"tint_a": Color(0.90, 0.90, 0.94),
+		"tint_b": Color(1.00, 0.98, 0.94),
+		"tint_a": Color(0.93, 0.92, 0.90),
 		"uv_base": 0.48,
 		"uv_r": 0.60,
 		"uv_g": 0.44,
@@ -192,7 +204,7 @@ static func _build_ground_and_canals(root: Node3D, is_ow: bool = false) -> void:
 	]
 	var clean_rims := MeshBatcher.make_disjoint_rects(quay_rims, canal_and_bridge_rects)
 	for qr: Rect2 in clean_rims:
-		_add_slab(root, qr, 0.025, 1.70, TEX_STONE, 0.65, Color(0.88, 0.88, 0.92))
+		_add_slab(root, qr, 0.025, 1.70, TEX_LIMESTONE, 0.68, Color(0.88, 0.87, 0.86))
 
 	# Animated shader water planes for outer moat & inner Reien canals
 	for c: Rect2 in canal_rects:
@@ -226,15 +238,15 @@ static func _build_bridges_and_winches(root: Node3D, assets_ref) -> void:
 	for br: Dictionary in BrugesCityMapDataScript.get_bridge_placements():
 		var r: Rect2 = br["rect"]
 		var horiz: bool = r.size.x > r.size.y
-		# Main stone bridge deck at y = 0.08
-		_add_slab(root, r, 0.08, 0.28, TEX_STONE, 0.72, Color(0.96, 0.95, 0.92))
-		# Low stone parapets on the two non-walk sides
+		# Main dressed flagstone bridge deck at y = 0.08
+		_add_slab(root, r, 0.08, 0.28, TEX_FLAGSTONE, 0.72, Color(0.95, 0.94, 0.90))
+		# Low dressed limestone parapets on the two non-walk sides
 		if horiz:
-			_add_slab(root, Rect2(r.position.x, r.position.y, r.size.x, 8.0), 0.34, 0.26, TEX_STONE, 0.80)
-			_add_slab(root, Rect2(r.position.x, r.end.y - 8.0, r.size.x, 8.0), 0.34, 0.26, TEX_STONE, 0.80)
+			_add_slab(root, Rect2(r.position.x, r.position.y, r.size.x, 8.0), 0.34, 0.26, TEX_LIMESTONE, 0.82, Color(0.94, 0.92, 0.88))
+			_add_slab(root, Rect2(r.position.x, r.end.y - 8.0, r.size.x, 8.0), 0.34, 0.26, TEX_LIMESTONE, 0.82, Color(0.94, 0.92, 0.88))
 		else:
-			_add_slab(root, Rect2(r.position.x, r.position.y, 8.0, r.size.y), 0.34, 0.26, TEX_STONE, 0.80)
-			_add_slab(root, Rect2(r.end.x - 8.0, r.position.y, 8.0, r.size.y), 0.34, 0.26, TEX_STONE, 0.80)
+			_add_slab(root, Rect2(r.position.x, r.position.y, 8.0, r.size.y), 0.34, 0.26, TEX_LIMESTONE, 0.82, Color(0.94, 0.92, 0.88))
+			_add_slab(root, Rect2(r.end.x - 8.0, r.position.y, 8.0, r.size.y), 0.34, 0.26, TEX_LIMESTONE, 0.82, Color(0.94, 0.92, 0.88))
 
 	for pr: Dictionary in BrugesCityMapDataScript.get_winch_pairs():
 		for key: String in ["west", "east"]:
@@ -253,7 +265,7 @@ static func _build_fortifications(root: Node3D) -> void:
 		var kind: String = String(w["kind"])
 		var r: Rect2 = w["rect"]
 		var is_beguinage: bool = r.position.x >= 2040.0 and r.position.y >= 1070.0
-		var wall_tex: String = TEX_BRICK if is_beguinage else TEX_STONE
+		var wall_tex: String = TEX_BRICK if is_beguinage else TEX_LIMESTONE
 
 		match kind:
 			"wall":
@@ -265,7 +277,7 @@ static func _build_fortifications(root: Node3D) -> void:
 			"tower_round":
 				non_wall_rects.append(r)
 				var rad: float = maxf(r.size.x, r.size.y) / (PX_PER_M * 2.0)
-				var cyl := HD2DLib.make_textured_cylinder(rad, rad * 1.06, 3.6, TEX_STONE, 0.68, 0.88)
+				var cyl := HD2DLib.make_textured_cylinder(rad, rad * 1.06, 3.6, TEX_LIMESTONE, 0.68, 0.88, Color(0.92, 0.90, 0.87))
 				cyl.position = to_3d(r.get_center(), 1.8)
 				root.add_child(cyl)
 				var roof := HD2DLib.make_textured_cylinder(0.12, rad * 1.15, 1.35, TEX_SLATE_ROOF, 0.72, 0.84)
@@ -276,7 +288,7 @@ static func _build_fortifications(root: Node3D) -> void:
 				non_wall_rects.append(r)
 				var tw: float = r.size.x / PX_PER_M
 				var td: float = r.size.y / PX_PER_M
-				var sq := HD2DLib.make_textured_box(Vector3(tw, 3.5, td), TEX_STONE, 0.68, 0.88)
+				var sq := HD2DLib.make_textured_box(Vector3(tw, 3.5, td), TEX_LIMESTONE, 0.68, 0.88, Color(0.92, 0.90, 0.87))
 				sq.position = to_3d(r.get_center(), 1.75)
 				root.add_child(sq)
 				var cap := HD2DLib.make_textured_box(Vector3(tw + 0.16, 0.65, td + 0.16), TEX_SLATE_ROOF, 0.72, 0.84)
@@ -291,10 +303,10 @@ static func _build_fortifications(root: Node3D) -> void:
 	for wr: Rect2 in clean_std:
 		var ww: float = wr.size.x / PX_PER_M
 		var wd: float = wr.size.y / PX_PER_M
-		var wm := HD2DLib.make_textured_box(Vector3(ww, 2.45, wd), TEX_STONE, 0.65, 0.88)
+		var wm := HD2DLib.make_textured_box(Vector3(ww, 2.45, wd), TEX_LIMESTONE, 0.65, 0.88, Color(0.92, 0.90, 0.87))
 		wm.position = to_3d(wr.get_center(), 1.225)
 		root.add_child(wm)
-		var coping := HD2DLib.make_textured_box(Vector3(ww, 0.18, wd), TEX_STONE, 0.78, 0.90)
+		var coping := HD2DLib.make_textured_box(Vector3(ww, 0.18, wd), TEX_LIMESTONE, 0.80, 0.90, Color(0.96, 0.94, 0.90))
 		coping.position = to_3d(wr.get_center(), 2.54)
 		root.add_child(coping)
 
@@ -308,7 +320,7 @@ static func _build_fortifications(root: Node3D) -> void:
 		var wm := HD2DLib.make_textured_box(Vector3(ww, 1.85, wd), TEX_BRICK, 0.65, 0.88)
 		wm.position = to_3d(wr.get_center(), 0.925)
 		root.add_child(wm)
-		var coping := HD2DLib.make_textured_box(Vector3(ww, 0.18, wd), TEX_STONE, 0.78, 0.90)
+		var coping := HD2DLib.make_textured_box(Vector3(ww, 0.18, wd), TEX_LIMESTONE, 0.80, 0.90, Color(0.96, 0.94, 0.90))
 		coping.position = to_3d(wr.get_center(), 1.94)
 		root.add_child(coping)
 
@@ -337,11 +349,11 @@ static func _build_3d_arch_gate(root: Node3D, r: Rect2, kind: String, wall_tex: 
 		var roof := HD2DLib.make_textured_box(Vector3(arch_w + 0.16, 0.36, span_d + 0.08), TEX_SLATE_ROOF, 0.75, 0.84)
 		roof.position = c3 + Vector3(0.0, pier_h + 0.18, 0.0)
 		root.add_child(roof)
-		var keystone := HD2DLib.make_textured_box(Vector3(0.36, 0.32, span_d + 0.06), TEX_STONE, 0.80, 0.90)
+		var keystone := HD2DLib.make_textured_box(Vector3(0.36, 0.32, span_d + 0.06), TEX_LIMESTONE, 0.82, 0.90, Color(0.96, 0.94, 0.90))
 		keystone.position = c3 + Vector3(0.0, pier_h - 0.84, 0.0)
 		root.add_child(keystone)
 		for bi: float in [-0.42, 0.0, 0.42]:
-			var bar := HD2DLib.make_color_box(Vector3(0.06, 0.42, 0.06), Color(0.16, 0.17, 0.20), 0.52, Color.BLACK, 0.0, 0.55)
+			var bar := HD2DLib.make_textured_box(Vector3(0.06, 0.42, 0.06), TEX_IRON, 1.4, 0.52)
 			bar.position = c3 + Vector3(bi, pier_h - 1.05, 0.0)
 			root.add_child(bar)
 	else:
@@ -361,29 +373,34 @@ static func _build_3d_arch_gate(root: Node3D, r: Rect2, kind: String, wall_tex: 
 		var roof := HD2DLib.make_textured_box(Vector3(span_w + 0.08, 0.36, arch_d + 0.16), TEX_SLATE_ROOF, 0.75, 0.84)
 		roof.position = c3 + Vector3(0.0, pier_h + 0.18, 0.0)
 		root.add_child(roof)
-		var keystone := HD2DLib.make_textured_box(Vector3(span_w + 0.06, 0.32, 0.36), TEX_STONE, 0.80, 0.90)
+		var keystone := HD2DLib.make_textured_box(Vector3(span_w + 0.06, 0.32, 0.36), TEX_LIMESTONE, 0.82, 0.90, Color(0.96, 0.94, 0.90))
 		keystone.position = c3 + Vector3(0.0, pier_h - 0.84, 0.0)
 		root.add_child(keystone)
 		for bi: float in [-0.42, 0.0, 0.42]:
-			var bar := HD2DLib.make_color_box(Vector3(0.06, 0.42, 0.06), Color(0.16, 0.17, 0.20), 0.52, Color.BLACK, 0.0, 0.55)
+			var bar := HD2DLib.make_textured_box(Vector3(0.06, 0.42, 0.06), TEX_IRON, 1.4, 0.52)
 			bar.position = c3 + Vector3(0.0, pier_h - 1.05, bi)
 			root.add_child(bar)
 
 
-static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, emit_col: Color, energy: float = 0.78) -> void:
-	var frame := HD2DLib.make_color_box(Vector3(win_sz.x + 0.12, win_sz.y + 0.12, 0.04), Color(0.18, 0.12, 0.08), 0.86)
+static func _add_glowing_window(parent: Node3D, wall_pos: Vector3, win_sz: Vector2, _emit_col: Color, _energy: float = 0.78) -> void:
+	var frame := HD2DLib.make_textured_box(Vector3(win_sz.x + 0.14, win_sz.y + 0.14, 0.05), TEX_LIMESTONE, 0.90, 0.88)
+	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	frame.position = wall_pos + Vector3(0.0, 0.0, 0.020)
 	parent.add_child(frame)
 
-	var glass := HD2DLib.make_color_box(Vector3(win_sz.x, win_sz.y, 0.028), emit_col.darkened(0.22), 0.28, emit_col, minf(energy, 0.88), 0.05)
+	var glass := MeshInstance3D.new()
+	glass.mesh = MeshBatcher.make_uv_box_mesh(Vector3(win_sz.x, win_sz.y, 0.028), 1.40)
+	glass.material_override = BuildingComposer.get_dusk_window_mat(0)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	glass.position = wall_pos + Vector3(0.0, 0.0, 0.056)
 	parent.add_child(glass)
 
 	var v_bar := HD2DLib.make_color_box(Vector3(0.045, win_sz.y + 0.03, 0.022), Color(0.16, 0.10, 0.07), 0.86)
+	v_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	v_bar.position = wall_pos + Vector3(0.0, 0.0, 0.082)
 	parent.add_child(v_bar)
 	var h_bar := HD2DLib.make_color_box(Vector3(win_sz.x + 0.03, 0.045, 0.022), Color(0.16, 0.10, 0.07), 0.86)
+	h_bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	h_bar.position = wall_pos + Vector3(0.0, 0.0, 0.106)
 	parent.add_child(h_bar)
 
@@ -461,13 +478,16 @@ static func _build_city_buildings(root: Node3D) -> void:
 				var keep := _build_stepped_gable(root, r, 3.3, 1.45, TEX_TRACERY, TEX_SLATE_ROOF, false, Color(0.98, 0.70, 0.30), tname)
 				var kw: float = maxf(48.0, r.size.x - 24.0) / PX_PER_M
 				var kd: float = maxf(44.0, r.size.y * 0.62) / PX_PER_M
-				HD2DLib.add_landmark_turrets_and_buttresses(keep, Vector3(kw, 3.3, kd), TEX_STONE, TEX_SLATE_ROOF, 4, true)
+				HD2DLib.add_landmark_turrets_and_buttresses(keep, Vector3(kw, 3.3, kd), TEX_LIMESTONE, TEX_SLATE_ROOF, 4, true)
 
 			"bldg_beguinage_court.png":
 				var beg := _build_stepped_gable(root, r, 2.55, 1.75, TEX_BRICK, TEX_SLATE_ROOF, true, Color(0.98, 0.76, 0.38), tname)
-				var cote := HD2DLib.make_textured_box(Vector3(0.65, 1.15, 0.65), TEX_STONE, 0.75, 0.88)
+				var cote := HD2DLib.make_textured_box(Vector3(0.65, 1.15, 0.65), TEX_LIMESTONE, 0.78, 0.88)
 				cote.position = Vector3(0.0, 4.6, 0.0)
 				beg.add_child(cote)
+				var cote_cap := HD2DLib.make_textured_cylinder(0.08, 0.46, 0.58, TEX_SHINGLES, 0.88, 0.86)
+				cote_cap.position = Vector3(0.0, 5.46, 0.0)
+				beg.add_child(cote_cap)
 
 			_:
 				var is_timber: bool = tname in ["city_tavern_6a.png", "city_bakery_5a.png", "city_cottage_4c.png", "city_house_4b.png"]
@@ -480,9 +500,9 @@ static func _build_city_buildings(root: Node3D) -> void:
 
 
 static func _build_landmarks_and_props(root: Node3D, region_ref, assets_ref, handles: Dictionary) -> void:
-	# 1. Grote Markt Sculpted 3D Stone Fountain
+	# 1. Grote Markt Sculpted 3D Limestone Fountain
 	var fpos: Vector2 = BrugesCityMapDataScript.FOUNTAIN_POS
-	var f_basin := HD2DLib.make_textured_cylinder(1.02, 1.08, 0.44, TEX_STONE, 0.78, 0.88)
+	var f_basin := HD2DLib.make_textured_cylinder(1.02, 1.08, 0.44, TEX_LIMESTONE, 0.80, 0.88)
 	f_basin.position = to_3d(fpos, 0.22)
 	root.add_child(f_basin)
 
@@ -504,13 +524,13 @@ static func _build_landmarks_and_props(root: Node3D, region_ref, assets_ref, han
 	f_water_mi.position = to_3d(fpos, 0.41)
 	root.add_child(f_water_mi)
 
-	var f_shaft := HD2DLib.make_textured_cylinder(0.22, 0.30, 0.68, TEX_STONE, 0.76, 0.88)
+	var f_shaft := HD2DLib.make_textured_cylinder(0.22, 0.30, 0.68, TEX_LIMESTONE, 0.78, 0.88)
 	f_shaft.position = to_3d(fpos, 0.62)
 	root.add_child(f_shaft)
-	var f_bowl := HD2DLib.make_textured_cylinder(0.46, 0.20, 0.18, TEX_STONE, 0.78, 0.88)
+	var f_bowl := HD2DLib.make_textured_cylinder(0.46, 0.20, 0.18, TEX_LIMESTONE, 0.80, 0.88)
 	f_bowl.position = to_3d(fpos, 0.98)
 	root.add_child(f_bowl)
-	var f_finial := HD2DLib.make_textured_cylinder(0.07, 0.14, 0.36, TEX_STONE, 0.78, 0.88)
+	var f_finial := HD2DLib.make_textured_cylinder(0.07, 0.14, 0.36, TEX_LIMESTONE, 0.80, 0.88)
 	f_finial.position = to_3d(fpos, 1.24)
 	root.add_child(f_finial)
 
@@ -530,13 +550,13 @@ static func _build_landmarks_and_props(root: Node3D, region_ref, assets_ref, han
 
 	# 2. Grote Markt Outdoor Bread Oven (recessed glowing firebox — no floating light orb)
 	var oven_pos: Vector2 = region_ref.GROTE_MARKT_OVEN_POS if region_ref != null else Vector2(1048, 1132)
-	var oven_base := HD2DLib.make_textured_box(Vector3(1.10, 0.74, 0.92), TEX_STONE, 0.85, 0.90)
+	var oven_base := HD2DLib.make_textured_box(Vector3(1.10, 0.74, 0.92), TEX_LIMESTONE, 0.85, 0.90)
 	oven_base.position = to_3d(oven_pos, 0.37)
 	root.add_child(oven_base)
 	var oven_dome := HD2DLib.make_textured_cylinder(0.34, 0.48, 0.64, TEX_BRICK, 0.85, 0.88)
 	oven_dome.position = to_3d(oven_pos, 1.02)
 	root.add_child(oven_dome)
-	var oven_frame := HD2DLib.make_color_box(Vector3(0.42, 0.36, 0.06), Color(0.14, 0.11, 0.10), 0.92)
+	var oven_frame := HD2DLib.make_textured_box(Vector3(0.42, 0.36, 0.06), TEX_IRON, 1.4, 0.56)
 	oven_frame.position = to_3d(oven_pos, 0.42) + Vector3(0.0, 0.0, 0.46)
 	root.add_child(oven_frame)
 	var oven_embers_inset := HD2DLib.make_color_box(Vector3(0.30, 0.24, 0.04), Color(0.95, 0.38, 0.08), 0.35, Color(1.0, 0.46, 0.12), 2.4)
@@ -587,30 +607,228 @@ static func _build_landmarks_and_props(root: Node3D, region_ref, assets_ref, han
 	handles["lantern_specs"] = lspecs
 
 
+static func _emit_quad_out(
+	st: SurfaceTool,
+	p0: Vector3,
+	p1: Vector3,
+	p2: Vector3,
+	p3: Vector3,
+	uv0: Vector2,
+	uv1: Vector2,
+	uv2: Vector2,
+	uv3: Vector2,
+	n_hint: Vector3
+) -> void:
+	var n: Vector3 = (p2 - p0).cross(p1 - p0)
+	if n.length_squared() < 0.000001:
+		n = n_hint
+	n = n.normalized()
+	if n.dot(n_hint) < 0.0:
+		n = -n
+		st.set_normal(n); st.set_uv(uv0); st.add_vertex(p0)
+		st.set_normal(n); st.set_uv(uv2); st.add_vertex(p2)
+		st.set_normal(n); st.set_uv(uv1); st.add_vertex(p1)
+		st.set_normal(n); st.set_uv(uv0); st.add_vertex(p0)
+		st.set_normal(n); st.set_uv(uv3); st.add_vertex(p3)
+		st.set_normal(n); st.set_uv(uv2); st.add_vertex(p2)
+	else:
+		st.set_normal(n); st.set_uv(uv0); st.add_vertex(p0)
+		st.set_normal(n); st.set_uv(uv1); st.add_vertex(p1)
+		st.set_normal(n); st.set_uv(uv2); st.add_vertex(p2)
+		st.set_normal(n); st.set_uv(uv0); st.add_vertex(p0)
+		st.set_normal(n); st.set_uv(uv2); st.add_vertex(p2)
+		st.set_normal(n); st.set_uv(uv3); st.add_vertex(p3)
+
+
+static func _append_mesh_uv_norm(st: SurfaceTool, src: ArrayMesh, xf: Transform3D) -> void:
+	var arrays: Array = src.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var n_mat: Basis = xf.basis.inverse().transposed()
+	for idx: int in indices:
+		st.set_normal((n_mat * norms[idx]).normalized())
+		st.set_uv(uvs[idx])
+		st.add_vertex(xf * verts[idx])
+
+
+static func _ensure_praam_meshes() -> void:
+	if _praam_hull_mesh != null:
+		return
+
+	# Canonical sculpted Flemish *praam* canal barge (beam ~1.92m, length ~3.36m, oriented along Z).
+	# Flared clinker sides, upturned raked bow & stern prows, hollow gunwale coaming, mooring bitts & stern tiller.
+	var st_hull := SurfaceTool.new()
+	st_hull.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# 4 longitudinal cross-sections: [z, bot_hw, top_hw, bot_y, top_y]
+	var stations: Array = [
+		[-1.68, 0.40, 0.56, 0.22, 0.56],  # Raked upturned stern prow
+		[-1.02, 0.72, 0.94, 0.00, 0.44],  # Aft shoulder
+		[ 1.02, 0.72, 0.94, 0.00, 0.44],  # Bow shoulder
+		[ 1.68, 0.38, 0.54, 0.24, 0.58],  # Raked upturned bow prow
+	]
+	var uv_s := 0.85
+	var rim_w := 0.11
+	var inner_y := 0.30
+
+	for si in range(stations.size() - 1):
+		var a: Array = stations[si]
+		var b: Array = stations[si + 1]
+		var za: float = float(a[0]); var bwa: float = float(a[1]); var twa: float = float(a[2]); var bya: float = float(a[3]); var tya: float = float(a[4])
+		var zb: float = float(b[0]); var bwb: float = float(b[1]); var twb: float = float(b[2]); var byb: float = float(b[3]); var tyb: float = float(b[4])
+		var seg_l: float = absf(zb - za) * uv_s
+		var u0: float = (za + 1.68) * uv_s
+		var u1: float = (zb + 1.68) * uv_s
+
+		# Starboard (+X) & Port (-X) outer flared hull planks
+		_emit_quad_out(st_hull,
+			Vector3(twa, tya, za), Vector3(twb, tyb, zb), Vector3(bwb, byb, zb), Vector3(bwa, bya, za),
+			Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, 0.48), Vector2(u0, 0.48), Vector3(1.0, -0.25, 0.0))
+		_emit_quad_out(st_hull,
+			Vector3(-twb, tyb, zb), Vector3(-twa, tya, za), Vector3(-bwa, bya, za), Vector3(-bwb, byb, zb),
+			Vector2(u1, 0.0), Vector2(u0, 0.0), Vector2(u0, 0.48), Vector2(u1, 0.48), Vector3(-1.0, -0.25, 0.0))
+
+		# Gunwale top cap rail (Starboard & Port)
+		var itwa: float = maxf(0.18, twa - rim_w)
+		var itwb: float = maxf(0.18, twb - rim_w)
+		_emit_quad_out(st_hull,
+			Vector3(itwa, tya, za), Vector3(itwb, tyb, zb), Vector3(twb, tyb, zb), Vector3(twa, tya, za),
+			Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, 0.14), Vector2(u0, 0.14), Vector3.UP)
+		_emit_quad_out(st_hull,
+			Vector3(-twa, tya, za), Vector3(-twb, tyb, zb), Vector3(-itwb, tyb, zb), Vector3(-itwa, tya, za),
+			Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, 0.14), Vector2(u0, 0.14), Vector3.UP)
+
+		# Inner coaming walls dropping from gunwale down to deck
+		var dya: float = minf(tya - 0.05, inner_y)
+		var dyb: float = minf(tyb - 0.05, inner_y)
+		_emit_quad_out(st_hull,
+			Vector3(itwb, tyb, zb), Vector3(itwa, tya, za), Vector3(itwa, dya, za), Vector3(itwb, dyb, zb),
+			Vector2(u1, 0.0), Vector2(u0, 0.0), Vector2(u0, 0.24), Vector2(u1, 0.24), Vector3(-1.0, 0.15, 0.0))
+		_emit_quad_out(st_hull,
+			Vector3(-itwa, tya, za), Vector3(-itwb, tyb, zb), Vector3(-itwb, dyb, zb), Vector3(-itwa, dya, za),
+			Vector2(u0, 0.0), Vector2(u1, 0.0), Vector2(u1, 0.24), Vector2(u0, 0.24), Vector3(1.0, 0.15, 0.0))
+
+		# Raked bottom hull underside
+		_emit_quad_out(st_hull,
+			Vector3(-bwa, bya, za), Vector3(bwa, bya, za), Vector3(bwb, byb, zb), Vector3(-bwb, byb, zb),
+			Vector2(0.0, 0.0), Vector2(1.2, 0.0), Vector2(1.2, seg_l), Vector2(0.0, seg_l), Vector3.DOWN)
+
+	# Stern (-Z) & Bow (+Z) raked transom plates + top rail caps
+	var s0: Array = stations[0]
+	var s3: Array = stations[3]
+	_emit_quad_out(st_hull,
+		Vector3(-float(s0[2]), float(s0[4]), float(s0[0])), Vector3(float(s0[2]), float(s0[4]), float(s0[0])),
+		Vector3(float(s0[1]), float(s0[3]), float(s0[0])), Vector3(-float(s0[1]), float(s0[3]), float(s0[0])),
+		Vector2(0.0, 0.0), Vector2(0.9, 0.0), Vector2(0.8, 0.35), Vector2(0.1, 0.35), Vector3(0.0, -0.3, -1.0))
+	_emit_quad_out(st_hull,
+		Vector3(float(s3[2]), float(s3[4]), float(s3[0])), Vector3(-float(s3[2]), float(s3[4]), float(s3[0])),
+		Vector3(-float(s3[1]), float(s3[3]), float(s3[0])), Vector3(float(s3[1]), float(s3[3]), float(s3[0])),
+		Vector2(0.0, 0.0), Vector2(0.9, 0.0), Vector2(0.8, 0.35), Vector2(0.1, 0.35), Vector3(0.0, -0.3, 1.0))
+
+	# Proud gunwale rub-rails, bow/stern oak mooring bitts, and curved stern rudder tiller
+	for sx: float in [-0.96, 0.96]:
+		_append_mesh_uv_norm(st_hull, MeshBatcher.make_uv_box_mesh(Vector3(0.07, 0.08, 2.02), 0.90), Transform3D(Basis.IDENTITY, Vector3(sx, 0.42, 0.0)))
+	_append_mesh_uv_norm(st_hull, MeshBatcher.make_uv_box_mesh(Vector3(0.14, 0.28, 0.14), 0.90), Transform3D(Basis.IDENTITY, Vector3(0.0, 0.62, 1.48)))
+	_append_mesh_uv_norm(st_hull, MeshBatcher.make_uv_box_mesh(Vector3(0.12, 0.24, 0.12), 0.90), Transform3D(Basis.IDENTITY, Vector3(-0.34, 0.60, -1.42)))
+	_append_mesh_uv_norm(st_hull, MeshBatcher.make_uv_box_mesh(Vector3(0.09, 0.10, 0.72), 0.90), Transform3D(Basis(Vector3.RIGHT, -0.14), Vector3(0.08, 0.64, -1.36)))
+	_append_mesh_uv_norm(st_hull, MeshBatcher.make_uv_box_mesh(Vector3(0.08, 0.36, 0.22), 0.90), Transform3D(Basis.IDENTITY, Vector3(0.08, 0.36, -1.72)))
+	st_hull.generate_tangents()
+	st_hull.index()
+	_praam_hull_mesh = st_hull.commit()
+
+	# Recessed weathered oak deck planks, fore/aft raised decked prows, and 3 transverse thwarts
+	var st_deck := SurfaceTool.new()
+	st_deck.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st_deck.append_from(MeshBatcher.make_uv_box_mesh(Vector3(1.56, 0.08, 2.20), 0.84), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.29, 0.0)))
+	st_deck.append_from(MeshBatcher.make_uv_box_mesh(Vector3(1.16, 0.08, 0.56), 0.86), 0, Transform3D(Basis(Vector3.RIGHT, -0.16), Vector3(0.0, 0.44, 1.32)))
+	st_deck.append_from(MeshBatcher.make_uv_box_mesh(Vector3(1.20, 0.08, 0.54), 0.86), 0, Transform3D(Basis(Vector3.RIGHT, 0.14), Vector3(0.0, 0.43, -1.32)))
+	for tz: float in [-0.78, 0.0, 0.78]:
+		st_deck.append_from(MeshBatcher.make_uv_box_mesh(Vector3(1.60, 0.06, 0.18), 0.88), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.36, tz)))
+	_praam_deck_mesh = st_deck.commit()
+
+	# Batched merchant canal cargo: plump burlap sacks, hooped oak casks & woven-canvas tarped bale
+	var st_bur := SurfaceTool.new()
+	st_bur.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st_bur.append_from(MeshBatcher.make_uv_cylinder_mesh(0.16, 0.22, 0.42, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(0.14, 0.2, -0.10)), Vector3(0.32, 0.52, -0.34)))
+	st_bur.append_from(MeshBatcher.make_uv_cylinder_mesh(0.15, 0.21, 0.40, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(-0.12, -0.3, 0.14)), Vector3(0.36, 0.50, 0.08)))
+	st_bur.append_from(MeshBatcher.make_uv_cylinder_mesh(0.14, 0.19, 0.38, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(0.18, 0.4, 0.22)), Vector3(0.24, 0.74, -0.14)))
+	_praam_cargo_burlap_mesh = st_bur.commit()
+
+	var st_oak := SurfaceTool.new()
+	st_oak.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st_oak.append_from(MeshBatcher.make_uv_cylinder_mesh(0.20, 0.23, 0.52, 0.96, 10), 0, Transform3D(Basis.IDENTITY, Vector3(-0.34, 0.58, -0.44)))
+	st_oak.append_from(MeshBatcher.make_uv_cylinder_mesh(0.19, 0.21, 0.50, 0.96, 10), 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-0.28, 0.52, -0.02)))
+	_praam_cargo_oak_mesh = st_oak.commit()
+
+	var st_ir := SurfaceTool.new()
+	st_ir.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for hy: float in [0.46, 0.70]:
+		st_ir.append_from(MeshBatcher.make_uv_cylinder_mesh(0.228, 0.228, 0.04, 1.4, 10), 0, Transform3D(Basis.IDENTITY, Vector3(-0.34, hy, -0.44)))
+	for hx: float in [-0.42, -0.14]:
+		st_ir.append_from(MeshBatcher.make_uv_cylinder_mesh(0.212, 0.212, 0.04, 1.4, 10), 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(hx, 0.52, -0.02)))
+	_praam_cargo_iron_mesh = st_ir.commit()
+
+	var st_cv := SurfaceTool.new()
+	st_cv.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Domed canvas-tarped merchant parcel forward of midship
+	st_cv.append_from(MeshBatcher.make_uv_box_mesh(Vector3(0.96, 0.34, 0.64), 0.95), 0, Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.50, 0.54)))
+	st_cv.append_from(MeshBatcher.make_uv_cylinder_mesh(0.26, 0.30, 0.94, 0.95, 8), 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-0.04, 0.64, 0.54)))
+	_praam_cargo_canvas_mesh = st_cv.commit()
+
+
 static func _build_canal_barges(root: Node3D, handles: Dictionary) -> void:
+	_ensure_praam_meshes()
+	var hull_mat := HD2DLib.make_surface_material(TEX_TIMBER, 0.85, 0.88, Color(0.82, 0.72, 0.60), false)
+	var deck_mat := HD2DLib.make_surface_material(TEX_OAK, 0.84, 0.86, Color(0.86, 0.76, 0.62), false)
+	var burlap_mat := HD2DLib.make_surface_material(TEX_BURLAP, 1.30, 0.92, Color(0.84, 0.76, 0.62), false)
+	var cask_mat := HD2DLib.make_surface_material(TEX_OAK, 0.96, 0.84, Color(0.76, 0.58, 0.38), false)
+	var iron_mat := HD2DLib.make_surface_material(TEX_IRON, 1.40, 0.52, Color.WHITE, false)
+	var canvas_mat := HD2DLib.make_surface_material(TEX_CANVAS, 0.95, 0.90, Color(0.74, 0.66, 0.54), false)
+
 	var barge_nodes: Array[Node3D] = []
 	for bt: Dictionary in BrugesCityMapDataScript.get_canal_boats():
 		var r: Rect2 = bt["rect"]
+		var is_horiz: bool = bool(bt.get("horiz", r.size.x > r.size.y))
 		var has_cargo: bool = bool(bt.get("cargo", false))
-		var bw: float = r.size.x / PX_PER_M
-		var bd: float = r.size.y / PX_PER_M
 
 		var b_node := Node3D.new()
 		b_node.position = to_3d(r.get_center(), WATER_Y + 0.08)
+		b_node.rotation.y = PI * 0.5 if is_horiz else 0.0
 		root.add_child(b_node)
 
-		var hull := HD2DLib.make_textured_box(Vector3(bw, 0.32, bd), TEX_TIMBER, 0.72, 0.86)
-		hull.position = Vector3(0.0, 0.12, 0.0)
+		var hull := MeshInstance3D.new()
+		hull.mesh = _praam_hull_mesh
+		hull.material_override = hull_mat
 		b_node.add_child(hull)
 
-		var deck := HD2DLib.make_textured_box(Vector3(bw * 0.86, 0.08, bd * 0.88), TEX_OAK, 0.78, 0.84)
-		deck.position = Vector3(0.0, 0.30, 0.0)
+		var deck := MeshInstance3D.new()
+		deck.mesh = _praam_deck_mesh
+		deck.material_override = deck_mat
 		b_node.add_child(deck)
 
 		if has_cargo:
-			var crate := HD2DLib.make_textured_box(Vector3(minf(bw, bd) * 0.46, 0.34, minf(bw, bd) * 0.46), TEX_OAK, 0.85, 0.88)
-			crate.position = Vector3(0.0, 0.51, 0.0)
-			b_node.add_child(crate)
+			var bur_mi := MeshInstance3D.new()
+			bur_mi.mesh = _praam_cargo_burlap_mesh
+			bur_mi.material_override = burlap_mat
+			b_node.add_child(bur_mi)
+
+			var oak_mi := MeshInstance3D.new()
+			oak_mi.mesh = _praam_cargo_oak_mesh
+			oak_mi.material_override = cask_mat
+			b_node.add_child(oak_mi)
+
+			var ir_mi := MeshInstance3D.new()
+			ir_mi.mesh = _praam_cargo_iron_mesh
+			ir_mi.material_override = iron_mat
+			ir_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			b_node.add_child(ir_mi)
+
+			var cv_mi := MeshInstance3D.new()
+			cv_mi.mesh = _praam_cargo_canvas_mesh
+			cv_mi.material_override = canvas_mat
+			b_node.add_child(cv_mi)
 
 		barge_nodes.append(b_node)
 	handles["barge_nodes"] = barge_nodes

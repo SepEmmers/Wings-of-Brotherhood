@@ -32,6 +32,11 @@ const TEX_DIRT := "res://assets/hd2d/textures/tex_fen_dirt.png"
 const TEX_PEAT := "res://assets/hd2d/textures/tex_fen_peat.png"
 const TEX_COBBLE := "res://assets/hd2d/textures/tex_flemish_cobble.png"
 const TEX_STONE := "res://assets/hd2d/textures/tex_weir_stone.png"
+const TEX_FLAGSTONE := "res://assets/hd2d/textures/tex_cobble_flagstone.png"
+const TEX_LIMESTONE := "res://assets/hd2d/textures/tex_limestone_ashlar.png"
+const TEX_SHINGLES := "res://assets/hd2d/textures/tex_wood_shingles.png"
+const TEX_IRON := "res://assets/hd2d/textures/tex_wrought_iron.png"
+const TEX_CANVAS := "res://assets/hd2d/textures/tex_woven_canvas.png"
 const TEX_SPEKLAGEN := "res://assets/hd2d/textures/tex_louvain_speklagen.png"
 const TEX_PLASTER := "res://assets/hd2d/textures/tex_plaster_timber.png"
 const TEX_BRICK := "res://assets/hd2d/textures/tex_flemish_brick.png"
@@ -268,9 +273,9 @@ static func _build_terrain_and_river(root: Node3D, handles: Dictionary, is_ow: b
 	TerraceBuilder.build_stone_staircase_3d(root, MANOR_STAIR_RECT, Vector2(0.0, -1.0), 0.0, MANOR_TERRACE_Y, to_3d, PX_PER_M)
 	TerraceBuilder.build_timber_steps_3d(root, BARN_STAIR_RECT, Vector2(0.0, -1.0), 0.0, MANOR_TERRACE_Y, to_3d, PX_PER_M)
 
-	# Dressed-stone embankment quay walls flanking the river at bridge shoulders
+	# Dressed-limestone embankment quay walls flanking the river at bridge shoulders
 	for qx: float in [1032.0, 1296.0]:
-		_add_slab(root, Rect2(qx, 560.0, 12.0, 340.0), 0.06, 2.20, TEX_STONE, 0.72, Color(0.90, 0.88, 0.84))
+		_add_slab(root, Rect2(qx, 560.0, 12.0, 340.0), 0.06, 2.20, TEX_LIMESTONE, 0.72, Color(0.90, 0.88, 0.84))
 
 	# Distant 3D valley treeline framing horizon
 	HD2DLib.build_horizon_treeline_3d(root, 64.0, 52.0, Color(0.11, 0.18, 0.15))
@@ -280,47 +285,50 @@ static func _build_stone_toll_bridge(root: Node3D) -> void:
 	var br: Rect2 = MapData.BRIDGE_RECT
 	var stone_tint := Color(0.98, 0.95, 0.89)
 
-	# Main arched stone deck slab at y = 0.18 + gently sloped West/East cobblestone ramps
-	_add_slab(root, br, BRIDGE_DECK_Y, 0.42, TEX_STONE, 0.68, stone_tint)
+	# Main arched flagstone bridge deck slab at y = 0.18 + gently sloped West/East cobblestone ramps
+	_add_slab(root, br, BRIDGE_DECK_Y, 0.42, TEX_FLAGSTONE, 0.68, stone_tint)
 	_add_slab(root, Rect2(br.position.x - 24.0, br.position.y + 12.0, 26.0, br.size.y - 24.0), 0.10, 0.24, TEX_COBBLE, 0.72, stone_tint)
 	_add_slab(root, Rect2(br.end.x - 2.0, br.position.y + 12.0, 26.0, br.size.y - 24.0), 0.10, 0.24, TEX_COBBLE, 0.72, stone_tint)
 
-	# 3 Stone cutwater bridge piers planted deep into the sunken Meuse riverbed + arch ribs
+	# 3 Dressed limestone cutwater bridge piers planted deep into the sunken Meuse riverbed + arch ribs
 	for px: float in [1096.0, 1170.0, 1244.0]:
-		var pier := HD2DLib.make_textured_box(Vector3(0.76, 2.35, (br.size.y + 22.0) / PX_PER_M), TEX_STONE, 0.70, 0.90, Color(0.84, 0.82, 0.78))
+		var pier := HD2DLib.make_textured_box(Vector3(0.76, 2.35, (br.size.y + 22.0) / PX_PER_M), TEX_LIMESTONE, 0.70, 0.90, Color(0.84, 0.82, 0.78))
 		pier.position = to_3d(Vector2(px, br.get_center().y), -1.02)
 		root.add_child(pier)
 		for sz_end: float in [br.position.y - 10.0, br.end.y + 10.0]:
-			var nose := HD2DLib.make_textured_cylinder(0.26, 0.36, 2.32, TEX_STONE, 0.75, 0.90, Color(0.84, 0.82, 0.78))
+			var nose := HD2DLib.make_textured_cylinder(0.26, 0.36, 2.32, TEX_LIMESTONE, 0.75, 0.90, Color(0.84, 0.82, 0.78))
 			nose.position = to_3d(Vector2(px, sz_end), -1.00)
 			root.add_child(nose)
 
-	# Crenellated stone parapets along North & South bridge rails
+	# Crenellated limestone parapets along North & South bridge rails
 	for py: float in [br.position.y, br.end.y - 12.0]:
-		_add_slab(root, Rect2(br.position.x + 6.0, py, br.size.x - 12.0, 12.0), BRIDGE_DECK_Y + 0.62, 0.62, TEX_STONE, 0.78, stone_tint)
+		_add_slab(root, Rect2(br.position.x + 6.0, py, br.size.x - 12.0, 12.0), BRIDGE_DECK_Y + 0.62, 0.62, TEX_LIMESTONE, 0.78, stone_tint)
 		var mx: float = br.position.x + 24.0
 		while mx <= br.end.x - 24.0:
-			var merlon := HD2DLib.make_textured_box(Vector3(0.56, 0.24, 0.38), TEX_STONE, 0.82, 0.90, stone_tint)
+			var merlon := HD2DLib.make_textured_box(Vector3(0.56, 0.24, 0.38), TEX_LIMESTONE, 0.82, 0.90, stone_tint)
 			merlon.position = to_3d(Vector2(mx, py + 6.0), BRIDGE_DECK_Y + 0.74)
 			root.add_child(merlon)
 			mx += 48.0
 
-	# Twin Stone Toll-Bridge Gatehouses (toll_west & toll_east) with pointed slate roofs
+	# Twin Limestone Toll-Bridge Gatehouses (toll_west & toll_east) with pointed slate roofs
 	for gid: String in ["toll_west", "toll_east"]:
 		var gr := Rect2(968.0, 558.0, 72.0, 110.0) if gid == "toll_west" else Rect2(1300.0, 558.0, 72.0, 110.0)
 		var tw: float = gr.size.x / PX_PER_M
 		var td: float = (gr.size.y * 0.76) / PX_PER_M
 		var c3: Vector3 = to_3d(gr.get_center() + Vector2(0.0, 10.0), 0.0)
-		var tower := HD2DLib.make_textured_box(Vector3(tw, 3.35, td), TEX_STONE, 0.68, 0.88, stone_tint)
+		var tower := HD2DLib.make_textured_box(Vector3(tw, 3.35, td), TEX_LIMESTONE, 0.68, 0.88, stone_tint)
 		tower.position = c3 + Vector3(0.0, 1.675, 0.0)
 		root.add_child(tower)
-		var collar := HD2DLib.make_textured_box(Vector3(tw + 0.26, 0.34, td + 0.26), TEX_STONE, 0.78, 0.90, Color(0.92, 0.90, 0.86))
+		var collar := HD2DLib.make_textured_box(Vector3(tw + 0.26, 0.34, td + 0.26), TEX_LIMESTONE, 0.78, 0.90, Color(0.92, 0.90, 0.86))
 		collar.position = c3 + Vector3(0.0, 3.45, 0.0)
 		root.add_child(collar)
 		var spire := HD2DLib.make_textured_cylinder(0.10, maxf(tw, td) * 0.68, 1.75, TEX_SLATE_ROOF, 0.74, 0.84)
 		spire.position = c3 + Vector3(0.0, 4.46, 0.0)
 		root.add_child(spire)
-		var slit := HD2DLib.make_color_box(Vector3(0.28, 0.56, 0.06), Color(0.96, 0.74, 0.34), 0.35, Color(0.98, 0.72, 0.30), 0.82)
+		var slit := MeshInstance3D.new()
+		slit.mesh = HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.28, 0.56, 0.06), 1.45)
+		slit.material_override = BuildingComposer.get_dusk_window_mat(0 if gid == "toll_west" else 1)
+		slit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		slit.position = c3 + Vector3(0.0, 2.25, td * 0.5 + 0.02)
 		root.add_child(slit)
 
@@ -333,12 +341,12 @@ static func _build_stone_toll_bridge(root: Node3D) -> void:
 	beam.rotation.x = -0.34
 	root.add_child(beam)
 
-	# Iron Bridge Braziers flanking both approaches
+	# Wrought-Iron Bridge Braziers flanking both approaches
 	for bpos: Vector2 in [Vector2(1018.0, 672.0), Vector2(1322.0, 672.0)]:
-		var stand := HD2DLib.make_color_box(Vector3(0.28, 0.92, 0.28), Color(0.18, 0.19, 0.22), 0.52, Color.BLACK, 0.0, 0.62)
+		var stand := HD2DLib.make_textured_box(Vector3(0.28, 0.92, 0.28), TEX_IRON, 1.35, 0.52)
 		stand.position = to_3d(bpos, 0.46)
 		root.add_child(stand)
-		var bowl := HD2DLib.make_color_box(Vector3(0.46, 0.22, 0.46), Color(0.22, 0.20, 0.22), 0.48, Color.BLACK, 0.0, 0.65)
+		var bowl := HD2DLib.make_textured_box(Vector3(0.46, 0.22, 0.46), TEX_IRON, 1.35, 0.48)
 		bowl.position = to_3d(bpos, 0.96)
 		root.add_child(bowl)
 		var embers := HD2DLib.make_ember_particles(Vector3(0.16, 0.10, 0.16), 12)
@@ -365,8 +373,8 @@ static func _build_buildings(root: Node3D, handles: Dictionary) -> void:
 		match bid:
 			"inn":
 				var inn := BuildingComposer.build(root, to_3d(foot.get_center(), 0.0), w, 2.45, 1.40, d, tname, TEX_PLASTER, TEX_CLAY_ROOF, true, Color(1.0, 0.76, 0.34))
-				# Timber porch overhang & support columns facing Inn Courtyard
-				var porch_roof := HD2DLib.make_textured_box(Vector3(w * 0.84, 0.14, 1.05), TEX_CLAY_ROOF, 0.78, 0.84)
+				# Wood-shingled porch overhang & support columns facing Inn Courtyard
+				var porch_roof := HD2DLib.make_textured_box(Vector3(w * 0.84, 0.14, 1.05), TEX_SHINGLES, 0.86, 0.86, Color(0.90, 0.84, 0.76))
 				porch_roof.position = Vector3(0.0, 1.56, d * 0.5 + 0.50)
 				porch_roof.rotation.x = 0.22
 				inn.add_child(porch_roof)
@@ -400,8 +408,8 @@ static func _build_buildings(root: Node3D, handles: Dictionary) -> void:
 				var fsmoke := HD2DLib.make_smoke_particles(Vector3(0.18, 0.12, 0.18), 12)
 				fsmoke.position = Vector3(-w * 0.30, 3.85, -d * 0.28)
 				sm.add_child(fsmoke)
-				# Open timber work awning facing North toward Highroad
-				var awning := HD2DLib.make_textured_box(Vector3(w * 0.88, 0.14, 1.20), TEX_TIMBER, 0.78, 0.88)
+				# Open wood-shingled work awning facing North toward Highroad
+				var awning := HD2DLib.make_textured_box(Vector3(w * 0.88, 0.14, 1.20), TEX_SHINGLES, 0.86, 0.88, Color(0.84, 0.78, 0.72))
 				awning.position = Vector3(0.0, 1.68, -d * 0.5 - 0.55)
 				awning.rotation.x = -0.18
 				sm.add_child(awning)
@@ -409,9 +417,9 @@ static func _build_buildings(root: Node3D, handles: Dictionary) -> void:
 					var apost := HD2DLib.make_textured_box(Vector3(0.15, 1.62, 0.15), TEX_TIMBER, 0.85, 0.88)
 					apost.position = Vector3(apx, 0.81, -d * 0.5 - 1.04)
 					sm.add_child(apost)
-				# Glowing orange forge hearth & heavy iron anvil on oak stump
+				# Glowing orange forge hearth & heavy wrought-iron anvil on oak stump
 				var forge_pos := Vector2(422.0, 914.0)
-				var hearth_base := HD2DLib.make_textured_box(Vector3(0.92, 0.64, 0.72), TEX_STONE, 0.82, 0.90)
+				var hearth_base := HD2DLib.make_textured_box(Vector3(0.92, 0.64, 0.72), TEX_LIMESTONE, 0.82, 0.90)
 				hearth_base.position = to_3d(forge_pos, 0.32)
 				root.add_child(hearth_base)
 				var coal_glow := HD2DLib.make_glow_bulb(to_3d(forge_pos, 0.68), 0.24, Color(1.0, 0.44, 0.12), 2.8)
@@ -425,17 +433,17 @@ static func _build_buildings(root: Node3D, handles: Dictionary) -> void:
 				var stump := HD2DLib.make_textured_cylinder(0.24, 0.28, 0.46, TEX_BARK, 0.88, 0.90)
 				stump.position = to_3d(anvil_pos, 0.23)
 				root.add_child(stump)
-				var anvil := HD2DLib.make_color_box(Vector3(0.56, 0.24, 0.26), Color(0.22, 0.24, 0.28), 0.44, Color.BLACK, 0.0, 0.72)
+				var anvil := HD2DLib.make_textured_box(Vector3(0.56, 0.24, 0.26), TEX_IRON, 1.40, 0.46)
 				anvil.position = to_3d(anvil_pos, 0.58)
 				root.add_child(anvil)
 
 			"manor":
 				var manor_gy: float = ground_y_at(foot.get_center())
 				var manor := BuildingComposer.build(root, to_3d(foot.get_center(), manor_gy), w, 2.95, 1.65, d, tname, TEX_SPEKLAGEN, TEX_SLATE_ROOF, false, Color(1.0, 0.82, 0.44))
-				HD2DLib.add_landmark_turrets_and_buttresses(manor, Vector3(w, 2.95, d), TEX_STONE, TEX_SLATE_ROOF, 2, false)
-				# Dressed-stone manor terrace & wide steps atop the +1.4m plateau
-				_add_slab(root, Rect2(1740.0, 492.0, 232.0, 38.0), manor_gy + 0.14, 0.22, TEX_STONE, 0.76, Color(0.96, 0.93, 0.88))
-				_add_slab(root, Rect2(1816.0, 526.0, 80.0, 14.0), manor_gy + 0.07, 0.14, TEX_STONE, 0.80, Color(0.92, 0.90, 0.86))
+				HD2DLib.add_landmark_turrets_and_buttresses(manor, Vector3(w, 2.95, d), TEX_LIMESTONE, TEX_SLATE_ROOF, 2, false)
+				# Dressed-flagstone manor terrace & wide steps atop the +1.4m plateau
+				_add_slab(root, Rect2(1740.0, 492.0, 232.0, 38.0), manor_gy + 0.14, 0.22, TEX_FLAGSTONE, 0.76, Color(0.95, 0.92, 0.87))
+				_add_slab(root, Rect2(1816.0, 526.0, 80.0, 14.0), manor_gy + 0.07, 0.14, TEX_FLAGSTONE, 0.80, Color(0.92, 0.90, 0.85))
 
 			"barn":
 				var barn_gy: float = ground_y_at(foot.get_center())
@@ -456,10 +464,17 @@ static func _build_pastures_and_props(root: Node3D) -> void:
 		var spost := HD2DLib.make_textured_box(Vector3(0.10, 1.52, 0.10), TEX_TIMBER, 0.90, 0.88)
 		spost.position = to_3d(stall_pos, 0.76) + Vector3(sx, 0.0, -0.18)
 		root.add_child(spost)
-	var canopy := HD2DLib.make_color_box(Vector3(1.70, 0.10, 0.96), Color(0.72, 0.22, 0.18), 0.86)
-	canopy.position = to_3d(stall_pos, 1.56)
+	var canopy_pivot := Node3D.new()
+	canopy_pivot.position = to_3d(stall_pos, 1.56)
+	canopy_pivot.add_to_group("hd2d_weather_awning")
+	canopy_pivot.set_meta("kind", "stall")
+	root.add_child(canopy_pivot)
+	var canopy := HD2DLib.make_textured_box(Vector3(1.70, 0.09, 0.96), TEX_CANVAS, 1.15, 0.90, Color(0.76, 0.26, 0.22))
 	canopy.rotation.x = 0.18
-	root.add_child(canopy)
+	canopy_pivot.add_child(canopy)
+	var valance := HD2DLib.make_textured_box(Vector3(1.72, 0.12, 0.06), TEX_CANVAS, 1.20, 0.90, Color(0.92, 0.84, 0.68))
+	valance.position = Vector3(0.0, -0.10, 0.46)
+	canopy_pivot.add_child(valance)
 
 	# Fenced Timber Pastures (respecting exact open gate gaps!) + water troughs + hay bales
 	for p: Dictionary in MapData.get_pastures():
@@ -625,12 +640,12 @@ static func _build_trees_and_milestone(root: Node3D) -> void:
 	]
 	FoliageScatter.build_rustic_dressing_multimesh(root, overlook_fences, rustic_logs, [], "MeuseOverlookDressing")
 
-	# Carved Namur Highroad Stone Milestone + directional timber signpost at (2280, 752)
+	# Carved Namur Highroad Limestone Milestone + directional timber signpost at (2280, 752)
 	var mpos: Vector2 = MapData.NAMUR_SIGN_POS
-	var mbase := HD2DLib.make_textured_box(Vector3(0.64, 0.28, 0.64), TEX_STONE, 0.82, 0.90)
+	var mbase := HD2DLib.make_textured_box(Vector3(0.64, 0.28, 0.64), TEX_LIMESTONE, 0.82, 0.90)
 	mbase.position = to_3d(mpos, 0.14)
 	root.add_child(mbase)
-	var obelisk := HD2DLib.make_textured_box(Vector3(0.40, 1.24, 0.36), TEX_STONE, 0.82, 0.88, Color(0.96, 0.94, 0.88))
+	var obelisk := HD2DLib.make_textured_box(Vector3(0.40, 1.24, 0.36), TEX_LIMESTONE, 0.82, 0.88, Color(0.95, 0.93, 0.87))
 	obelisk.position = to_3d(mpos, 0.84)
 	root.add_child(obelisk)
 	var arm := HD2DLib.make_textured_box(Vector3(0.92, 0.22, 0.08), TEX_OAK, 0.90, 0.86)
@@ -650,7 +665,7 @@ static func _build_lanterns(root: Node3D, handles: Dictionary) -> void:
 			var post := HD2DLib.make_textured_box(Vector3(0.13, post_h, 0.13), TEX_TIMBER, 0.88, 0.88)
 			post.position = to_3d(lp, gy + post_h * 0.5)
 			root.add_child(post)
-			var cap := HD2DLib.make_color_box(Vector3(0.28, 0.10, 0.28), Color(0.18, 0.19, 0.22), 0.55, Color.BLACK, 0.0, 0.60)
+			var cap := HD2DLib.make_textured_box(Vector3(0.28, 0.10, 0.28), TEX_IRON, 1.40, 0.54)
 			cap.position = to_3d(lp, gy + post_h + 0.05)
 			root.add_child(cap)
 		var col: Color = Color(1.0, 0.56, 0.22) if is_forge else Color(1.0, 0.80, 0.40)

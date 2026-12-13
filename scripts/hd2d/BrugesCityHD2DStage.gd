@@ -258,10 +258,13 @@ func _sync_boats(t_now: float) -> void:
 		var bn: Node3D = barge_nodes[i]
 		var bt: Dictionary = boats[i]
 		var r: Rect2 = bt["rect"]
+		var is_horiz: bool = bool(bt.get("horiz", r.size.x > r.size.y))
 		var ph: float = float(bt.get("bob_phase", bt.get("phase", 0.0)))
 		var bob_y: float = sin(t_now * 2.1 + ph) * 0.025
 		bn.position = DioramaBuilder.to_3d(r.get_center(), DioramaBuilder.WATER_Y + 0.08 + bob_y)
-		bn.rotation.z = sin(t_now * 1.5 + ph) * 0.018
+		bn.rotation.y = PI * 0.5 if is_horiz else 0.0
+		bn.rotation.x = cos(t_now * 1.25 + ph) * 0.010
+		bn.rotation.z = sin(t_now * 1.5 + ph) * 0.020
 
 
 func _sync_townsfolk(t_now: float) -> void:

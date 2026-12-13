@@ -13,6 +13,8 @@ extends RefCounted
 ##   - `"hd2d_chimney_tip"`: Pooled curling 3D chimney smoke puffs thicken, darken, and
 ##     billow faster into the dusk or rain from the closest nearby chimneys.
 
+const BuildingComposer := preload("res://scripts/hd2d/HD2DBuildingComposer.gd")
+
 const CULL_DIST_M := 44.0
 const CULL_DIST_SQ := CULL_DIST_M * CULL_DIST_M
 const SMOKE_POOL_COUNT := 28
@@ -122,6 +124,9 @@ static func sync_rig(
 	var is_dusk_or_night: bool = (hour >= 17.2 or hour < 6.4)
 	var is_late_night: bool = (hour >= 21.0 or hour < 5.5)
 	var lantern_gain: float = wc.get_lantern_gain() if wc != null else 0.35
+
+	# Smoothly drive all pooled staggered dusk-window materials (4 shared buckets total)
+	BuildingComposer.sync_dusk_window_materials(lantern_gain, t_now)
 
 	# Target blends (smoothly animated so weather/time transitions look diegetic)
 	var tgt_awning: float = 1.0 if is_rain else (0.55 if is_dusk_or_night else 0.15)

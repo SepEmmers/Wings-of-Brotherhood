@@ -34,6 +34,20 @@ static var _roof_mesh_cache: Dictionary = {}
 static var _gable_mesh_cache: Dictionary = {}
 static var _leaded_mat_cache: Dictionary = {}
 
+# 4 shared pooled dusk-window material buckets staggered by house hash so houses
+# light up organically one by one as dusk falls without multiplying draw calls!
+const DUSK_BUCKET_COUNT := 4
+const DUSK_BUCKET_SPECS: Array[Dictionary] = [
+	{"lo": 0.12, "hi": 0.54, "emit": Color(1.00, 0.74, 0.34), "max_e": 1.24, "phase": 0.3},
+	{"lo": 0.24, "hi": 0.68, "emit": Color(0.98, 0.68, 0.29), "max_e": 1.16, "phase": 1.9},
+	{"lo": 0.36, "hi": 0.80, "emit": Color(0.96, 0.62, 0.25), "max_e": 1.10, "phase": 3.5},
+	{"lo": 0.48, "hi": 0.92, "emit": Color(0.94, 0.56, 0.22), "max_e": 1.04, "phase": 5.1},
+]
+const DAY_GLASS_ALBEDO := Color(0.32, 0.38, 0.46)
+static var _dusk_window_buckets: Array[StandardMaterial3D] = []
+static var _last_window_lantern_gain: float = -1.0
+static var _last_window_sync_t: float = -10.0
+
 
 static func _emit_quad_cw(
 	st: SurfaceTool,
@@ -85,6 +99,80 @@ static func _emit_tri_cw(
 		st.set_normal(n); st.set_uv(uv0); st.add_vertex(p0)
 		st.set_normal(n); st.set_uv(uv2); st.add_vertex(p2)
 		st.set_normal(n); st.set_uv(uv1); st.add_vertex(p1)
+
+
+static func _ensure_dusk_window_buckets() -> void:
+	if _dusk_window_buckets.size() == DUSK_BUCKET_COUNT:
+		return
+	_dusk_window_buckets.clear()
+	var gtex := HD2DLib.load_png(TEX_LEADED_GLASS, false)
+	var ntex := HD2DLib.load_png(TEX_LEADED_GLASS.get_basename() + "_n.png", false)
+	for i in range(DUSK_BUCKET_COUNT):
+		var spec: Dictionary = DUSK_BUCKET_SPECS[i]
+		var emit_col: Color = Color(spec["emit"])
+		var mat := StandardMaterial3D.new()
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		mat.albedo_texture = gtex
+		mat.albedo_color = DAY_GLASS_ALBEDO
+		if ntex != null:
+			mat.normal_enabled = true
+			mat.normal_texture = ntex
+			mat.normal_scale = 0.90
+		mat.roughness = 0.26
+		mat.metallic = 0.10
+		mat.emission_enabled = true
+		mat.emission = emit_col
+		mat.emission_texture = gtex
+		mat.set_meta("dynamic_emissive", true)
+		# Keep <= 0.01 during synchronous diorama build so HD2DMeshBatcher preserves
+		# this exact live pooled StandardMaterial3D reference when merging static chunks!
+		mat.emission_energy_multiplier = 0.005
+		_dusk_window_buckets.append(mat)
+	_last_window_lantern_gain = -1.0
+
+
+static func get_dusk_window_mat(bucket_idx: int) -> StandardMaterial3D:
+	_ensure_dusk_window_buckets()
+	var mat: StandardMaterial3D = _dusk_window_buckets[posmod(bucket_idx, DUSK_BUCKET_COUNT)]
+	# Temporarily park <= 0.01 while a chunk is being built & baked synchronously;
+	# HD2DWeatherArchitecture.sync_rig immediately restores the live dusk ramp.
+	if mat.emission_energy_multiplier > 0.009:
+		mat.emission_energy_multiplier = 0.005
+		_last_window_lantern_gain = -1.0
+	return mat
+
+
+static func compute_house_window_bucket(foot_pos_3d: Vector3, salt: String = "") -> int:
+	var h: int = int(floor(foot_pos_3d.x * 1.73 + foot_pos_3d.z * 2.91)) + int(salt.hash())
+	return posmod(h, DUSK_BUCKET_COUNT)
+
+
+static func sync_dusk_window_materials(lantern_gain: float, t_now: float) -> void:
+	if _dusk_window_buckets.size() != DUSK_BUCKET_COUNT:
+		return
+	var g: float = clampf(lantern_gain, 0.0, 1.0)
+	if absf(g - _last_window_lantern_gain) < 0.004 and absf(t_now - _last_window_sync_t) < 0.08 and g <= 0.10:
+		return
+	_last_window_lantern_gain = g
+	_last_window_sync_t = t_now
+	for i in range(DUSK_BUCKET_COUNT):
+		var mat: StandardMaterial3D = _dusk_window_buckets[i]
+		if mat == null:
+			continue
+		var spec: Dictionary = DUSK_BUCKET_SPECS[i]
+		var lo: float = float(spec["lo"])
+		var hi: float = float(spec["hi"])
+		var emit_col: Color = Color(spec["emit"])
+		var max_e: float = float(spec["max_e"])
+		var ph: float = float(spec["phase"])
+		var u: float = clampf((g - lo) / maxf(0.001, hi - lo), 0.0, 1.0)
+		var b_gain: float = u * u * (3.0 - 2.0 * u)
+		var breath: float = 1.0 + (0.045 * sin(t_now * 2.7 + ph) + 0.025 * cos(t_now * 5.3 + ph * 1.4)) * b_gain
+		var lit_albedo: Color = emit_col.lerp(Color(1.0, 0.92, 0.76), 0.24)
+		mat.albedo_color = DAY_GLASS_ALBEDO.lerp(lit_albedo, b_gain)
+		mat.emission = emit_col
+		mat.emission_energy_multiplier = lerpf(0.03, max_e, b_gain) * breath
+		mat.roughness = lerpf(0.24, 0.34, b_gain)
 
 
 static func _get_leaded_glass_mat(emit_col: Color, energy: float = 0.68) -> StandardMaterial3D:
@@ -501,7 +589,8 @@ static func _add_window_3d(
 	shutter_key: String,
 	flower_key: String,
 	is_lancet: bool,
-	has_flowerbox: bool
+	has_flowerbox: bool,
+	window_bucket: int = -1
 ) -> void:
 	var dark_oak := Color(0.18, 0.12, 0.08)
 	var glass_tint := Color(
@@ -515,10 +604,10 @@ static func _add_window_3d(
 	frame.position = pos + Vector3(0.0, 0.0, 0.024)
 	b.add_child(frame)
 
-	# Diamond-quarry leaded medieval window glass with warm candlelit glow (cached meter-scaled UVs)
+	# Diamond-quarry leaded medieval window glass driven smoothly by pooled dusk-window buckets
 	var glass := MeshInstance3D.new()
 	glass.mesh = MeshBatcher.make_uv_box_mesh(Vector3(win_sz.x, win_sz.y, 0.03), 1.45)
-	glass.material_override = _get_leaded_glass_mat(glass_tint, 0.64)
+	glass.material_override = get_dusk_window_mat(window_bucket) if window_bucket >= 0 else _get_leaded_glass_mat(glass_tint, 0.64)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	glass.position = pos + Vector3(0.0, 0.0, 0.055)
 	b.add_child(glass)
@@ -789,6 +878,10 @@ static func build(
 	parent.add_child(b)
 
 	var rec := _get_recipe(tex_name, wall_tex, roof_tex, half_timber_upper)
+	var house_bucket: int = compute_house_window_bucket(foot_pos_3d, tex_name)
+	# Taverns, inns & bakeries light up in the earliest dusk bucket
+	if bool(rec["porch_lantern"]):
+		house_bucket = house_bucket % 2
 	var use_wall: String = String(rec["wall_tex"])
 	var wall_tint: Color = rec["wall_tint"]
 	var use_roof: String = String(rec["roof_tex"])
@@ -942,7 +1035,7 @@ static func build(
 			# Small leaded attic oculus/window tucked into the front gable
 			var attic_win := MeshInstance3D.new()
 			attic_win.mesh = MeshBatcher.make_uv_box_mesh(Vector3(0.28, 0.32, 0.04), 1.45)
-			attic_win.material_override = _get_leaded_glass_mat(window_emissive, 0.55)
+			attic_win.material_override = get_dusk_window_mat(house_bucket)
 			attic_win.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			attic_win.position = Vector3(cx, wall_h + roof_h * 0.32, d * 0.34 + 0.24)
 			b.add_child(attic_win)
@@ -978,7 +1071,7 @@ static func build(
 			b.add_child(dgable)
 			var dpane := MeshInstance3D.new()
 			dpane.mesh = MeshBatcher.make_uv_box_mesh(Vector3(0.28, 0.30, 0.04), 1.45)
-			dpane.material_override = _get_leaded_glass_mat(window_emissive, 0.66)
+			dpane.material_override = get_dusk_window_mat(house_bucket)
 			dpane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			dpane.position = Vector3(dx, wall_h + 0.36, d * 0.26 + 0.30)
 			b.add_child(dpane)
@@ -1008,7 +1101,8 @@ static func build(
 				shutter_key,
 				flower_key,
 				bool(rec["lancet"]),
-				(wi % 2 == 0)
+				(wi % 2 == 0),
+				house_bucket
 			)
 		if bool(rec["upper_windows"]) and wall_h >= 2.05:
 			_add_window_3d(
@@ -1019,7 +1113,8 @@ static func build(
 				shutter_key,
 				flower_key,
 				bool(rec["lancet"]),
-				(wi % 2 == 1)
+				(wi % 2 == 1),
+				(house_bucket + 1) % DUSK_BUCKET_COUNT
 			)
 
 	if not String(rec["sign"]).is_empty():

@@ -17,7 +17,9 @@ const RiverTravel := preload("res://scripts/systems/RiverTravelSystem.gd")
 
 const TEX_OAK := "res://assets/hd2d/textures/tex_oak_planks.png"
 const TEX_TIMBER := "res://assets/hd2d/textures/tex_dark_timber.png"
-const TEX_CANVAS := "res://assets/hd2d/textures/tex_sail_canvas.png"
+const TEX_CANVAS := "res://assets/hd2d/textures/tex_woven_canvas.png"
+const TEX_BURLAP := "res://assets/hd2d/textures/tex_burlap_weave.png"
+const TEX_IRON := "res://assets/hd2d/textures/tex_wrought_iron.png"
 
 const CULL_DIST_M := 64.0
 const CULL_DIST_SQ := CULL_DIST_M * CULL_DIST_M
@@ -32,6 +34,7 @@ static var _wheel_mesh_cache: ArrayMesh = null
 static var _wheel_mat_cache: StandardMaterial3D = null
 static var _cart_oak_mesh_cache: ArrayMesh = null
 static var _cart_timber_mesh_cache: ArrayMesh = null
+static var _cargo_layers_cache: Dictionary = {}
 static var _lantern_box_cache: BoxMesh = null
 static var _pilgrim_lantern_box_cache: BoxMesh = null
 
@@ -247,6 +250,130 @@ static func _get_shared_cart_timber_mesh() -> ArrayMesh:
 	return _cart_timber_mesh_cache
 
 
+static func _get_cached_cargo_layers(cargo_kind: String) -> Array:
+	if _cargo_layers_cache.has(cargo_kind):
+		return _cargo_layers_cache[cargo_kind]
+	var layers: Array = []
+	if cargo_kind == "covered":
+		# Arched woven-canvas wagon tilt cover + tucked burlap sacks at rear (2 batched draw calls)
+		var st_cv := SurfaceTool.new()
+		st_cv.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_cv.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(1.12, 0.52, 1.54), 0.84), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.16, -0.14)))
+		st_cv.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.54, 0.56, 1.56, 0.84, 10), 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.0, 1.42, -0.14)))
+		layers.append({
+			"mesh": st_cv.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_CANVAS, 0.84, 0.90, Color(0.74, 0.67, 0.55), false),
+			"shadow": true,
+		})
+		var st_bur := SurfaceTool.new()
+		st_bur.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_bur.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.15, 0.21, 0.42, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(0.16, 0.2, -0.12)), Vector3(-0.22, 0.82, -0.78)))
+		st_bur.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.14, 0.20, 0.40, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(-0.12, -0.25, 0.14)), Vector3(0.24, 0.80, -0.76)))
+		layers.append({
+			"mesh": st_bur.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_BURLAP, 1.30, 0.92, Color(0.84, 0.76, 0.62), false),
+			"shadow": false,
+		})
+	elif cargo_kind == "barrels":
+		# 3 oak barrels + wrought-iron hoops + wedged burlap grain sacks
+		var st_oak := SurfaceTool.new()
+		st_oak.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var st_ir := SurfaceTool.new()
+		st_ir.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for bi in range(3):
+			var bz: float = -0.52 + float(bi) * 0.46
+			st_oak.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.23, 0.25, 0.86, 0.86, 10), 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.86, bz)))
+			for hx: float in [-0.26, 0.26]:
+				st_ir.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.254, 0.254, 0.045, 1.40, 10), 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(hx, 0.86, bz)))
+		layers.append({
+			"mesh": st_oak.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_OAK, 0.86, 0.86, Color(0.76, 0.56, 0.36), false),
+			"shadow": true,
+		})
+		layers.append({
+			"mesh": st_ir.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_IRON, 1.40, 0.52, Color.WHITE, false),
+			"shadow": false,
+		})
+		var st_bur := SurfaceTool.new()
+		st_bur.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_bur.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.14, 0.20, 0.42, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(0.22, 0.15, -0.18)), Vector3(-0.24, 1.18, -0.28)))
+		st_bur.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.13, 0.19, 0.38, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(-0.18, -0.20, 0.20)), Vector3(0.22, 1.16, 0.16)))
+		layers.append({
+			"mesh": st_bur.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_BURLAP, 1.30, 0.92, Color(0.94, 0.88, 0.76), false),
+			"shadow": true,
+		})
+	elif cargo_kind == "timber":
+		# Debarked Whispering Pines timber log stack lashed with wrought-iron binding chains
+		var st_log := SurfaceTool.new()
+		st_log.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for row in range(2):
+			var cnt: int = 3 - row
+			for li in range(cnt):
+				var lx: float = (float(li) - float(cnt - 1) * 0.5) * 0.34
+				var ly: float = 0.78 + float(row) * 0.28
+				st_log.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.15, 0.16, 1.88, 0.80, 8), 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(lx, ly, -0.10)))
+		layers.append({
+			"mesh": st_log.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_TIMBER, 0.82, 0.88, Color(0.74, 0.56, 0.38), false),
+			"shadow": true,
+		})
+		var st_ir := SurfaceTool.new()
+		st_ir.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for cz: float in [-0.52, 0.32]:
+			st_ir.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(1.06, 0.05, 0.05), 1.4), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.22, cz)))
+		layers.append({
+			"mesh": st_ir.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_IRON, 1.40, 0.52, Color.WHITE, false),
+			"shadow": false,
+		})
+	else:
+		# Merchant mixed haul: woven-canvas tarped bundle, plump burlap grain sacks & hooped oak cask
+		var st_cv := SurfaceTool.new()
+		st_cv.begin(Mesh.PRIMITIVE_TRIANGLES)
+		# Arched woven-canvas tarped bundle across center-aft bed
+		st_cv.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.94, 0.34, 0.82), 0.92), 0, Transform3D(Basis.IDENTITY, Vector3(-0.04, 0.82, -0.34)))
+		st_cv.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.30, 0.34, 0.92, 0.92, 8), 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-0.04, 0.98, -0.34)))
+		layers.append({
+			"mesh": st_cv.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_CANVAS, 0.92, 0.90, Color(0.72, 0.63, 0.50), false),
+			"shadow": true,
+		})
+		var st_bur := SurfaceTool.new()
+		st_bur.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_bur.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.16, 0.22, 0.44, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(0.14, 0.25, -0.14)), Vector3(-0.24, 0.84, 0.30)))
+		st_bur.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.15, 0.21, 0.42, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(-0.16, -0.20, 0.12)), Vector3(0.24, 0.83, 0.24)))
+		st_bur.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.14, 0.20, 0.40, 1.30, 8), 0, Transform3D(Basis.from_euler(Vector3(0.18, 0.40, 0.24)), Vector3(0.02, 1.10, 0.14)))
+		layers.append({
+			"mesh": st_bur.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_BURLAP, 1.30, 0.92, Color(0.82, 0.73, 0.58), false),
+			"shadow": true,
+		})
+		var st_oak := SurfaceTool.new()
+		st_oak.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_oak.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.19, 0.21, 0.48, 0.96, 10), 0, Transform3D(Basis.IDENTITY, Vector3(0.28, 0.88, -0.62)))
+		layers.append({
+			"mesh": st_oak.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_OAK, 0.96, 0.85, Color(0.76, 0.58, 0.38), false),
+			"shadow": true,
+		})
+		var st_ir := SurfaceTool.new()
+		st_ir.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for hy: float in [0.76, 1.00]:
+			st_ir.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.212, 0.212, 0.04, 1.40, 10), 0, Transform3D(Basis.IDENTITY, Vector3(0.28, hy, -0.62)))
+		# Dark iron/strap cinch bands across the tarped bundle
+		for sx: float in [-0.26, 0.20]:
+			st_ir.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.045, 0.38, 0.84), 1.4), 0, Transform3D(Basis.IDENTITY, Vector3(sx, 0.86, -0.34)))
+		layers.append({
+			"mesh": st_ir.commit(),
+			"mat": HD2DLib.make_surface_material(TEX_IRON, 1.40, 0.54, Color.WHITE, false),
+			"shadow": false,
+		})
+	_cargo_layers_cache[cargo_kind] = layers
+	return layers
+
+
 static func _build_merchant_cart(root: Node3D, assets, cargo_kind: String, driver_tex: String) -> Dictionary:
 	var pivot := Node3D.new()
 	root.add_child(pivot)
@@ -267,50 +394,12 @@ static func _build_merchant_cart(root: Node3D, assets, cargo_kind: String, drive
 	tim_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	cart_body.add_child(tim_mi)
 
-	# Cargo load (merged into 1 draw call per cart!)
-	var cargo_st := SurfaceTool.new()
-	cargo_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	if cargo_kind == "covered":
-		cargo_st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(1.14, 0.72, 1.54), 0.72), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.28, -0.14)))
-		cargo_st.append_from(HD2DLib.MeshBatcher.make_uv_box_mesh(Vector3(0.86, 0.26, 1.56), 0.72), 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.74, -0.14)))
+	# Cached batched textured cargo load (burlap sacks, tarped canvas bundles, hooped oak barrels)
+	for layer: Dictionary in _get_cached_cargo_layers(cargo_kind):
 		var cmi := MeshInstance3D.new()
-		cmi.mesh = cargo_st.commit()
-		cmi.material_override = HD2DLib.make_surface_material(TEX_CANVAS, 0.72, 0.90, Color(0.86, 0.80, 0.68), false)
-		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		cart_body.add_child(cmi)
-	elif cargo_kind == "barrels":
-		for bi in range(3):
-			var bz: float = -0.52 + float(bi) * 0.46
-			cargo_st.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.24, 0.26, 0.86, 0.82, 8), 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(0.0, 0.86, bz)))
-		var cmi := MeshInstance3D.new()
-		cmi.mesh = cargo_st.commit()
-		cmi.material_override = HD2DLib.make_surface_material(TEX_OAK, 0.85, 0.86, Color(0.76, 0.56, 0.36), false)
-		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		cart_body.add_child(cmi)
-	elif cargo_kind == "timber":
-		# Debarked Whispering Pines timber log stack lashed onto the wagon bed
-		for row in range(2):
-			var cnt: int = 3 - row
-			for li in range(cnt):
-				var lx: float = (float(li) - float(cnt - 1) * 0.5) * 0.34
-				var ly: float = 0.78 + float(row) * 0.28
-				cargo_st.append_from(HD2DLib.MeshBatcher.make_uv_cylinder_mesh(0.15, 0.16, 1.88, 0.80, 7), 0, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(lx, ly, -0.10)))
-		var cmi := MeshInstance3D.new()
-		cmi.mesh = cargo_st.commit()
-		cmi.material_override = HD2DLib.make_surface_material(TEX_TIMBER, 0.82, 0.88, Color(0.74, 0.56, 0.38), false)
-		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		cart_body.add_child(cmi)
-	else:
-		# Flemish dyed cloth bales bound with dark hemp twine straps (muted medieval wool palette)
-		var bale_cols: Array[Color] = [Color(0.58, 0.20, 0.19), Color(0.22, 0.34, 0.50), Color(0.72, 0.56, 0.24)]
-		for ci in range(3):
-			var bpos := Vector3(0.0, 0.78 + float(ci % 2) * 0.24, -0.48 + float(ci) * 0.42)
-			_append_vcol_box(cargo_st, Transform3D(Basis.IDENTITY, bpos), Vector3(0.92, 0.34, 0.40), bale_cols[ci])
-			_append_vcol_box(cargo_st, Transform3D(Basis.IDENTITY, bpos), Vector3(0.95, 0.36, 0.06), Color(0.26, 0.20, 0.14))
-		var cmi := MeshInstance3D.new()
-		cmi.mesh = cargo_st.commit()
-		cmi.material_override = _get_shared_wheel_mat()
-		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		cmi.mesh = layer["mesh"]
+		cmi.material_override = layer["mat"]
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if bool(layer["shadow"]) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cart_body.add_child(cmi)
 
 	# 4 rotating octagonal spoked timber wheels (1 shared ArrayMesh each -> 4 draw calls total instead of 12!)
