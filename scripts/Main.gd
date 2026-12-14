@@ -36,6 +36,7 @@ const HatchlingCompanionScript := preload("res://scripts/companions/HatchlingCom
 const WorldAtlasDataScript := preload("res://scripts/world/WorldAtlasData.gd")
 const HD2DWorldHostScript := preload("res://scripts/hd2d/HD2DWorldHost.gd")
 const WorldStreamManagerScript := preload("res://scripts/world/WorldStreamManager.gd")
+const BootLoadingOverlayScript := preload("res://scripts/ui/BootLoadingOverlay.gd")
 
 var assets
 var current_region_id: String = "bruges"
@@ -58,11 +59,27 @@ var _visual_audit = null
 var _canal_audit = null
 var _world_audit = null
 var _default_cam_zoom: Vector2 = Vector2(1.5, 1.5)
+var _boot_ready: bool = false
+var _boot_overlay: CanvasLayer = null
 
 
-func _ready() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	assets = PixelAssetsScript.new()
+func _apply_window_branding() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	DisplayServer.window_set_title("Wings of the Brotherhood")
+	var icon_img: Image = null
+	var abs_icon := ProjectSettings.globalize_path("res://assets/branding/app_icon.png")
+	if FileAccess.file_exists(abs_icon):
+		icon_img = Image.load_from_file(abs_icon)
+	if (icon_img == null or icon_img.is_empty()) and ResourceLoader.exists("res://assets/branding/app_icon.png"):
+		var tex := load("res://assets/branding/app_icon.png") as Texture2D
+		if tex != null:
+			icon_img = tex.get_image()
+	if icon_img != null and not icon_img.is_empty():
+		DisplayServer.set_icon(icon_img)
+
+
+func _build_core_world_and_ui() -> void:
 	var app_theme := Theme.new()
 	app_theme.default_font = assets.get_ui_font()
 	get_tree().root.theme = app_theme
@@ -108,6 +125,8 @@ func _ready() -> void:
 	companion.command_triggered.connect(_on_companion_command_triggered)
 	world_root.add_child(companion)
 
+
+func _build_hd2d_streaming() -> void:
 	hd2d_world_host = HD2DWorldHostScript.new()
 	hd2d_world_host.name = "HD2DWorldHost"
 	add_child(hd2d_world_host)
@@ -118,22 +137,91 @@ func _ready() -> void:
 	add_child(world_stream_manager)
 	world_stream_manager.setup(self, assets, hd2d_world_host, world_root)
 
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_apply_window_branding()
+	var fast_sync := (
+		DisplayServer.get_name() == "headless"
+		or SmokeRunnerScript.should_run()
+		or CanalAuditRunnerScript.should_run()
+		or WorldAuditRunnerScript.should_run()
+		or VisualAuditRunnerScript.should_run()
+	)
+	if fast_sync:
+		assets = PixelAssetsScript.new()
+		_build_core_world_and_ui()
+		_build_hd2d_streaming()
+		SoundManager.ensure_audio_loaded()
+		SoundManager.start_ambience()
+		load_region("bruges", {"title_bg": true})
+		ui.show_title_screen()
+		_sync_player_can_move()
+		_boot_ready = true
+
+		if SmokeRunnerScript.should_run():
+			_smoke_runner = SmokeRunnerScript.new()
+			_smoke_runner.start(self)
+		elif CanalAuditRunnerScript.should_run():
+			_canal_audit = CanalAuditRunnerScript.new()
+			_canal_audit.start(self)
+		elif WorldAuditRunnerScript.should_run():
+			_world_audit = WorldAuditRunnerScript.new()
+			_world_audit.start(self)
+		elif VisualAuditRunnerScript.should_run():
+			_visual_audit = VisualAuditRunnerScript.new()
+			_visual_audit.start(self)
+	else:
+		_boot_overlay = BootLoadingOverlayScript.new()
+		add_child(_boot_overlay)
+		_boot_overlay.set_progress(0.05, "Unfurling Royal Cartography...")
+		call_deferred("_run_staged_boot")
+
+
+func _run_staged_boot() -> void:
+	await get_tree().process_frame
+	assets = PixelAssetsScript.new(true)
+	assets.begin_chunked_texture_load()
+	var tex_p := 0.0
+	while tex_p < 1.0:
+		tex_p = assets.step_chunked_texture_load(36)
+		if is_instance_valid(_boot_overlay):
+			_boot_overlay.set_progress(lerpf(0.06, 0.44, tex_p), "Illuminating Pixel Atlas...")
+		await get_tree().process_frame
+
+	SoundManager.begin_chunked_audio_load()
+	var aud_p := 0.0
+	while aud_p < 1.0:
+		aud_p = SoundManager.step_chunked_audio_load(8)
+		if is_instance_valid(_boot_overlay):
+			_boot_overlay.set_progress(lerpf(0.44, 0.64, aud_p), "Tuning Flemish Harbors & Bells...")
+		await get_tree().process_frame
+
+	if is_instance_valid(_boot_overlay):
+		_boot_overlay.set_progress(0.72, "Assembling Characters & HUD...")
+	await get_tree().process_frame
+	_build_core_world_and_ui()
+
+	if is_instance_valid(_boot_overlay):
+		_boot_overlay.set_progress(0.84, "Forging HD-2D Flanders Diorama...")
+	await get_tree().process_frame
+	_build_hd2d_streaming()
+
+	if is_instance_valid(_boot_overlay):
+		_boot_overlay.set_progress(0.94, "Awakening Port of Bruges...")
+	await get_tree().process_frame
+	SoundManager.start_ambience()
 	load_region("bruges", {"title_bg": true})
 	ui.show_title_screen()
 	_sync_player_can_move()
+	_boot_ready = true
 
-	if SmokeRunnerScript.should_run():
-		_smoke_runner = SmokeRunnerScript.new()
-		_smoke_runner.start(self)
-	elif CanalAuditRunnerScript.should_run():
-		_canal_audit = CanalAuditRunnerScript.new()
-		_canal_audit.start(self)
-	elif WorldAuditRunnerScript.should_run():
-		_world_audit = WorldAuditRunnerScript.new()
-		_world_audit.start(self)
-	elif VisualAuditRunnerScript.should_run():
-		_visual_audit = VisualAuditRunnerScript.new()
-		_visual_audit.start(self)
+	if is_instance_valid(_boot_overlay):
+		_boot_overlay.set_progress(1.0, "Ready")
+	await get_tree().create_timer(0.22).timeout
+	if is_instance_valid(_boot_overlay):
+		_boot_overlay.fade_out_and_free(0.55)
+		_boot_overlay = null
 
 
 func is_in_overworld_mode() -> bool:
@@ -151,6 +239,7 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 			companion.flight_helper.force_clear_mount(companion)
 		if GameState.post_leuven_flipped and current_region_id != "brabant_fens" and isolated_region.get("sandbox_physics") != null:
 			isolated_region.sandbox_physics.harvest_towed_loot_on_exit()
+		isolated_region.set_process(false)
 		isolated_region.exit_region()
 		world_root.remove_child(isolated_region)
 		isolated_region.queue_free()
@@ -205,7 +294,7 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 			companion.clear_hint_context()
 			companion.step(0.0)
 		if ui.map_panel != null and ui.map_panel.has_method("set_player_global_location"):
-			ui.map_panel.set_player_global_location(player.position, current_region_id)
+			ui.map_panel.set_player_global_location(player.position, current_region_id, _get_map_player_meta())
 		else:
 			ui.update_world_map_state(current_region_id, active_region.get_player_local_pos() if active_region != null else player.position)
 		camera.reset_smoothing()
@@ -274,7 +363,10 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 		companion.region = active_region
 		companion.clear_hint_context()
 		companion.step(0.0)
-	ui.update_world_map_state(current_region_id, player.position)
+	if ui.map_panel != null and ui.map_panel.has_method("set_player_global_location"):
+		ui.map_panel.set_player_global_location(player.position, current_region_id, _get_map_player_meta())
+	else:
+		ui.update_world_map_state(current_region_id, player.position)
 	camera.reset_smoothing()
 
 	_sync_ambience_and_lighting(true)
@@ -289,6 +381,8 @@ func trigger_camera_shake(strength: float, duration: float = 0.25) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _boot_ready:
+		return
 	assets.time_elapsed += delta
 	ui.process_ui(delta)
 	if DisplayServer.get_name() != "headless" and ui.is_blocking_gameplay() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -332,16 +426,22 @@ func _process(delta: float) -> void:
 			hd2d_world_host.step(delta, active_region, world_stream_manager.mounted_regions)
 		if ui.map_panel != null and ui.map_panel.visible:
 			if ui.map_panel.has_method("set_player_global_location"):
-				ui.map_panel.set_player_global_location(player.position, current_region_id)
+				ui.map_panel.set_player_global_location(player.position, current_region_id, _get_map_player_meta())
 			elif active_region != null:
 				ui.update_world_map_state(current_region_id, active_region.get_player_local_pos())
 		_sync_ambience_and_lighting(false, delta)
 	elif active_region != null:
+		var stepped_reg: Node2D = active_region
 		if not ui.is_blocking_gameplay() and GameState.world_clock != null:
 			GameState.world_clock.step(delta, active_region)
 		if active_region.uses_standard_player_movement():
 			active_region.step_sandbox_systems(delta)
 		active_region.step_region(delta)
+		if is_in_overworld_mode() or active_region != stepped_reg or active_region == null:
+			if is_in_overworld_mode() and hd2d_world_host != null:
+				hd2d_world_host.step(delta, active_region, world_stream_manager.mounted_regions)
+				_sync_ambience_and_lighting(true)
+			return
 		if active_region.uses_standard_player_movement():
 			active_region.sync_npc_colliders()
 			SoundManager.current_surface = active_region.get_surface_at(player.position)
@@ -353,7 +453,10 @@ func _process(delta: float) -> void:
 			else:
 				companion.step(delta)
 		if ui.map_panel != null and ui.map_panel.visible:
-			ui.update_world_map_state(current_region_id, player.position)
+			if ui.map_panel.has_method("set_player_global_location"):
+				ui.map_panel.set_player_global_location(player.position, current_region_id, _get_map_player_meta())
+			else:
+				ui.update_world_map_state(current_region_id, player.position)
 		active_region.update_region_lights(assets.time_elapsed)
 		_sync_ambience_and_lighting(false, delta)
 
@@ -388,6 +491,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not _boot_ready:
+		return
 	if ui.is_rebind_active():
 		return
 
@@ -734,6 +839,27 @@ func _on_replay_requested() -> void:
 func _on_quit_requested() -> void:
 	GameState.apply_and_save_settings()
 	get_tree().quit()
+
+
+func _get_map_player_meta() -> Dictionary:
+	var yaw := 0.0
+	if is_in_overworld_mode() and hd2d_world_host != null and hd2d_world_host.has_method("get_camera_yaw_rad"):
+		yaw = float(hd2d_world_host.get_camera_yaw_rad())
+	elif active_region != null and active_region.get("hd2d_stage") != null:
+		var st = active_region.get("hd2d_stage")
+		var cy = st.get("_cam_yaw_cur")
+		if cy != null:
+			yaw = float(cy)
+	var meta: Dictionary = {
+		"facing": player.facing if player != null else Vector2.DOWN,
+		"camera_yaw": yaw,
+	}
+	if active_region != null:
+		if active_region.get("current_floor") != null:
+			meta["floor"] = int(active_region.get("current_floor"))
+		if active_region.get("current_wing_id") != null:
+			meta["wing_id"] = str(active_region.get("current_wing_id"))
+	return meta
 
 
 func _get_current_region_label() -> String:

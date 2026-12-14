@@ -217,6 +217,8 @@ func _switch_floor(fl: int, spawn_pos: Vector2, face_dir: Vector2, immediate: bo
 
 
 func step_region(delta: float) -> void:
+	if not is_inside_tree() or director == null or director.active_region != self:
+		return
 	floor_switch_cd = maxf(0.0, floor_switch_cd - delta)
 	trap_cooldown = maxf(0.0, trap_cooldown - delta)
 	_step_fx(delta)
@@ -238,7 +240,8 @@ func step_region(delta: float) -> void:
 	_step_trap_bolts(delta)
 	_step_grave_pushing(delta)
 	_step_open_trap_beds()
-	_step_floor_portals()
+	if _step_floor_portals():
+		return
 
 	if director != null and director.camera != null and player != null:
 		director.camera.position = player.position
@@ -266,27 +269,31 @@ func _step_open_trap_beds() -> void:
 			break
 
 
-func _step_floor_portals() -> void:
+func _step_floor_portals() -> bool:
 	if floor_switch_cd > 0.0 or player == null or not player.visible:
-		return
+		return false
 	var ppos: Vector2 = player.position
 	if current_floor == 0:
 		if MapData.NAVE_EXIT_RECT.grow(6.0).has_point(ppos):
 			floor_switch_cd = 1.0
 			SoundManager.play_door()
 			director.load_region("louvain", {"spawn": CityMapData.CATHEDRAL_EXIT_RETURN_POS, "facing": Vector2.DOWN})
-			return
+			return true
 		if GameState.louvain_brazier_lit and altar_slide_k >= 0.9 and ppos.distance_to(MapData.ALTAR_STAIRS_POS) <= 26.0:
 			_switch_floor(1, MapData.CRYPT_ENTRY_SPAWN, Vector2.UP)
+			return true
 	elif current_floor == 1:
 		if ppos.distance_to(MapData.CRYPT_STAIRS_UP_POS) <= 26.0:
 			_switch_floor(0, MapData.NAVE_RETURN_STAIRS_SPAWN, Vector2.DOWN)
-			return
+			return true
 		if GameState.louvain_crypt_ladder_open and ppos.distance_to(MapData.CRYPT_LADDER_DOWN_POS) <= 24.0:
 			_switch_floor(2, MapData.LIBRARY_ENTRY_SPAWN, Vector2.UP)
+			return true
 	else:
 		if ppos.distance_to(MapData.LIBRARY_LADDER_UP_POS) <= 26.0:
 			_switch_floor(1, MapData.CRYPT_RETURN_LADDER_SPAWN, Vector2.DOWN)
+			return true
+	return false
 
 
 func _step_grave_pushing(delta: float) -> void:

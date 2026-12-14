@@ -43,6 +43,7 @@ const EXPECTED_BOOK2_M2_REGIONS := [
 
 var main = null
 var active: bool = false
+var _in_book2_verify: bool = false
 var _preset_queue: Array[String] = []
 var _current_preset_id: String = ""
 var _frames_on_stage: int = 0
@@ -79,7 +80,7 @@ func start(main_node) -> void:
 
 
 func step(_delta: float) -> void:
-	if not active or main == null:
+	if not active or main == null or _in_book2_verify:
 		return
 	_frames_on_stage += 1
 	if _frames_on_stage < 3:
@@ -137,6 +138,7 @@ func _verify_current_stage() -> bool:
 
 
 func _verify_book2_systems() -> bool:
+	_in_book2_verify = true
 	GameState.reset_book2_state(true)
 	if int(GameState.current_step) != int(GameState.QuestStep.BOOK2_BRABANT_FENS):
 		_fail("reset_book2_state(true) did not enter BOOK2_BRABANT_FENS.")
@@ -464,6 +466,56 @@ func _verify_book2_systems() -> bool:
 	if not GameState.louvain_archive_read or not GameState.inventory.has("Abbey Scriptorium Decree"):
 		_fail("Hidden Library dated ledgers (1422 + 1426) did not complete Abbey Decree discovery.")
 		return false
+	# Regression check: exiting Louvain Cathedral Nave via walk-portal must restore overworld camera tracking
+	main.active_region._switch_floor(0, cat_map.NAVE_EXIT_RECT.get_center(), Vector2.DOWN, true)
+	main.active_region.floor_switch_cd = 0.0
+	main.active_region.portal_cooldown = 0.0
+	main.ui.hide_all_overlays()
+	main._process(0.016)
+	if not main.is_in_overworld_mode() or main.isolated_region != null or main.current_region_id != "louvain":
+		_fail("Exiting Louvain Cathedral failed to restore overworld mode (rid=%s)." % str(main.current_region_id))
+		return false
+	if main.hd2d_world_host == null or not bool(main.hd2d_world_host._overworld_visible) or main.camera.limit_right <= 10000:
+		_fail("Exiting Louvain Cathedral left HD2DWorldHost hidden or camera bounds clamped.")
+		return false
+	var cam2d_before_lv: Vector2 = main.camera.position
+	var cam3d_before_lv: Vector3 = main.hd2d_world_host._cam_focus
+	main.player.position += Vector2(80.0, 40.0)
+	for _cf_lv in range(4):
+		main._process(0.05)
+	if not main.camera.position.is_finite() or main.camera.position.distance_to(cam2d_before_lv) < 20.0:
+		_fail("Overworld 2D camera stuck after leaving Louvain Cathedral.")
+		return false
+	if main.hd2d_world_host.cam_3d != null and (not main.hd2d_world_host._cam_focus.is_finite() or main.hd2d_world_host._cam_focus.distance_to(cam3d_before_lv) < 0.25):
+		_fail("Overworld HD-2D camera focus stuck after leaving Louvain Cathedral.")
+		return false
+
+	# Regression check: exiting Ghent St. Bavo Cathedral interior must restore overworld camera tracking
+	main.load_region("ghent_interiors", {"wing_id": "st_bavo", "entry_kind": "door"})
+	main.ui.hide_all_overlays()
+	var gh_int_map = load("res://scripts/regions/GhentInteriorsMapData.gd")
+	main.player.position = gh_int_map.get_exit_rect("st_bavo").get_center()
+	main.active_region._exit_cd = 0.0
+	main.active_region.portal_cooldown = 0.0
+	main._process(0.016)
+	if not main.is_in_overworld_mode() or main.isolated_region != null or main.current_region_id != "ghent_city":
+		_fail("Exiting Ghent St. Bavo Cathedral failed to restore overworld mode (rid=%s)." % str(main.current_region_id))
+		return false
+	if main.hd2d_world_host == null or not bool(main.hd2d_world_host._overworld_visible) or main.camera.limit_right <= 10000:
+		_fail("Exiting St. Bavo Cathedral left HD2DWorldHost hidden or camera bounds clamped.")
+		return false
+	var cam2d_before_gh: Vector2 = main.camera.position
+	var cam3d_before_gh: Vector3 = main.hd2d_world_host._cam_focus
+	main.player.position += Vector2(80.0, 40.0)
+	for _cf_gh in range(4):
+		main._process(0.05)
+	if not main.camera.position.is_finite() or main.camera.position.distance_to(cam2d_before_gh) < 20.0:
+		_fail("Overworld 2D camera stuck after leaving St. Bavo Cathedral.")
+		return false
+	if main.hd2d_world_host.cam_3d != null and (not main.hd2d_world_host._cam_focus.is_finite() or main.hd2d_world_host._cam_focus.distance_to(cam3d_before_gh) < 0.25):
+		_fail("Overworld HD-2D camera focus stuck after leaving St. Bavo Cathedral.")
+		return false
+
 	main._playtest_jump_to("book2_louvain_abbey")
 	GameState.louvain_vent_opened = true
 	# Verify segment-based rope ensnaring & checkpoint Retry restoring gate/state

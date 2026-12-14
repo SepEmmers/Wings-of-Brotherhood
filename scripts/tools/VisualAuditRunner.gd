@@ -20,6 +20,7 @@ var _shots: Array[Dictionary] = []
 var _shot_idx: int = -1
 var _wait_frames: int = 0
 var _invariant_failures: Array[String] = []
+var _temp_boot_overlay: CanvasLayer = null
 
 
 static func should_run() -> bool:
@@ -163,6 +164,10 @@ func start(main_node) -> void:
 		{"id": "hd2d_dragon_s4_grab", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_grab")},
 		{"id": "hd2d_dragon_s4_carry_crate", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_carry_crate")},
 		{"id": "hd2d_dragon_s4_flame", "preset": "book2_phase3_dragon_flight", "setup": Callable(self, "_setup_hd2d_dragon_s4_flame")},
+		{"id": "zelda_world_map", "preset": "book2_louvain_city", "setup": Callable(self, "_setup_zelda_world_map")},
+		{"id": "zelda_dungeon_map", "preset": "book2_louvain_catacombs", "setup": Callable(self, "_setup_zelda_dungeon_map")},
+		{"id": "boot_loading_screen", "preset": "boat_sailing", "setup": Callable(self, "_setup_boot_loading_screen")},
+		{"id": "cathedral_exit_louvain", "preset": "book2_louvain_catacombs", "setup": Callable(self, "_setup_cathedral_exit_louvain")},
 	]
 	defs.append_array(load("res://scripts/tools/VisualAuditRageShots.gd").get_shot_defs(self))
 	defs.append_array(load("res://scripts/tools/VisualAuditGhentShots.gd").get_shot_defs(self))
@@ -228,6 +233,9 @@ func step(delta: float) -> void:
 
 
 func _advance_shot() -> void:
+	if is_instance_valid(_temp_boot_overlay):
+		_temp_boot_overlay.queue_free()
+		_temp_boot_overlay = null
 	_shot_idx += 1
 	if _shot_idx >= _shots.size():
 		active = false
@@ -242,7 +250,8 @@ func _advance_shot() -> void:
 	var cb: Callable = spec.get("setup", Callable())
 	if cb.is_valid():
 		cb.call()
-	if not (str(spec["id"]).begins_with("hatch_") or str(spec["id"]).begins_with("heist_") or str(spec["id"]) == "polish_title_screen") and main.camera != null:
+	var sid := str(spec["id"])
+	if not (sid.begins_with("hatch_") or sid.begins_with("heist_") or sid in ["polish_title_screen", "zelda_world_map", "zelda_dungeon_map", "boot_loading_screen"]) and main.camera != null:
 		main.camera.position = main.player.position
 		main.camera.reset_smoothing()
 	if main.companion != null:
@@ -1052,3 +1061,69 @@ func _setup_open_world_shot(mode: String) -> void:
 
 func _setup_aerial_region_shot(region_id: String, default_dist: float) -> void:
 	load("res://scripts/tools/VisualAuditAerialShots.gd").setup_region_shot(main, region_id, default_dist, _aerial_opts)
+
+
+func _setup_zelda_world_map() -> void:
+	main.ui.hide_all_overlays()
+	for rn in ["bruges_port", "bruges_city", "whispering_pines", "ghent_city", "brabant_fens", "louvain", "old_heverlee"]:
+		GameState.unlock_realm_node(rn)
+	GameState.clear_map_pins()
+	GameState.add_map_pin(main.player.position + Vector2(-420, -280), "beacon", "Guild Lookout")
+	GameState.add_map_pin(main.player.position + Vector2(640, 220), "sword", "Gate Patrol")
+	var mp = main.ui.map_panel
+	if mp != null:
+		mp.set_player_global_location(main.player.position, main.current_region_id, main._get_map_player_meta())
+		mp.on_open()
+		mp.set_view_mode(0)
+		mp.selected_node_id = "louvain"
+		mp.selected_landmark_id = ""
+		mp.selected_caper_id = ""
+		mp.selected_pin_id = -1
+		mp.visible = true
+		mp.center_on_player(true)
+		mp.refresh()
+
+
+func _setup_zelda_dungeon_map() -> void:
+	main.ui.hide_all_overlays()
+	var mp = main.ui.map_panel
+	if mp != null:
+		mp.set_player_global_location(main.player.position, "louvain_catacombs", main._get_map_player_meta())
+		mp.on_open()
+		mp.set_view_mode(1)
+		mp.visible = true
+		mp.refresh()
+
+
+func _setup_boot_loading_screen() -> void:
+	main.ui.hide_all_overlays()
+	var ov: CanvasLayer = load("res://scripts/ui/BootLoadingOverlay.gd").new()
+	main.add_child(ov)
+	ov.set_preview_progress(0.68, "Forging HD-2D Flanders Diorama...")
+	_temp_boot_overlay = ov
+
+
+func _setup_cathedral_exit_louvain() -> void:
+	main.ui.hide_all_overlays()
+	var cat_map = load("res://scripts/regions/LouvainCatacombsMapData.gd")
+	main.active_region._switch_floor(0, cat_map.NAVE_EXIT_RECT.get_center(), Vector2.DOWN, true)
+	main.active_region.floor_switch_cd = 0.0
+	main.active_region.portal_cooldown = 0.0
+	main._process(0.016)
+	var wh = main.hd2d_world_host
+	var err_msg := ""
+	if not main.is_in_overworld_mode() or main.current_region_id != "louvain":
+		err_msg = "VISUAL_AUDIT_FAIL [cathedral_exit_louvain]: did not restore louvain overworld (rid=%s)." % str(main.current_region_id)
+	elif wh == null or not wh.is_stage_visible() or wh.cam_3d == null or not wh.cam_3d.current:
+		err_msg = "VISUAL_AUDIT_FAIL [cathedral_exit_louvain]: HD2DWorldHost stage or cam_3d inactive after exit."
+	else:
+		var f0: Vector3 = wh._cam_focus
+		main.player.position += Vector2(96.0, 48.0)
+		for _i in range(4):
+			main._process(0.05)
+		if not wh._cam_focus.is_finite() or wh._cam_focus.distance_to(f0) < 0.25:
+			err_msg = "VISUAL_AUDIT_FAIL [cathedral_exit_louvain]: HD2DWorldHost _cam_focus stuck after leaving cathedral."
+	if not err_msg.is_empty():
+		push_error(err_msg)
+		print(err_msg)
+		_invariant_failures.append(err_msg)

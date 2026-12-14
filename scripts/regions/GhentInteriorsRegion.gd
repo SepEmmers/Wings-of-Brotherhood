@@ -304,6 +304,8 @@ func handle_region_input(event: InputEvent) -> bool:
 
 
 func step_region(delta: float) -> void:
+	if not is_inside_tree() or director == null or director.active_region != self:
+		return
 	_exit_cd = maxf(0.0, _exit_cd - delta)
 	belfry_bell_ring_t = maxf(0.0, belfry_bell_ring_t - delta)
 	_step_fx(delta)
@@ -312,7 +314,8 @@ func step_region(delta: float) -> void:
 
 	if current_wing_id == "ghent_vault":
 		_step_vault_weight_plate()
-	_step_exit_portals()
+	if _step_exit_portals():
+		return
 
 	if director != null and director.camera != null and player != null:
 		director.camera.position = player.position
@@ -388,23 +391,24 @@ func _open_vault_gate(banner_sub: String) -> void:
 		ui.border_banner.show_banner("VAULT GATE UNLATCHED", banner_sub, 2.0)
 
 
-func _step_exit_portals() -> void:
+func _step_exit_portals() -> bool:
 	if _exit_cd > 0.0 or player == null or not player.visible:
-		return
+		return false
 	if ui != null and ui.is_blocking_gameplay():
-		return
+		return false
 	var ppos: Vector2 = player.position
 	var main_ex: Rect2 = MapData.get_exit_rect(current_wing_id)
 	if main_ex.grow(4.0).has_point(ppos):
 		_exit_to_ghent_city(return_spawn, return_facing)
-		return
+		return true
 	for sec: Dictionary in MapData.get_secondary_exits(current_wing_id):
 		var sr: Rect2 = Rect2(sec["rect"])
 		if sr.grow(4.0).has_point(ppos):
 			var ek: String = String(sec.get("entry_kind", "culvert"))
 			var out_pos: Vector2 = _resolve_exterior_return_spawn(current_wing_id, ek)
 			_exit_to_ghent_city(out_pos, Vector2.DOWN)
-			return
+			return true
+	return false
 
 
 func _exit_to_ghent_city(dest_spawn: Vector2, dest_facing: Vector2) -> void:

@@ -73,6 +73,10 @@ const SFX_FILES: Array[String] = [
 	"sfx_hatch_rumble.wav", "sfx_hatch_awakening.wav",
 ]
 
+var _audio_loaded: bool = false
+var _pending_wav_queue: Array[Dictionary] = []
+var _pending_wav_total: int = 0
+
 
 func _ready() -> void:
 	_ensure_audio_buses()
@@ -125,8 +129,9 @@ func _ready() -> void:
 			GameState.audio_muted
 		)
 
-	_load_all_wavs()
-	start_ambience()
+	if _is_headless() or _is_automated_cli():
+		_load_all_wavs()
+		start_ambience()
 
 
 func _exit_tree() -> void:
@@ -196,19 +201,77 @@ func _process(delta: float) -> void:
 			incoming.volume_db = AMB_TARGET_DB + _amb_duck_db
 
 
-func _load_all_wavs() -> void:
+func _is_automated_cli() -> bool:
+	var user_args := OS.get_cmdline_user_args()
+	for arg in user_args:
+		var a := str(arg)
+		if a in ["--smoke-regions", "--visual-audit", "--canal-audit", "--world-audit"] or a.begins_with("--audit-shots"):
+			return true
+	return false
+
+
+func begin_chunked_audio_load() -> void:
+	if _audio_loaded:
+		_pending_wav_queue.clear()
+		_pending_wav_total = 0
+		return
+	if not _pending_wav_queue.is_empty():
+		return
 	for fname in AMBIENCE_FILES:
-		var stream := _load_wav_direct("res://assets/audio/" + fname, true)
-		if stream != null:
-			sfx_streams[fname] = stream
+		_pending_wav_queue.append({"fname": fname, "loop": true})
 	for fname in MOTIF_FILES:
-		var mstream := _load_wav_direct("res://assets/audio/" + fname, false)
-		if mstream != null:
-			sfx_streams[fname] = mstream
+		_pending_wav_queue.append({"fname": fname, "loop": false})
 	for fname in SFX_FILES:
-		var stream := _load_wav_direct("res://assets/audio/" + fname, false)
-		if stream != null:
-			sfx_streams[fname] = stream
+		_pending_wav_queue.append({"fname": fname, "loop": false})
+	_pending_wav_total = maxi(1, _pending_wav_queue.size())
+
+
+func step_chunked_audio_load(batch_size: int = 8) -> float:
+	if _audio_loaded:
+		return 1.0
+	if _pending_wav_queue.is_empty():
+		begin_chunked_audio_load()
+	var count := 0
+	while count < batch_size and not _pending_wav_queue.is_empty():
+		var item: Dictionary = _pending_wav_queue.pop_front()
+		var fname := str(item.get("fname", ""))
+		if not sfx_streams.has(fname):
+			var stream := _load_wav_direct("res://assets/audio/" + fname, bool(item.get("loop", false)))
+			if stream != null:
+				sfx_streams[fname] = stream
+		count += 1
+	if _pending_wav_queue.is_empty():
+		_audio_loaded = true
+		return 1.0
+	return clampf(1.0 - float(_pending_wav_queue.size()) / float(_pending_wav_total), 0.0, 1.0)
+
+
+func ensure_audio_loaded() -> void:
+	if _audio_loaded:
+		return
+	_load_all_wavs()
+
+
+func _load_all_wavs() -> void:
+	if _audio_loaded:
+		return
+	for fname in AMBIENCE_FILES:
+		if not sfx_streams.has(fname):
+			var stream := _load_wav_direct("res://assets/audio/" + fname, true)
+			if stream != null:
+				sfx_streams[fname] = stream
+	for fname in MOTIF_FILES:
+		if not sfx_streams.has(fname):
+			var mstream := _load_wav_direct("res://assets/audio/" + fname, false)
+			if mstream != null:
+				sfx_streams[fname] = mstream
+	for fname in SFX_FILES:
+		if not sfx_streams.has(fname):
+			var stream := _load_wav_direct("res://assets/audio/" + fname, false)
+			if stream != null:
+				sfx_streams[fname] = stream
+	_pending_wav_queue.clear()
+	_audio_loaded = true
 
 
 func _load_wav_direct(res_path: String, loop: bool) -> AudioStreamWAV:
@@ -252,6 +315,7 @@ func _load_wav_direct(res_path: String, loop: bool) -> AudioStreamWAV:
 
 
 func start_ambience() -> void:
+	ensure_audio_loaded()
 	set_ambience("amb_harbor.wav", 0.2)
 
 
@@ -268,6 +332,8 @@ func set_ambience(track_name: String, fade_sec: float = 1.4) -> void:
 		return
 	if resolved == current_amb_name and amb_players[active_amb_idx].playing:
 		return
+	if not _is_headless():
+		ensure_audio_loaded()
 	var stream: AudioStreamWAV = sfx_streams.get(resolved)
 	if stream == null:
 		return
@@ -319,6 +385,7 @@ func _apply_spatial_layer(player_node: AudioStreamPlayer, wav_key: String, weigh
 func _play_sfx(fname: String, volume_db: float = -4.0, pitch_min: float = 1.0, pitch_max: float = 1.0) -> void:
 	if _is_headless():
 		return
+	ensure_audio_loaded()
 	var stream: AudioStreamWAV = sfx_streams.get(fname)
 	if stream == null:
 		return

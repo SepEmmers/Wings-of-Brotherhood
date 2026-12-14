@@ -323,7 +323,10 @@ func toggle_map() -> void:
 	map_panel.visible = not map_panel.visible
 	SoundManager.play_journal()
 	if map_panel.visible:
-		map_panel.refresh()
+		if map_panel.has_method("on_open"):
+			map_panel.on_open()
+		else:
+			map_panel.refresh()
 	emit_signal("modal_state_changed")
 
 

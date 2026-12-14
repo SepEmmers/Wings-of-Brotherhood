@@ -268,10 +268,17 @@ func rebuild_occluders(world_root: Node3D) -> void:
 	_collect_occluders_recursive(world_root, Transform3D.IDENTITY)
 
 
+static func _resolve_live_occ_node(occ: Dictionary) -> MeshInstance3D:
+	var raw = occ.get("node")
+	if raw == null or not is_instance_valid(raw) or not (raw is MeshInstance3D):
+		return null
+	return raw as MeshInstance3D
+
+
 func mark_queued_free_as_static_baked() -> void:
 	for occ: Dictionary in _occluders:
-		var node_ref: MeshInstance3D = occ.get("node")
-		if node_ref != null and (not is_instance_valid(node_ref) or node_ref.is_queued_for_deletion()):
+		var raw = occ.get("node")
+		if raw != null and (not is_instance_valid(raw) or (raw is Node and (raw as Node).is_queued_for_deletion())):
 			occ["baked_static"] = true
 			occ["node"] = null
 
@@ -374,8 +381,8 @@ func sample_obstacle_top_y(pos_xz: Vector2, radius_m: float = 0.85, min_top_y: f
 	var r := maxf(0.15, radius_m)
 	for occ: Dictionary in _occluders:
 		if not bool(occ.get("baked_static", false)):
-			var node_ref: MeshInstance3D = occ.get("node")
-			if node_ref == null or not is_instance_valid(node_ref) or not node_ref.visible:
+			var node_ref: MeshInstance3D = _resolve_live_occ_node(occ)
+			if node_ref == null or not node_ref.visible:
 				continue
 		var rmin: Vector3 = occ["raw_min"]
 		var rmax: Vector3 = occ["raw_max"]
@@ -654,8 +661,8 @@ func sweep_spring_arm_detailed(
 
 	for occ: Dictionary in _occluders:
 		if not bool(occ.get("baked_static", false)):
-			var node_ref: MeshInstance3D = occ.get("node")
-			if node_ref == null or not is_instance_valid(node_ref) or not node_ref.visible:
+			var node_ref: MeshInstance3D = _resolve_live_occ_node(occ)
+			if node_ref == null or not node_ref.visible:
 				continue
 
 		# Thin-prop & lamppost immunity: never bump camera on streetlamps, signposts, or doorway trim
@@ -765,8 +772,8 @@ func get_foreground_occluded_meshes(pivot: Vector3, cam_pos: Vector3, shoulder_b
 	for occ: Dictionary in _occluders:
 		if bool(occ.get("baked_static", false)):
 			continue
-		var node_ref: MeshInstance3D = occ.get("node")
-		if node_ref == null or not is_instance_valid(node_ref) or not node_ref.visible:
+		var node_ref: MeshInstance3D = _resolve_live_occ_node(occ)
+		if node_ref == null or not node_ref.visible:
 			continue
 		if float(occ.get("height_y", 0.0)) < 1.65:
 			continue

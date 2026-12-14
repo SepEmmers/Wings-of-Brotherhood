@@ -404,7 +404,6 @@ func unmount_region(rid: String) -> void:
 
 func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}) -> Node2D:
 	_ensure_connectors_hd2d_built()
-	set_overworld_active(true)
 	_mount_queue.clear()
 	_last_scan_pos = Vector2.INF
 	_last_landmark_scan_pos = Vector2.INF
@@ -445,6 +444,8 @@ func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}
 			director.player.position = Atlas.local_to_global(rid, local_spawn)
 		if director.camera != null:
 			director.camera.position = director.player.position
+			director.camera.offset = Vector2.ZERO
+			director.camera.reset_smoothing()
 
 	_apply_overworld_camera_bounds()
 	reg.init_sandbox_systems(rid)
@@ -455,6 +456,8 @@ func teleport_to_region(rid: String, local_spawn: Vector2, opts: Dictionary = {}
 
 	if world_host != null:
 		world_host.set_active_region(rid, reg)
+	set_overworld_active(true)
+	if world_host != null:
 		if reg.has_method("sync_2d_canvas_for_hd2d"):
 			reg.sync_2d_canvas_for_hd2d(world_host.is_stage_visible())
 		world_host.snap_camera()

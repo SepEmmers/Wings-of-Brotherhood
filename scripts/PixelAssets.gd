@@ -29,11 +29,15 @@ var _world_text_pending: Dictionary = {}
 var smoke_puffs: Array[Dictionary] = []
 var spark_particles: Array[Dictionary] = []
 var time_elapsed: float = 0.0
+var _pending_tex_files: Array[String] = []
+var _pending_tex_total: int = 0
+var _textures_loaded: bool = false
 
 
-func _init() -> void:
+func _init(defer_textures: bool = false) -> void:
 	_init_ui_font()
-	_load_pixel_textures()
+	if not defer_textures:
+		_load_pixel_textures()
 	_build_npc_shadow_tex()
 	_init_atmosphere_particles()
 
@@ -72,6 +76,45 @@ func _build_npc_shadow_tex() -> void:
 	_npc_shadow_tex = ImageTexture.create_from_image(img)
 
 
+func begin_chunked_texture_load() -> void:
+	if _textures_loaded:
+		_pending_tex_files.clear()
+		_pending_tex_total = 0
+		return
+	if not _pending_tex_files.is_empty():
+		return
+	var dir_path := "res://assets/sprites"
+	var files := DirAccess.get_files_at(dir_path)
+	if files.is_empty():
+		files = DirAccess.get_files_at(ProjectSettings.globalize_path(dir_path))
+	for fname in files:
+		if fname.ends_with(".png"):
+			_pending_tex_files.append(fname)
+	_pending_tex_total = maxi(1, _pending_tex_files.size())
+	if _pending_tex_files.is_empty():
+		_textures_loaded = true
+
+
+func step_chunked_texture_load(batch_size: int = 40) -> float:
+	if _textures_loaded:
+		return 1.0
+	if _pending_tex_files.is_empty():
+		begin_chunked_texture_load()
+	var dir_path := "res://assets/sprites"
+	var count := 0
+	while count < batch_size and not _pending_tex_files.is_empty():
+		var fname: String = _pending_tex_files.pop_front()
+		var abs_path := ProjectSettings.globalize_path(dir_path + "/" + fname)
+		var img := Image.load_from_file(abs_path)
+		if img != null:
+			tex[fname] = ImageTexture.create_from_image(img)
+		count += 1
+	if _pending_tex_files.is_empty():
+		_textures_loaded = true
+		return 1.0
+	return clampf(1.0 - float(_pending_tex_files.size()) / float(_pending_tex_total), 0.0, 1.0)
+
+
 func _load_pixel_textures() -> void:
 	var dir_path := "res://assets/sprites"
 	var files := DirAccess.get_files_at(dir_path)
@@ -84,6 +127,7 @@ func _load_pixel_textures() -> void:
 		var img := Image.load_from_file(abs_path)
 		if img != null:
 			tex[fname] = ImageTexture.create_from_image(img)
+	_textures_loaded = true
 
 
 func get_tex(fname: String, fallback: String = "") -> Texture2D:

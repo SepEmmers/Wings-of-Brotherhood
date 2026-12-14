@@ -338,12 +338,24 @@ func unregister_chunk(rid: String) -> void:
 	if _registered_chunks.has(rid):
 		var entry: Dictionary = _registered_chunks[rid]
 		var hc = entry.get("host")
+		_registered_chunks.erase(rid)
 		if hc != null and is_instance_valid(hc) and hc.has_method("teardown"):
 			hc.teardown()
-		_registered_chunks.erase(rid)
 	_chunk_accum_dt.erase(rid)
 	if rid == active_region_id:
 		_active_chunk_entry = {}
+
+
+func on_chunk_torn_down(rid: String, torn_root) -> void:
+	if not _registered_chunks.has(rid):
+		return
+	var entry: Dictionary = _registered_chunks[rid]
+	var cur_root = entry.get("chunk_root")
+	if cur_root == torn_root or not is_instance_valid(cur_root):
+		_registered_chunks.erase(rid)
+		_chunk_accum_dt.erase(rid)
+		if rid == active_region_id:
+			_active_chunk_entry = {}
 
 
 func set_active_region(rid: String, region_node: Node2D) -> void:
@@ -358,6 +370,11 @@ func set_overworld_visible(vis: bool) -> void:
 	if not vis and RiverTravel.is_voyage_active():
 		RiverTravel.cancel_voyage(director)
 	_overworld_visible = vis
+	if vis:
+		_cam_snapped = false
+		_capture_grace_frames = 2
+		if _cam_rig != null:
+			_cam_rig.clear_interior_room_bounds()
 	_last_synced_vis = -1
 	_sync_visibility()
 
@@ -466,15 +483,26 @@ func set_hd2d_enabled(enabled: bool, persist: bool = false) -> void:
 func snap_camera() -> void:
 	if not RiverTravel.is_internal_transition() and RiverTravel.is_voyage_active():
 		RiverTravel.cancel_voyage(director)
+	if not is_finite(_cam_yaw):
+		_cam_yaw = deg_to_rad(default_yaw_deg)
+	if not is_finite(_cam_pitch):
+		_cam_pitch = deg_to_rad(default_pitch_deg)
+	if not is_finite(_cam_dist) or _cam_dist <= 0.1:
+		_cam_dist = default_dist
 	_cam_yaw_cur = _cam_yaw
 	_cam_pitch_cur = _cam_pitch
 	_cam_dist_cur = _cam_dist
 	if _cam_rig != null:
 		var p = director.get("player") if director != null else null
-		var ppos3 := _to_3d(p.position) if p != null else Vector3.ZERO
+		var ppos3 := _to_3d(p.position) if (p != null and p.position.is_finite()) else Vector3.ZERO
+		if not ppos3.is_finite():
+			ppos3 = Vector3.ZERO
+		_cam_focus = ppos3
 		_cam_rig.reset_state(_cam_dist, ppos3)
 		if not bool(aerial_camera_override.get("active", false)):
 			over_shoulder_active = _cam_rig.get_shoulder_blend() >= 0.45
+	if cam_3d != null:
+		cam_3d.current = true
 	_cam_snapped = false
 	_update_camera(1.0)
 
@@ -508,9 +536,9 @@ func _sample_chunk_ground_y_entry(entry: Dictionary, global_p2d: Vector2) -> flo
 	if host_n == null or not is_instance_valid(host_n):
 		return NAN
 	var base_y: float = 0.0
-	var cr: Node3D = entry["chunk_root"]
-	if cr != null and is_instance_valid(cr):
-		base_y = cr.position.y
+	var cr_raw = entry.get("chunk_root")
+	if is_instance_valid(cr_raw) and cr_raw is Node3D:
+		base_y = (cr_raw as Node3D).position.y
 	return base_y + float(host_n.get_chunk_ground_y(global_p2d - w_off))
 
 
@@ -552,9 +580,10 @@ func sample_building_roof_y(global_p2d: Vector2, radius_m: float = 0.85) -> floa
 		var r_rect: Rect2 = entry["roof_rect"]
 		if not r_rect.has_point(global_p2d):
 			continue
-		var cr: Node3D = entry["chunk_root"]
-		var crig = entry["cam_rig"]
-		if cr != null and is_instance_valid(cr) and crig != null:
+		var cr_raw = entry.get("chunk_root")
+		var crig = entry.get("cam_rig")
+		if is_instance_valid(cr_raw) and cr_raw is Node3D and is_instance_valid(crig):
+			var cr: Node3D = cr_raw as Node3D
 			var c_scale: float = float(entry["chunk_scale"])
 			var loc3: Vector3 = cr.transform.affine_inverse() * g3
 			var loc_top: float = float(crig.sample_obstacle_top_y(Vector2(loc3.x, loc3.z), radius_m / c_scale))
@@ -729,8 +758,15 @@ func _sync_visibility() -> void:
 	_last_synced_vis = vis_i
 	if canvas_layer != null:
 		canvas_layer.visible = vis
+	if viewport_container != null and vis:
+		viewport_container.visible = true
 	if subviewport != null:
+		if vis and (subviewport.size.x < 16 or subviewport.size.y < 16):
+			var vp_rect := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1280, 720)
+			subviewport.size = Vector2i(maxi(320, int(vp_rect.x)), maxi(180, int(vp_rect.y)))
 		subviewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if vis else SubViewport.UPDATE_DISABLED
+	if cam_3d != null and vis:
+		cam_3d.current = true
 	for entry_v in _registered_chunks.values():
 		var reg_n = (entry_v as Dictionary).get("region")
 		if reg_n != null and is_instance_valid(reg_n) and reg_n.has_method("sync_2d_canvas_for_hd2d"):
@@ -1237,9 +1273,12 @@ func _sweep_world_chunks_spring_arm(pivot: Vector3, dir_unit: Vector3, max_d: fl
 		var r_rect: Rect2 = entry["roof_rect"]
 		if not r_rect.intersects(seg_rect):
 			continue
-		var cr: Node3D = entry["chunk_root"] as Node3D
-		var crig = entry["cam_rig"]
-		if cr == null or not is_instance_valid(cr) or not cr.visible or crig == null:
+		var cr_raw = entry.get("chunk_root")
+		var crig = entry.get("cam_rig")
+		if not is_instance_valid(cr_raw) or not (cr_raw is Node3D) or not is_instance_valid(crig):
+			continue
+		var cr: Node3D = cr_raw as Node3D
+		if not cr.visible:
 			continue
 		var inv_xf := cr.global_transform.affine_inverse() if cr.is_inside_tree() else cr.transform.affine_inverse()
 		var c_scale := maxf(0.01, float(entry["chunk_scale"]))
@@ -1261,6 +1300,21 @@ func _sweep_world_chunks_spring_arm(pivot: Vector3, dir_unit: Vector3, max_d: fl
 func _update_camera(delta: float) -> void:
 	if cam_3d == null or director == null or director.get("player") == null:
 		return
+	if not is_finite(_cam_yaw):
+		_cam_yaw = deg_to_rad(default_yaw_deg)
+	if not is_finite(_cam_yaw_cur):
+		_cam_yaw_cur = _cam_yaw
+	if not is_finite(_cam_pitch):
+		_cam_pitch = deg_to_rad(default_pitch_deg)
+	if not is_finite(_cam_pitch_cur):
+		_cam_pitch_cur = _cam_pitch
+	if not is_finite(_cam_dist) or _cam_dist <= 0.1:
+		_cam_dist = default_dist
+	if not is_finite(_cam_dist_cur) or _cam_dist_cur <= 0.1:
+		_cam_dist_cur = _cam_dist
+	if not _cam_focus.is_finite():
+		_cam_focus = Vector3.ZERO
+		_cam_snapped = false
 	if bool(aerial_camera_override.get("active", false)):
 		var p_a: CharacterBody2D = director.get("player")
 		var focus2_a: Vector2 = Vector2(aerial_camera_override.get("focus_2d", p_a.position))
@@ -1291,12 +1345,13 @@ func _update_camera(delta: float) -> void:
 	if act_hc != null and act_hc.has_method("get_cutscene_camera_override"):
 		var ovr: Dictionary = act_hc.get_cutscene_camera_override()
 		if bool(ovr.get("active", false)):
-			var cr: Node3D = act_hc.get("chunk_root_3d") as Node3D
+			var cr_raw = act_hc.get("chunk_root_3d") if is_instance_valid(act_hc) else null
 			var local_pos: Vector3 = Vector3(ovr.get("pos", Vector3(0.0, 12.0, 18.0)))
 			var local_look: Vector3 = Vector3(ovr.get("look_at", Vector3.ZERO))
 			var g_pos: Vector3 = local_pos
 			var g_look: Vector3 = local_look
-			if cr != null and is_instance_valid(cr):
+			if is_instance_valid(cr_raw) and cr_raw is Node3D:
+				var cr: Node3D = cr_raw as Node3D
 				g_pos = cr.to_global(local_pos) if cr.is_inside_tree() else (cr.transform * local_pos)
 				g_look = cr.to_global(local_look) if cr.is_inside_tree() else (cr.transform * local_look)
 			var ovr_fov: float = float(ovr.get("fov", default_fov_deg))

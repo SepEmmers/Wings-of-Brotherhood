@@ -176,6 +176,8 @@ var lit_wayside_stops: Array[String] = []
 var caper_flags: Dictionary = {}
 var active_caper_id: String = ""
 var caper_stage: Dictionary = {}
+var map_custom_pins: Array[Dictionary] = []
+var _next_map_pin_id: int = 1
 var book2_started: bool = false
 var anna_sortie1_done: bool = false
 var anna_sortie2_done: bool = false
@@ -314,6 +316,8 @@ func reset_prologue(chosen_name: String) -> void:
 	caper_flags.clear()
 	active_caper_id = ""
 	caper_stage.clear()
+	map_custom_pins.clear()
+	_next_map_pin_id = 1
 	cut_wilds_brambles.clear()
 	active_wilds_zone = "Crash Ravine"
 	last_safe_fire_pos = Vector2(240, 1890)
@@ -416,6 +420,8 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 	caper_flags.clear()
 	active_caper_id = ""
 	caper_stage.clear()
+	map_custom_pins.clear()
+	_next_map_pin_id = 1
 	book2_started = from_book1_finale
 	anna_sortie1_done = false
 	anna_sortie2_done = false
@@ -659,6 +665,46 @@ func load_caper_state(save_path: String = "user://wotb_capers.cfg") -> bool:
 		"caper_flags": cfg.get_value("capers", "caper_flags", {}),
 	})
 	return true
+
+
+func add_map_pin(global_pos: Vector2, icon: String = "beacon", label: String = "") -> Dictionary:
+	var valid_icons := ["beacon", "sword", "chest", "skull", "campfire", "star"]
+	var use_icon := icon if valid_icons.has(icon) else "beacon"
+	if map_custom_pins.size() >= 12:
+		map_custom_pins.remove_at(0)
+	var pin := {
+		"id": _next_map_pin_id,
+		"global_pos": global_pos,
+		"icon": use_icon,
+		"label": label if not label.is_empty() else ("%s Marker #%d" % [use_icon.capitalize(), _next_map_pin_id]),
+	}
+	_next_map_pin_id += 1
+	map_custom_pins.append(pin)
+	emit_signal("state_updated")
+	return pin
+
+
+func remove_map_pin_near(global_pos: Vector2, radius_px: float = 420.0) -> bool:
+	var best_idx := -1
+	var best_d := radius_px
+	for i in range(map_custom_pins.size()):
+		var p: Dictionary = map_custom_pins[i]
+		var d := global_pos.distance_to(Vector2(p.get("global_pos", Vector2.ZERO)))
+		if d <= best_d:
+			best_d = d
+			best_idx = i
+	if best_idx >= 0:
+		map_custom_pins.remove_at(best_idx)
+		emit_signal("state_updated")
+		return true
+	return false
+
+
+func clear_map_pins() -> void:
+	if map_custom_pins.is_empty():
+		return
+	map_custom_pins.clear()
+	emit_signal("state_updated")
 
 
 func add_dragon_bond(amount: int) -> void:

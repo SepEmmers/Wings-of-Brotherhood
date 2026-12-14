@@ -270,6 +270,9 @@ func setup(region_ref, assets_ref) -> void:
 
 
 func teardown() -> void:
+	var old_root := chunk_root_3d
+	if is_world_chunk and world_host != null and is_instance_valid(world_host) and world_host.has_method("on_chunk_torn_down"):
+		world_host.call("on_chunk_torn_down", chunk_region_id, old_root)
 	_chunk_particles.clear()
 	_chunk_shadow_casters.clear()
 	_cached_global_lanterns.clear()
@@ -988,7 +991,7 @@ func _sync_mouse_capture() -> void:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			_capture_grace_frames = 2
-	elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and (is_inside_tree() or not _region_active):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -1117,6 +1120,8 @@ func step(delta: float, t_now: float) -> void:
 		_update_cutaway_walls(delta)
 		return
 	if not _ensure_setup_valid():
+		return
+	if not is_inside_tree() or not _region_active:
 		return
 	_sync_visibility()
 	_sync_mouse_capture()
