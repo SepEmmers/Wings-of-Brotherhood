@@ -1,4 +1,4 @@
-﻿"""
+"""
 Simple-box placeholder generator for uncompleted sprites listed in docs/SPRITE_TRACKER.md.
 
 Feature-building agents register new visuals here AND in docs/SPRITE_TRACKER.md (`- [ ]`).
