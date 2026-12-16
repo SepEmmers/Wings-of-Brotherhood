@@ -283,6 +283,19 @@ const PRESETS: Array = [
 		"kit": "C++20 RAGE Core • Stage 2 Golden Dragon • All 4 Knots • 50 Groschen",
 	},
 	{
+		"id": "village_3d_poc",
+		"chapter": "labs",
+		"kind": "sandbox",
+		"tag": "3D POC",
+		"title": "Full-3D Medieval Village Proof of Concept",
+		"label": "3D PoC: Heverlee Mill-Crossroads",
+		"region": "village_3d_poc",
+		"standalone_scene": "res://scenes/Village3DPoC.tscn",
+		"location": "Heverlee Mill-Crossroads (Full 3D Blender PBR)",
+		"summary": "Standalone Full-3D GTA-style proof of concept built from Blender 4.5 GLB assets: 3rd-person orbit camera, throwable crates/barrels/powder kegs, obsidian-and-gold dragon fire [R] & size-shift [X], and witness/watchman AI.",
+		"kit": "3rd-Person Orbit • Blender PBR • Stage 1-3 Golden Dragon • Witness AI",
+	},
+	{
 		"id": "book2_custom_dungeon",
 		"chapter": "labs",
 		"kind": "sandbox",
@@ -586,6 +599,8 @@ static func apply_preset(scene_id: String, unlock_post_sanctuary: Callable) -> D
 			GameState.player_coins = 50
 			GameState.hd2d_mode_enabled = true
 			return {"region": "rage_proving_grounds", "params": {"spawn": Vector2(520, 620), "facing": Vector2.RIGHT, "force_hd2d": true}}
+		"village_3d_poc":
+			return {"standalone_scene": "res://scenes/Village3DPoC.tscn"}
 		"book2_ghent_sandbox":
 			unlock_post_sanctuary.call(true, true)
 			GameState.reset_book2_state(true)

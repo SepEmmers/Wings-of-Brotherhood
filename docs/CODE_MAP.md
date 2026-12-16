@@ -7,7 +7,7 @@
 - `GameState.gd` (1089L) — Global story, non-linear quest flags, knot progression, and bestiary sta
 - `GameUI.gd` (903L) — Centralized medieval parchment UI coordinator owning HUD, Title Prompt
 - `KnotMinigame.gd` (482L) — `KnotMinigame` — Interactive 2-stage Mouse-Only Medieval Knotting Minigame
-- `Main.gd` (907L) — Modular Scene Director for Wings of the Brotherhood (Book I — Opening Ch
+- `Main.gd` (910L) — Modular Scene Director for Wings of the Brotherhood (Book I — Opening Ch
 - `PixelAssets.gd` (789L) — Shared palette-locked pixel-art texture cache, 9-slice medieval UI style
 - `PlayerBoy.gd` (773L) — `PlayerBoy` — 2D Top-Down Zelda-like protagonist controller with 4-directional sprites
 - `SoundManager.gd` (662L) — Autoload audio manager that loads 44.1 kHz 16-bit PCM .wav files directl
@@ -23,7 +23,7 @@
 - `JournalLoreData.gd` (269L) — `JournalLoreData` — Narrative formatting helpers for the Boy's Diary, Field Bestiary, and Kn
 - `KnotCatalog.gd` (70L) — `KnotCatalog` — Canonical knot progression order, gameplay parameters, and pegboard geom
 - `PlaytestPresets.gd` (817L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Chapter/Cutscene Jump Menu
-- `PlaytestPresetsBook2.gd` (674L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
+- `PlaytestPresetsBook2.gd` (689L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
 - `SettingsConfig.gd` (333L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
 
@@ -48,7 +48,7 @@
 - `GhentInteriorsHD2DStage.gd` (340L) — Runtime HD-2D controller for the 8-Wing Ghent Cutaway Interior Suite (`g
 - `HD2DBrugesCanalBasin.gd` (217L) — `HD2DBrugesCanalBasin` — Handcrafted, Watertight 3D HD-2D Architecture for the Bruges–Port Canal
 - `HD2DBuildingComposer.gd` (1189L) — Faithful 3D Architectural Composer for Medieval Flemish Houses & Landmar
-- `HD2DCameraRig.gd` (902L) — Modern Dual-Mode HD-2D & Over-Shoulder 3D Camera Rig for Wings of the Br
+- `HD2DCameraRig.gd` (909L) — Modern Dual-Mode HD-2D & Over-Shoulder 3D Camera Rig for Wings of the Br
 - `HD2DCombatRopeFX.gd` (869L) — 3D Combat, Rope Throw, Grapple-Winch, Enemy Telegraph & Sandbox Physics
 - `HD2DDragonRig.gd` (1117L) — `HD2DDragonRig` — Dedicated HD-2D visual rig for the Golden Dragon companion across Stages
 - `HD2DFlemishDrawbridge.gd` (137L) — `HD2DFlemishDrawbridge` — Medieval Flemish Counterweighted Drawbridge ("Ophaalbrug") for outside-c
@@ -57,7 +57,7 @@
 - `HD2DMeshBatcher.gd` (1227L) — Static HD-2D mesh optimization toolkit
 - `HD2DPropCatalog.gd` (402L) — Extended Faithful 3D Prop Catalog for HD-2D Dioramas
 - `HD2DPropFactory.gd` (801L) — 3D Prop Factory for Octopath-Style HD-2D Dioramas
-- `HD2DRegionHost.gd` (1750L) — Shared runtime host for Dual-Mode HD-2D dioramas & Over-Shoulder 3D came
+- `HD2DRegionHost.gd` (1753L) — Shared runtime host for Dual-Mode HD-2D dioramas & Over-Shoulder 3D came
 - `HD2DRiverBarge.gd` (499L) — `HD2DRiverBarge` — 3D HD-2D River Barge Piers, Continuous Borderland River Channels & Real-
 - `HD2DRoadConvoys.gd` (752L) — `HD2DRoadConvoys` — Ambient Wandering Road Travelers & Horse-Drawn Merchant Cart Convoys
 - `HD2DShipBuilder.gd` (665L) — Sculpted 3D Medieval Hanseatic Merchant Cog (*De Zwaan*) builder for Por
@@ -66,7 +66,7 @@
 - `HD2DTerrainSplat.gd` (800L) — World-space RGBA terrain splatmap rasterizer & ShaderMaterial factory fo
 - `HD2DWaterWildlife.gd` (707L) — `HD2DWaterWildlife` — Interactive Canal & River Wildlife for HD-2D Open World
 - `HD2DWeatherArchitecture.gd` (260L) — `HD2DWeatherArchitecture` — Diegetic Weather-Aware Shop Awnings, Market Shutters, Hearth Embers & Ch
-- `HD2DWorldHost.gd` (1665L) — `HD2DWorldHost` — Persistent single Open-World HD-2D 3D Host owned by Main.gd
+- `HD2DWorldHost.gd` (1682L) — `HD2DWorldHost` — Persistent single Open-World HD-2D 3D Host owned by Main.gd
 - `LouvainCatacombsHD2DBuilder.gd` (476L) — Procedural 3D diorama builder for Louvain Abbey Cathedral & Catacombs (`
 - `LouvainCatacombsHD2DStage.gd` (280L) — Runtime HD-2D controller for Louvain Abbey Cathedral & Catacombs (`louva
 - `LouvainCityHD2DBuilder.gd` (789L) — Procedural 3D diorama builder for Circular Louvain ("De Kuip", `louvain`
@@ -177,7 +177,7 @@
 - `AuditGalleryHtml.gd` (543L) — `AuditGalleryHtml` — Shared Rapid-Review + Grid-View HTML gallery generator for CanalNetworkA
 - `CanalNetworkAudit.gd` (1093L) — `CanalNetworkAudit` — Comprehensive Boat Canal Network Audit (--canal-audit / --canal-audit-vi
 - `GameplayWorldAudit.gd` (653L) — `GameplayWorldAudit` — Gameplay & World-Integrity Audit Suite (--world-audit / --world-audit-vi
-- `HeadlessSmokeRunner.gd` (977L) — `HeadlessSmokeRunner` — Automated multi-preset & multi-region headless smoke verifier (--smoke-r
+- `HeadlessSmokeRunner.gd` (989L) — `HeadlessSmokeRunner` — Automated multi-preset & multi-region headless smoke verifier (--smoke-r
 - `PerfBenchmarkAudit.gd` (846L) — `PerfBenchmarkAudit` — Dedicated HD-2D Open-World Performance, Draw-Call & Scene-Budget Benchma
 - `PlaythroughVisualAudit.gd` (2244L) — `PlaythroughVisualAudit` — Automated Full-Playthrough & 3D Scene-Integrity Audit (--playthrough-aud
 - `SmokeGhentChecks.gd` (98L) — `SmokeGhentChecks` — Headless verification for The Grand Metropolis of Ghent (`ghent_city`, 5
@@ -189,7 +189,7 @@
 - `VisualAuditGhentShots.gd` (93L) — Helper for HD-2D Ghent Metropolis (`ghent_city`) and Cutaway Interiors (
 - `VisualAuditOpenWorldShots.gd` (152L) — Helper for HD-2D Seamless Open-World visual audit screenshots in VisualA
 - `VisualAuditRageShots.gd` (304L) — Helper for HD-2D RAGE engine visual audit screenshots & quantitative inv
-- `VisualAuditRunner.gd` (1102L) — Offscreen / quick-windowed PNG viewport capture runner (--visual-audit)
+- `VisualAuditRunner.gd` (1129L) — Offscreen / quick-windowed PNG viewport capture runner (--visual-audit)
 
 ## `scripts/ui/` (21)
 - `BootLoadingOverlay.gd` (194L) — `BootLoadingOverlay` — Animated obsidian-and-gold medieval boot loading screen shown immediatel
@@ -201,7 +201,7 @@
 - `DragonNamePanel.gd` (116L) — `DragonNamePanel` — Compact parchment modal for naming the Golden Hatchling upon emergence
 - `FailureScreenPanel.gd` (189L) — Dedicated modal screen for Combat/Fatal Defeat ("YOU DIED") and Stealth/
 - `FarmBuildPanel.gd` (1182L) — `FarmBuildPanel` — Brabant Mill Farmstead Homestead Ledger UI (Milestones F1 & F2 — Polishe
-- `ForestMapPanel.gd` (896L) — Zelda-Style Unified Open-World Topographic Map, Local/Dungeon Floor Char
+- `ForestMapPanel.gd` (897L) — Zelda-Style Unified Open-World Topographic Map, Local/Dungeon Floor Char
 - `HudOverlay.gd` (553L) — Minimal Zelda-like HUD overlay: top-left crimson pixel hearts (+ context
 - `ItemAcquireBanner.gd` (170L) — `ItemAcquireBanner` — Zelda Ocarina of Time-style item acquisition fanfare banner with rotatin
 - `JournalModal.gd` (108L) — 4-Tab Character Sheet, Satchel Inventory, Boy's Diary, Field Bestiary, &
@@ -212,7 +212,15 @@
 - `SettingsPanel.gd` (895L) — fns: `setup_panel, open_settings, close_settings`
 - `TimeSkipPanel.gd` (126L) — Non-blocking floating era stamp overlay for animated time-skip montage s
 - `TitleScreenPanel.gd` (505L) — fns: `setup_panel, apply_post_theme_fixes, show_main_menu`
-- `WorldRealmChartDraw.gd` (608L) — `WorldRealmChartDraw` — Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
+- `WorldRealmChartDraw.gd` (609L) — `WorldRealmChartDraw` — Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
+
+## `scripts/village3d/` (6)
+- `Village3DAssetLoader.gd` (110L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
+- `Village3DDragon.gd` (273L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
+- `Village3DNpcAI.gd` (302L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
+- `Village3DPlayer.gd` (425L) — `Village3DPlayer` — GTA / RDR2-style over-the-shoulder 3rd-person protagonist controller for
+- `Village3DPoCMain.gd` (442L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
+- `Village3DWorldBuilder.gd` (421L) — `Village3DWorldBuilder` — Builds the 64m x 64m Flemish Medieval Village diorama, canal brook, ligh
 
 ## `scripts/world/` (5)
 - `BorderlandConnectorLayer.gd` (1852L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas

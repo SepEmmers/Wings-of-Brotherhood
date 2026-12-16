@@ -903,5 +903,8 @@ func _playtest_jump_to(scene_id: String) -> void:
 	ui.hide_all_overlays()
 	SoundManager.play_chime()
 	var target := PlaytestPresetsScript.apply_preset(scene_id)
+	if target.has("standalone_scene"):
+		get_tree().change_scene_to_file(str(target["standalone_scene"]))
+		return
 	if not target.is_empty():
 		load_region(target["region"], target["params"])

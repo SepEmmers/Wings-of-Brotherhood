@@ -67,6 +67,8 @@ func start(main_node) -> void:
 	_portal_total = 0
 
 	for p in PlaytestPresetsScript.get_all_presets():
+		if p.has("standalone_scene"):
+			continue
 		var pid := str(p.get("id", ""))
 		if not pid.is_empty():
 			_preset_queue.append(pid)
