@@ -476,24 +476,111 @@ def generate_all_textures(
     sh_rgh = np.clip((0.72 + (1.0 - sh_t) * 0.20) * 255.0, 0, 255).astype(np.uint8)
     specs["shutter_green"] = (sh_alb, sh_rgh, _height_to_normal(sh_t, 2.4))
 
-    # 14. dragon_obsidian: Fine overlapping armored diamond obsidian dragon scales (36x32 — crisp, subtle dark sheen, NO giant circles!)
-    sc_r, sc_c = 36.0, 32.0
+    # 14. dragon_obsidian: Upgraded high-contrast overlapping armored obsidian dragon scales
+    sc_r, sc_c = 34.0, 30.0
     scy = (yy * sc_r) % 1.0
     scri = np.floor(yy * sc_r).astype(np.int32)
     scx = (xx * sc_c + (scri % 2) * 0.5) % 1.0
-    # Diamond-pointed armored scale shape
     dx_sc = np.abs(scx - 0.5) * 2.0
-    dy_sc = (scy - 0.15) * 1.15
-    diamond = np.clip(1.0 - (dx_sc * 0.85 + np.abs(dy_sc - 0.45) * 0.95), 0.0, 1.0)
-    ridge_center = np.exp(-((dx_sc * 3.8) ** 2)) * diamond * 0.22
-    dr_n = _tileable_fbm(size, 1101, [(12, 0.5), (40, 0.5)])
-    scale_h = np.clip(diamond * 0.78 + ridge_center + dr_n * 0.12, 0.0, 1.0)
-    # Deep charcoal-obsidian armor plates (never flat pitch-black so forms read crisply in light!)
-    dr_alb = _lerp_color((0.045, 0.05, 0.065), (0.16, 0.175, 0.205), np.clip(scale_h * 0.85 + dr_n * 0.15, 0.0, 1.0))
-    dr_rgh = np.clip((0.26 + (1.0 - scale_h) * 0.32) * 255.0, 0, 255).astype(np.uint8)
-    specs["dragon_obsidian"] = (dr_alb, dr_rgh, _height_to_normal(scale_h, 3.6))
+    dy_sc = (scy - 0.14) * 1.18
+    diamond = np.clip(1.0 - (dx_sc * 0.84 + np.abs(dy_sc - 0.44) * 0.96), 0.0, 1.0)
+    ridge_center = np.exp(-((dx_sc * 4.2) ** 2)) * diamond * 0.30
+    scale_lip = np.exp(-(((scy - 0.78) * 9.0) ** 2)) * diamond * 0.18
+    dr_n = _tileable_fbm(size, 1101, [(10, 0.45), (36, 0.35), (96, 0.20)])
+    scale_h = np.clip(diamond * 0.76 + ridge_center + scale_lip + dr_n * 0.12, 0.0, 1.0)
+    # Rich matte-satin obsidian-slate scales with crisp specular ridge catchlights (matches ref_dragon_evolved.jpg!)
+    dr_alb = _lerp_color((0.038, 0.042, 0.056), (0.19, 0.205, 0.245), np.clip(scale_h * 0.84 + dr_n * 0.16, 0.0, 1.0))
+    dr_rgh = np.clip((0.24 + (1.0 - scale_h) * 0.36) * 255.0, 0, 255).astype(np.uint8)
+    specs["dragon_obsidian"] = (dr_alb, dr_rgh, _height_to_normal(scale_h, 4.4))
 
-    # 15 & 16. Alpha-cutout painterly foliage leaf-cluster cards (512x512 RGBA for crisp silhouettes)
+    # 14b. dragon_wing_leather: Veined dark smoky charcoal-umber bat-wing membrane with organic stretch wrinkles!
+    wl_macro = _tileable_fbm(size, 1121, [(4, 0.45), (12, 0.35), (32, 0.20)])
+    wl_stretch = _tileable_fbm(size, 1129, [(6, 0.4), (20, 0.4), (60, 0.2)], stretch_x=0.55, stretch_y=3.8)
+    wl_vein_a = np.exp(-((np.abs(_tileable_fbm(size, 1137, [(6, 0.5), (18, 0.5)]) - 0.5) * 18.0) ** 2))
+    wl_h = np.clip(wl_macro * 0.42 + wl_stretch * 0.42 + wl_vein_a * 0.22, 0.0, 1.0)
+    wl_alb = _lerp_color((0.08, 0.065, 0.075), (0.24, 0.185, 0.175), wl_h)
+    wl_rgh = np.clip((0.52 + (1.0 - wl_h) * 0.32) * 255.0, 0, 255).astype(np.uint8)
+    specs["dragon_wing_leather"] = (wl_alb, wl_rgh, _height_to_normal(wl_h, 3.0))
+
+    # 14c. dragon_royal_gold: Hammered antique burnished royal-gold metallic filigree!
+    rg_hammer = _tileable_fbm(size, 1147, [(10, 0.45), (28, 0.35), (72, 0.20)])
+    rg_brush = _tileable_fbm(size, 1153, [(8, 0.5), (36, 0.5)], stretch_x=4.5, stretch_y=0.5)
+    rg_h = np.clip(rg_hammer * 0.65 + rg_brush * 0.35, 0.0, 1.0)
+    rg_alb = _lerp_color((0.56, 0.39, 0.12), (0.94, 0.76, 0.32), rg_h)
+    rg_rgh = np.clip((0.20 + (1.0 - rg_h) * 0.24) * 255.0, 0, 255).astype(np.uint8)
+    specs["dragon_royal_gold"] = (rg_alb, rg_rgh, _height_to_normal(rg_h, 2.0))
+
+    # 15. Character PBR Fabric, Leather, Forged Steel, Hair & Skin Textures (512x512 crisp tiled micro-craft!)
+    cs = min(size, 512)
+    cyy, cxx = np.meshgrid(np.linspace(0.0, 1.0, cs, endpoint=False), np.linspace(0.0, 1.0, cs, endpoint=False), indexing="ij")
+    # Woven medieval wool base pattern (herringbone/plain cross-weave + organic slub!)
+    tau = np.pi * 2.0
+    w_warp = 0.5 + 0.5 * np.sin(cxx * tau * 48.0)
+    w_weft = 0.5 + 0.5 * np.sin(cyy * tau * 48.0 + ((np.floor(cxx * 48.0) % 2) * np.pi))
+    w_slub = _tileable_fbm(cs, 1301, [(6, 0.45), (18, 0.35), (48, 0.20)])
+    wool_h = np.clip((w_warp * 0.35 + w_weft * 0.35) * 0.55 + w_slub * 0.45, 0.0, 1.0)
+    wool_nrm = _height_to_normal(wool_h, 2.2)
+    wool_rgh = np.clip((0.76 + (1.0 - wool_h) * 0.18) * 255.0, 0, 255).astype(np.uint8)
+
+    specs["cloth_sage_wool"] = (_lerp_color((0.12, 0.24, 0.16), (0.28, 0.44, 0.30), wool_h), wool_rgh, wool_nrm)
+    specs["cloth_burgundy_wool"] = (_lerp_color((0.26, 0.08, 0.11), (0.52, 0.19, 0.24), wool_h), wool_rgh, wool_nrm)
+    specs["cloth_crimson_wool"] = (_lerp_color((0.32, 0.07, 0.08), (0.60, 0.18, 0.17), wool_h), wool_rgh, wool_nrm)
+    specs["cloth_slate_wool"] = (_lerp_color((0.12, 0.13, 0.15), (0.26, 0.28, 0.31), wool_h), wool_rgh, wool_nrm)
+
+    # Fine unbleached medieval linen weave (apron, coif, cuffs, shirt)
+    l_weave = 0.5 + 0.25 * np.sin(cxx * tau * 64.0) + 0.25 * np.sin(cyy * tau * 64.0)
+    l_n = _tileable_fbm(cs, 1319, [(8, 0.5), (28, 0.5)])
+    lin_h = np.clip(l_weave * 0.45 + l_n * 0.55, 0.0, 1.0)
+    specs["cloth_linen_cream"] = (
+        _lerp_color((0.68, 0.62, 0.52), (0.88, 0.84, 0.75), lin_h),
+        np.clip((0.78 + (1.0 - lin_h) * 0.16) * 255.0, 0, 255).astype(np.uint8),
+        _height_to_normal(lin_h, 1.6),
+    )
+
+    # Pebbled worn saddle leather & dark riding boot leather
+    le_peb = _tileable_fbm(cs, 1331, [(16, 0.4), (44, 0.4), (96, 0.2)])
+    le_crease = _tileable_fbm(cs, 1343, [(4, 0.5), (12, 0.5)], stretch_x=2.2, stretch_y=0.7)
+    le_h = np.clip(le_peb * 0.58 + le_crease * 0.42, 0.0, 1.0)
+    le_nrm = _height_to_normal(le_h, 2.8)
+    specs["leather_saddle"] = (
+        _lerp_color((0.20, 0.10, 0.05), (0.42, 0.24, 0.13), le_h),
+        np.clip((0.46 + (1.0 - le_h) * 0.28) * 255.0, 0, 255).astype(np.uint8),
+        le_nrm,
+    )
+    specs["leather_boot_dark"] = (
+        _lerp_color((0.11, 0.07, 0.05), (0.26, 0.17, 0.12), le_h),
+        np.clip((0.42 + (1.0 - le_h) * 0.30) * 255.0, 0, 255).astype(np.uint8),
+        le_nrm,
+    )
+
+    # Brushed forged medieval steel (halberd blade, spearpoint, kettle helm!)
+    st_brush = _tileable_fbm(cs, 1361, [(6, 0.35), (22, 0.35), (68, 0.30)], stretch_x=0.45, stretch_y=5.0)
+    st_dimp = _tileable_fbm(cs, 1367, [(12, 0.6), (32, 0.4)])
+    st_h = np.clip(st_brush * 0.62 + st_dimp * 0.38, 0.0, 1.0)
+    specs["steel_forged"] = (
+        _lerp_color((0.44, 0.48, 0.54), (0.78, 0.81, 0.86), st_h),
+        np.clip((0.18 + (1.0 - st_h) * 0.26) * 255.0, 0, 255).astype(np.uint8),
+        _height_to_normal(st_h, 2.0),
+    )
+
+    # Textured short hair strands (crisp buzz/crew-cut micro-strands so hair NEVER looks like smooth plastic!)
+    hr_str = _tileable_fbm(cs, 1381, [(18, 0.35), (56, 0.40), (112, 0.25)], stretch_x=2.8, stretch_y=0.65)
+    hr_patch = _tileable_fbm(cs, 1389, [(6, 0.5), (16, 0.5)])
+    hr_h = np.clip(hr_str * 0.72 + hr_patch * 0.28, 0.0, 1.0)
+    hr_nrm = _height_to_normal(hr_h, 2.6)
+    hr_rgh = np.clip((0.64 + (1.0 - hr_h) * 0.22) * 255.0, 0, 255).astype(np.uint8)
+    specs["hair_brown_short"] = (_lerp_color((0.16, 0.11, 0.07), (0.36, 0.25, 0.16), hr_h), hr_rgh, hr_nrm)
+    specs["hair_dark_strands"] = (_lerp_color((0.08, 0.06, 0.05), (0.21, 0.15, 0.11), hr_h), hr_rgh, hr_nrm)
+
+    # Stylized warm natural skin with subtle soft micro-texture
+    sk_n = _tileable_fbm(cs, 1409, [(6, 0.45), (20, 0.35), (56, 0.20)])
+    specs["skin_warm"] = (
+        _lerp_color((0.77, 0.57, 0.46), (0.89, 0.71, 0.59), sk_n),
+        np.clip((0.56 + (1.0 - sk_n) * 0.16) * 255.0, 0, 255).astype(np.uint8),
+        _height_to_normal(sk_n, 0.55),
+    )
+
+    # 16 & 17. Alpha-cutout painterly foliage leaf-cluster cards (512x512 RGBA for crisp silhouettes)
     fol_size = min(size, 512)
     specs["leaf_cluster_oak"] = _generate_leaf_cluster_rgba(fol_size, seed=1201, palette_mode="oak")
     specs["leaf_cluster_ivy"] = _generate_leaf_cluster_rgba(fol_size, seed=1209, palette_mode="ivy")
@@ -541,7 +628,7 @@ def _load_image_packed(filepath: str, colorspace: str) -> bpy.types.Image:
     name = os.path.basename(filepath)
     existing = bpy.data.images.get(name)
     if existing is not None:
-        bpy.data.images.remove(existing)
+        return existing
     img = bpy.data.images.load(filepath, check_existing=False)
     img.colorspace_settings.name = colorspace
     img.pack()

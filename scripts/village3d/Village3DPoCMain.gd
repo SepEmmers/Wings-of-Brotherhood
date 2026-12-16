@@ -190,7 +190,7 @@ func _build_hud() -> void:
 	ctrl_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ctrl_lbl.add_theme_font_size_override("font_size", 13)
 	ctrl_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.78))
-	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump • C Roll • E Grab/Throw • F Rope • R Dragon Fire • X Dragon Size • G/H Greet/Taunt • T Mood • F3 HUD • ESC Menu"
+	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump • C Roll • E Grab/Throw • F Rope • R Dragon Fire • X Size • V Soar/Land • G/H Greet/Taunt • T Mood • F3 HUD • ESC Menu"
 	_controls_bar.add_child(ctrl_lbl)
 
 	# Pause Overlay
@@ -275,6 +275,9 @@ func _input(event: InputEvent) -> void:
 				dragon.cycle_stage()
 			elif ke.physical_keycode == KEY_R:
 				dragon.fire_flame_breath()
+			elif ke.physical_keycode == KEY_V:
+				var sky_on: bool = dragon.toggle_sky_mode()
+				_status_label.text = "Golden Dragon soaring overhead!" if sky_on else "Golden Dragon landing beside you."
 			elif ke.physical_keycode == KEY_F3:
 				_controls_bar.visible = not _controls_bar.visible
 			elif ke.physical_keycode == KEY_F5:
@@ -427,8 +430,8 @@ func _setup_capture_shots() -> void:
 			"name": "village_poc_dragon_closeup.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(-0.4, 2.15, 7.6),
-			"target": Vector3(-3.6, 1.55, 3.8),
+			"pos": Vector3(-5.8, 1.55, 7.6),
+			"target": Vector3(-3.8, 0.95, 4.4),
 		},
 		{
 			"name": "village_poc_sunset_dragon.png",

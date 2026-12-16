@@ -116,35 +116,36 @@ def _srgb(r: float, g: float, b: float, a: float = 1.0) -> tuple[float, float, f
 
 def _create_char_materials(tex_paths: dict[str, tuple[str, str, str]]) -> dict[str, bpy.types.Material]:
     return {
-        "skin": make_pbr_material("Mat_Char_Skin", None, base_color=_srgb(0.84, 0.65, 0.52), roughness=0.62),
-        "skin_shadow": make_pbr_material("Mat_Char_SkinBlush", None, base_color=_srgb(0.75, 0.53, 0.42), roughness=0.64),
-        "skin_lip": make_pbr_material("Mat_Char_Lip", None, base_color=_srgb(0.66, 0.40, 0.34), roughness=0.54),
-        "eye_white": make_pbr_material("Mat_Char_Sclera", None, base_color=_srgb(0.93, 0.91, 0.87), roughness=0.20),
-        "eye_iris": make_pbr_material("Mat_Char_Iris", None, base_color=_srgb(0.24, 0.16, 0.09), roughness=0.12),
-        "eye_pupil": make_pbr_material("Mat_Char_Pupil", None, base_color=_srgb(0.05, 0.04, 0.04), roughness=0.08),
-        "hair_chestnut": make_pbr_material("Mat_Char_HairChestnut", None, base_color=_srgb(0.30, 0.17, 0.10), roughness=0.70),
-        "hair_dark": make_pbr_material("Mat_Char_HairDark", None, base_color=_srgb(0.16, 0.11, 0.08), roughness=0.72),
-        "boy_coat": make_pbr_material("Mat_Boy_EmeraldCoat", None, base_color=_srgb(0.14, 0.36, 0.24), roughness=0.80),
-        "boy_coat_trim": make_pbr_material("Mat_Boy_CoatTrim", None, base_color=_srgb(0.10, 0.26, 0.18), roughness=0.76),
-        "linen_cream": make_pbr_material("Mat_Char_CreamLinen", None, base_color=_srgb(0.82, 0.77, 0.67), roughness=0.86),
-        "trouser_slate": make_pbr_material("Mat_Char_SlateTrousers", None, base_color=_srgb(0.21, 0.22, 0.25), roughness=0.84),
-        "leather_brown": make_pbr_material("Mat_Char_Leather", None, base_color=_srgb(0.33, 0.19, 0.11), roughness=0.56),
-        "leather_boot": make_pbr_material("Mat_Char_BootLeather", None, base_color=_srgb(0.20, 0.13, 0.09), roughness=0.52),
-        "brass": make_pbr_material("Mat_Char_Brass", None, base_color=_srgb(0.84, 0.65, 0.24), metallic=0.84, roughness=0.28),
-        "villager_dress": make_pbr_material("Mat_Villager_Burgundy", None, base_color=_srgb(0.46, 0.17, 0.22), roughness=0.82),
-        "villager_bodice": make_pbr_material("Mat_Villager_Bodice", None, base_color=_srgb(0.34, 0.13, 0.17), roughness=0.78),
-        "watch_crimson": make_pbr_material("Mat_Watch_Crimson", None, base_color=_srgb(0.54, 0.15, 0.15), roughness=0.80),
-        "watch_cuirass": make_pbr_material("Mat_Watch_Cuirass", None, base_color=_srgb(0.36, 0.21, 0.12), roughness=0.50),
-        "steel": make_pbr_material("Mat_Steel_Brushed", None, base_color=_srgb(0.60, 0.64, 0.70), metallic=0.86, roughness=0.28),
-        "helm_iron": make_pbr_material("Mat_Helm_Iron", None, base_color=_srgb(0.33, 0.36, 0.41), metallic=0.84, roughness=0.34),
-        "timber": make_pbr_material("Mat_Oak_Timber", tex_paths["oak_timber"], roughness=0.76, normal_strength=0.9),
+        "skin": make_pbr_material("Mat_Char_Skin", tex_paths["skin_warm"], roughness=0.58, normal_strength=0.45),
+        "skin_shadow": make_pbr_material("Mat_Char_SkinBlush", None, base_color=_srgb(0.76, 0.54, 0.44), roughness=0.62),
+        "skin_lip": make_pbr_material("Mat_Char_Lip", None, base_color=_srgb(0.68, 0.43, 0.37), roughness=0.50),
+        "eye_white": make_pbr_material("Mat_Char_Sclera", None, base_color=_srgb(0.95, 0.93, 0.90), roughness=0.18),
+        "eye_iris": make_pbr_material("Mat_Char_IrisWarm", None, base_color=_srgb(0.24, 0.16, 0.09), roughness=0.10),
+        "eye_iris_blue": make_pbr_material("Mat_Char_IrisBlueHazel", None, base_color=_srgb(0.26, 0.36, 0.42), roughness=0.10),
+        "eye_pupil": make_pbr_material("Mat_Char_Pupil", None, base_color=_srgb(0.04, 0.04, 0.05), roughness=0.06),
+        "hair_chestnut": make_pbr_material("Mat_Char_HairBrownShort", tex_paths["hair_brown_short"], roughness=0.72, normal_strength=1.15),
+        "hair_dark": make_pbr_material("Mat_Char_HairDark", tex_paths["hair_dark_strands"], roughness=0.74, normal_strength=1.05),
+        "boy_coat": make_pbr_material("Mat_Boy_SageEmeraldWool", tex_paths["cloth_sage_wool"], roughness=0.84, normal_strength=0.90),
+        "boy_coat_trim": make_pbr_material("Mat_Boy_CoatTrim", None, base_color=_srgb(0.11, 0.22, 0.16), roughness=0.78),
+        "linen_cream": make_pbr_material("Mat_Char_CreamLinen", tex_paths["cloth_linen_cream"], roughness=0.86, normal_strength=0.70),
+        "trouser_slate": make_pbr_material("Mat_Char_SlateWool", tex_paths["cloth_slate_wool"], roughness=0.84, normal_strength=0.85),
+        "leather_brown": make_pbr_material("Mat_Char_SaddleLeather", tex_paths["leather_saddle"], roughness=0.54, normal_strength=1.05),
+        "leather_boot": make_pbr_material("Mat_Char_BootLeather", tex_paths["leather_boot_dark"], roughness=0.48, normal_strength=1.05),
+        "brass": make_pbr_material("Mat_Char_Brass", tex_paths["dragon_royal_gold"], metallic=0.84, roughness=0.28, normal_strength=0.55),
+        "villager_dress": make_pbr_material("Mat_Villager_BurgundyWool", tex_paths["cloth_burgundy_wool"], roughness=0.84, normal_strength=0.90),
+        "villager_bodice": make_pbr_material("Mat_Villager_Bodice", None, base_color=_srgb(0.30, 0.11, 0.15), roughness=0.78),
+        "watch_crimson": make_pbr_material("Mat_Watch_CrimsonWool", tex_paths["cloth_crimson_wool"], roughness=0.82, normal_strength=0.90),
+        "watch_cuirass": make_pbr_material("Mat_Watch_LeatherCuirass", tex_paths["leather_saddle"], roughness=0.48, normal_strength=1.15),
+        "steel": make_pbr_material("Mat_Steel_ForgedHalberd", tex_paths["steel_forged"], metallic=0.88, roughness=0.24, normal_strength=0.85),
+        "helm_iron": make_pbr_material("Mat_Helm_ForgedSteel", tex_paths["steel_forged"], metallic=0.84, roughness=0.30, normal_strength=0.95),
+        "timber": make_pbr_material("Mat_Oak_Timber", tex_paths["oak_timber"], roughness=0.76, normal_strength=0.95),
         "lantern_warm": make_pbr_material(
             "Mat_Watch_LanternGlow",
             None,
-            base_color=_srgb(1.0, 0.84, 0.44),
+            base_color=_srgb(1.0, 0.85, 0.46),
             roughness=0.18,
             emission_color=_srgb(1.0, 0.72, 0.24),
-            emission_strength=1.55,
+            emission_strength=1.65,
         ),
     }
 
@@ -274,17 +275,19 @@ def _add_sculpted_head_and_face(
         mat_idx=m_skin,
     )
 
-    # 4. Expressive eyes (almond sclera + iris + glossy dark pupil + sculpted upper eyelid + arched eyebrows!)
+    # 4. Expressive eyes (almond sclera + iris + glossy dark pupil + catchlight + upper eyelid + sculpted eyebrows!)
     for sx in (-1.0, 1.0):
         ex = sx * 0.036 * s
         ey = -0.094 * s
-        ez = head_z + 0.003 * s
+        ez = head_z + 0.004 * s
         # Sclera almond
-        bm_add_sphere(bm, 0.0165 * s, center=(ex, ey, ez), scale=(1.18, 0.65, 0.82), subdivisions=2, mat_idx=m_eye_w)
-        # Warm iris
-        bm_add_sphere(bm, 0.0105 * s, center=(ex * 0.98, ey - 0.0075 * s, ez), scale=(1.0, 0.55, 1.02), subdivisions=2, mat_idx=m_iris)
-        # Glossy pupil
-        bm_add_sphere(bm, 0.0058 * s, center=(ex * 0.98, ey - 0.0115 * s, ez), scale=(1.0, 0.45, 1.0), subdivisions=1, mat_idx=m_pupil)
+        bm_add_sphere(bm, 0.0165 * s, center=(ex, ey, ez), scale=(1.18, 0.65, 0.80), subdivisions=2, mat_idx=m_eye_w)
+        # Iris
+        bm_add_sphere(bm, 0.0102 * s, center=(ex * 0.98, ey - 0.0075 * s, ez), scale=(1.0, 0.55, 1.02), subdivisions=2, mat_idx=m_iris)
+        # Glossy dark pupil
+        bm_add_sphere(bm, 0.0055 * s, center=(ex * 0.98, ey - 0.0115 * s, ez), scale=(1.0, 0.45, 1.0), subdivisions=1, mat_idx=m_pupil)
+        # Subtle eye catchlight dot for lifelike sparkle!
+        bm_add_sphere(bm, 0.0024 * s, center=(ex * 0.98 + 0.0038 * s, ey - 0.0128 * s, ez + 0.0038 * s), scale=(1.0, 0.4, 1.0), subdivisions=1, mat_idx=m_eye_w)
         # Sculpted upper eyelid lash rim
         bm_add_loft_tube(
             bm,
@@ -296,13 +299,14 @@ def _add_sculpted_head_and_face(
             segments=6,
             mat_idx=m_hair,
         )
-        # Expressive arched eyebrow
+        # Natural straight/gently arched eyebrow
+        brow_arch = 0.025 if hair_style == "player_buzz_crew" else 0.029
         bm_add_loft_tube(
             bm,
             [
-                ((sx * 0.016 * s, ey - 0.009 * s, ez + 0.024 * s), 0.0055 * s, 0.0045 * s),
-                ((sx * 0.036 * s, ey - 0.010 * s, ez + 0.029 * s), 0.006 * s, 0.005 * s),
-                ((sx * 0.056 * s, ey - 0.001 * s, ez + 0.023 * s), 0.004 * s, 0.004 * s),
+                ((sx * 0.014 * s, ey - 0.009 * s, ez + 0.023 * s), 0.006 * s, 0.0045 * s),
+                ((sx * 0.036 * s, ey - 0.010 * s, ez + brow_arch * s), 0.0065 * s, 0.005 * s),
+                ((sx * 0.056 * s, ey - 0.001 * s, ez + 0.021 * s), 0.0045 * s, 0.004 * s),
             ],
             segments=6,
             mat_idx=m_hair,
@@ -310,13 +314,13 @@ def _add_sculpted_head_and_face(
         # Sculpted ears nestled along temples
         bm_add_sphere(bm, 0.021 * s, center=(sx * 0.092 * s, 0.006 * s, head_z - 0.005 * s), scale=(0.45, 0.72, 1.15), subdivisions=2, mat_idx=m_blush)
 
-    # 5. Subtle warm upper & lower lips
+    # 5. Subtle warm upper & lower lips + subtle chin cleft dimple for player likeness!
     bm_add_loft_tube(
         bm,
         [
-            ((-0.020 * s, -0.090 * s, head_z - 0.053 * s), 0.004 * s, 0.004 * s),
-            ((0.0, -0.098 * s, head_z - 0.051 * s), 0.0065 * s, 0.0055 * s),
-            ((0.020 * s, -0.090 * s, head_z - 0.053 * s), 0.004 * s, 0.004 * s),
+            ((-0.021 * s, -0.090 * s, head_z - 0.052 * s), 0.004 * s, 0.004 * s),
+            ((0.0, -0.098 * s, head_z - 0.050 * s), 0.0065 * s, 0.0055 * s),
+            ((0.021 * s, -0.090 * s, head_z - 0.052 * s), 0.004 * s, 0.004 * s),
         ],
         segments=6,
         mat_idx=m_lip,
@@ -324,16 +328,50 @@ def _add_sculpted_head_and_face(
     bm_add_loft_tube(
         bm,
         [
-            ((-0.016 * s, -0.089 * s, head_z - 0.058 * s), 0.0035 * s, 0.0035 * s),
-            ((0.0, -0.096 * s, head_z - 0.059 * s), 0.0055 * s, 0.005 * s),
-            ((0.016 * s, -0.089 * s, head_z - 0.058 * s), 0.0035 * s, 0.0035 * s),
+            ((-0.017 * s, -0.089 * s, head_z - 0.058 * s), 0.0038 * s, 0.0038 * s),
+            ((0.0, -0.097 * s, head_z - 0.059 * s), 0.0058 * s, 0.0052 * s),
+            ((0.017 * s, -0.089 * s, head_z - 0.058 * s), 0.0038 * s, 0.0038 * s),
         ],
         segments=6,
         mat_idx=m_lip,
     )
+    # Subtle natural chin contour (smooth jaw profile, no protruding chin dots!)
+    if hair_style == "player_buzz_crew":
+        bm_add_sphere(bm, 0.022 * s, center=(0.0, -0.062 * s, head_z - 0.088 * s), scale=(1.15, 0.85, 0.72), subdivisions=1, mat_idx=m_skin)
 
-    # 6. Multi-lock sculpted hair (lush full crown coverage — ZERO bald spots! — & natural side-parted locks!)
-    if hair_style == "boy_tousled":
+    # 6. Sculpted Hairstyles (including crisp short crew/buzz cut modeled directly after user's photos!)
+    if hair_style == "player_buzz_crew":
+        # Clean, tight, crisp short medium-brown crew/buzz cut matching user photos:
+        #   - Slightly fuller rounded top crown (no long bangs!)
+        #   - Clean natural masculine forehead hairline right above upper brow
+        #   - Closely tapered sides above ears and cleanly trimmed nape at back of skull!
+        buzz_rings = [
+            # Nape/temple hairline base (wrapped around back & sides, open cleanly across face!)
+            _ellipse_ring(0.0, 0.018 * s, head_z - 0.015 * s, 0.096 * s, 0.104 * s, 18, front_bulge=-0.55),
+            _ellipse_ring(0.0, 0.012 * s, head_z + 0.024 * s, 0.101 * s, 0.111 * s, 18, front_bulge=-0.42),
+            # Forehead hairline level (just above brow!)
+            _ellipse_ring(0.0, 0.005 * s, head_z + 0.062 * s, 0.103 * s, 0.115 * s, 18, front_bulge=-0.04),
+            # Upper forehead & temples (slightly fuller on top like a sharp crew cut!)
+            _ellipse_ring(0.0, 0.006 * s, head_z + 0.096 * s, 0.098 * s, 0.112 * s, 18, front_bulge=0.04),
+            _ellipse_ring(0.0, 0.008 * s, head_z + 0.128 * s, 0.078 * s, 0.092 * s, 18),
+            _ellipse_ring(0.0, 0.008 * s, head_z + 0.146 * s, 0.042 * s, 0.052 * s, 18),
+        ]
+        _add_shaped_loft(bm, buzz_rings, mat_idx=m_hair, cap_start=False, cap_end=True)
+        # Subtle short textured top crown cap + clean close-cropped sideburn taper in front of ears
+        bm_add_sphere(bm, 0.098 * s, center=(0.0, 0.010 * s, head_z + 0.062 * s), scale=(1.03, 1.10, 0.94), subdivisions=2, mat_idx=m_hair)
+        for sx in (-1.0, 1.0):
+            bm_add_loft_tube(
+                bm,
+                [
+                    ((sx * 0.092 * s, -0.024 * s, head_z + 0.055 * s), 0.014 * s, 0.018 * s),
+                    ((sx * 0.093 * s, -0.016 * s, head_z + 0.012 * s), 0.011 * s, 0.014 * s),
+                    ((sx * 0.088 * s, -0.012 * s, head_z - 0.018 * s), 0.006 * s, 0.009 * s),
+                ],
+                segments=6,
+                mat_idx=m_hair,
+            )
+
+    elif hair_style == "boy_tousled":
         # Generous lush hair volume dome cleanly enveloping the entire upper cranium (never shrinks inside skin!)
         bm_add_sphere(bm, 0.114 * s, center=(0.0, 0.012 * s, head_z + 0.052 * s), scale=(1.05, 1.12, 1.04), subdivisions=3, mat_idx=m_hair)
         # Crown top-sweep volume from side part across forehead & temples
@@ -925,72 +963,72 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
 
 
 # ---------------------------------------------------------------------------
-# 1. Protagonist Boy (`char_boy_3d.glb` — Height 1.72m)
+# 1. Protagonist Modeled After User (`char_boy_3d.glb` — Tall Athletic 1.82m Build,
+#    Short Brown Crew/Buzz Cut, Blue-Hazel Eyes, Medieval Sage-Emerald Traveling Coat!)
 # ---------------------------------------------------------------------------
 
 def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_char_boy_3d")
     # Material indices:
-    # 0 coat, 1 coat_trim, 2 linen, 3 trousers, 4 leather, 5 boot, 6 brass,
-    # 7 skin, 8 blush, 9 lip, 10 eye_w, 11 iris, 12 pupil, 13 hair
+    # 0 coat (sage-emerald woven wool), 1 coat_trim, 2 linen, 3 trousers, 4 leather, 5 boot, 6 brass,
+    # 7 skin, 8 blush, 9 lip, 10 eye_w, 11 iris (blue-hazel!), 12 pupil, 13 hair (short medium-brown!)
     mat_list = [
         mats["boy_coat"], mats["boy_coat_trim"], mats["linen_cream"], mats["trouser_slate"],
         mats["leather_brown"], mats["leather_boot"], mats["brass"],
         mats["skin"], mats["skin_shadow"], mats["skin_lip"],
-        mats["eye_white"], mats["eye_iris"], mats["eye_pupil"], mats["hair_chestnut"],
+        mats["eye_white"], mats["eye_iris_blue"], mats["eye_pupil"], mats["hair_chestnut"],
     ]
 
     bm = bmesh.new()
-    # Sculpted anatomical torso + continuous sloped shoulder yoke (ZERO protruding ball seams!)
+    # Tall lean-athletic torso modeled after user's front & back reference photos:
+    # Broader squared shoulders (rx=0.200), straight lean waist (rx=0.144), natural upright posture!
     torso_rings = [
-        _ellipse_ring(0.0, 0.008, 0.88, 0.148, 0.112, 16),                        # Hip base
-        _ellipse_ring(0.0, 0.004, 1.00, 0.132, 0.102, 16),                        # Cinched waist
-        _ellipse_ring(0.0, -0.004, 1.15, 0.156, 0.118, 16, front_bulge=0.08),     # Lower ribcage
-        _ellipse_ring(0.0, -0.006, 1.29, 0.184, 0.122, 16, front_bulge=0.10),     # Broad chest
-        _ellipse_ring(0.0, 0.000, 1.37, 0.186, 0.106, 16, back_flatten=0.06),     # Smooth shoulder yoke
-        _ellipse_ring(0.0, 0.004, 1.43, 0.122, 0.088, 16),                        # Trapezius slope into collar
-        _ellipse_ring(0.0, 0.004, 1.46, 0.072, 0.070, 16),                        # Collar opening
+        _ellipse_ring(0.0, 0.006, 0.94, 0.156, 0.114, 18),                        # Athletic hips
+        _ellipse_ring(0.0, 0.004, 1.07, 0.144, 0.106, 18),                        # Lean waist
+        _ellipse_ring(0.0, -0.004, 1.23, 0.170, 0.122, 18, front_bulge=0.08),     # Ribcage
+        _ellipse_ring(0.0, -0.006, 1.38, 0.198, 0.128, 18, front_bulge=0.10),     # Broad athletic chest
+        _ellipse_ring(0.0, 0.000, 1.46, 0.200, 0.112, 18, back_flatten=0.06),     # Squared smooth shoulder yoke
+        _ellipse_ring(0.0, 0.004, 1.52, 0.128, 0.090, 18),                        # Athletic trapezius slope
+        _ellipse_ring(0.0, 0.004, 1.55, 0.074, 0.072, 18),                        # Collar opening
     ]
     _add_shaped_loft(bm, torso_rings, mat_idx=0, cap_start=True, cap_end=True)
 
-    # Tailored turned-up coat collar + folded coat lapels + tucked cream cravat scarf!
+    # Open standing medieval collar + laced placket (blending canonical coat with user's sage quarter-zip aesthetic!)
     collar_rings = [
-        _ellipse_ring(0.0, 0.008, 1.42, 0.086, 0.082, 16),
-        _ellipse_ring(0.0, 0.012, 1.49, 0.088, 0.084, 16, front_bulge=-0.12),
+        _ellipse_ring(0.0, 0.008, 1.50, 0.092, 0.086, 18),
+        _ellipse_ring(0.0, 0.012, 1.58, 0.096, 0.090, 18, front_bulge=-0.16),
     ]
     _add_shaped_loft(bm, collar_rings, mat_idx=1, cap_start=False, cap_end=False)
-    # Cream linen cravat tucked into V-neck front
+    # Cream linen undertunic peeking cleanly in the open V-collar
     bm_add_loft_tube(
         bm,
         [
-            ((0.0, -0.074, 1.43), 0.044, 0.022),
-            ((0.0, -0.108, 1.35), 0.046, 0.024),
-            ((0.0, -0.120, 1.25), 0.032, 0.016),
+            ((0.0, -0.074, 1.52), 0.046, 0.022),
+            ((0.0, -0.114, 1.44), 0.048, 0.024),
+            ((0.0, -0.126, 1.33), 0.034, 0.016),
         ],
         segments=10,
         mat_idx=2,
     )
-    # Subtle dark emerald lapel trim framing the cravat V
     for sx in (-1.0, 1.0):
         bm_add_loft_tube(
             bm,
             [
-                ((sx * 0.065, -0.068, 1.44), 0.016, 0.014),
-                ((sx * 0.056, -0.114, 1.32), 0.018, 0.014),
-                ((sx * 0.028, -0.120, 1.21), 0.014, 0.012),
+                ((sx * 0.068, -0.072, 1.53), 0.018, 0.015),
+                ((sx * 0.060, -0.120, 1.41), 0.020, 0.015),
+                ((sx * 0.028, -0.128, 1.29), 0.015, 0.012),
             ],
             segments=6,
             mat_idx=1,
         )
 
     # Seamless continuous flared medieval coat skirt with crisp tailored front-split V-opening!
-    # Builds ONE welded grid of outer+inner vertices across all 4 vertical rings so Subsurf creates silky cloth!
     tail_rings = []
     for z, rx, ry, y_off, open_deg in (
-        (1.00, 0.148, 0.114, 0.006, 12.0),   # Nearly closed right below the belt!
-        (0.86, 0.172, 0.132, 0.012, 22.0),
-        (0.72, 0.200, 0.156, 0.024, 34.0),
-        (0.58, 0.222, 0.176, 0.036, 46.0),   # Graceful V-split at hem for free leg stride!
+        (1.06, 0.158, 0.116, 0.006, 12.0),
+        (0.92, 0.180, 0.136, 0.012, 22.0),
+        (0.76, 0.208, 0.160, 0.024, 34.0),
+        (0.62, 0.230, 0.180, 0.036, 46.0),
     ):
         ring = []
         start_a = -90.0 + open_deg
@@ -998,7 +1036,7 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
         for i in range(16):
             frac = i / 15.0
             ang = math.radians(start_a + frac * span_a)
-            pleat = 1.0 + 0.035 * math.sin(frac * math.tau * 3.0)
+            pleat = 1.0 + 0.032 * math.sin(frac * math.tau * 3.0)
             ring.append((math.cos(ang) * rx * pleat, y_off + math.sin(ang) * ry * pleat, z))
         tail_rings.append(ring)
 
@@ -1014,7 +1052,6 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
             f_in = bm.faces.new((v_in_rows[ri][s + 1], v_in_rows[ri][s], v_in_rows[ri + 1][s], v_in_rows[ri + 1][s + 1]))
             f_in.material_index = 1
             f_in.smooth = True
-        # Seal front split edges cleanly!
         for edge_s in (0, n_cols - 1):
             quad = (
                 (v_out_rows[ri][edge_s], v_out_rows[ri + 1][edge_s], v_in_rows[ri + 1][edge_s], v_in_rows[ri][edge_s])
@@ -1027,38 +1064,37 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
         f_hem = bm.faces.new((v_out_rows[-1][s], v_out_rows[-1][s + 1], v_in_rows[-1][s + 1], v_in_rows[-1][s]))
         f_hem.material_index = 1
 
-    # Leather belt + proudly sitting diagonal leather baldric strap + brass buckle + leather satchel pouch
+    # Worn pebbled leather belt + diagonal baldric strap + brass buckle + leather pouch
     belt_rings = [
-        _ellipse_ring(0.0, 0.004, 0.972, 0.154, 0.122, 16),
-        _ellipse_ring(0.0, 0.004, 1.032, 0.150, 0.118, 16),
+        _ellipse_ring(0.0, 0.004, 1.032, 0.164, 0.124, 18),
+        _ellipse_ring(0.0, 0.004, 1.094, 0.160, 0.120, 18),
     ]
     _add_shaped_loft(bm, belt_rings, mat_idx=4, cap_start=False, cap_end=False)
-    bm_add_box(bm, (0.072, 0.036, 0.068), center=(0.0, -0.124, 1.002), mat_idx=6)  # Brass belt buckle
-    # Diagonal baldric strap cleanly proud of the emerald coat surface front & back!
+    bm_add_box(bm, (0.074, 0.036, 0.070), center=(0.0, -0.128, 1.063), mat_idx=6)
     bm_add_loft_tube(
         bm,
         [
-            ((-0.118, -0.092, 1.408), 0.026, 0.015),
-            ((-0.042, -0.148, 1.245), 0.026, 0.015),
-            ((0.056, -0.138, 1.095), 0.026, 0.015),
-            ((0.158, -0.028, 0.992), 0.026, 0.015),
-            ((0.132, 0.116, 1.060), 0.026, 0.015),
-            ((0.014, 0.148, 1.240), 0.026, 0.015),
-            ((-0.115, 0.112, 1.408), 0.026, 0.015),
-            ((-0.118, -0.092, 1.408), 0.026, 0.015),
+            ((-0.128, -0.094, 1.495), 0.026, 0.015),
+            ((-0.044, -0.154, 1.325), 0.026, 0.015),
+            ((0.060, -0.144, 1.165), 0.026, 0.015),
+            ((0.168, -0.028, 1.055), 0.026, 0.015),
+            ((0.140, 0.118, 1.125), 0.026, 0.015),
+            ((0.015, 0.154, 1.315), 0.026, 0.015),
+            ((-0.124, 0.116, 1.495), 0.026, 0.015),
+            ((-0.128, -0.094, 1.495), 0.026, 0.015),
         ],
         segments=6,
         mat_idx=4,
     )
-    bm_add_box(bm, (0.052, 0.026, 0.048), center=(-0.042, -0.154, 1.245), mat_idx=6)  # Brass baldric clasp
-    bm_add_box(bm, (0.075, 0.120, 0.130), center=(0.174, 0.015, 0.92), rot_euler=(0.0, -0.10, 0.0), mat_idx=4)  # Hip pouch
-    bm_add_box(bm, (0.024, 0.032, 0.026), center=(0.212, 0.015, 0.93), mat_idx=6)  # Pouch clasp
+    bm_add_box(bm, (0.054, 0.026, 0.048), center=(-0.044, -0.162, 1.325), mat_idx=6)
+    bm_add_box(bm, (0.078, 0.124, 0.135), center=(0.186, 0.015, 0.98), rot_euler=(0.0, -0.10, 0.0), mat_idx=4)
+    bm_add_box(bm, (0.024, 0.032, 0.026), center=(0.224, 0.015, 0.99), mat_idx=6)
 
-    # Seamless A-pose Arms (fuller tailored wool sleeves, zero shoulder bumps!)
-    sh_x, sh_z = 0.172, 1.345
-    el_l = Vector((0.345, 0.022, 1.155))
-    wr_l = Vector((0.485, -0.024, 0.975))
-    ht_l = Vector((0.545, -0.046, 0.895))
+    # Athletic proportional A-pose arms (tall lean-broad silhouette matching user!)
+    sh_x, sh_z = 0.192, 1.435
+    el_l = Vector((0.378, 0.022, 1.225))
+    wr_l = Vector((0.528, -0.024, 1.028))
+    ht_l = Vector((0.592, -0.046, 0.945))
     for sx in (1.0, -1.0):
         _add_apose_arm_and_hand(
             bm,
@@ -1067,33 +1103,32 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
             Vector((sx * el_l.x, el_l.y, el_l.z)),
             Vector((sx * wr_l.x, wr_l.y, wr_l.z)),
             Vector((sx * ht_l.x, ht_l.y, ht_l.z)),
-            r_deltoid=0.068,
+            r_deltoid=0.070,
             r_elbow=0.054,
             r_wrist=0.042,
             m_sleeve=0,
-            m_cuff=2,  # Cream linen rolled cuffs!
+            m_cuff=2,
             m_skin=7,
         )
 
-    # Sculpted trousers + cuffed leather riding boots
-    leg_x = 0.092
+    # Longer athletic legs + cuffed dark leather riding boots
+    leg_x = 0.098
     for sx in (1.0, -1.0):
         _add_sculpted_leg_and_boot(
-            bm, sx * leg_x, hip_z=0.88, knee_z=0.49, ankle_z=0.11,
-            r_thigh=0.074, r_knee=0.056, r_calf=0.054,
+            bm, sx * leg_x, hip_z=0.94, knee_z=0.52, ankle_z=0.11,
+            r_thigh=0.078, r_knee=0.058, r_calf=0.056,
             m_trouser=3, m_boot=5, m_cuff=4,
         )
 
-    # Sculpted Head, Face & Multi-lock Tousled Chestnut Hair
+    # Sculpted Head, Likeness Face (blue-hazel eyes, straight brow, subtle chin cleft) & Short Brown Crew Cut!
     _add_sculpted_head_and_face(
-        bm, neck_z=1.45, head_z=1.595, scale=1.02,
+        bm, neck_z=1.54, head_z=1.695, scale=1.02,
         m_skin=7, m_blush=8, m_lip=9, m_eye_w=10, m_iris=11, m_pupil=12, m_hair=13,
-        hair_style="boy_tousled",
+        hair_style="player_buzz_crew",
     )
 
     obj = make_mesh_object("char_boy_mesh", bm, col, mat=mat_list)
-    uv_box_project(obj, 1.0)
-    # Smooth subdivision + triangulate baked BEFORE Vertex AO & Armature binding!
+    uv_box_project(obj, 1.6)
     sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
     sub.levels = 1
     sub.render_levels = 1
@@ -1103,15 +1138,14 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     for p in obj.data.polygons:
         p.use_smooth = True
 
-    bake_collection_vertex_ao(col, samples=16, max_dist=0.55, min_ao=0.56, ground_contact_height=0.12, ground_contact_strength=0.16, apply_mods=False)
+    bake_collection_vertex_ao(col, samples=16, max_dist=0.55, min_ao=0.58, ground_contact_height=0.12, ground_contact_strength=0.16, apply_mods=False)
 
     dims = {
-        "hip_z": 0.90, "waist_z": 1.03, "chest_z": 1.24, "neck_z": 1.44, "head_z": 1.595,
+        "hip_z": 0.96, "waist_z": 1.10, "chest_z": 1.32, "neck_z": 1.53, "head_z": 1.695,
         "sh_x": sh_x, "sh_z": sh_z, "el_pos_l": el_l, "wr_pos_l": wr_l, "hand_tip_l": ht_l,
-        "leg_x": leg_x, "knee_z": 0.49, "ankle_z": 0.11, "has_skirt": False,
+        "leg_x": leg_x, "knee_z": 0.52, "ankle_z": 0.11, "has_skirt": False,
     }
     arm_obj, capsules = _build_humanoid_armature_and_capsules("BoyRig", col, dims)
-    # Eyes, lips & hair move 100% rigidly with Head so facial features never distort!
     rigid_map = {9: "Head", 10: "Head", 11: "Head", 12: "Head", 13: "Head"}
     assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map)
     _bake_humanoid_animations(arm_obj, is_watchman=False)
@@ -1235,7 +1269,7 @@ def build_char_villager(mats: dict[str, bpy.types.Material]) -> bpy.types.Collec
     )
 
     obj = make_mesh_object("char_villager_mesh", bm, col, mat=mat_list)
-    uv_box_project(obj, 1.0)
+    uv_box_project(obj, 1.8)
     sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
     sub.levels = 1
     sub.render_levels = 1
@@ -1363,7 +1397,7 @@ def build_char_watchman(mats: dict[str, bpy.types.Material]) -> bpy.types.Collec
 
     # Build organic body mesh (with Subsurf!) SEPARATE from crisp un-Subsurfed Halberd & Patrol Lantern!
     obj = make_mesh_object("char_watchman_mesh", bm, col, mat=mat_list)
-    uv_box_project(obj, 1.0)
+    uv_box_project(obj, 1.8)
     sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
     sub.levels = 1
     sub.render_levels = 1
@@ -1373,24 +1407,95 @@ def build_char_watchman(mats: dict[str, bpy.types.Material]) -> bpy.types.Collec
     for p in obj.data.polygons:
         p.use_smooth = True
 
-    # Crisp Hard-Surface Watchman Gear (Halberd + Brass Patrol Lantern — NEVER Subsurfed so blades & iron stay sharp!)
+    # Crisp Hard-Surface Watchman Gear (TRUE Sculpted Medieval Flemish Halberd + Brass Patrol Lantern!)
     bm_gear = bmesh.new()
-    # Steel Halberd gripped cleanly in Right Hand (-X -> HandR), angled slightly upright when HandR is posed in Idle!
     hx, hy, hz = -ht_l.x + 0.01, ht_l.y - 0.01, ht_l.z + 0.02
-    # Polearm shaft (rotated +32 deg in A-pose so when HandR adducts down in Idle/Walk, halberd stands proudly VERTICAL!)
     h_rot = (0.35, -0.42, 0.0)
     h_mat = Euler(h_rot, "XYZ").to_matrix()
     def _hp(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
         v = h_mat @ Vector((lx, ly, lz))
         return (hx + v.x, hy + v.y, hz + v.z)
-    bm_add_cylinder(bm_gear, 0.024, 0.022, 2.05, segments=10, center=_hp(0.0, 0.0, 0.30), rot_euler=h_rot, mat_idx=8)
-    # Iron ferrule collars & butt cap
-    bm_add_cylinder(bm_gear, 0.030, 0.030, 0.14, segments=10, center=_hp(0.0, 0.0, 1.05), rot_euler=h_rot, mat_idx=7)
-    bm_add_cylinder(bm_gear, 0.028, 0.010, 0.12, segments=10, center=_hp(0.0, 0.0, -0.74), rot_euler=h_rot, mat_idx=7)
-    # Brushed steel crescent axe blade + rear fluke spike + spear top!
-    bm_add_box(bm_gear, (0.018, 0.24, 0.30), center=_hp(0.0, -0.12, 1.18), rot_euler=h_rot, mat_idx=6)
-    bm_add_box(bm_gear, (0.020, 0.18, 0.065), center=_hp(0.0, 0.10, 1.22), rot_euler=h_rot, mat_idx=6)
-    bm_add_cylinder(bm_gear, 0.032, 0.004, 0.36, segments=6, center=_hp(0.0, 0.0, 1.48), rot_euler=h_rot, mat_idx=6)
+
+    # Octagonal ash/oak polearm shaft + steel socket collar + riveted side langets + pointed iron butt cap
+    bm_add_cylinder(bm_gear, 0.023, 0.021, 2.08, segments=8, center=_hp(0.0, 0.0, 0.30), rot_euler=h_rot, mat_idx=8)
+    bm_add_cylinder(bm_gear, 0.032, 0.028, 0.18, segments=8, center=_hp(0.0, 0.0, 1.18), rot_euler=h_rot, mat_idx=6)
+    bm_add_cylinder(bm_gear, 0.028, 0.008, 0.14, segments=8, center=_hp(0.0, 0.0, -0.76), rot_euler=h_rot, mat_idx=7)
+    # Twin forged steel side langets reinforcing shaft below the head + brass rivets
+    for s_side in (-1.0, 1.0):
+        bm_add_box(bm_gear, (0.008, 0.022, 0.34), center=_hp(s_side * 0.022, 0.0, 0.96), rot_euler=h_rot, mat_idx=6)
+        for rz_riv in (0.86, 0.96, 1.06):
+            bm_add_sphere(bm_gear, 0.007, center=_hp(s_side * 0.026, 0.0, rz_riv), subdivisions=1, mat_idx=5)
+
+    # TRUE SCULPTED CRESCENT HALBERD AXE BLADE (graceful concave cutouts + sweeping curved convex edge + upper/lower horns!)
+    blade_thick = 0.012
+    axe_inner = [
+        (-0.024, 1.24),   # Top socket shoulder
+        (-0.078, 1.25),   # Upper concave cutout curve
+        (-0.128, 1.31),   # Upper horn inner notch
+        (-0.172, 1.38),   # Sweeping upper crescent horn tip!
+        (-0.265, 1.30),   # Upper convex belly
+        (-0.292, 1.18),   # Widest curved cutting belly!
+        (-0.262, 1.06),   # Lower convex belly
+        (-0.180, 0.97),   # Sweeping lower crescent horn tip!
+        (-0.125, 1.04),   # Lower horn inner notch
+        (-0.074, 1.09),   # Lower concave cutout curve
+        (-0.024, 1.10),   # Bottom socket shoulder
+    ]
+    # Build beveled 3D forged blade: thick spine near socket tapering to sharp beveled edge along the outer arc!
+    axe_center = (-0.115, 1.175)
+    v_cl = bm_gear.verts.new(_hp(blade_thick, axe_center[0], axe_center[1]))
+    v_cr = bm_gear.verts.new(_hp(-blade_thick, axe_center[0], axe_center[1]))
+    rim_verts = []
+    for by, bz in axe_inner:
+        # Sharp 1.5mm honed cutting edge around outer blade, fuller near socket
+        edge_t = 0.002 if by < -0.13 else 0.009
+        vl = bm_gear.verts.new(_hp(edge_t, by, bz))
+        vr = bm_gear.verts.new(_hp(-edge_t, by, bz))
+        rim_verts.append((vl, vr))
+    n_ax = len(rim_verts)
+    for i in range(n_ax):
+        j = (i + 1) % n_ax
+        vl0, vr0 = rim_verts[i]
+        vl1, vr1 = rim_verts[j]
+        # Left bevel facet, right bevel facet, and razor outer edge strip
+        for poly in ((v_cl, vl0, vl1), (v_cr, vr1, vr0), (vl0, vr0, vr1, vl1)):
+            f = bm_gear.faces.new(poly)
+            f.material_index = 6
+            f.smooth = False
+
+    # WICKED CURVED REAR BEAK / FLUKE HOOK (sweeping backward +Y and hooking downward to an armor-piercing point!)
+    beak_pts = [
+        (0.022, 1.21, 0.011, 0.032),
+        (0.090, 1.22, 0.009, 0.024),
+        (0.165, 1.19, 0.006, 0.015),
+        (0.228, 1.12, 0.002, 0.003),
+    ]
+    b_rings = []
+    for by, bz, bx, bh in beak_pts:
+        b_rings.append([
+            _hp(0.0, by, bz + bh),
+            _hp(bx, by, bz),
+            _hp(0.0, by, bz - bh),
+            _hp(-bx, by, bz),
+        ])
+    _add_shaped_loft(bm_gear, b_rings, mat_idx=6, cap_start=True, cap_end=True)
+
+    # LONG 4-FACETED DIAMOND THRUSTING SPEARHEAD (central medieval armor-piercing spike!)
+    spear_pts = [
+        (0.0, 1.27, 0.024, 0.030),
+        (0.0, 1.36, 0.022, 0.034),
+        (0.0, 1.54, 0.014, 0.020),
+        (0.0, 1.72, 0.003, 0.003),
+    ]
+    sp_rings = []
+    for sy, sz, sx_w, sy_w in spear_pts:
+        sp_rings.append([
+            _hp(0.0, sy - sy_w, sz),
+            _hp(sx_w, sy, sz),
+            _hp(0.0, sy + sy_w, sz),
+            _hp(-sx_w, sy, sz),
+        ])
+    _add_shaped_loft(bm_gear, sp_rings, mat_idx=6, cap_start=True, cap_end=True)
 
     # Warm Glowing Brass Patrol Lantern hanging naturally downward from Left Hand (+X -> HandL!)
     lx, ly, lz = ht_l.x - 0.01, ht_l.y - 0.01, ht_l.z - 0.02
@@ -1436,10 +1541,11 @@ def build_char_watchman(mats: dict[str, bpy.types.Material]) -> bpy.types.Collec
 
 
 def _render_posed_qa(col: bpy.types.Collection, render_dir: str, name: str) -> None:
-    """Render both Idle-front, Idle-3/4, Idle-back (shoulder check!), and mid-Walk stride QA shots!"""
+    """Render isolated Idle (front, 3/4, back) and mid-Walk stride QA shots with NLA tracks muted during preview."""
     arm_obj = next((o for o in col.objects if o.type == "ARMATURE"), None)
     if arm_obj and arm_obj.animation_data:
-        # Pose cleanly in Idle (arms naturally down!) for front / 3/4 / back inspection
+        for tr in arm_obj.animation_data.nla_tracks:
+            tr.mute = True
         idle_act = bpy.data.actions.get("Idle")
         if idle_act:
             arm_obj.animation_data.action = idle_act
@@ -1447,7 +1553,6 @@ def _render_posed_qa(col: bpy.types.Collection, render_dir: str, name: str) -> N
             bpy.context.view_layer.update()
         setup_temp_studio_and_render(col, render_dir, f"{name}_idle", views=["front", "iso_34", "back_top"])
 
-        # Pose mid-Walk stride to verify knees, elbows, shoulders & weapons deform cleanly!
         walk_act = bpy.data.actions.get("Walk")
         if walk_act:
             arm_obj.animation_data.action = walk_act
@@ -1455,8 +1560,9 @@ def _render_posed_qa(col: bpy.types.Collection, render_dir: str, name: str) -> N
             bpy.context.view_layer.update()
         setup_temp_studio_and_render(col, render_dir, f"{name}_walk", views=["iso_34"])
 
-        # Clear active action before export so NLA tracks export cleanly!
         arm_obj.animation_data.action = None
+        for tr in arm_obj.animation_data.nla_tracks:
+            tr.mute = False
         bpy.context.scene.frame_set(0)
         for pb in arm_obj.pose.bones:
             pb.location = Vector((0.0, 0.0, 0.0))

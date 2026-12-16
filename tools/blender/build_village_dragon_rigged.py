@@ -62,64 +62,64 @@ def _srgb(r: float, g: float, b: float, a: float = 1.0) -> tuple[float, float, f
 
 def _create_dragon_materials(tex_paths: dict[str, tuple[str, str, str]]) -> dict[str, bpy.types.Material]:
     return {
-        # Deep matte-satin obsidian-slate scales (matches ref_dragon_evolved.jpg!)
+        # High-relief matte-satin obsidian-slate overlapping scales (matches ref_dragon_evolved.jpg!)
         "obsidian": make_pbr_material(
             "Mat_Dragon_ObsidianHide",
             tex_paths["dragon_obsidian"],
-            metallic=0.14,
-            roughness=0.42,
-            normal_strength=1.25,
-        ),
-        # Slightly lighter satin charcoal-slate for layered ventral chest/throat plates
-        "ventral_plate": make_pbr_material(
-            "Mat_Dragon_VentralPlate",
-            None,
-            base_color=_srgb(0.20, 0.21, 0.25),
             metallic=0.18,
             roughness=0.38,
+            normal_strength=1.35,
         ),
-        # Burnished antique royal-gold metallic spars, forehead crest & tail blade
+        # Layered charcoal-slate ventral throat/chest armor plates with subtle forged leather/scale micro-relief
+        "ventral_plate": make_pbr_material(
+            "Mat_Dragon_VentralPlate",
+            tex_paths["leather_boot_dark"],
+            metallic=0.22,
+            roughness=0.36,
+            normal_strength=0.85,
+        ),
+        # Hammered antique burnished royal-gold metallic spars, forehead crest & tail spearhead
         "royal_gold": make_pbr_material(
             "Mat_Dragon_AntiqueGold",
-            None,
-            base_color=_srgb(0.84, 0.64, 0.24),
-            metallic=0.84,
-            roughness=0.28,
+            tex_paths["dragon_royal_gold"],
+            metallic=0.86,
+            roughness=0.26,
+            normal_strength=0.95,
             emission_color=_srgb(0.88, 0.62, 0.16),
-            emission_strength=0.10,
+            emission_strength=0.08,
         ),
-        # Subtle warm molten-amber ember seams & eyes (rich fiery glow, never blown-out white!)
+        # Subtle warm molten-amber ember seams & glowing reptilian eyes
         "ember_glow": make_pbr_material(
             "Mat_Dragon_EmberGlow",
             None,
             base_color=_srgb(1.0, 0.56, 0.10),
-            roughness=0.20,
+            roughness=0.18,
             emission_color=_srgb(1.0, 0.48, 0.06),
             emission_strength=1.55,
         ),
-        # Dark leathery charcoal-brown wing membrane (double-sided!)
+        # Veined dark charcoal-umber leathery bat-wing membrane (double-sided!)
         "wing_mem": make_pbr_material(
             "Mat_Dragon_WingLeather",
-            None,
-            base_color=_srgb(0.18, 0.15, 0.17),
+            tex_paths["dragon_wing_leather"],
             metallic=0.04,
-            roughness=0.68,
+            roughness=0.64,
+            normal_strength=1.25,
             double_sided=True,
         ),
-        # Dark slate-iron horns, dorsal ridges & curved talons
+        # Forged dark slate-steel horns, dorsal ridges & curved talons
         "horn_claw": make_pbr_material(
             "Mat_Dragon_HornTalon",
-            None,
-            base_color=_srgb(0.24, 0.25, 0.29),
-            metallic=0.28,
-            roughness=0.36,
+            tex_paths["iron_dark"],
+            metallic=0.34,
+            roughness=0.34,
+            normal_strength=0.75,
         ),
-        # Dark pupil slit & mouth interior
+        # Dark slit pupil & mouth interior
         "mouth_dark": make_pbr_material(
             "Mat_Dragon_MouthDark",
             None,
-            base_color=_srgb(0.12, 0.05, 0.05),
-            roughness=0.45,
+            base_color=_srgb(0.11, 0.04, 0.04),
+            roughness=0.42,
         ),
     }
 
@@ -376,66 +376,78 @@ def _add_dragon_leg(
     m_obsidian: int,
     m_claw: int,
 ) -> None:
-    """Build a muscular digitigrade dragon leg with sculpted shoulder/thigh, hock & 3-toed clawed paw."""
+    """Build a muscular digitigrade dragon leg with 100% SEAMLESSLY CONNECTED webbed palm pad, 3 toes, dewclaw & talons!"""
     if is_front:
         hip = Vector((sx * 0.22, -0.22, 0.64))
-        elbow = Vector((sx * 0.26, -0.12, 0.40))
-        wrist = Vector((sx * 0.25, -0.22, 0.17))
-        paw = Vector((sx * 0.25, -0.29, 0.068))
-        # Muscular foreleg loft with powerful forearms & broad grounded paws!
+        elbow = Vector((sx * 0.26, -0.10, 0.40))
+        wrist = Vector((sx * 0.25, -0.21, 0.16))
+        paw = Vector((sx * 0.25, -0.27, 0.055))
+        # Continuous muscular foreleg running ALL THE WAY into the grounded foot pad (ZERO ankle-to-paw disconnect!)
         _add_elliptic_tube(
             bm,
             [
-                (tuple(hip + Vector((-sx * 0.04, 0.0, 0.09))), 0.128, 0.138),
-                (tuple(hip), 0.118, 0.126),
-                (tuple(hip.lerp(elbow, 0.55)), 0.092, 0.098),
-                (tuple(elbow), 0.078, 0.084),
-                (tuple(elbow.lerp(wrist, 0.55)), 0.068, 0.072),
-                (tuple(wrist), 0.062, 0.064),
+                (tuple(hip + Vector((-sx * 0.05, 0.0, 0.10))), 0.132, 0.142),
+                (tuple(hip), 0.122, 0.130),
+                (tuple(hip.lerp(elbow, 0.55)), 0.094, 0.100),
+                (tuple(elbow), 0.080, 0.086),
+                (tuple(elbow.lerp(wrist, 0.55)), 0.072, 0.076),
+                (tuple(wrist), 0.068, 0.070),
+                (tuple(wrist.lerp(paw, 0.58)), 0.076, 0.074),
                 (tuple(paw), 0.088, 0.056),
+                (tuple(paw + Vector((0.0, -0.055, -0.012))), 0.078, 0.042),
             ],
-            segments=10,
+            segments=12,
             mat_idx=m_obsidian,
         )
     else:
         hip = Vector((sx * 0.21, 0.34, 0.66))
-        knee = Vector((sx * 0.26, 0.22, 0.44))
-        hock = Vector((sx * 0.24, 0.40, 0.24))
-        paw = Vector((sx * 0.24, 0.32, 0.068))
-        # Powerful digitigrade hindleg (thigh -> knee -> backward hock -> broad grounded paw!)
+        knee = Vector((sx * 0.26, 0.20, 0.44))
+        hock = Vector((sx * 0.24, 0.38, 0.24))
+        paw = Vector((sx * 0.24, 0.30, 0.055))
+        # Continuous powerful digitigrade hindleg running seamlessly into grounded foot pad!
         _add_elliptic_tube(
             bm,
             [
-                (tuple(hip + Vector((-sx * 0.04, 0.0, 0.07))), 0.145, 0.158),
-                (tuple(hip), 0.135, 0.148),
-                (tuple(knee), 0.098, 0.106),
-                (tuple(hock), 0.068, 0.074),
-                (tuple(hock.lerp(paw, 0.60)), 0.060, 0.064),
+                (tuple(hip + Vector((-sx * 0.05, 0.0, 0.08))), 0.148, 0.162),
+                (tuple(hip), 0.138, 0.152),
+                (tuple(knee), 0.102, 0.110),
+                (tuple(hock), 0.074, 0.080),
+                (tuple(hock.lerp(paw, 0.55)), 0.068, 0.072),
                 (tuple(paw), 0.090, 0.058),
+                (tuple(paw + Vector((0.0, -0.055, -0.012))), 0.080, 0.044),
             ],
-            segments=10,
+            segments=12,
             mat_idx=m_obsidian,
         )
 
-    # 3 bold sculpted forward-splayed dragon toes + curved steel talons!
-    for toe_ang, toe_len in ((-0.40, 0.145), (0.0, 0.175), (0.40, 0.145)):
+    # Solid sculpted ankle-to-palm metatarsus bridge cushion engulfing the lower wrist & ALL 3 toe roots!
+    bm_add_sphere(bm, 0.086, center=tuple(paw + Vector((0.0, -0.015, 0.022))), scale=(1.12, 1.38, 0.72), subdivisions=2, mat_idx=m_obsidian)
+
+    # 3 chunky sculpted toes starting DEEP INSIDE the palm center so ZERO separation can ever occur under Subsurf or skinning!
+    for toe_ang, toe_len in ((-0.42, 0.155), (0.0, 0.185), (0.42, 0.155)):
         tx = math.sin(toe_ang) * toe_len
         ty = -math.cos(toe_ang) * toe_len
-        t_mid = paw + Vector((tx * 0.58, ty * 0.58, -0.008))
-        t_end = paw + Vector((tx, ty, -0.028))
-        c_tip = t_end + Vector((tx * 0.46, ty * 0.46, -0.028))
+        t_root = paw + Vector((tx * 0.05, 0.015, 0.012))  # Deep inside solid palm pad!
+        t_knuc = paw + Vector((tx * 0.56, ty * 0.56, 0.002))
+        t_end = paw + Vector((tx, ty, -0.018))
+        c_root = t_knuc.lerp(t_end, 0.72)  # Claw starts INSIDE toe tip (zero floating talon gap!)
+        c_tip = t_end + Vector((tx * 0.44, ty * 0.44, -0.024))
         _add_elliptic_tube(
             bm,
-            [(tuple(paw + Vector((tx * 0.15, ty * 0.15, 0.0))), 0.036, 0.030), (tuple(t_mid), 0.028, 0.024), (tuple(t_end), 0.020, 0.018)],
-            segments=7,
+            [(tuple(t_root), 0.042, 0.036), (tuple(t_knuc), 0.032, 0.028), (tuple(t_end), 0.022, 0.019)],
+            segments=8,
             mat_idx=m_obsidian,
         )
         _add_elliptic_tube(
             bm,
-            [(tuple(t_end), 0.019, 0.019), (tuple(c_tip), 0.004, 0.004)],
-            segments=6,
+            [(tuple(c_root), 0.020, 0.020), (tuple(t_end), 0.017, 0.017), (tuple(c_tip), 0.004, 0.004)],
+            segments=7,
             mat_idx=m_claw,
         )
+    # Rear heel dewclaw spur anchored deeply inside back of ankle
+    dew_root = paw + Vector((0.0, 0.030, 0.035))
+    dew_tip = paw + Vector((0.0, 0.115, 0.010))
+    _add_elliptic_tube(bm, [(tuple(dew_root), 0.022, 0.020), (tuple(dew_tip), 0.004, 0.004)], segments=6, mat_idx=m_claw)
 
 
 def build_dragon_golden_rigged(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
@@ -671,14 +683,17 @@ def build_dragon_golden_rigged(mats: dict[str, bpy.types.Material]) -> bpy.types
             [
                 {"name": f"WingInner{tag}", "head": (sx * 0.16, -0.12, 0.84), "tail": (sx * 0.72, -0.18, 1.30), "parent": "Chest"},
                 {"name": f"WingOuter{tag}", "head": (sx * 0.72, -0.18, 1.30), "tail": (sx * 1.84, 0.04, 1.54), "parent": f"WingInner{tag}"},
-                {"name": f"LegF{tag}", "head": (sx * 0.21, -0.22, 0.62), "tail": (sx * 0.24, -0.24, 0.08), "parent": "Chest"},
-                {"name": f"LegB{tag}", "head": (sx * 0.20, 0.34, 0.64), "tail": (sx * 0.23, 0.32, 0.08), "parent": "Pelvis"},
+                # Articulated 2-joint legs (Upper + Lower/Paw) for fluid quadrupedal GroundWalk & natural flight leg-tuck!
+                {"name": f"LegF{tag}", "head": (sx * 0.22, -0.22, 0.64), "tail": (sx * 0.26, -0.10, 0.38), "parent": "Chest"},
+                {"name": f"LegFLow{tag}", "head": (sx * 0.26, -0.10, 0.38), "tail": (sx * 0.25, -0.32, 0.05), "parent": f"LegF{tag}"},
+                {"name": f"LegB{tag}", "head": (sx * 0.21, 0.34, 0.66), "tail": (sx * 0.26, 0.20, 0.42), "parent": "Pelvis"},
+                {"name": f"LegBLow{tag}", "head": (sx * 0.26, 0.20, 0.42), "tail": (sx * 0.24, 0.28, 0.05), "parent": f"LegB{tag}"},
             ]
         )
 
     arm_obj = create_armature_object("DragonRig", bones, col)
 
-    # Smooth anatomical skinning capsules with strict left/right wing separation & Jaw isolation!
+    # Smooth anatomical skinning capsules with strict left/right wing separation & seamless 2-joint leg blending!
     capsules: list[dict] = [
         {"bone": "Chest", "a": (0.0, -0.34, 0.74), "b": (0.0, 0.04, 0.70), "radius": 0.22, "falloff": 0.16, "weight_mul": 1.25},
         {"bone": "Pelvis", "a": (0.0, 0.08, 0.69), "b": (0.0, 0.48, 0.64), "radius": 0.19, "falloff": 0.15, "weight_mul": 1.15},
@@ -694,9 +709,11 @@ def build_dragon_golden_rigged(mats: dict[str, bpy.types.Material]) -> bpy.types
         capsules.extend(
             [
                 {"bone": f"WingInner{tag}", "a": (sx * 0.22, -0.10, 0.86), "b": (sx * 0.72, -0.16, 1.30), "radius": 0.24, "falloff": 0.20, "side": tag, "weight_mul": 1.35, "z_min": 0.65},
-                {"bone": f"WingOuter{tag}", "a": (sx * 0.76, -0.12, 1.28), "b": (sx * 1.88, 0.14, 1.18), "radius": 0.46, "falloff": 0.34, "side": tag, "weight_mul": 1.65, "z_min": 0.46},
-                {"bone": f"LegF{tag}", "a": (sx * 0.22, -0.22, 0.56), "b": (sx * 0.24, -0.28, 0.02), "radius": 0.14, "falloff": 0.10, "side": tag, "z_max": 0.62, "weight_mul": 1.30},
-                {"bone": f"LegB{tag}", "a": (sx * 0.21, 0.34, 0.58), "b": (sx * 0.23, 0.32, 0.02), "radius": 0.15, "falloff": 0.10, "side": tag, "z_max": 0.64, "weight_mul": 1.30},
+                {"bone": f"WingOuter{tag}", "a": (sx * 0.76, -0.12, 1.28), "b": (sx * 1.98, 0.14, 1.25), "radius": 0.48, "falloff": 0.36, "side": tag, "weight_mul": 1.65, "z_min": 0.46},
+                {"bone": f"LegF{tag}", "a": (sx * 0.22, -0.22, 0.62), "b": (sx * 0.26, -0.12, 0.39), "radius": 0.14, "falloff": 0.10, "side": tag, "z_max": 0.66, "weight_mul": 1.35},
+                {"bone": f"LegFLow{tag}", "a": (sx * 0.26, -0.15, 0.36), "b": (sx * 0.25, -0.46, 0.02), "radius": 0.16, "falloff": 0.11, "side": tag, "z_max": 0.42, "weight_mul": 1.55},
+                {"bone": f"LegB{tag}", "a": (sx * 0.21, 0.34, 0.64), "b": (sx * 0.26, 0.22, 0.43), "radius": 0.15, "falloff": 0.10, "side": tag, "z_max": 0.68, "weight_mul": 1.35},
+                {"bone": f"LegBLow{tag}", "a": (sx * 0.25, 0.34, 0.40), "b": (sx * 0.24, 0.12, 0.02), "radius": 0.17, "falloff": 0.11, "side": tag, "z_max": 0.45, "weight_mul": 1.55},
             ]
         )
 
@@ -767,24 +784,28 @@ def build_dragon_golden_rigged(mats: dict[str, bpy.types.Material]) -> bpy.types
         set_bone_char_rot(arm, "Tail2", rx_deg=8.0 + 11.0 * math.sin(a - 1.2), rz_deg=12.0 * math.sin(a - 0.8))
         set_bone_char_rot(arm, "Tail3", rx_deg=4.0 + 13.0 * math.sin(a - 2.0), rz_deg=16.0 * math.sin(a - 1.6))
 
-        # Relaxed tucked-under flight legs!
-        set_bone_char_rot(arm, "LegFL", rx_deg=32.0 + 6.0 * s)
-        set_bone_char_rot(arm, "LegFR", rx_deg=32.0 + 6.0 * s)
-        set_bone_char_rot(arm, "LegBL", rx_deg=44.0 + 7.0 * c)
-        set_bone_char_rot(arm, "LegBR", rx_deg=44.0 + 7.0 * c)
+        # Natural hawk-tucked flight legs (bent elbows & tucked paws — never dangling straight pipes!)
+        set_bone_char_rot(arm, "LegFL", rx_deg=26.0 + 5.0 * s)
+        set_bone_char_rot(arm, "LegFLowL", rx_deg=34.0 + 4.0 * c)
+        set_bone_char_rot(arm, "LegFR", rx_deg=26.0 + 5.0 * s)
+        set_bone_char_rot(arm, "LegFLowR", rx_deg=34.0 + 4.0 * c)
+        set_bone_char_rot(arm, "LegBL", rx_deg=38.0 + 6.0 * c)
+        set_bone_char_rot(arm, "LegBLowL", rx_deg=28.0 + 5.0 * s)
+        set_bone_char_rot(arm, "LegBR", rx_deg=38.0 + 6.0 * c)
+        set_bone_char_rot(arm, "LegBLowR", rx_deg=28.0 + 5.0 * s)
 
     bake_nla_action(arm_obj, "FlyHover", 28, pose_fly_hover, fps=30, loop=True, step=2)
 
-    # 2) FLY FAST (0.73s loop = 22 frames): Streamlined aerodynamic surge, outstretched neck, tucked legs!
+    # 2) FLY FAST (0.73s loop = 22 frames): Streamlined aerodynamic surge, outstretched neck, tightly tucked legs!
     def pose_fly_fast(arm: bpy.types.Object, p: float) -> None:
         a = p * math.tau
         s = math.sin(a)
         c = math.cos(a)
         set_bone_char_loc(arm, "Root", dz=-0.08 * math.sin(a - 0.5))
-        set_bone_char_rot(arm, "Root", rx_deg=12.0 + 4.5 * s)  # Forward aerodynamic dive angle!
-        set_bone_char_rot(arm, "Neck1", rx_deg=26.0 - 4.0 * c)  # Stretched forward!
+        set_bone_char_rot(arm, "Root", rx_deg=12.0 + 4.5 * s)
+        set_bone_char_rot(arm, "Neck1", rx_deg=26.0 - 4.0 * c)
         set_bone_char_rot(arm, "Neck2", rx_deg=14.0)
-        set_bone_char_rot(arm, "Head", rx_deg=-26.0 + 3.0 * s)  # Eyes locked straight ahead!
+        set_bone_char_rot(arm, "Head", rx_deg=-26.0 + 3.0 * s)
         inner_flap = 40.0 * s + 8.0
         outer_lag = 36.0 * math.sin(a - 1.1) + 14.0
         set_bone_char_rot(arm, "WingInnerL", rx_deg=14.0 * c, ry_deg=inner_flap, rz_deg=14.0 - 10.0 * c)
@@ -794,17 +815,19 @@ def build_dragon_golden_rigged(mats: dict[str, bpy.types.Material]) -> bpy.types
         set_bone_char_rot(arm, "Tail1", rx_deg=-6.0 + 7.0 * math.sin(a - 0.4), rz_deg=10.0 * s)
         set_bone_char_rot(arm, "Tail2", rx_deg=-4.0 + 9.0 * math.sin(a - 1.2), rz_deg=14.0 * math.sin(a - 0.9))
         set_bone_char_rot(arm, "Tail3", rx_deg=-2.0 + 11.0 * math.sin(a - 2.0), rz_deg=18.0 * math.sin(a - 1.7))
-        # Tightly streamlined tucked flight legs!
-        set_bone_char_rot(arm, "LegFL", rx_deg=56.0)
-        set_bone_char_rot(arm, "LegFR", rx_deg=56.0)
-        set_bone_char_rot(arm, "LegBL", rx_deg=64.0)
-        set_bone_char_rot(arm, "LegBR", rx_deg=64.0)
+        set_bone_char_rot(arm, "LegFL", rx_deg=42.0)
+        set_bone_char_rot(arm, "LegFLowL", rx_deg=52.0)
+        set_bone_char_rot(arm, "LegFR", rx_deg=42.0)
+        set_bone_char_rot(arm, "LegFLowR", rx_deg=52.0)
+        set_bone_char_rot(arm, "LegBL", rx_deg=54.0)
+        set_bone_char_rot(arm, "LegBLowL", rx_deg=40.0)
+        set_bone_char_rot(arm, "LegBR", rx_deg=54.0)
+        set_bone_char_rot(arm, "LegBLowR", rx_deg=40.0)
 
     bake_nla_action(arm_obj, "FlyFast", 22, pose_fly_fast, fps=30, loop=True, step=1)
 
     # 3) FLAME BREATH (0.60s one-shot = 18 frames): Reared-up chest, swept wings, WIDE-OPEN roaring Jaw!
     def pose_flame_breath(arm: bpy.types.Object, p: float) -> None:
-        # 0..0.25 inhale rear-back, 0.25..0.80 full fiery exhale surge, 0.80..1.0 recover
         if p < 0.25:
             t = p / 0.25
             inhale = math.sin(t * math.pi * 0.5)
@@ -822,9 +845,7 @@ def build_dragon_golden_rigged(mats: dict[str, bpy.types.Material]) -> bpy.types
         set_bone_char_rot(arm, "Neck1", rx_deg=-14.0 * inhale + 22.0 * fire)
         set_bone_char_rot(arm, "Neck2", rx_deg=-10.0 * inhale + 12.0 * fire)
         set_bone_char_rot(arm, "Head", rx_deg=-10.0 * fire + tremor)
-        # WIDE OPEN ROARING JAW (+rx pitches jaw tip DOWN!)
         set_bone_char_rot(arm, "Jaw", rx_deg=12.0 * inhale + 46.0 * fire + tremor)
-        # Dramatic flared-back power wings during roar!
         set_bone_char_rot(arm, "WingInnerL", ry_deg=-24.0 * inhale - 14.0 * fire, rz_deg=26.0 * fire)
         set_bone_char_rot(arm, "WingOuterL", ry_deg=-12.0 * fire, rz_deg=14.0 * fire)
         set_bone_char_rot(arm, "WingInnerR", ry_deg=24.0 * inhale + 14.0 * fire, rz_deg=-26.0 * fire)
@@ -832,35 +853,76 @@ def build_dragon_golden_rigged(mats: dict[str, bpy.types.Material]) -> bpy.types
         set_bone_char_rot(arm, "Tail1", rx_deg=16.0 * fire)
         set_bone_char_rot(arm, "Tail2", rx_deg=12.0 * fire)
         set_bone_char_rot(arm, "Tail3", rx_deg=10.0 * fire)
-        set_bone_char_rot(arm, "LegFL", rx_deg=34.0)
-        set_bone_char_rot(arm, "LegFR", rx_deg=34.0)
-        set_bone_char_rot(arm, "LegBL", rx_deg=44.0)
-        set_bone_char_rot(arm, "LegBR", rx_deg=44.0)
+        set_bone_char_rot(arm, "LegFL", rx_deg=18.0)
+        set_bone_char_rot(arm, "LegFLowL", rx_deg=18.0)
+        set_bone_char_rot(arm, "LegFR", rx_deg=18.0)
+        set_bone_char_rot(arm, "LegFLowR", rx_deg=18.0)
+        set_bone_char_rot(arm, "LegBL", rx_deg=16.0)
+        set_bone_char_rot(arm, "LegBR", rx_deg=16.0)
 
     bake_nla_action(arm_obj, "FlameBreath", 18, pose_flame_breath, fps=30, loop=False, step=1)
 
-    # 4) GROUND IDLE (2.4s loop = 72 frames): Heroic quadrupedal stance, semi-folded wings, breathing & head glance!
+    # 4) GROUND IDLE (2.4s loop = 72 frames): Proud grounded quadrupedal stance, folded mantle wings, curious look!
     def pose_ground_idle(arm: bpy.types.Object, p: float) -> None:
         a = p * math.tau
         br = math.sin(a * 2.0)
         look = math.sin(a)
-        set_bone_char_loc(arm, "Root", dz=0.014 * br)
+        set_bone_char_loc(arm, "Root", dz=0.012 * br)
         set_bone_char_rot(arm, "Chest", rx_deg=-2.5 * br)
-        set_bone_char_rot(arm, "Neck1", rx_deg=3.0 * br, rz_deg=6.0 * look)
-        set_bone_char_rot(arm, "Neck2", rx_deg=-2.5 * br, rz_deg=5.0 * look)
-        set_bone_char_rot(arm, "Head", rx_deg=2.0 * br, ry_deg=4.0 * look, rz_deg=10.0 * look)
-        set_bone_char_rot(arm, "Jaw", rx_deg=3.0 + 2.0 * max(0.0, br))
-        # Semi-folded regal mantle wings gently breathing!
-        set_bone_char_rot(arm, "WingInnerL", ry_deg=14.0 + 3.0 * br, rz_deg=26.0)
-        set_bone_char_rot(arm, "WingOuterL", ry_deg=36.0 + 4.0 * br, rz_deg=18.0)
-        set_bone_char_rot(arm, "WingInnerR", ry_deg=-14.0 - 3.0 * br, rz_deg=-26.0)
-        set_bone_char_rot(arm, "WingOuterR", ry_deg=-36.0 - 4.0 * br, rz_deg=-18.0)
-        # Gentle idle tail swish!
+        set_bone_char_rot(arm, "Neck1", rx_deg=3.0 * br, rz_deg=8.0 * look)
+        set_bone_char_rot(arm, "Neck2", rx_deg=-2.5 * br, rz_deg=6.0 * look)
+        set_bone_char_rot(arm, "Head", rx_deg=2.5 * br, ry_deg=5.0 * look, rz_deg=12.0 * look)
+        set_bone_char_rot(arm, "Jaw", rx_deg=2.5 + 2.0 * max(0.0, br))
+        # Regally folded cape-like wings tucked cleanly back over flanks!
+        set_bone_char_rot(arm, "WingInnerL", rx_deg=10.0, ry_deg=18.0 + 2.5 * br, rz_deg=44.0)
+        set_bone_char_rot(arm, "WingOuterL", ry_deg=46.0 + 3.0 * br, rz_deg=26.0)
+        set_bone_char_rot(arm, "WingInnerR", rx_deg=10.0, ry_deg=-18.0 - 2.5 * br, rz_deg=-44.0)
+        set_bone_char_rot(arm, "WingOuterR", ry_deg=-46.0 - 3.0 * br, rz_deg=-26.0)
+        # Gentle rhythmic tail curl sway
         set_bone_char_rot(arm, "Tail1", rz_deg=10.0 * look)
         set_bone_char_rot(arm, "Tail2", rz_deg=14.0 * math.sin(a - 0.7))
         set_bone_char_rot(arm, "Tail3", rz_deg=18.0 * math.sin(a - 1.4))
 
     bake_nla_action(arm_obj, "GroundIdle", 72, pose_ground_idle, fps=30, loop=True, step=4)
+
+    # 5) GROUND WALK (0.87s loop = 26 frames): Fluid quadrupedal feline-drake diagonal trot on all four paws!
+    def pose_ground_walk(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        c = math.cos(a)
+        bob = -0.032 * math.cos(a * 2.0)
+        set_bone_char_loc(arm, "Root", dx=0.020 * s, dz=bob)
+        set_bone_char_rot(arm, "Root", rx_deg=3.0 * math.cos(a * 2.0), ry_deg=3.0 * s, rz_deg=-5.0 * s)
+        set_bone_char_rot(arm, "Chest", rz_deg=6.0 * s)
+        set_bone_char_rot(arm, "Pelvis", rz_deg=-6.0 * s)
+        set_bone_char_rot(arm, "Neck1", rx_deg=6.0 + 4.0 * math.cos(a * 2.0), rz_deg=-4.0 * s)
+        set_bone_char_rot(arm, "Neck2", rx_deg=-4.0 - 3.0 * math.cos(a * 2.0))
+        set_bone_char_rot(arm, "Head", rx_deg=-2.0, rz_deg=-3.0 * s)
+
+        # Diagonal quadrupedal gait: Front-Left + Back-Right move together, Front-Right + Back-Left opposite!
+        for leg_name, low_name, ph in (
+            ("LegFL", "LegFLowL", a),
+            ("LegBR", "LegBLowR", a + 0.35),
+            ("LegFR", "LegFLowR", a + math.pi),
+            ("LegBL", "LegBLowL", a + math.pi + 0.35),
+        ):
+            sp = math.sin(ph)
+            cp = math.cos(ph)
+            set_bone_char_rot(arm, leg_name, rx_deg=-26.0 * sp)
+            set_bone_char_rot(arm, low_name, rx_deg=max(0.0, cp) * 44.0 + 6.0)
+
+        # Folded wings bobbing softly with every stride!
+        set_bone_char_rot(arm, "WingInnerL", rx_deg=8.0, ry_deg=16.0 + 6.0 * math.sin(a * 2.0 - 0.5), rz_deg=42.0)
+        set_bone_char_rot(arm, "WingOuterL", ry_deg=42.0 + 6.0 * math.sin(a * 2.0 - 1.0), rz_deg=24.0)
+        set_bone_char_rot(arm, "WingInnerR", rx_deg=8.0, ry_deg=-16.0 - 6.0 * math.sin(a * 2.0 - 0.5), rz_deg=-42.0)
+        set_bone_char_rot(arm, "WingOuterR", ry_deg=-42.0 - 6.0 * math.sin(a * 2.0 - 1.0), rz_deg=-24.0)
+
+        # Counter-balancing sinuous tail wave!
+        set_bone_char_rot(arm, "Tail1", rx_deg=-4.0, rz_deg=12.0 * s)
+        set_bone_char_rot(arm, "Tail2", rz_deg=16.0 * math.sin(a - 0.8))
+        set_bone_char_rot(arm, "Tail3", rz_deg=20.0 * math.sin(a - 1.6))
+
+    bake_nla_action(arm_obj, "GroundWalk", 26, pose_ground_walk, fps=30, loop=True, step=2)
 
     return col
 

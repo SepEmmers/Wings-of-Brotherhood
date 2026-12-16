@@ -7,10 +7,14 @@ extends Node3D
 signal stage_changed(stage: int)
 signal dragon_flame_fired(impact_pos: Vector3, exploded_kegs: int)
 
-const STAGE_SCALES := {1: 0.45, 2: 0.92, 3: 1.75}
+enum MoveMode { GROUND, FLYING }
+
+const STAGE_SCALES := {1: 0.45, 2: 0.92, 3: 1.70}
 const STAGE_NAMES := {1: "Stage 1 — Hatchling", 2: "Stage 2 — Fledgling", 3: "Stage 3 — Young Drake"}
 
 var stage: int = 2
+var move_mode: int = MoveMode.GROUND
+var force_sky_orbit: bool = false
 var player = null
 var visual_root: Node3D
 var _body: Node3D
@@ -24,8 +28,10 @@ var _anim_player: AnimationPlayer = null
 var _cur_anim: String = ""
 var _bank_roll: float = 0.0
 var _pitch_tilt: float = 0.0
-var _prev_pos: Vector3 = Vector3.ZERO
+var _vel: Vector3 = Vector3.ZERO
+var _orbit_angle: float = 0.0
 var _prev_yaw: float = 0.0
+var _grounded_y: float = 0.0
 
 var _flap_t: float = 0.0
 var _cur_scale: float = 0.92
@@ -46,12 +52,12 @@ func setup(asset_loader, owner_player) -> void:
 
 	_anim_player = _find_animation_player(visual_root)
 	if _anim_player != null:
-		for loop_clip in ["FlyHover", "FlyFast", "GroundIdle"]:
+		for loop_clip in ["FlyHover", "FlyFast", "GroundIdle", "GroundWalk"]:
 			if _anim_player.has_animation(loop_clip):
 				_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
 		if _anim_player.has_animation("FlameBreath"):
 			_anim_player.get_animation("FlameBreath").loop_mode = Animation.LOOP_NONE
-		_play_anim("FlyHover", 0.0, 1.0)
+		_play_anim("GroundIdle", 0.0, 1.0)
 
 	_body = visual_root.find_child("Body", true, false) as Node3D
 	_neck_head = visual_root.find_child("NeckHead", true, false) as Node3D
@@ -60,11 +66,38 @@ func setup(asset_loader, owner_player) -> void:
 	_tail_1 = visual_root.find_child("Tail1", true, false) as Node3D
 	_tail_2 = visual_root.find_child("Tail2", true, false) as Node3D
 
-	position = player.global_position + Vector3(-1.4, 2.0, 1.2)
-	_prev_pos = position
+	# Start grounded on all four paws beside the protagonist!
+	position = player.global_position + Vector3(-2.1, 0.0, 1.3)
+	_grounded_y = position.y
 	scale = Vector3.ONE * STAGE_SCALES[stage]
 
 	_setup_flame_vfx()
+
+
+func toggle_sky_mode() -> bool:
+	force_sky_orbit = not force_sky_orbit
+	if force_sky_orbit:
+		move_mode = MoveMode.FLYING
+		SoundManager.play_wing_beat()
+	return force_sky_orbit
+
+
+func _sample_ground_y(world_pos: Vector3) -> float:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return 0.0
+	var from_pt := Vector3(world_pos.x, maxf(world_pos.y + 1.8, 3.0), world_pos.z)
+	var to_pt := Vector3(world_pos.x, -0.5, world_pos.z)
+	var q := PhysicsRayQueryParameters3D.create(from_pt, to_pt)
+	if player != null and player is CollisionObject3D:
+		q.exclude = [player.get_rid()]
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty():
+		var hy: float = (hit["position"] as Vector3).y
+		# Avoid perching on top of tall market stalls or roofs during normal walk; stick to cobbles/bridge!
+		if hy < 1.35:
+			return maxf(0.0, hy)
+	return 0.0
 
 
 func _find_animation_player(root: Node) -> AnimationPlayer:
@@ -281,46 +314,115 @@ func _process(delta: float) -> void:
 	_cur_scale = lerpf(_cur_scale, target_s, minf(1.0, delta * 6.5))
 	scale = Vector3.ONE * _cur_scale
 
-	# Hover beside & slightly behind player's left shoulder
 	_flap_t += delta * (4.6 if stage == 1 else (3.6 if stage == 2 else 2.8))
+	var p_pos: Vector3 = player.global_position
 	var p_fwd: Vector3 = player.visual_root.global_transform.basis.z
-	var p_right: Vector3 = -player.visual_root.global_transform.basis.x
-	var side_dist := 1.15 if stage == 1 else (1.85 if stage == 2 else 3.0)
-	var height_off := 1.55 + sin(_flap_t * 0.75) * 0.16 if stage < 3 else 2.15 + sin(_flap_t * 0.75) * 0.22
-	var target_pos: Vector3 = player.global_position - p_right * side_dist - p_fwd * (0.85 * _cur_scale) + Vector3(0.0, height_off, 0.0)
+	p_fwd.y = 0.0
+	if p_fwd.length_squared() > 0.001:
+		p_fwd = p_fwd.normalized()
+	else:
+		p_fwd = Vector3.BACK
+	var p_left: Vector3 = player.visual_root.global_transform.basis.x
+	p_left.y = 0.0
+	if p_left.length_squared() > 0.001:
+		p_left = p_left.normalized()
+	else:
+		p_left = Vector3.RIGHT
 
-	global_position = global_position.lerp(target_pos, minf(1.0, delta * 4.5))
-	var vel_vec := (global_position - _prev_pos) / maxf(delta, 0.001)
-	_prev_pos = global_position
-	var h_spd := Vector2(vel_vec.x, vel_vec.z).length()
+	var follow_radius := 1.65 if stage == 1 else (2.35 if stage == 2 else 3.35)
+	var to_player_xz := Vector3(p_pos.x - global_position.x, 0.0, p_pos.z - global_position.z)
+	var dist_player := to_player_xz.length()
+	var p_speed := Vector2(player.velocity.x, player.velocity.z).length()
 
-	if _flame_timer <= 0.0:
-		var move_vec: Vector3 = target_pos - global_position
-		var face_dir: Vector3 = p_fwd if move_vec.length() < 0.25 else Vector3(move_vec.x, 0.0, move_vec.z).normalized()
-		if face_dir.length_squared() > 0.01:
-			var target_yaw := atan2(face_dir.x, face_dir.z)
-			rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 6.0))
+	# Natural companion state transitions: walk on ground beside player, take flight when sprinting far or crossing obstacles!
+	var over_canal := (global_position.x > 12.1 and global_position.x < 19.9 and absf(global_position.z) > 2.4)
+	if move_mode == MoveMode.GROUND:
+		if force_sky_orbit or dist_player > 7.8 or over_canal or absf(p_pos.y - global_position.y) > 1.5:
+			move_mode = MoveMode.FLYING
+	else:
+		if not force_sky_orbit and dist_player < follow_radius + 1.1 and p_speed < 3.6 and not over_canal and global_position.y < 2.2:
+			move_mode = MoveMode.GROUND
 
-	# Smooth aerodynamic banking into turns & subtle climb/dive pitch!
-	var yaw_rate := wrapf(rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
-	_prev_yaw = rotation.y
-	var target_bank := clampf(-yaw_rate * 0.16, -0.42, 0.42)
-	var target_pitch := clampf(-vel_vec.y * 0.06, -0.22, 0.22)
-	_bank_roll = lerpf(_bank_roll, target_bank, minf(1.0, delta * 5.5))
-	_pitch_tilt = lerpf(_pitch_tilt, target_pitch, minf(1.0, delta * 5.5))
-	visual_root.rotation.z = _bank_roll
-	visual_root.rotation.x = _pitch_tilt
+	var stage_cadence := 1.38 if stage == 1 else (1.02 if stage == 2 else 0.78)
 
-	# Drive multi-joint Skeleton3D AnimationPlayer with stage-scaled wingbeat cadence!
-	if _anim_player != null:
-		var stage_cadence := 1.38 if stage == 1 else (1.02 if stage == 2 else 0.78)
-		if _flame_timer > 0.0:
-			_play_anim("FlameBreath", 0.08, 1.10)
-		elif h_spd > 2.4:
-			_play_anim("FlyFast", 0.24, stage_cadence * clampf(h_spd / 4.2, 0.90, 1.35))
+	if move_mode == MoveMode.GROUND:
+		# Desired companion perch spot slightly to the left & slightly behind player's flank (never blocking camera!)
+		var flank_spot := p_pos + p_left * follow_radius - p_fwd * (0.65 * _cur_scale)
+		var to_spot := Vector3(flank_spot.x - global_position.x, 0.0, flank_spot.z - global_position.z)
+		var spot_dist := to_spot.length()
+
+		var desired_vel := Vector3.ZERO
+		if spot_dist > 0.65 and _flame_timer <= 0.0:
+			var trot_spd := clampf(spot_dist * 1.95, 1.8, 6.2)
+			desired_vel = to_spot.normalized() * trot_spd
+
+		_vel = _vel.lerp(desired_vel, minf(1.0, delta * 6.5))
+		global_position.x += _vel.x * delta
+		global_position.z += _vel.z * delta
+		_grounded_y = lerpf(_grounded_y, _sample_ground_y(global_position), minf(1.0, delta * 12.0))
+		global_position.y = _grounded_y
+
+		var h_spd := Vector2(_vel.x, _vel.z).length()
+		if _flame_timer <= 0.0:
+			var face_dir := Vector3(_vel.x, 0.0, _vel.z).normalized() if h_spd > 0.35 else (to_player_xz.normalized() if dist_player > 2.8 else p_fwd)
+			if face_dir.length_squared() > 0.01:
+				rotation.y = lerp_angle(rotation.y, atan2(face_dir.x, face_dir.z), minf(1.0, delta * 6.0))
+
+		# Keep torso upright & grounded (zero weird aerial tilt on the cobbles!)
+		_bank_roll = lerpf(_bank_roll, 0.0, minf(1.0, delta * 8.0))
+		_pitch_tilt = lerpf(_pitch_tilt, 0.0, minf(1.0, delta * 8.0))
+		visual_root.rotation.z = _bank_roll
+		visual_root.rotation.x = _pitch_tilt
+
+		if _anim_player != null:
+			if _flame_timer > 0.0:
+				_play_anim("FlameBreath", 0.08, 1.10)
+			elif h_spd > 0.38:
+				_play_anim("GroundWalk", 0.22, clampf(h_spd / 2.8, 0.72, 1.55) * stage_cadence)
+			else:
+				_play_anim("GroundIdle", 0.30, 0.95)
+			return
+	else:
+		# Graceful swooping aerial flight / circling overhead when called to sky or catching up!
+		var target_fly := Vector3.ZERO
+		if force_sky_orbit:
+			_orbit_angle += delta * (0.68 if stage < 3 else 0.50)
+			var orb_r := 4.4 if stage < 3 else 6.2
+			var orb_h := 3.6 if stage < 3 else 4.8
+			target_fly = p_pos + Vector3(cos(_orbit_angle) * orb_r, orb_h + sin(_orbit_angle * 2.0) * 0.45, sin(_orbit_angle) * orb_r)
 		else:
-			_play_anim("FlyHover", 0.28, stage_cadence)
-		return
+			# Smooth swoop arc toward player's flank, descending cleanly as we approach to land!
+			var flank_spot := p_pos + p_left * follow_radius - p_fwd * (0.75 * _cur_scale)
+			var cruise_h := clampf((dist_player - follow_radius) * 0.48, 0.0, 3.2) + (0.25 if dist_player > follow_radius + 1.0 else 0.0)
+			target_fly = Vector3(flank_spot.x, maxf(_sample_ground_y(flank_spot), p_pos.y) + cruise_h, flank_spot.z)
+
+		var to_fly := target_fly - global_position
+		var fly_dist := to_fly.length()
+		var fly_spd := clampf(fly_dist * 1.9, 2.2, 9.8)
+		var desired_vel := to_fly.normalized() * fly_spd if fly_dist > 0.15 else Vector3.ZERO
+		_vel = _vel.lerp(desired_vel, minf(1.0, delta * 3.8))
+		global_position += _vel * delta
+		global_position.y = maxf(global_position.y, _sample_ground_y(global_position))
+
+		var h_spd := Vector2(_vel.x, _vel.z).length()
+		if _flame_timer <= 0.0 and h_spd > 0.25:
+			rotation.y = lerp_angle(rotation.y, atan2(_vel.x, _vel.z), minf(1.0, delta * 5.2))
+
+		var yaw_rate := wrapf(rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
+		_prev_yaw = rotation.y
+		_bank_roll = lerpf(_bank_roll, clampf(-yaw_rate * 0.20, -0.48, 0.48), minf(1.0, delta * 5.0))
+		_pitch_tilt = lerpf(_pitch_tilt, clampf(-_vel.y * 0.08, -0.26, 0.26), minf(1.0, delta * 5.0))
+		visual_root.rotation.z = _bank_roll
+		visual_root.rotation.x = _pitch_tilt
+
+		if _anim_player != null:
+			if _flame_timer > 0.0:
+				_play_anim("FlameBreath", 0.08, 1.10)
+			elif h_spd > 3.2:
+				_play_anim("FlyFast", 0.24, stage_cadence * clampf(h_spd / 5.0, 0.90, 1.35))
+			else:
+				_play_anim("FlyHover", 0.26, stage_cadence)
+			return
 
 	# Legacy fallback if non-rigged model is loaded
 	var flap := sin(_flap_t) * 0.52
