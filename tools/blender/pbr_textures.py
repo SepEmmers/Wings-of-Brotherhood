@@ -1,8 +1,11 @@
-"""Deterministic 512x512 stylized painterly PBR texture generator & material factory for Blender 4.5.
+"""Deterministic 1024x1024 stylized semi-realistic medieval Flemish PBR texture generator & material factory.
 
-Generates seamless Albedo / Roughness / Normal PNG triplets into `.tmp/textures/` (and copies
-ground textures to `assets/models/village_poc/textures/` for Godot terrain), then builds
-100% Godot-safe Principled BSDF materials using packed ShaderNodeTexImage nodes only.
+Generates rich, painterly-yet-grounded Albedo / Roughness / Normal PNG triplets (and RGBA alpha-cutout
+textures for stylized foliage leaf cards & ivy) into `.tmp/textures/` and copies ground/environment
+textures to `assets/models/village_poc/textures/` for Godot terrain & foliage shaders.
+
+All materials are 100% Godot 4 glTF-safe Principled BSDF graphs using packed ShaderNodeTexImage nodes
+only (plus optional glTF-native Vertex Color AO multiply).
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import bpy
 
 
 # ---------------------------------------------------------------------------
-# Minimal fast pure-NumPy PNG writer (RGBA8, 8-bit) so we have zero PIL dependency
+# Fast pure-NumPy PNG writers (RGB8 and RGBA8) — zero external PIL dependency
 # ---------------------------------------------------------------------------
 
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
@@ -31,7 +34,22 @@ def write_png_rgb(filepath: str, rgb: np.ndarray) -> None:
     assert c == 3
     raw_rows = b"".join(b"\x00" + rgb[y].tobytes() for y in range(h))
     ihdr = struct.pack("!IIBBBBB", w, h, 8, 2, 0, 0, 0)
-    idat = zlib.compress(raw_rows, level=6)
+    idat = zlib.compress(raw_rows, level=5)
+    with open(filepath, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(_png_chunk(b"IHDR", ihdr))
+        f.write(_png_chunk(b"IDAT", idat))
+        f.write(_png_chunk(b"IEND", b""))
+
+
+def write_png_rgba(filepath: str, rgba: np.ndarray) -> None:
+    """Write an (H, W, 4) uint8 RGBA array to a PNG file."""
+    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    h, w, c = rgba.shape
+    assert c == 4
+    raw_rows = b"".join(b"\x00" + rgba[y].tobytes() for y in range(h))
+    ihdr = struct.pack("!IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    idat = zlib.compress(raw_rows, level=5)
     with open(filepath, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n")
         f.write(_png_chunk(b"IHDR", ihdr))
@@ -40,7 +58,7 @@ def write_png_rgb(filepath: str, rgb: np.ndarray) -> None:
 
 
 def write_png_gray(filepath: str, gray: np.ndarray) -> None:
-    """Write an (H, W) uint8 grayscale array as RGB PNG (fast Godot/Blender import)."""
+    """Write an (H, W) uint8 grayscale array as RGB PNG."""
     rgb = np.stack([gray, gray, gray], axis=-1)
     write_png_rgb(filepath, rgb)
 
@@ -49,23 +67,30 @@ def write_png_gray(filepath: str, gray: np.ndarray) -> None:
 # Seamless tileable procedural noise & height-to-normal helpers
 # ---------------------------------------------------------------------------
 
-def _tileable_fbm(size: int, seed: int, octaves: list[tuple[int, float]]) -> np.ndarray:
-    """Generate seamless tileable 2D FBM in [0, 1] using periodic bilinear interpolation."""
+def _tileable_fbm(
+    size: int,
+    seed: int,
+    octaves: list[tuple[int, float]],
+    stretch_x: float = 1.0,
+    stretch_y: float = 1.0,
+) -> np.ndarray:
+    """Generate seamless tileable 2D FBM in [0, 1] with optional anisotropic frequency stretch."""
     rng = np.random.default_rng(seed)
     acc = np.zeros((size, size), dtype=np.float32)
     weight_sum = 0.0
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
     for freq, weight in octaves:
-        grid = rng.random((freq, freq), dtype=np.float32)
-        fx = (xx * freq) % freq
-        fy = (yy * freq) % freq
-        x0 = np.floor(fx).astype(np.int32) % freq
-        y0 = np.floor(fy).astype(np.int32) % freq
-        x1 = (x0 + 1) % freq
-        y1 = (y0 + 1) % freq
+        fx_n = max(1, int(round(freq * stretch_x)))
+        fy_n = max(1, int(round(freq * stretch_y)))
+        grid = rng.random((fy_n, fx_n), dtype=np.float32)
+        fx = (xx * fx_n) % fx_n
+        fy = (yy * fy_n) % fy_n
+        x0 = np.floor(fx).astype(np.int32) % fx_n
+        y0 = np.floor(fy).astype(np.int32) % fy_n
+        x1 = (x0 + 1) % fx_n
+        y1 = (y0 + 1) % fy_n
         tx = fx - np.floor(fx)
         ty = fy - np.floor(fy)
-        # Smoothstep interpolation
         sx = tx * tx * (3.0 - 2.0 * tx)
         sy = ty * ty * (3.0 - 2.0 * ty)
         c00 = grid[y0, x0]
@@ -77,8 +102,7 @@ def _tileable_fbm(size: int, seed: int, octaves: list[tuple[int, float]]) -> np.
         val = nx0 * (1.0 - sy) + nx1 * sy
         acc += val * weight
         weight_sum += weight
-    out = acc / max(weight_sum, 1e-6)
-    return np.clip(out, 0.0, 1.0)
+    return np.clip(acc / max(weight_sum, 1e-6), 0.0, 1.0)
 
 
 def _height_to_normal(height: np.ndarray, strength: float = 2.4) -> np.ndarray:
@@ -99,197 +123,426 @@ def _height_to_normal(height: np.ndarray, strength: float = 2.4) -> np.ndarray:
 
 
 def _lerp_color(c0: tuple[float, float, float], c1: tuple[float, float, float], t: np.ndarray) -> np.ndarray:
-    t3 = t[..., None]
+    t3 = np.clip(t, 0.0, 1.0)[..., None]
     a = np.array(c0, dtype=np.float32)[None, None, :]
     b = np.array(c1, dtype=np.float32)[None, None, :]
     return np.clip((a * (1.0 - t3) + b * t3) * 255.0, 0, 255).astype(np.uint8)
 
 
+def _blend_rgb(rgb0: np.ndarray, rgb1: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    m = np.clip(mask, 0.0, 1.0)[..., None]
+    return np.clip(rgb0.astype(np.float32) * (1.0 - m) + rgb1.astype(np.float32) * m, 0, 255).astype(np.uint8)
+
+
+def _generate_leaf_cluster_rgba(size: int, seed: int = 1201, palette_mode: str = "oak") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Generate a crisp painterly stylized spray of 60+ distinct small oak/ivy leaves with airy sky gaps."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
+    cx = xx - 0.5
+    cy = yy - 0.5
+
+    alpha = np.zeros((size, size), dtype=np.float32)
+    height = np.zeros((size, size), dtype=np.float32)
+    tone = np.zeros((size, size), dtype=np.float32)
+    vein = np.zeros((size, size), dtype=np.float32)
+
+    # 5 organic sub-sprigs grouped in a natural airy silhouette (never a solid giant blob)
+    sub_centers = [
+        (0.00, 0.02, 0.14),
+        (-0.20, 0.12, 0.12),
+        (0.21, 0.10, 0.12),
+        (-0.14, -0.17, 0.12),
+        (0.16, -0.15, 0.12),
+        (0.01, 0.23, 0.11),
+    ]
+    leaves_per_sub = 13 if palette_mode == "oak" else 11
+    idx_total = 0
+    total_leaves = len(sub_centers) * leaves_per_sub
+
+    for scx, scy, srad in sub_centers:
+        for i in range(leaves_per_sub):
+            idx_total += 1
+            ang = (i / float(leaves_per_sub)) * np.pi * 2.0 + rng.uniform(-0.32, 0.32)
+            r_dist = rng.uniform(0.01, srad)
+            lx = scx + r_dist * np.cos(ang)
+            ly = scy + r_dist * np.sin(ang)
+            rot = ang + rng.uniform(-0.55, 0.55)
+            ca, sa = np.cos(rot), np.sin(rot)
+            rx = (cx - lx) * ca + (cy - ly) * sa
+            ry = -(cx - lx) * sa + (cy - ly) * ca
+
+            leaf_len = rng.uniform(0.062, 0.098) if palette_mode == "oak" else rng.uniform(0.054, 0.086)
+            leaf_wid = leaf_len * rng.uniform(0.46, 0.64)
+
+            u = rx / leaf_len
+            v = ry / leaf_wid
+            # Crisp oak-leaf scalloped silhouette
+            lobe = 1.0 + 0.18 * np.sin(u * 12.0) * np.clip(1.0 - u * u, 0.0, 1.0)
+            dist = np.sqrt((u * u) + (v / np.maximum(lobe, 0.45)) ** 2)
+            tip_pinch = np.clip(1.0 - np.maximum(0.0, u - 0.10) * 0.40, 0.50, 1.0)
+            leaf_sdf = dist / tip_pinch
+            mask = leaf_sdf < 1.0
+
+            # Distinct per-leaf value contrast (creates rich sunlit dappling across the crown!)
+            leaf_tone = np.clip(
+                0.20 + 0.46 * (ly + 0.45) + rng.uniform(-0.22, 0.28) + 0.16 * (1.0 - leaf_sdf),
+                0.0,
+                1.0,
+            )
+            leaf_h = np.clip((1.0 - leaf_sdf) * 0.72 + 0.28 * (idx_total / float(total_leaves)), 0.0, 1.0)
+            midrib = np.exp(-((v * 8.0) ** 2)) * np.clip(1.0 - np.abs(u), 0.0, 1.0)
+
+            alpha = np.where(mask, 1.0, alpha)
+            tone = np.where(mask, leaf_tone, tone)
+            height = np.where(mask, leaf_h, height)
+            vein = np.where(mask, midrib, vein)
+
+    n_detail = _tileable_fbm(size, seed + 5, [(16, 0.5), (48, 0.5)])
+    if palette_mode == "ivy":
+        dark_col = (0.10, 0.21, 0.08)
+        mid_col = (0.21, 0.35, 0.13)
+        tip_col = (0.37, 0.49, 0.19)
+    else:
+        dark_col = (0.11, 0.20, 0.07)
+        mid_col = (0.26, 0.38, 0.14)
+        tip_col = (0.50, 0.58, 0.21)
+
+    t_val = np.clip(tone * 0.84 + n_detail * 0.16 + vein * 0.10, 0.0, 1.0)
+    low_rgb = _lerp_color(dark_col, mid_col, np.clip(t_val * 2.0, 0.0, 1.0))
+    high_rgb = _lerp_color(mid_col, tip_col, np.clip((t_val - 0.5) * 2.0, 0.0, 1.0))
+    final_rgb = np.where((t_val > 0.5)[..., None], high_rgb, low_rgb)
+
+    # Dilate leaf RGB into transparent margin so mipmapping never bleeds black fringes!
+    for _ in range(4):
+        empty = alpha < 0.5
+        shifted = (
+            np.roll(final_rgb, 1, axis=0).astype(np.float32) * (np.roll(alpha, 1, axis=0) > 0.5)[..., None]
+            + np.roll(final_rgb, -1, axis=0).astype(np.float32) * (np.roll(alpha, -1, axis=0) > 0.5)[..., None]
+            + np.roll(final_rgb, 1, axis=1).astype(np.float32) * (np.roll(alpha, 1, axis=1) > 0.5)[..., None]
+            + np.roll(final_rgb, -1, axis=1).astype(np.float32) * (np.roll(alpha, -1, axis=1) > 0.5)[..., None]
+        )
+        cnt = (
+            (np.roll(alpha, 1, axis=0) > 0.5).astype(np.float32)
+            + (np.roll(alpha, -1, axis=0) > 0.5).astype(np.float32)
+            + (np.roll(alpha, 1, axis=1) > 0.5).astype(np.float32)
+            + (np.roll(alpha, -1, axis=1) > 0.5).astype(np.float32)
+        )
+        fill_mask = empty & (cnt > 0.0)
+        avg_col = np.clip(shifted / np.maximum(cnt[..., None], 1.0), 0, 255).astype(np.uint8)
+        final_rgb = np.where(fill_mask[..., None], avg_col, final_rgb)
+
+    # Fill any remaining outer pixels with deep olive green so distant mip levels stay lush green
+    bg_fill = np.array([int(mid_col[0] * 255), int(mid_col[1] * 255), int(mid_col[2] * 255)], dtype=np.uint8)
+    still_black = (final_rgb.sum(axis=-1) == 0)
+    final_rgb = np.where(still_black[..., None], bg_fill[None, None, :], final_rgb)
+
+    a_u8 = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+    rgba = np.concatenate([final_rgb, a_u8[..., None]], axis=-1)
+    rgh = np.clip((0.68 + (1.0 - height) * 0.22) * 255.0, 0, 255).astype(np.uint8)
+    nrm = _height_to_normal(height * 0.65 + n_detail * 0.20, 1.8)
+    return rgba, rgh, nrm
+
+
 # ---------------------------------------------------------------------------
-# 11 Stylized Semi-Realistic PBR Texture Generators (512x512)
+# 16 High-Craft Stylized Semi-Realistic Medieval PBR Textures (1024x1024)
 # ---------------------------------------------------------------------------
 
-def generate_all_textures(tex_dir: str, godot_ground_dir: str | None = None, size: int = 512) -> dict[str, tuple[str, str, str]]:
-    """Generate all 11 PBR texture triplets if missing, returning {prefix: (albedo, rough, normal)}."""
+def generate_all_textures(
+    tex_dir: str,
+    godot_ground_dir: str | None = None,
+    size: int = 1024,
+    force: bool = True,
+) -> dict[str, tuple[str, str, str]]:
+    """Generate all stylized PBR texture triplets (RGB or RGBA) and sync Godot ground/foliage maps."""
     os.makedirs(tex_dir, exist_ok=True)
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
 
     specs: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 
-    # 1. plaster_warm: Aged Flemish limewash cream/ochre with trowel texture
-    n_plaster = _tileable_fbm(size, 101, [(4, 0.45), (10, 0.35), (28, 0.20)])
-    n_stroke = _tileable_fbm(size, 102, [(8, 0.5), (24, 0.5)])
-    plaster_h = np.clip(n_plaster * 0.7 + n_stroke * 0.3, 0.0, 1.0)
-    plaster_alb = _lerp_color((0.73, 0.65, 0.51), (0.91, 0.85, 0.72), plaster_h)
-    plaster_rgh = np.clip((0.78 + (1.0 - plaster_h) * 0.16) * 255.0, 0, 255).astype(np.uint8)
-    specs["plaster_warm"] = (plaster_alb, plaster_rgh, _height_to_normal(plaster_h, 1.5))
+    # 1. plaster_warm: Weathered ochre-cream Flemish limewash with plaster trowel marks, stains & hairline cracks
+    n_pl1 = _tileable_fbm(size, 101, [(3, 0.40), (8, 0.30), (20, 0.20), (56, 0.10)])
+    n_damp = _tileable_fbm(size, 103, [(4, 0.6), (12, 0.4)], stretch_x=1.5, stretch_y=0.5)
+    n_crack = _tileable_fbm(size, 104, [(10, 0.5), (28, 0.5)])
+    crack_line = np.clip(1.0 - np.abs(n_crack - 0.5) * 44.0, 0.0, 1.0) * 0.45
+    plaster_h = np.clip(n_pl1 * 0.85 - crack_line * 0.28 + 0.10, 0.0, 1.0)
+    plaster_base = _lerp_color((0.64, 0.56, 0.43), (0.82, 0.74, 0.59), plaster_h)
+    plaster_stain = _lerp_color((0.46, 0.40, 0.31), (0.58, 0.51, 0.40), n_pl1)
+    stain_mask = np.clip((n_damp - 0.56) * 2.2, 0.0, 0.52) + crack_line * 0.55
+    plaster_alb = _blend_rgb(plaster_base, plaster_stain, stain_mask)
+    plaster_rgh = np.clip((0.82 + (1.0 - plaster_h) * 0.14) * 255.0, 0, 255).astype(np.uint8)
+    specs["plaster_warm"] = (plaster_alb, plaster_rgh, _height_to_normal(plaster_h, 2.0))
 
-    # 2. oak_timber: Weathered oak grain + plank seam grooves
-    grain = _tileable_fbm(size, 201, [(6, 0.35), (24, 0.35), (64, 0.30)])
-    # Stretch along X for wood grain
-    grain_x = _tileable_fbm(size, 202, [(4, 0.4), (16, 0.4), (48, 0.2)])
-    plank_seam = np.abs(np.sin(yy * np.pi * 6.0))
-    seam_mask = np.clip((plank_seam - 0.06) / 0.10, 0.0, 1.0)
-    wood_t = np.clip((grain * 0.45 + grain_x * 0.55) * seam_mask, 0.0, 1.0)
-    oak_alb = _lerp_color((0.16, 0.10, 0.06), (0.36, 0.24, 0.14), wood_t)
-    oak_rgh = np.clip((0.68 + (1.0 - wood_t) * 0.22) * 255.0, 0, 255).astype(np.uint8)
-    specs["oak_timber"] = (oak_alb, oak_rgh, _height_to_normal(wood_t, 2.2))
+    # 2. oak_timber: Rich aged dark Flemish oak beams with strong longitudinal wood grain & plank grooves
+    grain_long = _tileable_fbm(size, 201, [(6, 0.35), (20, 0.35), (56, 0.30)], stretch_x=0.5, stretch_y=3.5)
+    grain_fine = _tileable_fbm(size, 202, [(16, 0.5), (48, 0.5)], stretch_x=1.0, stretch_y=4.0)
+    plank_y = (yy * 4.0) % 1.0
+    plank_id = np.floor(yy * 4.0).astype(np.int32)
+    seam = np.clip(np.minimum(plank_y, 1.0 - plank_y) * 26.0, 0.0, 1.0)
+    p_shift = ((plank_id * 37) % 7) / 6.0 * 0.18
+    wood_t = np.clip((grain_long * 0.55 + grain_fine * 0.35 + p_shift) * (0.35 + 0.65 * seam), 0.0, 1.0)
+    oak_alb = _lerp_color((0.14, 0.09, 0.055), (0.35, 0.23, 0.14), wood_t)
+    oak_rgh = np.clip((0.72 + (1.0 - wood_t) * 0.22) * 255.0, 0, 255).astype(np.uint8)
+    specs["oak_timber"] = (oak_alb, oak_rgh, _height_to_normal(wood_t, 2.6))
 
-    # 3. brick_flemish: Running-bond medieval Flemish terracotta/ochre brick
-    rows = 10.0
-    cols = 5.0
-    by = (yy * rows) % 1.0
-    row_idx = np.floor(yy * rows).astype(np.int32)
-    bx = (xx * cols + (row_idx % 2) * 0.5) % 1.0
-    mortar = (np.minimum(by, 1.0 - by) > 0.09) & (np.minimum(bx, 1.0 - bx) > 0.045)
-    brick_var = _tileable_fbm(size, 301, [(6, 0.5), (18, 0.35), (42, 0.15)])
-    per_brick = ((np.floor(xx * cols + (row_idx % 2) * 0.5).astype(np.int32) * 73 + row_idx * 151) % 17) / 16.0
-    brick_h = np.where(mortar, 0.55 + brick_var * 0.35 + per_brick * 0.1, 0.12 + brick_var * 0.1)
-    brick_col = _lerp_color((0.42, 0.21, 0.15), (0.64, 0.34, 0.22), np.clip(brick_var * 0.6 + per_brick * 0.4, 0.0, 1.0))
-    mortar_col = _lerp_color((0.46, 0.42, 0.36), (0.58, 0.54, 0.47), brick_var)
-    brick_alb = np.where(mortar[..., None], brick_col, mortar_col)
-    brick_rgh = np.clip((0.76 + (1.0 - brick_h) * 0.18) * 255.0, 0, 255).astype(np.uint8)
-    specs["brick_flemish"] = (brick_alb, brick_rgh, _height_to_normal(brick_h, 3.0))
+    # 3. oak_bark: Deeply furrowed dark oak trunk bark with warm lichen accents
+    bark_f = _tileable_fbm(size, 251, [(8, 0.4), (24, 0.35), (64, 0.25)], stretch_x=3.0, stretch_y=0.5)
+    bark_ridge = np.abs(np.sin(xx * np.pi * 16.0 + bark_f * 4.5))
+    bark_h = np.clip(bark_ridge * 0.62 + bark_f * 0.38, 0.0, 1.0)
+    bark_base = _lerp_color((0.13, 0.095, 0.07), (0.31, 0.24, 0.18), bark_h)
+    lichen_n = _tileable_fbm(size, 252, [(6, 0.6), (18, 0.4)])
+    lichen_mask = np.clip((lichen_n - 0.68) * 3.5, 0.0, 0.55) * bark_h
+    bark_alb = _blend_rgb(bark_base, _lerp_color((0.28, 0.33, 0.21), (0.42, 0.46, 0.30), lichen_n), lichen_mask)
+    bark_rgh = np.clip((0.84 + (1.0 - bark_h) * 0.14) * 255.0, 0, 255).astype(np.uint8)
+    specs["oak_bark"] = (bark_alb, bark_rgh, _height_to_normal(bark_h, 3.8))
 
-    # 4. slate_roof: Overlapping dark blue-slate shingles
-    s_rows = 12.0
-    s_cols = 8.0
-    sy = (yy * s_rows) % 1.0
-    s_row_i = np.floor(yy * s_rows).astype(np.int32)
-    sx = (xx * s_cols + (s_row_i % 2) * 0.5) % 1.0
-    gap = (np.minimum(sx, 1.0 - sx) > 0.03) & (sy > 0.05)
-    shingle_grad = np.clip(1.0 - sy * 0.65, 0.0, 1.0)
-    slate_n = _tileable_fbm(size, 401, [(8, 0.5), (24, 0.5)])
-    slate_h = np.where(gap, 0.35 + shingle_grad * 0.5 + slate_n * 0.15, 0.08)
-    slate_alb = _lerp_color((0.13, 0.16, 0.21), (0.27, 0.31, 0.37), np.clip(slate_h, 0.0, 1.0))
-    slate_rgh = np.clip((0.55 + (1.0 - slate_h) * 0.28) * 255.0, 0, 255).astype(np.uint8)
-    specs["slate_roof"] = (slate_alb, slate_rgh, _height_to_normal(slate_h, 2.8))
+    # 4. brick_flemish: Handmade medieval Flemish running-bond brick (dense 16x8, rich kiln variation & sandy mortar)
+    rows, cols = 16.0, 8.0
+    wobble = (_tileable_fbm(size, 305, [(8, 0.6), (24, 0.4)]) - 0.5) * 0.025
+    by = ((yy + wobble * 0.5) * rows) % 1.0
+    row_idx = np.floor((yy + wobble * 0.5) * rows).astype(np.int32)
+    bx = ((xx + wobble * 0.3) * cols + (row_idx % 2) * 0.5) % 1.0
+    col_idx = np.floor((xx + wobble * 0.3) * cols + (row_idx % 2) * 0.5).astype(np.int32)
+    edge_y = np.minimum(by, 1.0 - by)
+    edge_x = np.minimum(bx, 1.0 - bx)
+    mortar_soft = np.clip(np.minimum((edge_y - 0.075) / 0.055, (edge_x - 0.038) / 0.035), 0.0, 1.0)
+    brick_n = _tileable_fbm(size, 301, [(6, 0.45), (20, 0.35), (56, 0.20)])
+    per_brick = ((col_idx * 73 + row_idx * 151) % 23) / 22.0
+    soot_brick = ((col_idx * 41 + row_idx * 97) % 11 == 0).astype(np.float32) * 0.35
+    brick_h = np.clip(mortar_soft * (0.55 + brick_n * 0.30 + per_brick * 0.15) + (1.0 - mortar_soft) * (0.14 + brick_n * 0.10), 0.0, 1.0)
+    brick_col = _lerp_color((0.36, 0.18, 0.12), (0.60, 0.32, 0.20), np.clip(per_brick * 0.55 + brick_n * 0.45 - soot_brick, 0.0, 1.0))
+    mortar_col = _lerp_color((0.46, 0.42, 0.35), (0.59, 0.54, 0.46), brick_n)
+    brick_alb = _blend_rgb(mortar_col, brick_col, mortar_soft)
+    # Subtle moss pockets
+    b_moss = np.clip((_tileable_fbm(size, 309, [(5, 0.6), (14, 0.4)]) - 0.69) * 3.8, 0.0, 0.45) * (1.0 - mortar_soft * 0.5)
+    brick_alb = _blend_rgb(brick_alb, _lerp_color((0.20, 0.27, 0.13), (0.31, 0.38, 0.18), brick_n), b_moss)
+    brick_rgh = np.clip((0.78 + (1.0 - brick_h) * 0.17) * 255.0, 0, 255).astype(np.uint8)
+    specs["brick_flemish"] = (brick_alb, brick_rgh, _height_to_normal(brick_h, 3.4))
 
-    # 5. terracotta_roof: Curved burnt-orange Flemish roof tiles
-    t_rows = 10.0
-    t_cols = 10.0
-    ty = (yy * t_rows) % 1.0
-    tx = (xx * t_cols) % 1.0
-    ridge = np.sin(tx * np.pi)
-    t_noise = _tileable_fbm(size, 501, [(8, 0.6), (24, 0.4)])
-    terra_h = np.clip(ridge * 0.55 + (1.0 - ty) * 0.30 + t_noise * 0.15, 0.0, 1.0)
-    terra_alb = _lerp_color((0.40, 0.18, 0.11), (0.68, 0.33, 0.19), terra_h)
-    terra_rgh = np.clip((0.64 + (1.0 - terra_h) * 0.24) * 255.0, 0, 255).astype(np.uint8)
-    specs["terracotta_roof"] = (terra_alb, terra_rgh, _height_to_normal(terra_h, 2.9))
+    # 5. stone_masonry: Coursed medieval grey-ochre rubble/ashlar masonry with mossy mortar (tavern base, canal quay, bridge, well)
+    s_rows, s_cols = 10.0, 6.0
+    swob = (_tileable_fbm(size, 340, [(6, 0.6), (18, 0.4)]) - 0.5) * 0.06
+    sy_m = ((yy + swob) * s_rows) % 1.0
+    s_ri = np.floor((yy + swob) * s_rows).astype(np.int32)
+    row_stretch = 0.85 + ((s_ri * 13) % 5) * 0.09
+    sx_m = ((xx * row_stretch + swob * 0.7) * s_cols + (s_ri % 2) * 0.48) % 1.0
+    s_ci = np.floor((xx * row_stretch + swob * 0.7) * s_cols + (s_ri % 2) * 0.48).astype(np.int32)
+    s_edge = np.minimum(np.minimum(sy_m, 1.0 - sy_m) * 1.4, np.minimum(sx_m, 1.0 - sx_m))
+    stone_mask = np.clip((s_edge - 0.045) / 0.055, 0.0, 1.0)
+    st_n = _tileable_fbm(size, 341, [(8, 0.4), (24, 0.35), (64, 0.25)])
+    st_id = ((s_ci * 59 + s_ri * 131) % 19) / 18.0
+    stone_h = np.clip(stone_mask * (0.48 + 0.32 * np.sqrt(np.clip(s_edge * 3.0, 0.0, 1.0)) + 0.20 * st_n) + (1.0 - stone_mask) * 0.10, 0.0, 1.0)
+    st_rgb = _lerp_color((0.28, 0.27, 0.24), (0.50, 0.47, 0.41), np.clip(st_id * 0.55 + st_n * 0.45, 0.0, 1.0))
+    st_mort = _lerp_color((0.18, 0.19, 0.15), (0.31, 0.31, 0.26), st_n)
+    st_alb = _blend_rgb(st_mort, st_rgb, stone_mask)
+    st_moss = np.clip((_tileable_fbm(size, 345, [(4, 0.5), (12, 0.5)]) - 0.58) * 2.8, 0.0, 0.65) * (1.0 - stone_mask * 0.62)
+    st_alb = _blend_rgb(st_alb, _lerp_color((0.18, 0.26, 0.11), (0.32, 0.40, 0.17), st_n), st_moss)
+    st_rgh = np.clip((0.74 + (1.0 - stone_h) * 0.22) * 255.0, 0, 255).astype(np.uint8)
+    specs["stone_masonry"] = (st_alb, st_rgh, _height_to_normal(stone_h, 3.8))
 
-    # 6. cobble_stone: Rounded medieval cobbles with mossy crevices (Voronoi-like)
-    rng_c = np.random.default_rng(601)
-    cells = 8
-    pts_x = (np.arange(cells)[None, :] + 0.2 + 0.6 * rng_c.random((cells, cells))) / cells
-    pts_y = (np.arange(cells)[:, None] + 0.2 + 0.6 * rng_c.random((cells, cells))) / cells
-    d1 = np.full((size, size), 999.0, dtype=np.float32)
-    d2 = np.full((size, size), 999.0, dtype=np.float32)
-    cell_id = np.zeros((size, size), dtype=np.float32)
-    for cy in range(cells):
-        for cx in range(cells):
-            px = pts_x[cy, cx]
-            py = pts_y[cy, cx]
-            dx = np.abs(xx - px)
-            dx = np.minimum(dx, 1.0 - dx)
-            dy = np.abs(yy - py)
-            dy = np.minimum(dy, 1.0 - dy)
-            dist = np.sqrt(dx * dx + dy * dy)
-            mask1 = dist < d1
-            d2 = np.where(mask1, d1, np.minimum(d2, dist))
-            d1 = np.where(mask1, dist, d1)
-            cid = ((cy * 37 + cx * 91) % 19) / 18.0
-            cell_id = np.where(mask1, cid, cell_id)
-    edge = np.clip((d2 - d1) * cells * 2.2, 0.0, 1.0)
-    stone_dome = np.clip(np.sqrt(edge), 0.0, 1.0)
-    stone_n = _tileable_fbm(size, 602, [(12, 0.5), (36, 0.5)])
-    cobble_h = np.clip(stone_dome * 0.78 + stone_n * 0.22, 0.0, 1.0)
-    stone_rgb = _lerp_color((0.30, 0.29, 0.27), (0.56, 0.53, 0.47), np.clip(cell_id * 0.45 + stone_n * 0.55, 0.0, 1.0))
-    crevice_rgb = _lerp_color((0.15, 0.16, 0.13), (0.24, 0.26, 0.18), stone_n)
-    cobble_alb = np.where((edge > 0.16)[..., None], stone_rgb, crevice_rgb)
-    cobble_rgh = np.clip((0.52 + (1.0 - stone_dome) * 0.38) * 255.0, 0, 255).astype(np.uint8)
+    # 6. slate_roof: Aged mottled charcoal-blue Flemish slate shingles with olive moss streaks
+    sr, sc = 14.0, 10.0
+    sy = (yy * sr) % 1.0
+    sri = np.floor(yy * sr).astype(np.int32)
+    sx = (xx * sc + (sri % 2) * 0.5) % 1.0
+    sci = np.floor(xx * sc + (sri % 2) * 0.5).astype(np.int32)
+    s_id = ((sci * 43 + sri * 89) % 17) / 16.0
+    s_gap = np.clip(np.minimum(np.minimum(sx, 1.0 - sx) / 0.04, sy / 0.06), 0.0, 1.0)
+    shingle_grad = np.clip(1.0 - sy * 0.55, 0.0, 1.0)
+    sl_n = _tileable_fbm(size, 401, [(6, 0.45), (20, 0.35), (56, 0.20)])
+    slate_h = np.clip(s_gap * (0.30 + shingle_grad * 0.50 + sl_n * 0.20), 0.0, 1.0)
+    slate_base = _lerp_color((0.16, 0.19, 0.22), (0.31, 0.34, 0.37), np.clip(s_id * 0.55 + sl_n * 0.45, 0.0, 1.0))
+    sl_moss = np.clip((_tileable_fbm(size, 405, [(5, 0.6), (16, 0.4)]) - 0.60) * 2.8, 0.0, 0.58)
+    slate_alb = _blend_rgb(slate_base, _lerp_color((0.20, 0.28, 0.14), (0.33, 0.39, 0.18), sl_n), sl_moss)
+    slate_alb = (slate_alb.astype(np.float32) * (0.48 + 0.52 * s_gap)[..., None]).astype(np.uint8)
+    slate_rgh = np.clip((0.64 + (1.0 - slate_h) * 0.26) * 255.0, 0, 255).astype(np.uint8)
+    specs["slate_roof"] = (slate_alb, slate_rgh, _height_to_normal(slate_h, 3.2))
+
+    # 7. terracotta_roof: Mottled weathered terracotta + mixed slate-brown antique Flemish roof tiles with moss!
+    tr, tc = 14.0, 12.0
+    ty = (yy * tr) % 1.0
+    tri = np.floor(yy * tr).astype(np.int32)
+    tx = (xx * tc + (tri % 2) * 0.5) % 1.0
+    tci = np.floor(xx * tc + (tri % 2) * 0.5).astype(np.int32)
+    t_id = ((tci * 67 + tri * 113) % 29) / 28.0
+    t_gap = np.clip(np.minimum(np.minimum(tx, 1.0 - tx) / 0.04, ty / 0.07), 0.0, 1.0)
+    t_curve = np.sin(tx * np.pi) * 0.25 + (1.0 - ty) * 0.55
+    t_n = _tileable_fbm(size, 501, [(6, 0.45), (18, 0.35), (48, 0.20)])
+    terra_h = np.clip(t_gap * (0.20 + t_curve * 0.62 + t_n * 0.18), 0.0, 1.0)
+    # Mix warm terracotta tiles with weathered dark slate-brown replacement tiles (like ref_tavern_hero!)
+    warm_tile = _lerp_color((0.36, 0.18, 0.12), (0.58, 0.30, 0.19), np.clip(t_id * 0.65 + t_n * 0.35, 0.0, 1.0))
+    aged_tile = _lerp_color((0.23, 0.22, 0.21), (0.37, 0.33, 0.29), t_n)
+    is_aged = (((tci * 31 + tri * 71) % 7) == 0).astype(np.float32) * 0.85
+    terra_base = _blend_rgb(warm_tile, aged_tile, is_aged)
+    t_moss = np.clip((_tileable_fbm(size, 506, [(5, 0.6), (14, 0.4)]) - 0.62) * 3.0, 0.0, 0.62)
+    terra_alb = _blend_rgb(terra_base, _lerp_color((0.22, 0.29, 0.13), (0.34, 0.41, 0.18), t_n), t_moss)
+    terra_alb = (terra_alb.astype(np.float32) * (0.45 + 0.55 * t_gap)[..., None]).astype(np.uint8)
+    terra_rgh = np.clip((0.70 + (1.0 - terra_h) * 0.22) * 255.0, 0, 255).astype(np.uint8)
+    specs["terracotta_roof"] = (terra_alb, terra_rgh, _height_to_normal(terra_h, 3.4))
+
+    # 8. cobble_stone: Dense small rounded rectangular BLUE-SLATE Belgian setts (matching Bruges HD-2D & canon!)
+    c_rows, c_cols = 18.0, 12.0
+    cwob = (_tileable_fbm(size, 605, [(6, 0.6), (18, 0.4)]) - 0.5) * 0.022
+    cy_c = ((yy + cwob) * c_rows) % 1.0
+    c_ri = np.floor((yy + cwob) * c_rows).astype(np.int32)
+    cx_c = ((xx + cwob * 0.8) * c_cols + (c_ri % 2) * 0.48 + ((c_ri * 17) % 5) * 0.05) % 1.0
+    c_ci = np.floor((xx + cwob * 0.8) * c_cols + (c_ri % 2) * 0.48 + ((c_ri * 17) % 5) * 0.05).astype(np.int32)
+    dx_s = np.maximum(np.abs(cx_c - 0.5) - 0.34, 0.0)
+    dy_s = np.maximum(np.abs(cy_c - 0.5) - 0.30, 0.0)
+    corner_d = np.sqrt(dx_s * dx_s + dy_s * dy_s)
+    sett_mask = np.clip((0.14 - corner_d) / 0.075, 0.0, 1.0)
+    sett_dome = np.clip(1.0 - ((cx_c - 0.5) ** 2 * 2.1 + (cy_c - 0.5) ** 2 * 2.4), 0.0, 1.0)
+    c_n = _tileable_fbm(size, 602, [(8, 0.4), (24, 0.35), (64, 0.25)])
+    c_id = ((c_ci * 47 + c_ri * 109) % 23) / 22.0
+    cobble_h = np.clip(sett_mask * (0.38 + sett_dome * 0.44 + c_n * 0.18) + (1.0 - sett_mask) * (0.08 + c_n * 0.08), 0.0, 1.0)
+    # Canonical Flanders blue-grey porphyry Belgian setts with warm taupe variation
+    stone_slate = _lerp_color((0.24, 0.27, 0.31), (0.44, 0.47, 0.50), np.clip(c_id * 0.55 + c_n * 0.45, 0.0, 1.0))
+    stone_warm = _lerp_color((0.34, 0.32, 0.29), (0.48, 0.45, 0.40), c_n)
+    warm_mix = (((c_ci * 29 + c_ri * 53) % 5) == 0).astype(np.float32) * 0.55
+    stone_final = _blend_rgb(stone_slate, stone_warm, warm_mix)
+    crevice_dirt = _lerp_color((0.14, 0.15, 0.14), (0.23, 0.22, 0.19), c_n)
+    cobble_alb = _blend_rgb(crevice_dirt, stone_final, sett_mask)
+    c_moss = np.clip((_tileable_fbm(size, 608, [(5, 0.6), (14, 0.4)]) - 0.55) * 2.8, 0.0, 0.65) * (1.0 - sett_mask * 0.80)
+    cobble_alb = _blend_rgb(cobble_alb, _lerp_color((0.17, 0.25, 0.11), (0.29, 0.37, 0.16), c_n), c_moss)
+    cobble_rgh = np.clip((0.64 + (1.0 - sett_dome * sett_mask) * 0.28) * 255.0, 0, 255).astype(np.uint8)
     specs["cobble_stone"] = (cobble_alb, cobble_rgh, _height_to_normal(cobble_h, 3.6))
 
-    # 7. grass_meadow: Stylized painterly Flanders meadow grass & clover
-    g_n1 = _tileable_fbm(size, 701, [(4, 0.45), (12, 0.35), (32, 0.20)])
-    g_blades = _tileable_fbm(size, 702, [(24, 0.5), (64, 0.5)])
-    grass_h = np.clip(g_n1 * 0.65 + g_blades * 0.35, 0.0, 1.0)
-    grass_alb = _lerp_color((0.15, 0.26, 0.11), (0.31, 0.43, 0.17), grass_h)
-    grass_rgh = np.clip((0.82 + (1.0 - grass_h) * 0.12) * 255.0, 0, 255).astype(np.uint8)
-    specs["grass_meadow"] = (grass_alb, grass_rgh, _height_to_normal(grass_h, 1.6))
+    # 9. dirt_path: Warm trodden medieval dirt lane with tiny pebbles & organic soil variation
+    d_n1 = _tileable_fbm(size, 651, [(4, 0.40), (12, 0.35), (36, 0.25)])
+    d_peb = _tileable_fbm(size, 652, [(28, 0.5), (72, 0.5)])
+    peb_mask = np.clip((d_peb - 0.68) * 4.0, 0.0, 1.0)
+    dirt_h = np.clip(d_n1 * 0.65 + peb_mask * 0.35, 0.0, 1.0)
+    dirt_base = _lerp_color((0.28, 0.22, 0.15), (0.48, 0.39, 0.28), d_n1)
+    dirt_alb = _blend_rgb(dirt_base, _lerp_color((0.38, 0.35, 0.31), (0.52, 0.49, 0.43), d_peb), peb_mask * 0.65)
+    dirt_rgh = np.clip((0.86 + (1.0 - dirt_h) * 0.12) * 255.0, 0, 255).astype(np.uint8)
+    specs["dirt_path"] = (dirt_alb, dirt_rgh, _height_to_normal(dirt_h, 2.2))
 
-    # 8. iron_dark: Hammered wrought iron
-    iron_n = _tileable_fbm(size, 801, [(8, 0.4), (24, 0.4), (56, 0.2)])
-    iron_alb = _lerp_color((0.12, 0.12, 0.14), (0.26, 0.27, 0.30), iron_n)
-    iron_rgh = np.clip((0.32 + (1.0 - iron_n) * 0.28) * 255.0, 0, 255).astype(np.uint8)
-    specs["iron_dark"] = (iron_alb, iron_rgh, _height_to_normal(iron_n, 2.0))
+    # 10. grass_meadow: Rich muted olive-meadow Flanders grass with dry straw wisps & clover patches
+    g_n1 = _tileable_fbm(size, 701, [(3, 0.40), (10, 0.35), (28, 0.25)])
+    g_blades = _tileable_fbm(size, 702, [(24, 0.5), (72, 0.5)], stretch_x=1.5, stretch_y=0.7)
+    grass_h = np.clip(g_n1 * 0.55 + g_blades * 0.45, 0.0, 1.0)
+    grass_base = _lerp_color((0.16, 0.23, 0.10), (0.33, 0.41, 0.17), grass_h)
+    dry_mask = np.clip((g_n1 - 0.62) * 2.4, 0.0, 0.45)
+    grass_alb = _blend_rgb(grass_base, _lerp_color((0.38, 0.36, 0.20), (0.48, 0.44, 0.25), g_blades), dry_mask)
+    grass_rgh = np.clip((0.86 + (1.0 - grass_h) * 0.12) * 255.0, 0, 255).astype(np.uint8)
+    specs["grass_meadow"] = (grass_alb, grass_rgh, _height_to_normal(grass_h, 1.8))
 
-    # 9. awning_striped: Crimson & warm cream striped Flemish market canvas
-    stripe = (np.sin(xx * np.pi * 10.0) > 0.0).astype(np.float32)
-    weave = _tileable_fbm(size, 901, [(20, 0.5), (64, 0.5)])
-    awning_h = np.clip(weave * 0.7 + stripe * 0.3, 0.0, 1.0)
-    col_a = _lerp_color((0.46, 0.11, 0.11), (0.58, 0.15, 0.14), weave)
-    col_b = _lerp_color((0.76, 0.70, 0.57), (0.88, 0.82, 0.70), weave)
-    awning_alb = np.where((stripe > 0.5)[..., None], col_a, col_b)
-    awning_rgh = np.clip((0.84 + weave * 0.12) * 255.0, 0, 255).astype(np.uint8)
-    specs["awning_striped"] = (awning_alb, awning_rgh, _height_to_normal(awning_h, 1.2))
+    # 11. iron_dark: Forged charcoal wrought iron with subtle hammered dimples & warm rust dust
+    iron_n = _tileable_fbm(size, 801, [(8, 0.4), (24, 0.4), (64, 0.2)])
+    iron_base = _lerp_color((0.09, 0.095, 0.11), (0.21, 0.22, 0.24), iron_n)
+    rust_m = np.clip((_tileable_fbm(size, 805, [(6, 0.6), (18, 0.4)]) - 0.68) * 3.0, 0.0, 0.45)
+    iron_alb = _blend_rgb(iron_base, _lerp_color((0.26, 0.14, 0.08), (0.36, 0.20, 0.10), iron_n), rust_m)
+    iron_rgh = np.clip((0.34 + (1.0 - iron_n) * 0.26 + rust_m * 0.35) * 255.0, 0, 255).astype(np.uint8)
+    specs["iron_dark"] = (iron_alb, iron_rgh, _height_to_normal(iron_n, 2.2))
 
-    # 10. foliage_oak: Layered stylized oak foliage
-    fol_n = _tileable_fbm(size, 1001, [(6, 0.4), (16, 0.35), (40, 0.25)])
-    fol_alb = _lerp_color((0.11, 0.22, 0.09), (0.28, 0.42, 0.15), fol_n)
-    fol_rgh = np.clip((0.76 + (1.0 - fol_n) * 0.18) * 255.0, 0, 255).astype(np.uint8)
-    specs["foliage_oak"] = (fol_alb, fol_rgh, _height_to_normal(fol_n, 2.0))
+    # 12. awning_striped: Weathered muted crimson, ochre & linen striped Flemish market canvas
+    stripe_phase = (xx * 6.0) % 1.0
+    weave = _tileable_fbm(size, 901, [(24, 0.5), (72, 0.5)])
+    wear = _tileable_fbm(size, 902, [(5, 0.6), (14, 0.4)])
+    col_crimson = _lerp_color((0.38, 0.12, 0.11), (0.50, 0.17, 0.14), weave)
+    col_linen = _lerp_color((0.64, 0.58, 0.45), (0.76, 0.70, 0.56), weave)
+    col_ochre = _lerp_color((0.52, 0.39, 0.18), (0.64, 0.49, 0.24), weave)
+    awning_alb = np.where((stripe_phase < 0.34)[..., None], col_crimson, np.where((stripe_phase < 0.68)[..., None], col_linen, col_ochre))
+    awning_alb = _blend_rgb(awning_alb, _lerp_color((0.32, 0.28, 0.22), (0.45, 0.40, 0.32), weave), np.clip((wear - 0.62) * 1.5, 0.0, 0.28))
+    awning_rgh = np.clip((0.86 + weave * 0.12) * 255.0, 0, 255).astype(np.uint8)
+    specs["awning_striped"] = (awning_alb, awning_rgh, _height_to_normal(weave, 1.3))
 
-    # 11. dragon_obsidian: Deep obsidian-black scales with subtle royal-gold filigree seams
-    sc_rows = 22.0
-    sc_cols = 18.0
-    scy = (yy * sc_rows) % 1.0
-    sc_ri = np.floor(yy * sc_rows).astype(np.int32)
-    scx = (xx * sc_cols + (sc_ri % 2) * 0.5) % 1.0
-    dist_sc = np.sqrt((scx - 0.5) ** 2 + (scy - 0.55) ** 2)
-    scale_dome = np.clip(1.0 - dist_sc * 1.85, 0.0, 1.0)
-    seam_gold = np.clip(1.0 - np.abs(dist_sc - 0.47) * 20.0, 0.0, 1.0) * 0.55
-    dr_n = _tileable_fbm(size, 1101, [(12, 0.5), (36, 0.5)])
-    obsidian = _lerp_color((0.02, 0.02, 0.035), (0.08, 0.08, 0.11), np.clip(scale_dome * 0.7 + dr_n * 0.3, 0.0, 1.0))
-    gold = _lerp_color((0.68, 0.48, 0.10), (0.96, 0.76, 0.22), dr_n)
-    dr_alb = np.clip(obsidian * (1.0 - seam_gold[..., None]) + gold * seam_gold[..., None], 0, 255).astype(np.uint8)
-    dr_rgh = np.clip((0.28 + (1.0 - scale_dome) * 0.22 - seam_gold * 0.14) * 255.0, 0, 255).astype(np.uint8)
-    dr_h = np.clip(scale_dome * 0.85 + seam_gold * 0.15, 0.0, 1.0)
-    specs["dragon_obsidian"] = (dr_alb, dr_rgh, _height_to_normal(dr_h, 2.8))
+    # 13. window_leaded: Warm 4-pane medieval Flemish timber-mullion glass with subtle candlelit amber glow (NEVER blinding white!)
+    mullion_v = (np.abs(xx - 0.5) < 0.042) | (xx < 0.045) | (xx > 0.955)
+    mullion_h = (np.abs(yy - 0.5) < 0.042) | (yy < 0.045) | (yy > 0.955)
+    diag1 = np.abs(((xx + yy) * 6.0) % 1.0 - 0.5)
+    diag2 = np.abs(((xx - yy + 2.0) * 6.0) % 1.0 - 0.5)
+    lead_mask = (diag1 < 0.028) | (diag2 < 0.028)
+    wood_frame = mullion_v | mullion_h
+    win_n = _tileable_fbm(size, 951, [(8, 0.5), (24, 0.5)])
+    # Soft warm interior amber glow strongest near pane centers, shaded near frames
+    px = np.abs((xx * 2.0) % 1.0 - 0.5) * 2.0
+    py = np.abs((yy * 2.0) % 1.0 - 0.5) * 2.0
+    pane_rad = np.sqrt(px * px + py * py)
+    warm_core = np.clip(1.0 - pane_rad * 0.72, 0.0, 1.0)
+    glass_col = _lerp_color((0.20, 0.14, 0.08), (0.72, 0.48, 0.20), np.clip(warm_core * 0.78 + win_n * 0.22, 0.0, 1.0))
+    lead_col = _lerp_color((0.10, 0.08, 0.06), (0.16, 0.13, 0.10), win_n)
+    frame_col = _lerp_color((0.14, 0.09, 0.055), (0.24, 0.16, 0.10), win_n)
+    win_alb = np.where(wood_frame[..., None], frame_col, np.where(lead_mask[..., None], lead_col, glass_col))
+    win_rgh = np.where(wood_frame, 210, np.where(lead_mask, 165, np.clip((0.18 + win_n * 0.14) * 255.0, 0, 255).astype(np.uint8)))
+    win_h = np.where(wood_frame, 0.92, np.where(lead_mask, 0.55, 0.28 + win_n * 0.10))
+    specs["window_leaded"] = (win_alb, win_rgh, _height_to_normal(win_h, 2.2))
+
+    # 13b. shutter_green: Canonical weathered Flemish forest-green painted plank shutters
+    sh_grain = _tileable_fbm(size, 961, [(6, 0.4), (20, 0.35), (56, 0.25)], stretch_x=3.5, stretch_y=0.6)
+    sh_plank = (xx * 4.0) % 1.0
+    sh_seam = np.clip(np.minimum(sh_plank, 1.0 - sh_plank) * 26.0, 0.0, 1.0)
+    sh_t = np.clip(sh_grain * (0.45 + 0.55 * sh_seam), 0.0, 1.0)
+    sh_alb = _lerp_color((0.10, 0.20, 0.11), (0.22, 0.36, 0.19), sh_t)
+    sh_rgh = np.clip((0.72 + (1.0 - sh_t) * 0.20) * 255.0, 0, 255).astype(np.uint8)
+    specs["shutter_green"] = (sh_alb, sh_rgh, _height_to_normal(sh_t, 2.4))
+
+    # 14. dragon_obsidian: Fine overlapping armored diamond obsidian dragon scales (36x32 — crisp, subtle dark sheen, NO giant circles!)
+    sc_r, sc_c = 36.0, 32.0
+    scy = (yy * sc_r) % 1.0
+    scri = np.floor(yy * sc_r).astype(np.int32)
+    scx = (xx * sc_c + (scri % 2) * 0.5) % 1.0
+    # Diamond-pointed armored scale shape
+    dx_sc = np.abs(scx - 0.5) * 2.0
+    dy_sc = (scy - 0.15) * 1.15
+    diamond = np.clip(1.0 - (dx_sc * 0.85 + np.abs(dy_sc - 0.45) * 0.95), 0.0, 1.0)
+    ridge_center = np.exp(-((dx_sc * 3.8) ** 2)) * diamond * 0.22
+    dr_n = _tileable_fbm(size, 1101, [(12, 0.5), (40, 0.5)])
+    scale_h = np.clip(diamond * 0.78 + ridge_center + dr_n * 0.12, 0.0, 1.0)
+    # Deep charcoal-obsidian armor plates (never flat pitch-black so forms read crisply in light!)
+    dr_alb = _lerp_color((0.045, 0.05, 0.065), (0.16, 0.175, 0.205), np.clip(scale_h * 0.85 + dr_n * 0.15, 0.0, 1.0))
+    dr_rgh = np.clip((0.26 + (1.0 - scale_h) * 0.32) * 255.0, 0, 255).astype(np.uint8)
+    specs["dragon_obsidian"] = (dr_alb, dr_rgh, _height_to_normal(scale_h, 3.6))
+
+    # 15 & 16. Alpha-cutout painterly foliage leaf-cluster cards (512x512 RGBA for crisp silhouettes)
+    fol_size = min(size, 512)
+    specs["leaf_cluster_oak"] = _generate_leaf_cluster_rgba(fol_size, seed=1201, palette_mode="oak")
+    specs["leaf_cluster_ivy"] = _generate_leaf_cluster_rgba(fol_size, seed=1209, palette_mode="ivy")
 
     paths: dict[str, tuple[str, str, str]] = {}
     for prefix, (alb, rgh, nrm) in specs.items():
         p_alb = os.path.join(tex_dir, f"{prefix}_albedo.png")
         p_rgh = os.path.join(tex_dir, f"{prefix}_rough.png")
         p_nrm = os.path.join(tex_dir, f"{prefix}_normal.png")
-        if prefix == "dragon_obsidian" or not os.path.exists(p_alb):
-            write_png_rgb(p_alb, alb)
-        if prefix == "dragon_obsidian" or not os.path.exists(p_rgh):
+        if force or not os.path.exists(p_alb):
+            if alb.shape[-1] == 4:
+                write_png_rgba(p_alb, alb)
+            else:
+                write_png_rgb(p_alb, alb)
+        if force or not os.path.exists(p_rgh):
             write_png_gray(p_rgh, rgh)
-        if prefix == "dragon_obsidian" or not os.path.exists(p_nrm):
+        if force or not os.path.exists(p_nrm):
             write_png_rgb(p_nrm, nrm)
         paths[prefix] = (p_alb, p_rgh, p_nrm)
 
     if godot_ground_dir:
         os.makedirs(godot_ground_dir, exist_ok=True)
-        for ground_key in ("cobble_stone", "grass_meadow", "brick_flemish", "oak_timber"):
+        for ground_key in (
+            "cobble_stone",
+            "dirt_path",
+            "grass_meadow",
+            "stone_masonry",
+            "brick_flemish",
+            "oak_timber",
+            "leaf_cluster_oak",
+            "leaf_cluster_ivy",
+        ):
             for src_path in paths[ground_key]:
                 dst_path = os.path.join(godot_ground_dir, os.path.basename(src_path))
-                if not os.path.exists(dst_path):
-                    shutil.copy2(src_path, dst_path)
+                shutil.copy2(src_path, dst_path)
 
     return paths
 
 
 # ---------------------------------------------------------------------------
-# Godot-Safe Blender Material Factory (Packed Image Textures + Principled BSDF)
+# Godot-Safe Blender Material Factory (Packed Textures + Vertex Color AO + Alpha Clip)
 # ---------------------------------------------------------------------------
 
 def _load_image_packed(filepath: str, colorspace: str) -> bpy.types.Image:
     name = os.path.basename(filepath)
     existing = bpy.data.images.get(name)
     if existing is not None:
-        return existing
-    img = bpy.data.images.load(filepath, check_existing=True)
+        bpy.data.images.remove(existing)
+    img = bpy.data.images.load(filepath, check_existing=False)
     img.colorspace_settings.name = colorspace
     img.pack()
     return img
@@ -304,21 +557,32 @@ def make_pbr_material(
     emission_color: tuple[float, float, float, float] | None = None,
     emission_strength: float = 0.0,
     normal_strength: float = 0.85,
+    alpha_clip: bool = False,
+    alpha_threshold: float = 0.45,
+    double_sided: bool = False,
+    use_vertex_ao: bool = True,
 ) -> bpy.types.Material:
-    """Create a 100% Godot glTF-compatible Principled BSDF material."""
+    """Create a 100% Godot glTF-compatible Principled BSDF material with optional alpha clip & vertex AO."""
     existing = bpy.data.materials.get(mat_name)
     if existing is not None:
         return existing
 
     mat = bpy.data.materials.new(name=mat_name)
     mat.use_nodes = True
+    mat.use_backface_culling = not double_sided
+    if alpha_clip:
+        if hasattr(mat, "blend_method"):
+            mat.blend_method = "CLIP"
+        if hasattr(mat, "alpha_threshold"):
+            mat.alpha_threshold = alpha_threshold
+
     nt = mat.node_tree
     nt.nodes.clear()
 
     out = nt.nodes.new("ShaderNodeOutputMaterial")
-    out.location = (420, 0)
+    out.location = (520, 0)
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.location = (80, 0)
+    bsdf.location = (180, 0)
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
     bsdf.inputs["Base Color"].default_value = base_color
@@ -331,26 +595,48 @@ def make_pbr_material(
         if "Emission Strength" in bsdf.inputs:
             bsdf.inputs["Emission Strength"].default_value = emission_strength
 
+    albedo_socket = None
     if tex_paths is not None:
         p_alb, p_rgh, p_nrm = tex_paths
 
         tex_alb = nt.nodes.new("ShaderNodeTexImage")
-        tex_alb.location = (-360, 240)
+        tex_alb.location = (-460, 260)
         tex_alb.image = _load_image_packed(p_alb, "sRGB")
-        nt.links.new(tex_alb.outputs["Color"], bsdf.inputs["Base Color"])
+        albedo_socket = tex_alb.outputs["Color"]
+        if alpha_clip:
+            nt.links.new(tex_alb.outputs["Alpha"], bsdf.inputs["Alpha"])
 
         tex_rgh = nt.nodes.new("ShaderNodeTexImage")
-        tex_rgh.location = (-360, -20)
+        tex_rgh.location = (-460, -20)
         tex_rgh.image = _load_image_packed(p_rgh, "Non-Color")
         nt.links.new(tex_rgh.outputs["Color"], bsdf.inputs["Roughness"])
 
         tex_nrm = nt.nodes.new("ShaderNodeTexImage")
-        tex_nrm.location = (-360, -280)
+        tex_nrm.location = (-460, -280)
         tex_nrm.image = _load_image_packed(p_nrm, "Non-Color")
         nrm_map = nt.nodes.new("ShaderNodeNormalMap")
-        nrm_map.location = (-120, -280)
+        nrm_map.location = (-160, -280)
         nrm_map.inputs["Strength"].default_value = normal_strength
         nt.links.new(tex_nrm.outputs["Color"], nrm_map.inputs["Color"])
         nt.links.new(nrm_map.outputs["Normal"], bsdf.inputs["Normal"])
+
+    # Wire glTF-native Vertex Color AO multiply (Color attribute "Col" -> Mix Multiply -> Base Color)
+    if use_vertex_ao:
+        vcol = nt.nodes.new("ShaderNodeVertexColor")
+        vcol.layer_name = "Col"
+        vcol.location = (-460, 480)
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.blend_type = "MULTIPLY"
+        mix.location = (-120, 280)
+        mix.inputs["Factor"].default_value = 1.0
+        if albedo_socket is not None:
+            nt.links.new(albedo_socket, mix.inputs[6])
+        else:
+            mix.inputs[6].default_value = base_color
+        nt.links.new(vcol.outputs["Color"], mix.inputs[7])
+        nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+    elif albedo_socket is not None:
+        nt.links.new(albedo_socket, bsdf.inputs["Base Color"])
 
     return mat

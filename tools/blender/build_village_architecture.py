@@ -1,21 +1,22 @@
-"""Blender 4.5 procedural bmesh builder for the Medieval Flemish Village PoC architecture & large static structures.
+"""Blender 4.5 high-craft procedural bmesh builder for the Medieval Flemish Village PoC architecture & hero props.
 
-Builds:
-  1. flemish_cottage_a.glb
-  2. flemish_cottage_b.glb
-  3. village_tavern.glb ("De Gouden Gans")
-  4. smithy_workshop.glb
-  5. stone_canal_bridge.glb
-  6. village_stone_well.glb
-  7. market_stall.glb
-  8. wooden_horse_cart.glb
-  9. lantern_post.glb
- 10. timber_fence_section.glb
- 11. stylized_oak_tree.glb
+Faithfully translates our canonical Wings of the Brotherhood references (`references/ref_tavern_hero.jpg`,
+`references/ref_village_square.jpg`, `assets/sprites/bldg_ghent_tavern.png`, `bldg_covert_cottage.png`):
+  1. village_tavern.glb       — Canonical Ghent Tavern (brick base, stone plinth & quoins, arched oak door,
+                                forest-green shutters, jettied plaster 2nd floor on carved corbels, diagonal
+                                knee-braces, terracotta roof with blue-slate patch & central dormer, ivy)
+  2. flemish_cottage_a.glb    — Stepped-gable ('trapgevel') half-timbered Flemish cottage + flowerboxes + ivy
+  3. flemish_cottage_b.glb    — Tall brick & plaster Flemish townhouse with stone quoins, iron muurankers & dormer
+  4. smithy_workshop.glb      — Open-beam medieval forge with stone masonry, knee-braces, rafters, anvil & hearth
+  5. stone_canal_bridge.glb   — Dressed stone-masonry arched canal bridge with curved stone voussoir arch ring
+  6. village_stone_well.glb   — Mossy stone well with flagstone apron, diagonal-braced slate canopy & rope bucket
+  7. market_stall.glb         — Timber market stall with striped awning & overflowing bread/apple/cabbage baskets
+  8. wooden_horse_cart.glb    — Authentic 8-spoked wheeled oak cart loaded with oak barrels & burlap sacks
+  9. lantern_post.glb         — Forged wrought-iron Flemish street lantern on bevelled stone plinth
+ 10. timber_fence_section.glb — Weathered mortised oak rail fence
 
-Supports:
-  --phase blockout   -> Phase 2 clay blockout renders for hero assets
-  --phase final      -> Phase 3-6 full detail, bevel/weighted normals, PBR UVs, QA renders, -colonly & GLB export
+All assets receive angle-limited bevels, weighted normals, triangulated tangents, BVH raycast Vertex Color AO,
+`-colonly` static collision proxies, and clean Godot 4 glTF 2.0 `.glb` export.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import random
 import sys
 import bmesh
 import bpy
@@ -35,14 +37,18 @@ if SCRIPT_DIR not in sys.path:
 from pbr_textures import generate_all_textures, make_pbr_material
 from blender_kit_utils import (
     apply_bevel_and_normals,
-    apply_clay_override,
+    bake_all_modifiers,
+    bake_collection_vertex_ao,
     bm_add_box,
     bm_add_cylinder,
+    bm_add_leaf_card,
     bm_add_sphere,
     clear_scene,
     export_collection_glb,
     get_or_create_collection,
     make_mesh_object,
+    paint_foliage_vertex_gradient,
+    set_radial_normals,
     setup_temp_studio_and_render,
     uv_box_project,
 )
@@ -50,178 +56,100 @@ from blender_kit_utils import (
 
 def _create_material_palette(tex_paths: dict[str, tuple[str, str, str]]) -> dict[str, bpy.types.Material]:
     return {
-        "plaster": make_pbr_material("Mat_Flemish_Plaster", tex_paths["plaster_warm"], normal_strength=0.65),
-        "timber": make_pbr_material("Mat_Oak_Timber", tex_paths["oak_timber"], normal_strength=0.95),
-        "brick": make_pbr_material("Mat_Flemish_Brick", tex_paths["brick_flemish"], normal_strength=1.05),
-        "slate": make_pbr_material("Mat_Slate_Roof", tex_paths["slate_roof"], normal_strength=0.95),
-        "terra": make_pbr_material("Mat_Terracotta_Roof", tex_paths["terracotta_roof"], normal_strength=0.95),
-        "cobble": make_pbr_material("Mat_Cobble_Stone", tex_paths["cobble_stone"], normal_strength=1.1),
-        "iron": make_pbr_material("Mat_Wrought_Iron", tex_paths["iron_dark"], metallic=0.82, roughness=0.42, normal_strength=0.8),
-        "awning": make_pbr_material("Mat_Market_Awning", tex_paths["awning_striped"], normal_strength=0.55),
-        "foliage": make_pbr_material("Mat_Oak_Foliage", tex_paths["foliage_oak"], normal_strength=0.75),
-        "glass_glow": make_pbr_material(
-            "Mat_Warm_Lantern_Glass",
-            None,
-            base_color=(1.0, 0.78, 0.38, 1.0),
+        "plaster": make_pbr_material("Mat_Flemish_Plaster", tex_paths["plaster_warm"], normal_strength=0.80),
+        "timber": make_pbr_material("Mat_Oak_Timber", tex_paths["oak_timber"], normal_strength=1.05),
+        "brick": make_pbr_material("Mat_Flemish_Brick", tex_paths["brick_flemish"], normal_strength=1.15),
+        "stone": make_pbr_material("Mat_Stone_Masonry", tex_paths["stone_masonry"], normal_strength=1.20),
+        "slate": make_pbr_material("Mat_Slate_Roof", tex_paths["slate_roof"], normal_strength=1.05),
+        "terra": make_pbr_material("Mat_Terracotta_Roof", tex_paths["terracotta_roof"], normal_strength=1.10),
+        "cobble": make_pbr_material("Mat_Cobble_Stone", tex_paths["cobble_stone"], normal_strength=1.15),
+        "iron": make_pbr_material("Mat_Wrought_Iron", tex_paths["iron_dark"], metallic=0.82, roughness=0.40, normal_strength=0.90),
+        "shutter": make_pbr_material("Mat_Shutter_Green", tex_paths["shutter_green"], roughness=0.76, normal_strength=0.95),
+        "awning": make_pbr_material("Mat_Market_Awning", tex_paths["awning_striped"], roughness=0.88, normal_strength=0.65),
+        "window_warm": make_pbr_material(
+            "Mat_Window_LeadedWarm",
+            tex_paths["window_leaded"],
             roughness=0.22,
-            emission_color=(1.0, 0.70, 0.25, 1.0),
-            emission_strength=3.2,
+            normal_strength=0.95,
+            emission_color=(0.76, 0.28, 0.03, 1.0),
+            emission_strength=0.55,
+        ),
+        "lantern_glass": make_pbr_material(
+            "Mat_Lantern_AmberGlass",
+            tex_paths["window_leaded"],
+            roughness=0.20,
+            emission_color=(0.95, 0.42, 0.06, 1.0),
+            emission_strength=1.55,
         ),
         "ember_glow": make_pbr_material(
             "Mat_Forge_Embers",
             None,
-            base_color=(0.95, 0.30, 0.05, 1.0),
-            roughness=0.45,
+            base_color=(0.85, 0.24, 0.04, 1.0),
+            roughness=0.52,
             emission_color=(1.0, 0.36, 0.06, 1.0),
-            emission_strength=4.5,
+            emission_strength=2.6,
         ),
-        "water_bucket": make_pbr_material("Mat_Bucket_Rope", None, base_color=(0.56, 0.45, 0.28, 1.0), roughness=0.85),
+        "brass": make_pbr_material("Mat_Sign_Brass", None, base_color=(0.76, 0.56, 0.20, 1.0), metallic=0.72, roughness=0.34),
+        "rope": make_pbr_material("Mat_Hemp_Rope", None, base_color=(0.54, 0.44, 0.28, 1.0), roughness=0.88),
+        "ivy": make_pbr_material(
+            "Mat_Foliage_IvyWall",
+            tex_paths["leaf_cluster_ivy"],
+            roughness=0.74,
+            normal_strength=0.65,
+            alpha_clip=True,
+            alpha_threshold=0.45,
+            double_sided=True,
+            use_vertex_ao=True,
+        ),
+        # Market produce & flowerbox accent materials
+        "bread": make_pbr_material("Mat_Produce_Bread", None, base_color=(0.66, 0.44, 0.19, 1.0), roughness=0.82),
+        "apple": make_pbr_material("Mat_Produce_Apple", None, base_color=(0.62, 0.14, 0.10, 1.0), roughness=0.46),
+        "cabbage": make_pbr_material("Mat_Produce_Cabbage", None, base_color=(0.24, 0.42, 0.16, 1.0), roughness=0.74),
+        "pumpkin": make_pbr_material("Mat_Produce_Pumpkin", None, base_color=(0.72, 0.36, 0.10, 1.0), roughness=0.68),
+        "burlap": make_pbr_material("Mat_Burlap_Sack", None, base_color=(0.56, 0.47, 0.33, 1.0), roughness=0.92),
+        "flower_red": make_pbr_material("Mat_Flower_Red", None, base_color=(0.68, 0.16, 0.15, 1.0), roughness=0.75),
+        "flower_gold": make_pbr_material("Mat_Flower_Gold", None, base_color=(0.84, 0.64, 0.18, 1.0), roughness=0.75),
     }
 
 
-def _assign_mats(obj: bpy.types.Object, mat_list: list[bpy.types.Material]) -> None:
-    # Deprecated no-op when materials are passed directly to make_mesh_object; preserve material_index!
-    if len(obj.data.materials) == 0:
-        for m in mat_list:
-            obj.data.materials.append(m)
+# ---------------------------------------------------------------------------
+# Architectural Craft Helpers (Quoins, Corbels, Rafters, Recessed Windows, Arched Doors, Ivy)
+# ---------------------------------------------------------------------------
+
+def _add_corner_quoins(bm: bmesh.types.BMesh, w: float, d: float, z0: float, z1: float, mat_stone: int, cx: float = 0.0, cy: float = 0.0) -> None:
+    """Add alternating chamfered medieval stone corner quoins up all 4 ground-floor corners."""
+    hw, hd = w * 0.5, d * 0.5
+    h = z1 - z0
+    rows = max(4, int(round(h / 0.36)))
+    rh = h / float(rows)
+    for r in range(rows):
+        zc = z0 + (r + 0.5) * rh
+        long_x = (r % 2 == 0)
+        qx = 0.42 if long_x else 0.24
+        qy = 0.24 if long_x else 0.42
+        for sx in (-1.0, 1.0):
+            for sy in (-1.0, 1.0):
+                bm_add_box(
+                    bm,
+                    (qx, qy, rh - 0.03),
+                    center=(cx + sx * (hw - qx * 0.42), cy + sy * (hd - qy * 0.42), zc),
+                    mat_idx=mat_stone,
+                )
 
 
-def _add_gable_prism(
-    bm: bmesh.types.BMesh,
-    width: float,
-    depth: float,
-    eave_z: float,
-    peak_z: float,
-    mat_idx_wall: int = 0,
-    mat_idx_roof: int = 1,
-    overhang_x: float = 0.28,
-    overhang_y: float = 0.35,
-    roof_thick: float = 0.18,
-    center_xy: tuple[float, float] = (0.0, 0.0),
-) -> None:
-    """Create a solid triangular gable wall prism plus two overhanging pitched roof slabs."""
-    cx, cy = center_xy
-    hw = width * 0.5
-    hd = depth * 0.5
-    # Triangular gable prism
-    v0 = bm.verts.new((cx - hw, cy - hd, eave_z))
-    v1 = bm.verts.new((cx + hw, cy - hd, eave_z))
-    v2 = bm.verts.new((cx, cy - hd, peak_z))
-    v3 = bm.verts.new((cx - hw, cy + hd, eave_z))
-    v4 = bm.verts.new((cx + hw, cy + hd, eave_z))
-    v5 = bm.verts.new((cx, cy + hd, peak_z))
-    faces = [
-        bm.faces.new((v0, v2, v1)),
-        bm.faces.new((v3, v4, v5)),
-        bm.faces.new((v0, v1, v4, v3)),
-        bm.faces.new((v0, v3, v5, v2)),
-        bm.faces.new((v1, v2, v5, v4)),
-    ]
-    for f in faces:
-        f.material_index = mat_idx_wall
-
-    # Pitched roof slopes
-    rise = peak_z - eave_z
-    run = hw
-    slope_len = math.hypot(run + overhang_x, rise * ((run + overhang_x) / max(run, 0.01)))
-    slope_angle = math.atan2(rise, run)
-    mid_z = (eave_z + peak_z) * 0.5 + 0.04
-    offset_x = (hw + overhang_x) * 0.5 - overhang_x * 0.25
-    # Left slope
-    bm_add_box(
-        bm,
-        (slope_len, depth + overhang_y * 2.0, roof_thick),
-        center=(cx - offset_x, cy, mid_z),
-        rot_euler=(0.0, -slope_angle, 0.0),
-        mat_idx=mat_idx_roof,
-    )
-    # Right slope
-    bm_add_box(
-        bm,
-        (slope_len, depth + overhang_y * 2.0, roof_thick),
-        center=(cx + offset_x, cy, mid_z),
-        rot_euler=(0.0, slope_angle, 0.0),
-        mat_idx=mat_idx_roof,
-    )
-    # Ridge beam
-    bm_add_box(bm, (0.20, depth + overhang_y * 2.05, 0.22), center=(cx, cy, peak_z + 0.09), mat_idx=mat_idx_roof)
-
-
-def _add_stepped_gable(
-    bm: bmesh.types.BMesh,
-    cx: float,
-    y_pos: float,
-    width: float,
-    eave_z: float,
-    peak_z: float,
-    steps: int = 4,
-    thick: float = 0.26,
-    mat_idx: int = 0,
-) -> None:
-    """Add authentic Flemish stepped-brick gable parapet ('trapgevel') on front/back."""
-    h = peak_z - eave_z
-    step_h = h / steps
-    for i in range(steps):
-        frac = 1.0 - (i / float(steps))
-        w = max(0.55, width * frac)
-        z = eave_z + step_h * (i + 0.5)
-        bm_add_box(bm, (w, thick, step_h + 0.10), center=(cx, y_pos, z), mat_idx=mat_idx)
-    # Coping cap on top
-    bm_add_box(bm, (0.68, thick + 0.08, 0.14), center=(cx, y_pos, peak_z + 0.06), mat_idx=mat_idx)
-
-
-def _add_window_unit(
-    bm: bmesh.types.BMesh,
-    center: tuple[float, float, float],
-    rot_z: float,
-    w: float,
-    h: float,
-    mat_timber: int,
-    mat_glass: int,
-    with_shutters: bool = True,
-) -> None:
-    """Create a framed multi-pane glowing cottage window with optional open timber shutters."""
-    cx, cy, cz = center
+def _add_corbel_bracket(bm: bmesh.types.BMesh, pos: tuple[float, float, float], rot_z: float, mat_timber: int) -> None:
+    """Stepped carved oak corbel bracket supporting a jettied upper floor."""
+    cx, cy, cz = pos
     rot = Euler((0.0, 0.0, rot_z), "XYZ").to_matrix()
 
     def _p(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
         v = rot @ Vector((lx, ly, lz))
         return (cx + v.x, cy + v.y, cz + v.z)
 
-    # Outer timber frame + sill
-    bm_add_box(bm, (w + 0.14, 0.10, 0.09), center=_p(0, 0, -h * 0.5 - 0.03), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    bm_add_box(bm, (w + 0.10, 0.08, 0.08), center=_p(0, 0, h * 0.5 + 0.02), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    bm_add_box(bm, (0.08, 0.08, h + 0.04), center=_p(-w * 0.5 - 0.02, 0, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    bm_add_box(bm, (0.08, 0.08, h + 0.04), center=_p(w * 0.5 + 0.02, 0, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    # Mullions
-    bm_add_box(bm, (0.05, 0.06, h), center=_p(0, 0, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    bm_add_box(bm, (w, 0.06, 0.05), center=_p(0, 0, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    # Emissive glass pane
-    bm_add_box(bm, (w - 0.02, 0.03, h - 0.02), center=_p(0, 0.01, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_glass)
-    if with_shutters:
-        sw = w * 0.44
-        bm_add_box(bm, (sw, 0.05, h), center=_p(-w * 0.5 - sw * 0.5 - 0.07, -0.02, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-        bm_add_box(bm, (sw, 0.05, h), center=_p(w * 0.5 + sw * 0.5 + 0.07, -0.02, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-
-
-def _add_door_unit(bm: bmesh.types.BMesh, center: tuple[float, float, float], rot_z: float, w: float, h: float, mat_timber: int, mat_iron: int) -> None:
-    cx, cy, cz = center
-    rot = Euler((0.0, 0.0, rot_z), "XYZ").to_matrix()
-
-    def _p(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
-        v = rot @ Vector((lx, ly, lz))
-        return (cx + v.x, cy + v.y, cz + v.z)
-
-    # Heavy oak frame
-    bm_add_box(bm, (0.14, 0.14, h + 0.06), center=_p(-w * 0.5 - 0.05, 0, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    bm_add_box(bm, (0.14, 0.14, h + 0.06), center=_p(w * 0.5 + 0.05, 0, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    bm_add_box(bm, (w + 0.24, 0.16, 0.14), center=_p(0, 0, h * 0.5 + 0.05), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    # Oak door slab
-    bm_add_box(bm, (w, 0.07, h), center=_p(0, 0.03, 0), rot_euler=(0, 0, rot_z), mat_idx=mat_timber)
-    # Iron hinges & ring handle
-    bm_add_box(bm, (w * 0.45, 0.03, 0.06), center=_p(-w * 0.22, -0.015, h * 0.25), rot_euler=(0, 0, rot_z), mat_idx=mat_iron)
-    bm_add_box(bm, (w * 0.45, 0.03, 0.06), center=_p(-w * 0.22, -0.015, -h * 0.25), rot_euler=(0, 0, rot_z), mat_idx=mat_iron)
-    bm_add_box(bm, (0.08, 0.06, 0.10), center=_p(w * 0.30, -0.03, -0.08), rot_euler=(0, 0, rot_z), mat_idx=mat_iron)
+    # Upper block + curved stepped lower notch
+    bm_add_box(bm, (0.18, 0.38, 0.16), center=_p(0.0, -0.14, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    bm_add_box(bm, (0.16, 0.25, 0.16), center=_p(0.0, -0.08, -0.14), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    bm_add_box(bm, (0.14, 0.14, 0.16), center=_p(0.0, -0.02, -0.26), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
 
 
 def _add_half_timber_grid(
@@ -233,510 +161,871 @@ def _add_half_timber_grid(
     mat_timber: int,
     cx: float = 0.0,
     cy: float = 0.0,
-    beam: float = 0.14,
+    beam: float = 0.15,
+    bays_x: int = 3,
+    with_braces: bool = True,
 ) -> None:
-    """Wrap a rectangular story with corner posts, sill/plate beams, and mid-studs."""
+    """Half-timbered Flemish oak frame with sill/plate beams, vertical posts, and diagonal corner knee-braces!"""
     h = z1 - z0
     zc = (z0 + z1) * 0.5
     hw, hd = w * 0.5, d * 0.5
-    # Horizontal sill & top plates
-    for zp in (z0 + beam * 0.5, z1 - beam * 0.5):
-        bm_add_box(bm, (w + 0.06, beam, beam), center=(cx, cy - hd, zp), mat_idx=mat_timber)
-        bm_add_box(bm, (w + 0.06, beam, beam), center=(cx, cy + hd, zp), mat_idx=mat_timber)
-        bm_add_box(bm, (beam, d + 0.06, beam), center=(cx - hw, cy, zp), mat_idx=mat_timber)
-        bm_add_box(bm, (beam, d + 0.06, beam), center=(cx + hw, cy, zp), mat_idx=mat_timber)
+
+    # Horizontal sill (breastsummer) & top wall plates
+    for zp, bh in ((z0 + beam * 0.55, beam * 1.25), (z1 - beam * 0.5, beam)):
+        bm_add_box(bm, (w + 0.10, beam * 1.15, bh), center=(cx, cy - hd, zp), mat_idx=mat_timber)
+        bm_add_box(bm, (w + 0.10, beam * 1.15, bh), center=(cx, cy + hd, zp), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 1.15, d + 0.10, bh), center=(cx - hw, cy, zp), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 1.15, d + 0.10, bh), center=(cx + hw, cy, zp), mat_idx=mat_timber)
+
     # Corner posts
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            bm_add_box(bm, (beam * 1.15, beam * 1.15, h), center=(cx + sx * hw, cy + sy * hd, zc), mat_idx=mat_timber)
-    # Intermediate vertical posts
-    for px in (-w * 0.25, w * 0.25):
-        bm_add_box(bm, (beam * 0.85, beam * 0.85, h), center=(cx + px, cy - hd, zc), mat_idx=mat_timber)
-        bm_add_box(bm, (beam * 0.85, beam * 0.85, h), center=(cx + px, cy + hd, zc), mat_idx=mat_timber)
-    bm_add_box(bm, (beam * 0.85, beam * 0.85, h), center=(cx - hw, cy, zc), mat_idx=mat_timber)
-    bm_add_box(bm, (beam * 0.85, beam * 0.85, h), center=(cx + hw, cy, zc), mat_idx=mat_timber)
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            bm_add_box(bm, (beam * 1.22, beam * 1.22, h), center=(cx + sx * hw, cy + sy * hd, zc), mat_idx=mat_timber)
+
+    # Intermediate vertical posts along front/back & sides
+    for i in range(1, bays_x):
+        px = -hw + (w * i) / float(bays_x)
+        bm_add_box(bm, (beam * 0.88, beam * 0.88, h), center=(cx + px, cy - hd, zc), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 0.88, beam * 0.88, h), center=(cx + px, cy + hd, zc), mat_idx=mat_timber)
+    for sy in (-1.0, 1.0):
+        bm_add_box(bm, (beam * 0.88, beam * 0.88, h), center=(cx - hw, cy + sy * (hd * 0.0), zc), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 0.88, beam * 0.88, h), center=(cx + hw, cy + sy * (hd * 0.0), zc), mat_idx=mat_timber)
+
+    # Authentic medieval diagonal timber knee-braces inside end bays!
+    if with_braces:
+        bay_w = w / float(bays_x)
+        brace_dx = min(bay_w * 0.42, 0.72)
+        brace_dz = min(h * 0.42, 0.78)
+        brace_len = math.hypot(brace_dx, brace_dz)
+        ang = math.atan2(brace_dx, brace_dz)
+        for y_face in (cy - hd - 0.01, cy + hd + 0.01):
+            # Left end bay upper & lower corner braces
+            bm_add_box(bm, (beam * 0.65, beam * 0.65, brace_len), center=(cx - hw + brace_dx * 0.5, y_face, z1 - brace_dz * 0.5), rot_euler=(0.0, ang, 0.0), mat_idx=mat_timber)
+            bm_add_box(bm, (beam * 0.65, beam * 0.65, brace_len), center=(cx - hw + brace_dx * 0.5, y_face, z0 + brace_dz * 0.5), rot_euler=(0.0, -ang, 0.0), mat_idx=mat_timber)
+            # Right end bay upper & lower corner braces
+            bm_add_box(bm, (beam * 0.65, beam * 0.65, brace_len), center=(cx + hw - brace_dx * 0.5, y_face, z1 - brace_dz * 0.5), rot_euler=(0.0, -ang, 0.0), mat_idx=mat_timber)
+            bm_add_box(bm, (beam * 0.65, beam * 0.65, brace_len), center=(cx + hw - brace_dx * 0.5, y_face, z0 + brace_dz * 0.5), rot_euler=(0.0, ang, 0.0), mat_idx=mat_timber)
+        # Side diagonal braces
+        for x_face in (cx - hw - 0.01, cx + hw + 0.01):
+            bm_add_box(bm, (beam * 0.65, beam * 0.65, brace_len), center=(x_face, cy - hd + brace_dx * 0.5, z1 - brace_dz * 0.5), rot_euler=(-ang, 0.0, 0.0), mat_idx=mat_timber)
+            bm_add_box(bm, (beam * 0.65, beam * 0.65, brace_len), center=(x_face, cy + hd - brace_dx * 0.5, z1 - brace_dz * 0.5), rot_euler=(ang, 0.0, 0.0), mat_idx=mat_timber)
+
+
+def _add_gable_prism(
+    bm: bmesh.types.BMesh,
+    width: float,
+    depth: float,
+    eave_z: float,
+    peak_z: float,
+    mat_idx_wall: int = 0,
+    mat_idx_roof: int = 1,
+    mat_idx_timber: int = 1,
+    overhang_x: float = 0.42,
+    overhang_y: float = 0.38,
+    roof_thick: float = 0.20,
+    center_xy: tuple[float, float] = (0.0, 0.0),
+    ridge_axis: str = "Y",
+    with_rafters: bool = True,
+) -> None:
+    """Create a solid gable wall prism + overhanging pitched roof slopes + exposed wooden rafter tails + ridge cap."""
+    cx, cy = center_xy
+    hw, hd = width * 0.5, depth * 0.5
+    rise = peak_z - eave_z
+
+    if ridge_axis == "Y":
+        v0 = bm.verts.new((cx - hw, cy - hd, eave_z))
+        v1 = bm.verts.new((cx + hw, cy - hd, eave_z))
+        v2 = bm.verts.new((cx, cy - hd, peak_z))
+        v3 = bm.verts.new((cx - hw, cy + hd, eave_z))
+        v4 = bm.verts.new((cx + hw, cy + hd, eave_z))
+        v5 = bm.verts.new((cx, cy + hd, peak_z))
+        for f in (
+            bm.faces.new((v0, v2, v1)),
+            bm.faces.new((v3, v4, v5)),
+            bm.faces.new((v0, v1, v4, v3)),
+            bm.faces.new((v0, v3, v5, v2)),
+            bm.faces.new((v1, v2, v5, v4)),
+        ):
+            f.material_index = mat_idx_wall
+
+        slope_angle = math.atan2(rise, hw)
+        slope_len = math.hypot(hw + overhang_x, rise * ((hw + overhang_x) / max(hw, 0.01)))
+        mid_z = (eave_z + peak_z) * 0.5 + 0.04
+        off_x = (hw + overhang_x) * 0.5 - overhang_x * 0.18
+        bm_add_box(bm, (slope_len, depth + overhang_y * 2.0, roof_thick), center=(cx - off_x, cy, mid_z), rot_euler=(0.0, -slope_angle, 0.0), mat_idx=mat_idx_roof)
+        bm_add_box(bm, (slope_len, depth + overhang_y * 2.0, roof_thick), center=(cx + off_x, cy, mid_z), rot_euler=(0.0, slope_angle, 0.0), mat_idx=mat_idx_roof)
+        # Chunky ridge cap tiles
+        bm_add_box(bm, (0.26, depth + overhang_y * 2.08, 0.24), center=(cx, cy, peak_z + 0.11), mat_idx=mat_idx_roof)
+        # Exposed wooden rafter tails peeking under both eaves!
+        if with_rafters:
+            n_raf = max(4, int(round(depth / 0.72)))
+            for i in range(n_raf):
+                ry = cy - hd + (depth * (i + 0.5)) / float(n_raf)
+                bm_add_box(bm, (0.48, 0.09, 0.11), center=(cx - hw - overhang_x * 0.45, ry, eave_z - 0.10), rot_euler=(0.0, -slope_angle, 0.0), mat_idx=mat_idx_timber)
+                bm_add_box(bm, (0.48, 0.09, 0.11), center=(cx + hw + overhang_x * 0.45, ry, eave_z - 0.10), rot_euler=(0.0, slope_angle, 0.0), mat_idx=mat_idx_timber)
+    else:
+        # Ridge runs along X (like our canonical Ghent Tavern!)
+        v0 = bm.verts.new((cx - hw, cy - hd, eave_z))
+        v1 = bm.verts.new((cx - hw, cy + hd, eave_z))
+        v2 = bm.verts.new((cx - hw, cy, peak_z))
+        v3 = bm.verts.new((cx + hw, cy - hd, eave_z))
+        v4 = bm.verts.new((cx + hw, cy + hd, eave_z))
+        v5 = bm.verts.new((cx + hw, cy, peak_z))
+        for f in (
+            bm.faces.new((v0, v1, v2)),
+            bm.faces.new((v3, v5, v4)),
+            bm.faces.new((v0, v3, v4, v1)),
+            bm.faces.new((v0, v2, v5, v3)),
+            bm.faces.new((v1, v4, v5, v2)),
+        ):
+            f.material_index = mat_idx_wall
+
+        slope_angle = math.atan2(rise, hd)
+        slope_len = math.hypot(hd + overhang_y, rise * ((hd + overhang_y) / max(hd, 0.01)))
+        mid_z = (eave_z + peak_z) * 0.5 + 0.05
+        off_y = (hd + overhang_y) * 0.5 - overhang_y * 0.16
+        bm_add_box(bm, (width + overhang_x * 2.0, slope_len, roof_thick), center=(cx, cy - off_y, mid_z), rot_euler=(slope_angle, 0.0, 0.0), mat_idx=mat_idx_roof)
+        bm_add_box(bm, (width + overhang_x * 2.0, slope_len, roof_thick), center=(cx, cy + off_y, mid_z), rot_euler=(-slope_angle, 0.0, 0.0), mat_idx=mat_idx_roof)
+        # Bargeboards (timber trim framing both gable ends)
+        for sx in (-1.0, 1.0):
+            gx = cx + sx * (hw + overhang_x * 0.85)
+            bm_add_box(bm, (0.12, slope_len + 0.06, 0.24), center=(gx, cy - off_y, mid_z - 0.04), rot_euler=(slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
+            bm_add_box(bm, (0.12, slope_len + 0.06, 0.24), center=(gx, cy + off_y, mid_z - 0.04), rot_euler=(-slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
+        # Ridge cap tiles
+        bm_add_box(bm, (width + overhang_x * 2.08, 0.28, 0.26), center=(cx, cy, peak_z + 0.12), mat_idx=mat_idx_roof)
+        # Exposed wooden rafter tails along front & back eaves!
+        if with_rafters:
+            n_raf = max(6, int(round(width / 0.68)))
+            for i in range(n_raf):
+                rx = cx - hw + (width * (i + 0.5)) / float(n_raf)
+                bm_add_box(bm, (0.09, 0.50, 0.11), center=(rx, cy - hd - overhang_y * 0.42, eave_z - 0.10), rot_euler=(slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
+                bm_add_box(bm, (0.09, 0.50, 0.11), center=(rx, cy + hd + overhang_y * 0.42, eave_z - 0.10), rot_euler=(-slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
+
+
+def _add_stepped_gable(
+    bm: bmesh.types.BMesh,
+    cx: float,
+    y_pos: float,
+    width: float,
+    eave_z: float,
+    peak_z: float,
+    steps: int = 5,
+    thick: float = 0.32,
+    mat_brick: int = 0,
+    mat_stone: int = 4,
+) -> None:
+    """Authentic Flemish stepped-brick gable ('trapgevel') with stone coping cap slabs on every step!"""
+    h = peak_z - eave_z
+    step_h = h / float(steps)
+    for i in range(steps):
+        frac = 1.0 - (i / float(steps))
+        w = max(0.62, width * frac)
+        z = eave_z + step_h * (i + 0.5)
+        bm_add_box(bm, (w, thick, step_h + 0.08), center=(cx, y_pos, z), mat_idx=mat_brick)
+        # Chamfered stone coping slab capping each step shoulder!
+        if i < steps - 1:
+            next_w = max(0.62, width * (1.0 - ((i + 1) / float(steps))))
+            sh_w = (w - next_w) * 0.5 + 0.08
+            for sx in (-1.0, 1.0):
+                bm_add_box(bm, (sh_w, thick + 0.09, 0.09), center=(cx + sx * (next_w * 0.5 + sh_w * 0.45), y_pos, eave_z + step_h * (i + 1) + 0.02), mat_idx=mat_stone)
+    bm_add_box(bm, (0.76, thick + 0.10, 0.12), center=(cx, y_pos, peak_z + 0.05), mat_idx=mat_stone)
+
+
+def _add_window_unit(
+    bm: bmesh.types.BMesh,
+    center: tuple[float, float, float],
+    rot_z: float,
+    w: float,
+    h: float,
+    mat_timber: int,
+    mat_glass: int,
+    mat_stone: int,
+    mat_shutter: int | None = None,
+    with_flowerbox: bool = False,
+    mat_flower: int | None = None,
+) -> None:
+    """Deeply recessed 4-pane Flemish window with stone sill, timber casing, mullions, optional forest-green shutters & flowerbox."""
+    cx, cy, cz = center
+    rot = Euler((0.0, 0.0, rot_z), "XYZ").to_matrix()
+
+    def _p(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+        v = rot @ Vector((lx, ly, lz))
+        return (cx + v.x, cy + v.y, cz + v.z)
+
+    # Protruding carved stone sill + thick deep timber casing creating real shadow recess!
+    bm_add_box(bm, (w + 0.24, 0.22, 0.11), center=_p(0.0, -0.06, -h * 0.5 - 0.055), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_stone)
+    bm_add_box(bm, (w + 0.18, 0.16, 0.10), center=_p(0.0, -0.03, h * 0.5 + 0.04), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    bm_add_box(bm, (0.10, 0.16, h + 0.06), center=_p(-w * 0.5 - 0.04, -0.03, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    bm_add_box(bm, (0.10, 0.16, h + 0.06), center=_p(w * 0.5 + 0.04, -0.03, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    # Crisp 3D 4-pane timber cross-mullions cleanly IN FRONT of the warm amber glass pane!
+    bm_add_box(bm, (0.062, 0.065, h), center=_p(0.0, -0.048, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    bm_add_box(bm, (w, 0.065, 0.062), center=_p(0.0, -0.048, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    # Recessed warm amber leaded glass set cleanly behind the mullions & inside the outer casing!
+    bm_add_box(bm, (w - 0.02, 0.03, h - 0.02), center=_p(0.0, -0.020, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_glass)
+
+    if mat_shutter is not None:
+        sw = w * 0.44
+        # Hinged forest-green plank shutters slightly angled open (alive, never flat-glued!)
+        for sx in (-1.0, 1.0):
+            s_off_x = sx * (w * 0.5 + sw * 0.5 + 0.08)
+            bm_add_box(bm, (sw, 0.055, h + 0.02), center=_p(s_off_x, -0.05, 0.0), rot_euler=(0.0, 0.0, rot_z + sx * 0.09), mat_idx=mat_shutter)
+            # Cross battens on each shutter
+            for bz in (-h * 0.30, h * 0.30):
+                bm_add_box(bm, (sw * 0.88, 0.03, 0.06), center=_p(s_off_x, -0.08, bz), rot_euler=(0.0, 0.0, rot_z + sx * 0.09), mat_idx=mat_timber)
+
+    if with_flowerbox:
+        bm_add_box(bm, (w + 0.06, 0.20, 0.16), center=_p(0.0, -0.15, -h * 0.5 - 0.14), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+        if mat_flower is not None:
+            for fx in (-w * 0.30, -w * 0.10, w * 0.12, w * 0.32):
+                bm_add_sphere(bm, 0.065, center=_p(fx, -0.16, -h * 0.5 - 0.03), scale=(1.1, 1.0, 0.75), subdivisions=1, mat_idx=mat_flower)
+
+
+def _add_arched_door_unit(
+    bm: bmesh.types.BMesh,
+    center: tuple[float, float, float],
+    rot_z: float,
+    w: float,
+    h: float,
+    mat_timber: int,
+    mat_iron: int,
+    mat_stone: int,
+    mat_brass: int | None = None,
+) -> None:
+    """Recessed medieval arched oak double door with stone voussoir arch surround, oak lintel, strap hinges & rings."""
+    cx, cy, cz = center
+    rot = Euler((0.0, 0.0, rot_z), "XYZ").to_matrix()
+
+    def _p(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+        v = rot @ Vector((lx, ly, lz))
+        return (cx + v.x, cy + v.y, cz + v.z)
+
+    # Recessed dark oak plank double door
+    bm_add_box(bm, (w, 0.08, h), center=_p(0.0, 0.06, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    # Center vertical seam strip
+    bm_add_box(bm, (0.04, 0.04, h), center=_p(0.0, 0.01, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
+    # Stone jamb pilasters
+    for sx in (-1.0, 1.0):
+        bm_add_box(bm, (0.18, 0.22, h * 0.80), center=_p(sx * (w * 0.5 + 0.08), -0.02, -h * 0.10), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_stone)
+    # Curved stone arch voussoirs around top!
+    arch_r = w * 0.5 + 0.08
+    arch_z = h * 0.30
+    for i in range(7):
+        ang = math.radians(15.0 + i * 25.0)
+        vx = math.cos(ang) * arch_r
+        vz = arch_z + math.sin(ang) * (arch_r * 0.52)
+        bm_add_box(bm, (0.20, 0.23, 0.16), center=_p(vx, -0.03, vz), rot_euler=(0.0, -(ang - math.pi * 0.5), rot_z), mat_idx=mat_stone)
+    # Heavy weathered oak lintel beam above the arch (iconic detail from ref_tavern_hero.jpg!)
+    bm_add_box(bm, (w + 0.72, 0.22, 0.20), center=_p(0.0, -0.06, h * 0.5 + 0.22), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    # Wrought-iron strap hinges & twin brass door pull rings
+    for sz in (-h * 0.22, h * 0.18):
+        bm_add_box(bm, (w * 0.36, 0.03, 0.055), center=_p(-w * 0.30, 0.01, sz), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
+        bm_add_box(bm, (w * 0.36, 0.03, 0.055), center=_p(w * 0.30, 0.01, sz), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
+    ring_mat = mat_brass if mat_brass is not None else mat_iron
+    for sx in (-0.12, 0.12):
+        bm_add_sphere(bm, 0.042, center=_p(sx, -0.01, -0.08), subdivisions=1, mat_idx=ring_mat)
+
+
+def _add_chimney_with_pots(bm: bmesh.types.BMesh, center_xy: tuple[float, float], z0: float, z1: float, mat_brick: int, mat_stone: int, mat_terra: int, w: float = 0.84) -> None:
+    cx, cy = center_xy
+    bm_add_box(bm, (w, w, z1 - z0), center=(cx, cy, (z0 + z1) * 0.5), mat_idx=mat_brick)
+    bm_add_box(bm, (w + 0.16, w + 0.16, 0.14), center=(cx, cy, z1 + 0.06), mat_idx=mat_stone)
+    bm_add_box(bm, (w + 0.08, w + 0.08, 0.10), center=(cx, cy, z1 - 0.06), mat_idx=mat_stone)
+    # Twin clay chimney pots
+    for px in (-0.18, 0.18):
+        bm_add_cylinder(bm, 0.11, 0.09, 0.34, segments=8, center=(cx + px, cy, z1 + 0.28), mat_idx=mat_terra)
+
+
+def _add_wall_ivy_object(col: bpy.types.Collection, name: str, ivy_mat: bpy.types.Material, spots: list[tuple[tuple[float, float, float], tuple[float, float, float], float]]) -> bpy.types.Object:
+    """Create climbing alpha-cutout ivy foliage cards clinging naturally to stonework."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    centers = []
+    for pos, rot, sz in spots:
+        bm_add_leaf_card(bm, pos, rot, size=sz, bend=0.08, mat_idx=0, uv_layer=uv_layer)
+        centers.append(pos)
+    obj = make_mesh_object(name, bm, col, ivy_mat, recalc_normals=False)
+    tri = obj.modifiers.new(name="Triangulate", type="TRIANGULATE")
+    tri.quad_method = "BEAUTY"
+    bake_all_modifiers(obj)
+    set_radial_normals(obj, centers, blend=0.65)
+    paint_foliage_vertex_gradient(obj, canopy_center=centers[0], canopy_radius=2.2, inner_rgb=(0.68, 0.78, 0.62), outer_rgb=(0.98, 1.0, 0.90))
+    return obj
 
 
 # ---------------------------------------------------------------------------
-# 11 Asset Builders
+# 1. Canonical Ghent Tavern ("De Gouden Gans" — Faithful to ref_tavern_hero.jpg & bldg_ghent_tavern.png!)
 # ---------------------------------------------------------------------------
 
-def build_flemish_cottage_a(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
-    col = get_or_create_collection("col_flemish_cottage_a")
-    bm = bmesh.new()
-    # Slot order: 0 plaster, 1 timber, 2 brick, 3 terra, 4 cobble, 5 iron, 6 glass
-    mat_list = [mats["plaster"], mats["timber"], mats["brick"], mats["terra"], mats["cobble"], mats["iron"], mats["glass_glow"]]
-
-    # Stone foundation plinth (0..0.55)
-    bm_add_box(bm, (6.2, 5.2, 0.55), center=(0.0, 0.0, 0.275), mat_idx=4)
-    # Stone doorstep
-    bm_add_box(bm, (1.5, 0.65, 0.22), center=(0.0, -2.85, 0.11), mat_idx=4)
-    # Ground floor plaster walls (0.55..3.05)
-    bm_add_box(bm, (5.9, 4.9, 2.50), center=(0.0, 0.0, 1.80), mat_idx=0)
-    # Jetty overhang upper story (3.05..5.10)
-    bm_add_box(bm, (6.3, 5.3, 2.05), center=(0.0, 0.0, 4.075), mat_idx=0)
-
-    if phase == "final":
-        _add_half_timber_grid(bm, 5.95, 4.95, 0.55, 3.05, mat_timber=1)
-        _add_half_timber_grid(bm, 6.35, 5.35, 3.05, 5.10, mat_timber=1)
-        # Jetty oak corbels
-        for kx in (-2.4, -0.8, 0.8, 2.4):
-            bm_add_box(bm, (0.16, 0.34, 0.24), center=(kx, -2.62, 2.95), mat_idx=1)
-            bm_add_box(bm, (0.16, 0.34, 0.24), center=(kx, 2.62, 2.95), mat_idx=1)
-        # Gable + terracotta roof + stepped brick gable (flush outside roof ends)
-        _add_gable_prism(bm, 6.3, 5.3, 5.10, 7.65, mat_idx_wall=2, mat_idx_roof=3, overhang_x=0.35, overhang_y=0.06)
-        _add_stepped_gable(bm, 0.0, -2.76, 6.45, 5.10, 7.80, steps=4, thick=0.32, mat_idx=2)
-        _add_stepped_gable(bm, 0.0, 2.76, 6.45, 5.10, 7.80, steps=4, thick=0.32, mat_idx=2)
-        # Brick chimney
-        bm_add_box(bm, (0.72, 0.72, 2.2), center=(1.8, 1.1, 7.2), mat_idx=2)
-        bm_add_box(bm, (0.86, 0.86, 0.14), center=(1.8, 1.1, 8.32), mat_idx=4)
-        # Door + Windows
-        _add_door_unit(bm, (0.0, -2.48, 1.62), 0.0, 1.05, 2.05, mat_timber=1, mat_iron=5)
-        _add_window_unit(bm, (-1.85, -2.48, 1.85), 0.0, 0.88, 0.95, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (1.85, -2.48, 1.85), 0.0, 0.88, 0.95, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (-1.45, -2.68, 4.10), 0.0, 0.85, 0.95, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (1.45, -2.68, 4.10), 0.0, 0.85, 0.95, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (0.0, 2.68, 4.10), math.pi, 0.85, 0.95, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (-3.18, 0.0, 4.10), math.pi * 0.5, 0.85, 0.90, mat_timber=1, mat_glass=6, with_shutters=False)
-    else:
-        _add_gable_prism(bm, 6.3, 5.3, 5.10, 7.65, mat_idx_wall=2, mat_idx_roof=3)
-
-    obj = make_mesh_object("cottage_a_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.45)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.018, segments=2)
-        bm_col = bmesh.new()
-        bm_add_box(bm_col, (6.4, 5.4, 5.4), center=(0.0, 0.0, 2.7))
-        make_mesh_object("cottage_a_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
-    return col
-
-
-def build_flemish_cottage_b(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
-    col = get_or_create_collection("col_flemish_cottage_b")
-    bm = bmesh.new()
-    # 0 brick, 1 timber, 2 slate, 3 plaster, 4 cobble, 5 iron, 6 glass
-    mat_list = [mats["brick"], mats["timber"], mats["slate"], mats["plaster"], mats["cobble"], mats["iron"], mats["glass_glow"]]
-
-    bm_add_box(bm, (6.8, 5.4, 0.55), center=(0.0, 0.0, 0.275), mat_idx=4)
-    bm_add_box(bm, (1.6, 0.70, 0.22), center=(-1.1, -2.95, 0.11), mat_idx=4)
-    bm_add_box(bm, (6.5, 5.1, 2.85), center=(0.0, 0.0, 1.975), mat_idx=0)
-    bm_add_box(bm, (6.5, 5.1, 2.25), center=(0.0, 0.0, 4.525), mat_idx=3)
-
-    if phase == "final":
-        _add_half_timber_grid(bm, 6.55, 5.15, 3.40, 5.65, mat_timber=1)
-        _add_gable_prism(bm, 6.55, 5.15, 5.65, 8.35, mat_idx_wall=0, mat_idx_roof=2, overhang_x=0.38, overhang_y=0.06)
-        _add_stepped_gable(bm, 0.0, -2.68, 6.70, 5.65, 8.50, steps=5, thick=0.32, mat_idx=0)
-        _add_stepped_gable(bm, 0.0, 2.68, 6.70, 5.65, 8.50, steps=5, thick=0.32, mat_idx=0)
-        # Dormer on side
-        bm_add_box(bm, (1.4, 1.3, 1.15), center=(-1.55, -1.65, 6.75), mat_idx=1)
-        _add_gable_prism(bm, 1.5, 1.4, 7.30, 7.95, mat_idx_wall=0, mat_idx_roof=2, overhang_x=0.14, overhang_y=0.18, center_xy=(-1.55, -1.65))
-        # Iron muurankers (Flemish wall anchors)
-        for ax in (-2.2, 0.0, 2.2):
-            bm_add_box(bm, (0.10, 0.06, 0.55), center=(ax, -2.58, 3.40), mat_idx=5)
-            bm_add_box(bm, (0.36, 0.06, 0.08), center=(ax, -2.58, 3.40), mat_idx=5)
-        # Chimney
-        bm_add_box(bm, (0.78, 0.78, 2.3), center=(-2.0, 1.2, 7.75), mat_idx=0)
-        bm_add_box(bm, (0.92, 0.92, 0.14), center=(-2.0, 1.2, 8.90), mat_idx=4)
-        # Door + Windows
-        _add_door_unit(bm, (-1.1, -2.58, 1.65), 0.0, 1.1, 2.1, mat_timber=1, mat_iron=5)
-        _add_window_unit(bm, (1.45, -2.58, 1.90), 0.0, 1.05, 1.05, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (-1.45, -2.58, 4.55), 0.0, 0.95, 1.00, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (1.45, -2.58, 4.55), 0.0, 0.95, 1.00, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (3.28, 0.0, 1.90), -math.pi * 0.5, 0.95, 1.00, mat_timber=1, mat_glass=6)
-    else:
-        _add_gable_prism(bm, 6.55, 5.15, 5.65, 8.35, mat_idx_wall=0, mat_idx_roof=2)
-
-    obj = make_mesh_object("cottage_b_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.45)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.018, segments=2)
-        bm_col = bmesh.new()
-        bm_add_box(bm_col, (6.6, 5.2, 5.7), center=(0.0, 0.0, 2.85))
-        make_mesh_object("cottage_b_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
-    return col
-
-
-def build_village_tavern(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
-    """Hero L-shaped 'De Gouden Gans' Tavern with covered porch, hanging sign, and twin chimneys."""
+def build_village_tavern(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_village_tavern")
     bm = bmesh.new()
-    # 0 plaster, 1 timber, 2 brick, 3 slate, 4 cobble, 5 iron, 6 glass, 7 terra
-    mat_list = [mats["plaster"], mats["timber"], mats["brick"], mats["slate"], mats["cobble"], mats["iron"], mats["glass_glow"], mats["terra"]]
+    # 0 plaster, 1 timber, 2 brick, 3 slate, 4 stone, 5 iron, 6 window_warm, 7 terra, 8 shutter, 9 brass
+    mat_list = [
+        mats["plaster"], mats["timber"], mats["brick"], mats["slate"],
+        mats["stone"], mats["iron"], mats["window_warm"], mats["terra"],
+        mats["shutter"], mats["brass"],
+    ]
 
-    # Main hall wing (9.4 x 5.8)
-    bm_add_box(bm, (9.6, 6.0, 0.60), center=(0.0, 0.4, 0.30), mat_idx=4)
-    bm_add_box(bm, (9.2, 5.6, 2.80), center=(0.0, 0.4, 2.00), mat_idx=0)
-    bm_add_box(bm, (9.6, 6.0, 2.35), center=(0.0, 0.4, 4.575), mat_idx=0)
-    # Side tavern wing projecting forward (-Y) on left
-    bm_add_box(bm, (4.0, 2.4, 0.60), center=(-2.6, -3.4, 0.30), mat_idx=4)
-    bm_add_box(bm, (3.8, 2.2, 2.80), center=(-2.6, -3.4, 2.00), mat_idx=2)
-    bm_add_box(bm, (4.1, 2.4, 2.35), center=(-2.6, -3.4, 4.575), mat_idx=0)
-    # Covered porch deck on front-right
-    bm_add_box(bm, (5.2, 2.2, 0.36), center=(2.0, -3.3, 0.18), mat_idx=4)
+    # Footprint: 9.2m wide (X) x 5.8m deep (Y), front faces -Y (exports to Godot +Z!)
+    w1, d1 = 9.0, 5.5
+    # Heavy stone ashlar foundation plinth (0..0.68) + alternating stone corner quoins!
+    bm_add_box(bm, (w1 + 0.24, d1 + 0.24, 0.68), center=(0.0, 0.0, 0.34), mat_idx=4)
+    bm_add_box(bm, (2.2, 0.75, 0.22), center=(0.0, -d1 * 0.5 - 0.34, 0.11), mat_idx=4)  # Doorstep
+    # Warm Flemish brick ground floor (0.68..3.35)
+    bm_add_box(bm, (w1, d1, 2.67), center=(0.0, 0.0, 2.015), mat_idx=2)
+    _add_corner_quoins(bm, w1 + 0.06, d1 + 0.06, 0.68, 3.32, mat_stone=4)
 
-    if phase == "final":
-        _add_half_timber_grid(bm, 9.25, 5.65, 0.60, 3.40, mat_timber=1, cy=0.4)
-        _add_half_timber_grid(bm, 9.65, 6.05, 3.40, 5.75, mat_timber=1, cy=0.4)
-        _add_half_timber_grid(bm, 4.12, 2.45, 3.40, 5.75, mat_timber=1, cx=-2.6, cy=-3.4)
-        # Main roof (ridge along X -> rotate or swap dims via custom prism; here ridge along Y on wing, X on main)
-        # Main roof along Y? Let's keep ridge along X by building roof along X:
-        # Gable ends at X=-4.8 / +4.8, roof pitch along Y:
-        hw, hd = 4.8, 3.0
-        eave_z, peak_z = 5.75, 8.75
-        cy_m = 0.4
-        # Brick gable ends
-        for sx in (-1, 1):
-            vx = sx * hw
-            v0 = bm.verts.new((vx, cy_m - hd, eave_z))
-            v1 = bm.verts.new((vx, cy_m + hd, eave_z))
-            v2 = bm.verts.new((vx, cy_m, peak_z))
-            v3 = bm.verts.new((vx - sx * 0.25, cy_m - hd, eave_z))
-            v4 = bm.verts.new((vx - sx * 0.25, cy_m + hd, eave_z))
-            v5 = bm.verts.new((vx - sx * 0.25, cy_m, peak_z))
-            for f in (bm.faces.new((v0, v2, v1)), bm.faces.new((v3, v4, v5)), bm.faces.new((v0, v1, v4, v3)), bm.faces.new((v0, v3, v5, v2)), bm.faces.new((v1, v2, v5, v4))):
-                f.material_index = 2
-        slope_ang = math.atan2(peak_z - eave_z, hd)
-        slope_len = math.hypot(hd + 0.42, peak_z - eave_z) + 0.35
-        bm_add_box(bm, (10.3, slope_len, 0.20), center=(0.0, cy_m - 1.65, 7.28), rot_euler=(slope_ang, 0.0, 0.0), mat_idx=3)
-        bm_add_box(bm, (10.3, slope_len, 0.20), center=(0.0, cy_m + 1.65, 7.28), rot_euler=(-slope_ang, 0.0, 0.0), mat_idx=3)
-        bm_add_box(bm, (10.35, 0.22, 0.24), center=(0.0, cy_m, peak_z + 0.10), mat_idx=3)
+    # True overhanging JETTIED 2nd floor (3.35..5.65, overhangs 0.32m on front & sides!)
+    w2, d2 = 9.56, 6.14
+    bm_add_box(bm, (w2, d2, 2.30), center=(0.0, 0.0, 4.50), mat_idx=0)
+    _add_half_timber_grid(bm, w2 + 0.04, d2 + 0.04, 3.35, 5.65, mat_timber=1, beam=0.16, bays_x=4, with_braces=True)
 
-        # Front projecting wing gable (ridge along Y)
-        _add_gable_prism(bm, 4.1, 3.4, 5.75, 8.20, mat_idx_wall=2, mat_idx_roof=7, overhang_x=0.35, overhang_y=0.06, center_xy=(-2.6, -2.9))
-        _add_stepped_gable(bm, -2.6, -4.68, 4.25, 5.75, 8.32, steps=4, thick=0.30, mat_idx=2)
+    # 5 carved oak corbel brackets supporting the front & rear jetties!
+    for kx in (-4.2, -2.1, 0.0, 2.1, 4.2):
+        _add_corbel_bracket(bm, (kx, -d1 * 0.5 - 0.02, 3.24), 0.0, mat_timber=1)
+        _add_corbel_bracket(bm, (kx, d1 * 0.5 + 0.02, 3.24), math.pi, mat_timber=1)
 
-        # Porch posts & lean-to roof
-        for px in (0.1, 2.0, 4.2):
-            bm_add_box(bm, (0.20, 0.20, 2.75), center=(px, -4.25, 1.72), mat_idx=1)
-        bm_add_box(bm, (5.3, 2.5, 0.16), center=(2.0, -3.35, 3.20), rot_euler=(0.24, 0.0, 0.0), mat_idx=7)
+    # Steep terracotta roof (ridge along X!) with exposed rafter tails & bargeboards
+    _add_gable_prism(
+        bm, w2, d2, 5.65, 8.65,
+        mat_idx_wall=0, mat_idx_roof=7, mat_idx_timber=1,
+        overhang_x=0.42, overhang_y=0.45, roof_thick=0.22,
+        ridge_axis="X", with_rafters=True,
+    )
+    # Half-timber framing on both triangular gable ends (X = +-w2/2)
+    for sx in (-1.0, 1.0):
+        gx = sx * (w2 * 0.5 + 0.03)
+        bm_add_box(bm, (0.12, 0.14, 2.85), center=(gx, 0.0, 7.05), mat_idx=1)
+        bm_add_box(bm, (0.12, 2.45, 0.14), center=(gx, 0.0, 6.85), mat_idx=1)
+        bm_add_box(bm, (0.12, 0.12, 1.45), center=(gx, -0.78, 6.42), rot_euler=(0.55, 0.0, 0.0), mat_idx=1)
+        bm_add_box(bm, (0.12, 0.12, 1.45), center=(gx, 0.78, 6.42), rot_euler=(-0.55, 0.0, 0.0), mat_idx=1)
 
-        # Twin chimneys
-        bm_add_box(bm, (0.85, 0.85, 2.4), center=(3.1, 1.4, 8.2), mat_idx=2)
-        bm_add_box(bm, (0.85, 0.85, 2.2), center=(-3.2, 1.5, 8.1), mat_idx=2)
+    # ICONIC CANONICAL DETAIL: Blue-slate repaired roof patch sitting proud on the left front terracotta slope!
+    slope_ang = math.atan2(8.65 - 5.65, d2 * 0.5)
+    bm_add_box(bm, (2.15, 2.05, 0.14), center=(-2.45, -1.78, 7.36), rot_euler=(slope_ang, 0.0, 0.0), mat_idx=3)
 
-        # Hanging Tavern Sign ("De Gouden Gans") on wrought iron bracket
-        bm_add_box(bm, (0.10, 1.35, 0.10), center=(-0.2, -5.1, 3.35), mat_idx=5)
-        bm_add_box(bm, (0.08, 0.95, 0.65), center=(-0.2, -5.45, 2.85), mat_idx=1)
-        bm_add_box(bm, (0.12, 0.65, 0.40), center=(-0.2, -5.45, 2.85), mat_idx=6)
+    # ICONIC CANONICAL DETAIL: Central pitched cream-plaster roof dormer with 4-pane window!
+    bm_add_box(bm, (1.85, 1.90, 1.38), center=(0.45, -2.05, 6.95), mat_idx=0)
+    _add_gable_prism(
+        bm, 1.92, 2.05, 7.62, 8.55,
+        mat_idx_wall=0, mat_idx_roof=7, mat_idx_timber=1,
+        overhang_x=0.22, overhang_y=0.25, roof_thick=0.14,
+        center_xy=(0.45, -2.08), ridge_axis="Y", with_rafters=False,
+    )
+    _add_window_unit(bm, (0.45, -3.02, 7.02), 0.0, 0.78, 0.82, mat_timber=1, mat_glass=6, mat_stone=4)
 
-        # Doors & Warm Windows
-        _add_door_unit(bm, (1.7, -2.42, 1.65), 0.0, 1.25, 2.20, mat_timber=1, mat_iron=5)
-        _add_window_unit(bm, (-2.6, -4.52, 1.95), 0.0, 1.25, 1.10, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (-2.6, -4.62, 4.55), 0.0, 1.05, 1.05, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (3.3, -2.42, 1.95), 0.0, 1.15, 1.05, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (1.4, -2.62, 4.55), 0.0, 1.05, 1.05, mat_timber=1, mat_glass=6)
-        _add_window_unit(bm, (3.4, -2.62, 4.55), 0.0, 1.05, 1.05, mat_timber=1, mat_glass=6)
-    else:
-        _add_gable_prism(bm, 4.1, 3.4, 5.75, 8.20, mat_idx_wall=2, mat_idx_roof=7, center_xy=(-2.6, -2.9))
-        bm_add_box(bm, (9.8, 6.2, 2.6), center=(0.0, 0.4, 6.9), mat_idx=3)
+    # Brick & stone chimney with twin clay pots on right rear slope
+    _add_chimney_with_pots(bm, (2.65, 0.75), 6.50, 9.25, mat_brick=2, mat_stone=4, mat_terra=7, w=0.92)
+
+    # Ground floor Arched Oak Double Door + Hanging Golden Spur/Goose Tavern Sign!
+    _add_arched_door_unit(bm, (0.0, -d1 * 0.5 - 0.02, 1.72), 0.0, 1.48, 2.18, mat_timber=1, mat_iron=5, mat_stone=4, mat_brass=9)
+    # Scrolled wrought-iron tavern sign bracket right of doorway
+    bm_add_box(bm, (0.95, 0.07, 0.07), center=(1.42, -d1 * 0.5 - 0.25, 2.68), mat_idx=5)
+    bm_add_box(bm, (0.07, 0.07, 0.42), center=(1.02, -d1 * 0.5 - 0.25, 2.48), mat_idx=5)
+    bm_add_box(bm, (0.42, 0.06, 0.06), center=(1.18, -d1 * 0.5 - 0.25, 2.52), rot_euler=(0.0, -0.78, 0.0), mat_idx=5)
+    bm_add_box(bm, (0.58, 0.08, 0.68), center=(1.55, -d1 * 0.5 - 0.25, 2.24), mat_idx=1)  # Timber sign board
+    bm_add_box(bm, (0.46, 0.10, 0.54), center=(1.55, -d1 * 0.5 - 0.25, 2.24), mat_idx=9)  # Burnished gold emblem plaque
+
+    # Ground floor recessed windows with canonical FOREST-GREEN shutters!
+    _add_window_unit(bm, (-2.65, -d1 * 0.5 - 0.01, 1.98), 0.0, 1.18, 1.05, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=8)
+    _add_window_unit(bm, (2.65, -d1 * 0.5 - 0.01, 1.98), 0.0, 1.18, 1.05, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=8)
+    # 2nd floor 4 rhythmic warm paned windows across the jettied plaster facade!
+    for wx in (-3.30, -1.10, 1.10, 3.30):
+        _add_window_unit(bm, (wx, -d2 * 0.5 - 0.01, 4.52), 0.0, 0.96, 1.04, mat_timber=1, mat_glass=6, mat_stone=4)
+    # Side & back windows
+    _add_window_unit(bm, (-w2 * 0.5 - 0.01, 0.0, 4.52), -math.pi * 0.5, 0.92, 0.98, mat_timber=1, mat_glass=6, mat_stone=4)
+    _add_window_unit(bm, (w2 * 0.5 + 0.01, 0.0, 4.52), math.pi * 0.5, 0.92, 0.98, mat_timber=1, mat_glass=6, mat_stone=4)
+    _add_window_unit(bm, (-2.2, d2 * 0.5 + 0.01, 4.52), math.pi, 0.96, 1.00, mat_timber=1, mat_glass=6, mat_stone=4)
+    _add_window_unit(bm, (2.2, d2 * 0.5 + 0.01, 4.52), math.pi, 0.96, 1.00, mat_timber=1, mat_glass=6, mat_stone=4)
 
     obj = make_mesh_object("village_tavern_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.42)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.018, segments=2)
-        bm_col = bmesh.new()
-        bm_add_box(bm_col, (9.6, 6.0, 5.8), center=(0.0, 0.4, 2.9))
-        bm_add_box(bm_col, (4.1, 2.5, 5.8), center=(-2.6, -3.4, 2.9))
-        make_mesh_object("village_tavern_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
+    uv_box_project(obj, 0.44)
+    apply_bevel_and_normals(obj, width=0.016, segments=2)
+
+    # Climbing lush alpha-cutout ivy along the left brick corner!
+    ivy_spots = [
+        ((-4.58, -2.10, 1.15), (0.0, math.pi * 0.5, 0.15), 1.15),
+        ((-4.58, -1.35, 2.05), (0.0, math.pi * 0.5, -0.35), 1.25),
+        ((-4.58, -2.55, 2.65), (0.0, math.pi * 0.5, 0.65), 1.05),
+        ((-4.20, -2.82, 1.25), (math.pi * 0.5, 0.0, 0.25), 1.05),
+        ((-4.35, -2.82, 2.35), (math.pi * 0.5, 0.0, -0.45), 1.10),
+    ]
+    _add_wall_ivy_object(col, "tavern_wall_ivy", mats["ivy"], ivy_spots)
+
+    # Static -colonly proxy
+    bm_col = bmesh.new()
+    bm_add_box(bm_col, (9.5, 6.0, 5.8), center=(0.0, 0.0, 2.9))
+    make_mesh_object("village_tavern_proxy-colonly", bm_col, col)
     return col
 
 
-def build_smithy_workshop(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
+# ---------------------------------------------------------------------------
+# 2. Flemish Stepped-Gable Cottage A (Brick & Jettied Plaster + Green Shutters + Flowerboxes)
+# ---------------------------------------------------------------------------
+
+def build_flemish_cottage_a(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
+    col = get_or_create_collection("col_flemish_cottage_a")
+    bm = bmesh.new()
+    # 0 plaster, 1 timber, 2 brick, 3 terra, 4 stone, 5 iron, 6 window_warm, 7 shutter, 8 flower_red
+    mat_list = [
+        mats["plaster"], mats["timber"], mats["brick"], mats["terra"],
+        mats["stone"], mats["iron"], mats["window_warm"], mats["shutter"], mats["flower_red"],
+    ]
+
+    bm_add_box(bm, (6.2, 5.2, 0.60), center=(0.0, 0.0, 0.30), mat_idx=4)
+    bm_add_box(bm, (1.55, 0.68, 0.22), center=(0.0, -2.85, 0.11), mat_idx=4)
+    # Brick ground floor + stone corner quoins
+    bm_add_box(bm, (5.9, 4.9, 2.50), center=(0.0, 0.0, 1.85), mat_idx=2)
+    _add_corner_quoins(bm, 5.96, 4.96, 0.60, 3.06, mat_stone=4)
+    # Jettied weathered cream plaster upper floor with diagonal braces
+    bm_add_box(bm, (6.36, 5.36, 2.15), center=(0.0, 0.0, 4.175), mat_idx=0)
+    _add_half_timber_grid(bm, 6.40, 5.40, 3.10, 5.25, mat_timber=1, beam=0.15, bays_x=3, with_braces=True)
+
+    for kx in (-2.4, -0.8, 0.8, 2.4):
+        _add_corbel_bracket(bm, (kx, -2.48, 3.00), 0.0, mat_timber=1)
+        _add_corbel_bracket(bm, (kx, 2.48, 3.00), math.pi, mat_timber=1)
+
+    _add_gable_prism(bm, 6.36, 5.36, 5.25, 7.90, mat_idx_wall=2, mat_idx_roof=3, mat_idx_timber=1, overhang_x=0.38, overhang_y=0.06, ridge_axis="Y")
+    _add_stepped_gable(bm, 0.0, -2.80, 6.52, 5.25, 8.05, steps=5, thick=0.34, mat_brick=2, mat_stone=4)
+    _add_stepped_gable(bm, 0.0, 2.80, 6.52, 5.25, 8.05, steps=5, thick=0.34, mat_brick=2, mat_stone=4)
+    # Little attic gable window + iron wall-anchors
+    _add_window_unit(bm, (0.0, -2.98, 6.45), 0.0, 0.62, 0.72, mat_timber=1, mat_glass=6, mat_stone=4)
+    for ax in (-2.0, 0.0, 2.0):
+        bm_add_box(bm, (0.09, 0.07, 0.52), center=(ax, -2.96, 5.45), mat_idx=5)
+        bm_add_box(bm, (0.34, 0.07, 0.08), center=(ax, -2.96, 5.45), mat_idx=5)
+
+    _add_chimney_with_pots(bm, (1.85, 1.15), 6.20, 8.65, mat_brick=2, mat_stone=4, mat_terra=3, w=0.78)
+    _add_arched_door_unit(bm, (0.0, -2.47, 1.65), 0.0, 1.08, 2.05, mat_timber=1, mat_iron=5, mat_stone=4)
+    _add_window_unit(bm, (-1.85, -2.47, 1.90), 0.0, 0.88, 0.96, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=7, with_flowerbox=True, mat_flower=8)
+    _add_window_unit(bm, (1.85, -2.47, 1.90), 0.0, 0.88, 0.96, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=7, with_flowerbox=True, mat_flower=8)
+    _add_window_unit(bm, (-1.50, -2.70, 4.18), 0.0, 0.86, 0.96, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=7)
+    _add_window_unit(bm, (1.50, -2.70, 4.18), 0.0, 0.86, 0.96, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=7)
+    _add_window_unit(bm, (0.0, 2.70, 4.18), math.pi, 0.86, 0.96, mat_timber=1, mat_glass=6, mat_stone=4)
+    _add_window_unit(bm, (-3.20, 0.0, 4.18), -math.pi * 0.5, 0.85, 0.92, mat_timber=1, mat_glass=6, mat_stone=4)
+
+    obj = make_mesh_object("cottage_a_body", bm, col, mat=mat_list)
+    uv_box_project(obj, 0.46)
+    apply_bevel_and_normals(obj, width=0.016, segments=2)
+
+    ivy_spots = [
+        ((3.02, -1.85, 1.15), (0.0, -math.pi * 0.5, 0.25), 1.05),
+        ((3.02, -2.25, 2.15), (0.0, -math.pi * 0.5, -0.35), 1.00),
+        ((2.65, -2.54, 1.25), (math.pi * 0.5, 0.0, 0.40), 0.95),
+    ]
+    _add_wall_ivy_object(col, "cottage_a_ivy", mats["ivy"], ivy_spots)
+
+    bm_col = bmesh.new()
+    bm_add_box(bm_col, (6.4, 5.4, 5.4), center=(0.0, 0.0, 2.7))
+    make_mesh_object("cottage_a_proxy-colonly", bm_col, col)
+    return col
+
+
+# ---------------------------------------------------------------------------
+# 3. Flemish Townhouse Cottage B (Tall Brick + Slate Roof + Dormer + Green Shutters)
+# ---------------------------------------------------------------------------
+
+def build_flemish_cottage_b(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
+    col = get_or_create_collection("col_flemish_cottage_b")
+    bm = bmesh.new()
+    # 0 brick, 1 timber, 2 slate, 3 plaster, 4 stone, 5 iron, 6 window_warm, 7 shutter, 8 terra, 9 flower_gold
+    mat_list = [
+        mats["brick"], mats["timber"], mats["slate"], mats["plaster"],
+        mats["stone"], mats["iron"], mats["window_warm"], mats["shutter"], mats["terra"], mats["flower_gold"],
+    ]
+
+    bm_add_box(bm, (6.8, 5.4, 0.60), center=(0.0, 0.0, 0.30), mat_idx=4)
+    bm_add_box(bm, (1.65, 0.72, 0.22), center=(-1.1, -2.95, 0.11), mat_idx=4)
+    bm_add_box(bm, (6.5, 5.1, 2.80), center=(0.0, 0.0, 2.00), mat_idx=0)
+    _add_corner_quoins(bm, 6.56, 5.16, 0.60, 3.36, mat_stone=4)
+    bm_add_box(bm, (6.72, 5.34, 2.25), center=(0.0, 0.0, 4.525), mat_idx=3)
+    _add_half_timber_grid(bm, 6.76, 5.38, 3.40, 5.65, mat_timber=1, beam=0.15, bays_x=3, with_braces=True)
+
+    for kx in (-2.6, -0.9, 0.9, 2.6):
+        _add_corbel_bracket(bm, (kx, -2.58, 3.30), 0.0, mat_timber=1)
+
+    _add_gable_prism(bm, 6.72, 5.34, 5.65, 8.45, mat_idx_wall=0, mat_idx_roof=2, mat_idx_timber=1, overhang_x=0.40, overhang_y=0.06, ridge_axis="Y")
+    _add_stepped_gable(bm, 0.0, -2.78, 6.86, 5.65, 8.60, steps=5, thick=0.34, mat_brick=0, mat_stone=4)
+    _add_stepped_gable(bm, 0.0, 2.78, 6.86, 5.65, 8.60, steps=5, thick=0.34, mat_brick=0, mat_stone=4)
+
+    # Attic window + iron muurankers
+    _add_window_unit(bm, (0.0, -2.96, 6.95), 0.0, 0.66, 0.76, mat_timber=1, mat_glass=6, mat_stone=4)
+    for ax in (-2.2, 0.0, 2.2):
+        bm_add_box(bm, (0.10, 0.07, 0.56), center=(ax, -2.94, 5.85), mat_idx=5)
+        bm_add_box(bm, (0.36, 0.07, 0.08), center=(ax, -2.94, 5.85), mat_idx=5)
+
+    # Side pitched roof dormer
+    bm_add_box(bm, (1.55, 1.45, 1.18), center=(-1.85, -0.25, 6.85), mat_idx=3)
+    _add_gable_prism(bm, 1.65, 1.55, 7.42, 8.10, mat_idx_wall=3, mat_idx_roof=2, mat_idx_timber=1, overhang_x=0.16, overhang_y=0.18, center_xy=(-1.85, -0.25), ridge_axis="X", with_rafters=False)
+
+    _add_chimney_with_pots(bm, (-2.05, 1.25), 6.55, 9.10, mat_brick=0, mat_stone=4, mat_terra=8, w=0.82)
+    _add_arched_door_unit(bm, (-1.1, -2.57, 1.68), 0.0, 1.12, 2.10, mat_timber=1, mat_iron=5, mat_stone=4)
+    _add_window_unit(bm, (1.45, -2.57, 1.95), 0.0, 1.05, 1.05, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=7, with_flowerbox=True, mat_flower=9)
+    _add_window_unit(bm, (-1.50, -2.69, 4.55), 0.0, 0.95, 1.00, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=7)
+    _add_window_unit(bm, (1.50, -2.69, 4.55), 0.0, 0.95, 1.00, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=7)
+    _add_window_unit(bm, (3.27, 0.0, 1.95), math.pi * 0.5, 0.95, 1.00, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=7)
+
+    obj = make_mesh_object("cottage_b_body", bm, col, mat=mat_list)
+    uv_box_project(obj, 0.46)
+    apply_bevel_and_normals(obj, width=0.016, segments=2)
+
+    bm_col = bmesh.new()
+    bm_add_box(bm_col, (6.7, 5.4, 5.7), center=(0.0, 0.0, 2.85))
+    make_mesh_object("cottage_b_proxy-colonly", bm_col, col)
+    return col
+
+
+# ---------------------------------------------------------------------------
+# 4. Medieval Smithy Workshop (Stone Masonry, Braced Timber Trusses, Exposed Rafters, Forge & Anvil)
+# ---------------------------------------------------------------------------
+
+def build_smithy_workshop(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_smithy_workshop")
     bm = bmesh.new()
-    # 0 cobble/stone, 1 timber, 2 brick, 3 slate, 4 iron, 5 embers
-    mat_list = [mats["cobble"], mats["timber"], mats["brick"], mats["slate"], mats["iron"], mats["ember_glow"]]
+    # 0 stone, 1 timber, 2 brick, 3 slate, 4 iron, 5 embers, 6 terra
+    mat_list = [mats["stone"], mats["timber"], mats["brick"], mats["slate"], mats["iron"], mats["ember_glow"], mats["terra"]]
 
-    # Paved stone pad
-    bm_add_box(bm, (6.8, 5.2, 0.24), center=(0.0, 0.0, 0.12), mat_idx=0)
-    # Back & left masonry walls (open front & right for playable smithy feel)
-    bm_add_box(bm, (6.4, 0.55, 2.90), center=(0.0, 2.15, 1.65), mat_idx=0)
-    bm_add_box(bm, (0.55, 4.6, 2.90), center=(-2.95, 0.0, 1.65), mat_idx=2)
-    # 4 heavy oak posts
+    # Paved stone pad + masonry back & left walls + corner quoins
+    bm_add_box(bm, (6.9, 5.3, 0.26), center=(0.0, 0.0, 0.13), mat_idx=0)
+    bm_add_box(bm, (6.5, 0.58, 2.95), center=(0.0, 2.15, 1.72), mat_idx=0)
+    bm_add_box(bm, (0.58, 4.65, 2.95), center=(-2.95, 0.0, 1.72), mat_idx=2)
+    # 4 heavy oak posts + diagonal knee-braces + eaves lintel beam
     for px, py in ((2.95, -2.1), (-2.95, -2.1), (2.95, 2.1), (-2.95, 2.1)):
-        bm_add_box(bm, (0.28, 0.28, 2.95), center=(px, py, 1.68), mat_idx=1)
-    # Roof beams + single-pitch slate roof
-    bm_add_box(bm, (6.5, 0.24, 0.24), center=(0.0, -2.1, 3.12), mat_idx=1)
-    bm_add_box(bm, (7.0, 5.4, 0.22), center=(0.0, 0.0, 3.65), rot_euler=(0.24, 0.0, 0.0), mat_idx=3)
-    # Stone forge hearth + chimney
-    bm_add_box(bm, (2.1, 1.7, 1.15), center=(-1.5, 1.1, 0.78), mat_idx=0)
-    bm_add_box(bm, (1.3, 1.1, 0.18), center=(-1.5, 1.0, 1.38), mat_idx=5)  # Glowing embers
-    bm_add_box(bm, (1.5, 1.3, 1.6), center=(-1.5, 1.3, 2.4), mat_idx=2)
-    bm_add_box(bm, (1.1, 1.1, 2.4), center=(-1.5, 1.3, 4.4), mat_idx=2)
-    # Oak stump + Iron Anvil
-    bm_add_cylinder(bm, 0.34, 0.30, 0.72, segments=10, center=(0.9, -0.3, 0.56), mat_idx=1)
-    bm_add_box(bm, (0.46, 0.26, 0.22), center=(0.9, -0.3, 1.03), mat_idx=4)
-    bm_add_box(bm, (0.68, 0.22, 0.16), center=(0.9, -0.3, 1.20), mat_idx=4)
-    bm_add_cylinder(bm, 0.09, 0.02, 0.28, segments=8, center=(1.34, -0.3, 1.20), rot_euler=(0, math.pi * 0.5, 0), mat_idx=4)
-    # Workbench
-    bm_add_box(bm, (2.2, 0.8, 0.14), center=(1.5, 1.4, 1.05), mat_idx=1)
-    for lx in (0.6, 2.4):
-        bm_add_box(bm, (0.12, 0.68, 0.85), center=(lx, 1.4, 0.62), mat_idx=1)
+        bm_add_box(bm, (0.28, 0.28, 3.00), center=(px, py, 1.74), mat_idx=1)
+    # Front knee braces
+    bm_add_box(bm, (0.14, 0.14, 0.85), center=(-2.55, -2.1, 2.80), rot_euler=(0.0, 0.78, 0.0), mat_idx=1)
+    bm_add_box(bm, (0.14, 0.14, 0.85), center=(2.55, -2.1, 2.80), rot_euler=(0.0, -0.78, 0.0), mat_idx=1)
+    bm_add_box(bm, (0.14, 0.14, 0.85), center=(2.95, -1.70, 2.80), rot_euler=(-0.78, 0.0, 0.0), mat_idx=1)
+    bm_add_box(bm, (6.6, 0.26, 0.26), center=(0.0, -2.1, 3.16), mat_idx=1)
+    # Exposed roof rafters + single-pitch mossy slate roof
+    for rx in (-2.8, -1.85, -0.9, 0.05, 1.0, 1.95, 2.85):
+        bm_add_box(bm, (0.12, 5.75, 0.16), center=(rx, 0.0, 3.55), rot_euler=(0.24, 0.0, 0.0), mat_idx=1)
+    bm_add_box(bm, (7.3, 5.75, 0.24), center=(0.0, 0.0, 3.74), rot_euler=(0.24, 0.0, 0.0), mat_idx=3)
+
+    # Stone forge hearth + glowing coal bed + brick hood & chimney with stone cap
+    bm_add_box(bm, (2.15, 1.75, 1.18), center=(-1.5, 1.1, 0.82), mat_idx=0)
+    bm_add_box(bm, (2.25, 1.85, 0.12), center=(-1.5, 1.1, 1.42), mat_idx=0)
+    bm_add_box(bm, (1.28, 1.08, 0.18), center=(-1.5, 1.0, 1.44), mat_idx=5)
+    bm_add_box(bm, (1.55, 1.35, 1.65), center=(-1.5, 1.3, 2.50), mat_idx=2)
+    _add_chimney_with_pots(bm, (-1.5, 1.3), 3.30, 5.55, mat_brick=2, mat_stone=0, mat_terra=6, w=1.08)
+
+    # Banded Oak Stump + Detailed Horned Iron Anvil + Quench Tub
+    bm_add_cylinder(bm, 0.36, 0.32, 0.72, segments=12, center=(0.9, -0.3, 0.60), mat_idx=1)
+    bm_add_cylinder(bm, 0.35, 0.35, 0.06, segments=12, center=(0.9, -0.3, 0.84), mat_idx=4)
+    bm_add_box(bm, (0.48, 0.28, 0.22), center=(0.9, -0.3, 1.06), mat_idx=4)
+    bm_add_box(bm, (0.72, 0.24, 0.16), center=(0.9, -0.3, 1.24), mat_idx=4)
+    bm_add_cylinder(bm, 0.095, 0.02, 0.32, segments=10, center=(1.36, -0.3, 1.24), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=4)
+    # Quench water barrel beside anvil
+    bm_add_cylinder(bm, 0.30, 0.34, 0.72, segments=12, center=(-0.25, -0.55, 0.60), mat_idx=1)
+    bm_add_cylinder(bm, 0.345, 0.345, 0.05, segments=12, center=(-0.25, -0.55, 0.82), mat_idx=4)
+    bm_add_cylinder(bm, 0.32, 0.32, 0.05, segments=12, center=(-0.25, -0.55, 0.44), mat_idx=4)
+
+    # Oak Workbench + resting blacksmith hammer
+    bm_add_box(bm, (2.25, 0.85, 0.14), center=(1.55, 1.38, 1.08), mat_idx=1)
+    for lx in (0.65, 2.45):
+        bm_add_box(bm, (0.14, 0.72, 0.88), center=(lx, 1.38, 0.64), mat_idx=1)
+    bm_add_box(bm, (0.06, 0.42, 0.05), center=(1.35, 1.28, 1.18), rot_euler=(0.0, 0.0, 0.35), mat_idx=1)
+    bm_add_box(bm, (0.18, 0.09, 0.09), center=(1.42, 1.46, 1.20), rot_euler=(0.0, 0.0, 0.35), mat_idx=4)
 
     obj = make_mesh_object("smithy_workshop_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.45)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.015, segments=2)
-        bm_col = bmesh.new()
-        bm_add_box(bm_col, (6.5, 0.65, 3.1), center=(0.0, 2.15, 1.65))
-        bm_add_box(bm_col, (0.65, 4.7, 3.1), center=(-2.95, 0.0, 1.65))
-        bm_add_box(bm_col, (2.2, 1.8, 2.5), center=(-1.5, 1.1, 1.25))
-        bm_add_box(bm_col, (0.8, 0.8, 1.4), center=(0.9, -0.3, 0.7))
-        bm_add_box(bm_col, (2.2, 0.9, 1.1), center=(1.5, 1.4, 0.55))
-        make_mesh_object("smithy_workshop_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
+    uv_box_project(obj, 0.48)
+    apply_bevel_and_normals(obj, width=0.015, segments=2)
+
+    bm_col = bmesh.new()
+    bm_add_box(bm_col, (6.5, 0.65, 3.1), center=(0.0, 2.15, 1.65))
+    bm_add_box(bm_col, (0.65, 4.7, 3.1), center=(-2.95, 0.0, 1.65))
+    bm_add_box(bm_col, (2.2, 1.8, 2.5), center=(-1.5, 1.1, 1.25))
+    bm_add_box(bm_col, (0.9, 0.9, 1.4), center=(0.9, -0.3, 0.7))
+    bm_add_box(bm_col, (2.2, 0.9, 1.1), center=(1.55, 1.38, 0.55))
+    make_mesh_object("smithy_workshop_proxy-colonly", bm_col, col)
     return col
 
 
-def build_stone_canal_bridge(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
-    """Walkable arched Flemish stone bridge spanning X (-3.6..+3.6), width Y (-2.1..+2.1)."""
+# ---------------------------------------------------------------------------
+# 5. Dressed Stone-Masonry Arched Canal Bridge (Curved Voussoir Arch Ring!)
+# ---------------------------------------------------------------------------
+
+def build_stone_canal_bridge(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_stone_canal_bridge")
     bm = bmesh.new()
-    # 0 cobble/stone, 1 brick, 2 timber
-    mat_list = [mats["cobble"], mats["brick"], mats["timber"]]
+    # 0 stone masonry, 1 cobble deck, 2 timber
+    mat_list = [mats["stone"], mats["cobble"], mats["timber"]]
 
-    segs = 10
-    span = 7.2
-    deck_w = 4.2
-    # Build arched deck from 10 smooth segments with buttresses extending below ground (-1.4m)
+    segs = 14
+    span = 7.4
+    deck_w = 4.25
     for i in range(segs):
         t0 = (i / float(segs)) * 2.0 - 1.0
         t1 = ((i + 1) / float(segs)) * 2.0 - 1.0
         tm = 0.5 * (t0 + t1)
         x0, x1 = t0 * span * 0.5, t1 * span * 0.5
         xm = 0.5 * (x0 + x1)
-        seg_len = (x1 - x0) + 0.04
-        z_arch = 0.78 * (1.0 - tm * tm)
-        slope = math.atan2(-1.56 * tm / (span * 0.5), 1.0)
-        bm_add_box(bm, (seg_len, deck_w, 0.42), center=(xm, 0.0, z_arch - 0.16), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
-        # Parapet walls
-        for py in (-deck_w * 0.5 + 0.20, deck_w * 0.5 - 0.20):
-            bm_add_box(bm, (seg_len, 0.36, 0.88), center=(xm, py, z_arch + 0.42), rot_euler=(0.0, -slope, 0.0), mat_idx=1)
-            bm_add_box(bm, (seg_len + 0.03, 0.44, 0.12), center=(xm, py, z_arch + 0.88), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
-    # Stone abutments dipping into canal bed
-    bm_add_box(bm, (1.4, deck_w + 0.2, 1.8), center=(-span * 0.5 + 0.5, 0.0, -0.75), mat_idx=0)
-    bm_add_box(bm, (1.4, deck_w + 0.2, 1.8), center=(span * 0.5 - 0.5, 0.0, -0.75), mat_idx=0)
-    # Corner stone bollards
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            bm_add_box(bm, (0.50, 0.50, 1.25), center=(sx * (span * 0.5 - 0.15), sy * (deck_w * 0.5 - 0.20), 0.62), mat_idx=0)
+        seg_len = (x1 - x0) + 0.06
+        z_arch = 0.84 * (1.0 - tm * tm)
+        slope = math.atan2(-1.68 * tm / (span * 0.5), 1.0)
+
+        # Cobble roadway deck
+        bm_add_box(bm, (seg_len, deck_w - 0.60, 0.34), center=(xm, 0.0, z_arch - 0.14), rot_euler=(0.0, -slope, 0.0), mat_idx=1)
+        # Dressed stone spandrel side faces & curved arch voussoir trim blocks!
+        for py in (-deck_w * 0.5 + 0.22, deck_w * 0.5 - 0.22):
+            bm_add_box(bm, (seg_len, 0.44, 0.92), center=(xm, py, z_arch + 0.36), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
+            # Chamfered stone coping cap on top of parapet
+            bm_add_box(bm, (seg_len + 0.03, 0.54, 0.14), center=(xm, py, z_arch + 0.86), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
+            # Protruding curved stone arch voussoir ring underneath the parapet edge!
+            bm_add_box(bm, (seg_len * 0.92, 0.52, 0.24), center=(xm, py, z_arch - 0.24), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
+
+    # Heavy stone abutments descending into the canal water
+    for sx in (-1.0, 1.0):
+        bm_add_box(bm, (1.55, deck_w + 0.24, 2.0), center=(sx * (span * 0.5 - 0.52), 0.0, -0.82), mat_idx=0)
+        for sy in (-1.0, 1.0):
+            # Corner dressed stone pier bollards with capstones
+            bm_add_box(bm, (0.58, 0.58, 1.18), center=(sx * (span * 0.5 - 0.12), sy * (deck_w * 0.5 - 0.22), 0.54), mat_idx=0)
+            bm_add_box(bm, (0.68, 0.68, 0.14), center=(sx * (span * 0.5 - 0.12), sy * (deck_w * 0.5 - 0.22), 1.16), mat_idx=0)
 
     obj = make_mesh_object("stone_canal_bridge_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.5)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.016, segments=2)
-        # Walkable ramp + parapet -colonly proxy
-        bm_col = bmesh.new()
-        for i in range(6):
-            t0 = (i / 6.0) * 2.0 - 1.0
-            t1 = ((i + 1) / 6.0) * 2.0 - 1.0
-            tm = 0.5 * (t0 + t1)
-            xm = tm * span * 0.5
-            seg_len = (span / 6.0) + 0.08
-            z_arch = 0.78 * (1.0 - tm * tm)
-            slope = math.atan2(-1.56 * tm / (span * 0.5), 1.0)
-            bm_add_box(bm_col, (seg_len, deck_w, 0.45), center=(xm, 0.0, z_arch - 0.18), rot_euler=(0.0, -slope, 0.0))
-        for py in (-deck_w * 0.5 + 0.20, deck_w * 0.5 - 0.20):
-            bm_add_box(bm_col, (span, 0.40, 1.2), center=(0.0, py, 0.85))
-        make_mesh_object("stone_canal_bridge_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
+    uv_box_project(obj, 0.46)
+    apply_bevel_and_normals(obj, width=0.018, segments=2)
+
+    bm_col = bmesh.new()
+    for i in range(6):
+        t0 = (i / 6.0) * 2.0 - 1.0
+        t1 = ((i + 1) / 6.0) * 2.0 - 1.0
+        tm = 0.5 * (t0 + t1)
+        xm = tm * span * 0.5
+        seg_len = (span / 6.0) + 0.10
+        z_arch = 0.84 * (1.0 - tm * tm)
+        slope = math.atan2(-1.68 * tm / (span * 0.5), 1.0)
+        bm_add_box(bm_col, (seg_len, deck_w, 0.42), center=(xm, 0.0, z_arch - 0.16), rot_euler=(0.0, -slope, 0.0))
+    for py in (-deck_w * 0.5 + 0.22, deck_w * 0.5 - 0.22):
+        bm_add_box(bm_col, (span, 0.46, 1.25), center=(0.0, py, 0.85))
+    make_mesh_object("stone_canal_bridge_proxy-colonly", bm_col, col)
     return col
 
 
-def build_village_stone_well(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
+# ---------------------------------------------------------------------------
+# 6. Village Stone Well (Mossy Stone Masonry, Knee-Braced Slate Canopy, Windlass & Banded Bucket)
+# ---------------------------------------------------------------------------
+
+def build_village_stone_well(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_village_stone_well")
     bm = bmesh.new()
-    # 0 cobble, 1 timber, 2 slate, 3 iron, 4 rope/bucket
-    mat_list = [mats["cobble"], mats["timber"], mats["slate"], mats["iron"], mats["water_bucket"]]
+    # 0 stone, 1 timber, 2 slate, 3 iron, 4 rope, 5 cobble
+    mat_list = [mats["stone"], mats["timber"], mats["slate"], mats["iron"], mats["rope"], mats["cobble"]]
 
-    # Stepped circular flagstone apron + octagonal stone rim
-    bm_add_cylinder(bm, 1.45, 1.38, 0.16, segments=12, center=(0, 0, 0.08), mat_idx=0)
-    bm_add_cylinder(bm, 0.92, 0.88, 0.86, segments=8, center=(0, 0, 0.56), mat_idx=0)
-    bm_add_cylinder(bm, 0.98, 0.98, 0.14, segments=8, center=(0, 0, 1.04), mat_idx=0)
-    # Dark interior water disk
-    bm_add_cylinder(bm, 0.68, 0.68, 0.05, segments=8, center=(0, 0, 0.72), mat_idx=2)
-    # Two oak canopy posts + crossbeam + windlass
-    for sx in (-0.82, 0.82):
-        bm_add_box(bm, (0.16, 0.16, 1.75), center=(sx, 0.0, 1.85), mat_idx=1)
-    bm_add_cylinder(bm, 0.09, 0.09, 1.75, segments=10, center=(0, 0, 1.78), rot_euler=(0, math.pi * 0.5, 0), mat_idx=1)
-    bm_add_box(bm, (0.08, 0.28, 0.08), center=(1.02, 0.0, 1.88), mat_idx=3)
-    # Hanging rope + wooden bucket
-    bm_add_cylinder(bm, 0.022, 0.022, 0.65, segments=6, center=(0, 0, 1.42), mat_idx=4)
-    bm_add_cylinder(bm, 0.15, 0.19, 0.30, segments=10, center=(0, 0, 1.15), mat_idx=1)
-    # Pitched slate roof canopy
-    _add_gable_prism(bm, 2.25, 1.85, 2.55, 3.30, mat_idx_wall=1, mat_idx_roof=2, overhang_x=0.22, overhang_y=0.22)
+    # Circular blue-slate flagstone base apron + dressed stone well drum + bevelled stone rim
+    bm_add_cylinder(bm, 1.52, 1.44, 0.16, segments=16, center=(0, 0, 0.08), mat_idx=5)
+    bm_add_cylinder(bm, 0.94, 0.90, 0.86, segments=14, center=(0, 0, 0.56), mat_idx=0)
+    bm_add_cylinder(bm, 1.02, 1.00, 0.16, segments=14, center=(0, 0, 1.05), mat_idx=0)
+    bm_add_cylinder(bm, 0.72, 0.72, 0.05, segments=12, center=(0, 0, 0.72), mat_idx=2)
+
+    # Oak canopy posts + diagonal knee-braces + iron-banded windlass crank
+    for sx in (-0.84, 0.84):
+        bm_add_box(bm, (0.17, 0.17, 1.78), center=(sx, 0.0, 1.88), mat_idx=1)
+        bm_add_box(bm, (0.11, 0.11, 0.52), center=(sx - math.copysign(0.20, sx), 0.0, 2.38), rot_euler=(0.0, math.copysign(0.75, sx), 0.0), mat_idx=1)
+    bm_add_cylinder(bm, 0.095, 0.095, 1.80, segments=10, center=(0, 0, 1.82), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=1)
+    # Coiled rope around windlass
+    bm_add_cylinder(bm, 0.12, 0.12, 0.42, segments=10, center=(0, 0, 1.82), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=4)
+    # Iron crank handle
+    bm_add_box(bm, (0.06, 0.06, 0.24), center=(0.98, 0.0, 1.92), mat_idx=3)
+    bm_add_cylinder(bm, 0.028, 0.028, 0.22, segments=8, center=(1.08, 0.0, 2.02), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=1)
+
+    # Hanging hemp rope + oak water bucket with iron hoops
+    bm_add_cylinder(bm, 0.022, 0.022, 0.62, segments=6, center=(0, 0, 1.48), mat_idx=4)
+    bm_add_cylinder(bm, 0.15, 0.19, 0.30, segments=12, center=(0, 0, 1.24), mat_idx=1)
+    bm_add_cylinder(bm, 0.185, 0.185, 0.028, segments=12, center=(0, 0, 1.32), mat_idx=3)
+    bm_add_cylinder(bm, 0.165, 0.165, 0.028, segments=12, center=(0, 0, 1.15), mat_idx=3)
+
+    # Pitched slate roof canopy with exposed rafters & ridge cap
+    _add_gable_prism(bm, 2.30, 1.85, 2.60, 3.42, mat_idx_wall=1, mat_idx_roof=2, mat_idx_timber=1, overhang_x=0.28, overhang_y=0.26, ridge_axis="X", with_rafters=True)
 
     obj = make_mesh_object("village_stone_well_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.6)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.012, segments=2)
-        bm_col = bmesh.new()
-        bm_add_cylinder(bm_col, 1.02, 1.02, 2.8, segments=8, center=(0, 0, 1.4))
-        make_mesh_object("village_stone_well_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
+    uv_box_project(obj, 0.56)
+    apply_bevel_and_normals(obj, width=0.012, segments=2)
+
+    bm_col = bmesh.new()
+    bm_add_cylinder(bm_col, 1.04, 1.04, 2.8, segments=8, center=(0, 0, 1.4))
+    make_mesh_object("village_stone_well_proxy-colonly", bm_col, col)
     return col
 
 
-def build_market_stall(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
+# ---------------------------------------------------------------------------
+# 7. Market Stall Overflowing with Bread, Apples, Cabbages & Wicker Baskets!
+# ---------------------------------------------------------------------------
+
+def build_market_stall(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_market_stall")
     bm = bmesh.new()
-    mat_list = [mats["timber"], mats["awning"], mats["iron"]]
+    # 0 timber, 1 awning, 2 iron, 3 bread, 4 apple, 5 cabbage, 6 pumpkin, 7 burlap
+    mat_list = [mats["timber"], mats["awning"], mats["iron"], mats["bread"], mats["apple"], mats["cabbage"], mats["pumpkin"], mats["burlap"]]
 
-    # Counter + apron
-    bm_add_box(bm, (3.1, 1.05, 0.92), center=(0.0, 0.0, 0.46), mat_idx=0)
-    bm_add_box(bm, (3.25, 1.20, 0.10), center=(0.0, 0.0, 0.95), mat_idx=0)
-    # 4 corner posts (taller at back +Y)
+    # Framed counter with planked lower shelf & counter overhang
+    bm_add_box(bm, (3.08, 1.02, 0.90), center=(0.0, 0.0, 0.45), mat_idx=0)
+    bm_add_box(bm, (3.26, 1.22, 0.10), center=(0.0, 0.0, 0.94), mat_idx=0)
     for sx in (-1.48, 1.48):
-        bm_add_box(bm, (0.13, 0.13, 2.25), center=(sx, -0.52, 1.125), mat_idx=0)
-        bm_add_box(bm, (0.13, 0.13, 2.75), center=(sx, 0.52, 1.375), mat_idx=0)
-    # Striped canvas canopy sloped forward
-    bm_add_box(bm, (3.45, 1.95, 0.08), center=(0.0, -0.05, 2.50), rot_euler=(-0.26, 0.0, 0.0), mat_idx=1)
-    # Display goods trays
-    bm_add_box(bm, (0.75, 0.55, 0.22), center=(-0.85, -0.08, 1.10), mat_idx=0)
-    bm_add_box(bm, (0.75, 0.55, 0.22), center=(0.85, -0.08, 1.10), mat_idx=0)
+        bm_add_box(bm, (0.14, 0.14, 2.28), center=(sx, -0.52, 1.14), mat_idx=0)
+        bm_add_box(bm, (0.14, 0.14, 2.78), center=(sx, 0.52, 1.39), mat_idx=0)
+        bm_add_box(bm, (0.09, 0.09, 0.52), center=(sx - math.copysign(0.18, sx), -0.52, 2.02), rot_euler=(0.0, math.copysign(0.75, sx), 0.0), mat_idx=0)
+    # Top awning beams + sloped weathered striped canvas (sloping DOWN toward customer at -Y!) + front valance skirt
+    bm_add_box(bm, (3.20, 0.10, 0.10), center=(0.0, -0.52, 2.26), mat_idx=0)
+    bm_add_box(bm, (3.20, 0.10, 0.10), center=(0.0, 0.52, 2.74), mat_idx=0)
+    bm_add_box(bm, (3.52, 2.12, 0.08), center=(0.0, -0.04, 2.52), rot_euler=(0.26, 0.0, 0.0), mat_idx=1)
+    bm_add_box(bm, (3.52, 0.06, 0.24), center=(0.0, -1.04, 2.16), mat_idx=1)
+
+    # 3 overflowing tilted wooden display trays filled with bread loaves, red apples & green cabbages!
+    for tx in (-0.98, 0.0, 0.98):
+        bm_add_box(bm, (0.82, 0.64, 0.14), center=(tx, -0.06, 1.06), rot_euler=(-0.12, 0.0, 0.0), mat_idx=0)
+    # Left tray: golden Flemish bread loaves
+    for lx, ly in ((-1.18, -0.14), (-0.96, -0.10), (-0.74, -0.14), (-1.06, 0.08), (-0.82, 0.08)):
+        bm_add_sphere(bm, 0.12, center=(lx, ly, 1.15), scale=(1.25, 0.85, 0.62), subdivisions=1, mat_idx=3)
+    # Center tray: crisp red apples mound
+    for ax in (-0.24, -0.10, 0.04, 0.18, 0.26):
+        for ay in (-0.18, -0.04, 0.10):
+            bm_add_sphere(bm, 0.065, center=(ax, ay, 1.14 + (0.04 if abs(ax) < 0.12 and abs(ay) < 0.08 else 0.0)), subdivisions=1, mat_idx=4)
+    # Right tray: leafy green cabbages & autumn pumpkins
+    for cx, cy, cm in ((0.76, -0.14, 5), (0.98, -0.12, 5), (1.18, -0.10, 5), (0.86, 0.08, 6), (1.12, 0.08, 6)):
+        bm_add_sphere(bm, 0.115, center=(cx, cy, 1.16), scale=(1.05, 1.05, 0.82), subdivisions=1, mat_idx=cm)
+    # Wicker/burlap produce basket tucked beside the counter
+    bm_add_cylinder(bm, 0.22, 0.28, 0.36, segments=10, center=(-1.12, -0.78, 0.18), mat_idx=7)
+    for px, py in ((-1.18, -0.78), (-1.06, -0.74), (-1.12, -0.84)):
+        bm_add_sphere(bm, 0.08, center=(px, py, 0.38), subdivisions=1, mat_idx=4)
 
     obj = make_mesh_object("market_stall_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.55)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.010, segments=2)
-        bm_col = bmesh.new()
-        bm_add_box(bm_col, (3.25, 1.25, 2.6), center=(0.0, 0.0, 1.3))
-        make_mesh_object("market_stall_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
+    uv_box_project(obj, 0.56)
+    apply_bevel_and_normals(obj, width=0.010, segments=2)
+
+    bm_col = bmesh.new()
+    bm_add_box(bm_col, (3.25, 1.35, 2.6), center=(0.0, 0.0, 1.3))
+    make_mesh_object("market_stall_proxy-colonly", bm_col, col)
     return col
 
 
-def build_wooden_horse_cart(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
+# ---------------------------------------------------------------------------
+# 8. Authentic 8-Spoked Medieval Wooden Cart with Oak Barrels & Burlap Sacks
+# ---------------------------------------------------------------------------
+
+def build_wooden_horse_cart(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_wooden_horse_cart")
     bm = bmesh.new()
-    mat_list = [mats["timber"], mats["iron"], mats["awning"]]
+    # 0 timber, 1 iron, 2 burlap
+    mat_list = [mats["timber"], mats["iron"], mats["burlap"]]
 
-    # Axle + two spoked wheels
-    bm_add_cylinder(bm, 0.07, 0.07, 1.85, segments=8, center=(0, 0.1, 0.55), rot_euler=(0, math.pi * 0.5, 0), mat_idx=0)
+    # Axle + TWO GENUINE 8-SPOKED MEDIEVAL WHEELS (iron rim + wooden felloe + 8 spokes + hub!)
+    bm_add_cylinder(bm, 0.075, 0.075, 1.88, segments=8, center=(0, 0.1, 0.56), rot_euler=(0, math.pi * 0.5, 0), mat_idx=0)
     for wx in (-0.86, 0.86):
-        bm_add_cylinder(bm, 0.55, 0.55, 0.11, segments=16, center=(wx, 0.1, 0.55), rot_euler=(0, math.pi * 0.5, 0), mat_idx=1)
-        bm_add_cylinder(bm, 0.48, 0.48, 0.12, segments=16, center=(wx, 0.1, 0.55), rot_euler=(0, math.pi * 0.5, 0), mat_idx=0)
-        bm_add_cylinder(bm, 0.13, 0.13, 0.18, segments=10, center=(wx, 0.1, 0.55), rot_euler=(0, math.pi * 0.5, 0), mat_idx=1)
-    # Slatted cart bed + side rails
-    bm_add_box(bm, (1.38, 2.30, 0.14), center=(0, 0.15, 0.68), mat_idx=0)
-    bm_add_box(bm, (0.10, 2.30, 0.58), center=(-0.66, 0.15, 1.02), mat_idx=0)
-    bm_add_box(bm, (0.10, 2.30, 0.58), center=(0.66, 0.15, 1.02), mat_idx=0)
-    bm_add_box(bm, (1.38, 0.10, 0.58), center=(0.0, 1.25, 1.02), mat_idx=0)
-    # Canvas cover hoops
-    bm_add_cylinder(bm, 0.68, 0.68, 1.9, segments=10, center=(0, 0.25, 1.38), rot_euler=(math.pi * 0.5, 0, 0), mat_idx=2)
-    # Front shafts resting on ground
+        # Hub
+        bm_add_cylinder(bm, 0.13, 0.13, 0.20, segments=10, center=(wx, 0.1, 0.56), rot_euler=(0, math.pi * 0.5, 0), mat_idx=1)
+        # 12-segment ring rim (wooden felloe + iron tire)
+        r_wheel = 0.54
+        rim_segs = 12
+        for s in range(rim_segs):
+            a0 = (s / float(rim_segs)) * math.tau
+            am = ((s + 0.5) / float(rim_segs)) * math.tau
+            seg_c = (wx, 0.1 + math.cos(am) * r_wheel, 0.56 + math.sin(am) * r_wheel)
+            bm_add_box(bm, (0.09, 0.30, 0.075), center=seg_c, rot_euler=(am + math.pi * 0.5, 0.0, 0.0), mat_idx=0)
+            tire_c = (wx, 0.1 + math.cos(am) * (r_wheel + 0.032), 0.56 + math.sin(am) * (r_wheel + 0.032))
+            bm_add_box(bm, (0.095, 0.31, 0.025), center=tire_c, rot_euler=(am + math.pi * 0.5, 0.0, 0.0), mat_idx=1)
+        # 8 wooden spokes radiating from hub to rim!
+        for sp in range(8):
+            ang = (sp / 8.0) * math.tau
+            bm_add_box(bm, (0.045, 0.05, r_wheel * 0.90), center=(wx, 0.1 + math.cos(ang) * r_wheel * 0.48, 0.56 + math.sin(ang) * r_wheel * 0.48), rot_euler=(ang - math.pi * 0.5, 0.0, 0.0), mat_idx=0)
+
+    # Slatted oak cart bed + staked side rails + rear tailgate
+    bm_add_box(bm, (1.38, 2.28, 0.12), center=(0, 0.14, 0.68), mat_idx=0)
+    for sx in (-0.66, 0.66):
+        for py in (-0.85, -0.20, 0.45, 1.12):
+            bm_add_box(bm, (0.08, 0.08, 0.62), center=(sx, py, 1.02), mat_idx=0)
+        for rz in (0.92, 1.22):
+            bm_add_box(bm, (0.07, 2.24, 0.11), center=(sx, 0.14, rz), mat_idx=0)
+    bm_add_box(bm, (1.36, 0.09, 0.58), center=(0.0, 1.24, 1.02), mat_idx=0)
+    # Front resting oak shafts
     for sx in (-0.42, 0.42):
-        bm_add_box(bm, (0.09, 1.35, 0.09), center=(sx, -1.48, 0.34), rot_euler=(0.35, 0, 0), mat_idx=0)
+        bm_add_box(bm, (0.09, 1.42, 0.09), center=(sx, -1.52, 0.36), rot_euler=(0.35, 0.0, 0.0), mat_idx=0)
+
+    # Cargo inside cart: two strapped oak barrels + plump burlap grain sacks!
+    for bx, by in ((-0.26, 0.52), (0.28, 0.45)):
+        bm_add_cylinder(bm, 0.25, 0.25, 0.68, segments=12, center=(bx, by, 1.08), mat_idx=0)
+        bm_add_cylinder(bm, 0.26, 0.26, 0.04, segments=12, center=(bx, by, 1.26), mat_idx=1)
+        bm_add_cylinder(bm, 0.26, 0.26, 0.04, segments=12, center=(bx, by, 0.90), mat_idx=1)
+    bm_add_sphere(bm, 0.30, center=(-0.18, -0.35, 0.96), scale=(1.15, 1.45, 0.72), subdivisions=2, mat_idx=2)
+    bm_add_sphere(bm, 0.27, center=(0.24, -0.42, 0.94), scale=(1.05, 1.35, 0.70), subdivisions=2, mat_idx=2)
 
     obj = make_mesh_object("wooden_horse_cart_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.6)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.010, segments=2)
-        bm_col = bmesh.new()
-        bm_add_box(bm_col, (1.85, 3.1, 1.7), center=(0, -0.1, 0.85))
-        make_mesh_object("wooden_horse_cart_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
+    uv_box_project(obj, 0.65)
+    apply_bevel_and_normals(obj, width=0.008, segments=2)
+
+    bm_col = bmesh.new()
+    bm_add_box(bm_col, (1.85, 3.1, 1.6), center=(0, -0.1, 0.80))
+    make_mesh_object("wooden_horse_cart_proxy-colonly", bm_col, col)
     return col
 
 
-def build_lantern_post(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
+# ---------------------------------------------------------------------------
+# 9. Forged Wrought-Iron Flemish Street Lantern Post (matching ref_village_square.jpg!)
+# ---------------------------------------------------------------------------
+
+def build_lantern_post(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_lantern_post")
     bm = bmesh.new()
-    mat_list = [mats["cobble"], mats["timber"], mats["iron"], mats["glass_glow"]]
+    # 0 stone, 1 iron, 2 lantern_glass
+    mat_list = [mats["stone"], mats["iron"], mats["lantern_glass"]]
 
-    bm_add_box(bm, (0.48, 0.48, 0.40), center=(0, 0, 0.20), mat_idx=0)
-    bm_add_box(bm, (0.18, 0.18, 3.05), center=(0, 0, 1.90), mat_idx=1)
-    # Iron bracket arm pointing toward -Y
-    bm_add_box(bm, (0.08, 0.78, 0.08), center=(0, -0.36, 3.22), mat_idx=2)
-    bm_add_box(bm, (0.07, 0.42, 0.07), center=(0, -0.20, 2.98), rot_euler=(0.75, 0, 0), mat_idx=2)
-    # Lantern housing
-    bm_add_cylinder(bm, 0.16, 0.12, 0.28, segments=6, center=(0, -0.66, 2.95), mat_idx=3)
-    bm_add_cylinder(bm, 0.22, 0.05, 0.14, segments=6, center=(0, -0.66, 3.16), mat_idx=2)
-    bm_add_cylinder(bm, 0.18, 0.18, 0.06, segments=6, center=(0, -0.66, 2.78), mat_idx=2)
+    # Chamfered stone plinth base + forged tapered wrought-iron column
+    bm_add_cylinder(bm, 0.30, 0.24, 0.44, segments=8, center=(0, 0, 0.22), mat_idx=0)
+    bm_add_cylinder(bm, 0.12, 0.08, 0.45, segments=8, center=(0, 0, 0.65), mat_idx=1)
+    bm_add_cylinder(bm, 0.075, 0.052, 2.38, segments=8, center=(0, 0, 2.04), mat_idx=1)
+    # Decorative iron collar rings
+    for rz in (0.90, 2.75, 3.22):
+        bm_add_cylinder(bm, 0.095, 0.095, 0.06, segments=8, center=(0, 0, rz), mat_idx=1)
+    # Scrolled iron hanger bracket arm pointing toward -Y
+    bm_add_box(bm, (0.06, 0.74, 0.06), center=(0, -0.34, 3.22), mat_idx=1)
+    bm_add_box(bm, (0.05, 0.46, 0.05), center=(0, -0.20, 2.98), rot_euler=(0.76, 0.0, 0.0), mat_idx=1)
+    # Hexagonal wrought-iron lantern cage + warm amber glass core + spire finial
+    bm_add_cylinder(bm, 0.14, 0.17, 0.30, segments=6, center=(0, -0.66, 2.95), mat_idx=2)
+    bm_add_cylinder(bm, 0.22, 0.04, 0.18, segments=6, center=(0, -0.66, 3.19), mat_idx=1)
+    bm_add_cylinder(bm, 0.17, 0.11, 0.08, segments=6, center=(0, -0.66, 2.77), mat_idx=1)
+    # 6 thin vertical iron ribs framing the glass
+    for i in range(6):
+        ang = (i / 6.0) * math.tau
+        bm_add_box(bm, (0.022, 0.022, 0.32), center=(math.cos(ang) * 0.16, -0.66 + math.sin(ang) * 0.16, 2.95), mat_idx=1)
 
     obj = make_mesh_object("lantern_post_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.8)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.008, segments=2)
-        bm_col = bmesh.new()
-        bm_add_cylinder(bm_col, 0.26, 0.26, 3.3, segments=8, center=(0, 0, 1.65))
-        make_mesh_object("lantern_post_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
+    uv_box_project(obj, 0.9)
+    apply_bevel_and_normals(obj, width=0.006, segments=1)
+
+    bm_col = bmesh.new()
+    bm_add_cylinder(bm_col, 0.24, 0.24, 3.3, segments=8, center=(0, 0, 1.65))
+    make_mesh_object("lantern_post_proxy-colonly", bm_col, col)
     return col
 
 
-def build_timber_fence_section(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
+# ---------------------------------------------------------------------------
+# 10. Timber Fence Section
+# ---------------------------------------------------------------------------
+
+def build_timber_fence_section(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_timber_fence_section")
     bm = bmesh.new()
     mat_list = [mats["timber"]]
 
     for px in (-1.40, 0.0, 1.40):
-        bm_add_box(bm, (0.14, 0.14, 1.15), center=(px, 0.0, 0.575), mat_idx=0)
-    bm_add_box(bm, (3.0, 0.07, 0.11), center=(0.0, 0.0, 0.42), mat_idx=0)
-    bm_add_box(bm, (3.0, 0.07, 0.11), center=(0.0, 0.0, 0.88), mat_idx=0)
+        bm_add_box(bm, (0.15, 0.15, 1.18), center=(px, 0.0, 0.59), mat_idx=0)
+        bm_add_cylinder(bm, 0.11, 0.02, 0.12, segments=4, center=(px, 0.0, 1.24), rot_euler=(0, 0, math.pi * 0.25), mat_idx=0)
+    bm_add_box(bm, (3.0, 0.08, 0.12), center=(0.0, 0.0, 0.42), mat_idx=0)
+    bm_add_box(bm, (3.0, 0.08, 0.12), center=(0.0, 0.0, 0.88), mat_idx=0)
 
     obj = make_mesh_object("timber_fence_body", bm, col, mat=mat_list)
     uv_box_project(obj, 0.7)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.008, segments=2)
-        bm_col = bmesh.new()
-        bm_add_box(bm_col, (3.0, 0.26, 1.20), center=(0.0, 0.0, 0.60))
-        make_mesh_object("timber_fence_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
-    return col
+    apply_bevel_and_normals(obj, width=0.008, segments=2)
 
-
-def build_stylized_oak_tree(mats: dict[str, bpy.types.Material], phase: str) -> bpy.types.Collection:
-    col = get_or_create_collection("col_stylized_oak_tree")
-    bm = bmesh.new()
-    mat_list = [mats["timber"], mats["foliage"]]
-
-    # Flared trunk + primary limbs
-    bm_add_cylinder(bm, 0.62, 0.34, 2.2, segments=10, center=(0, 0, 1.10), mat_idx=0)
-    bm_add_cylinder(bm, 0.34, 0.22, 1.8, segments=8, center=(0.08, -0.05, 2.85), rot_euler=(0.12, 0.15, 0), mat_idx=0)
-    bm_add_cylinder(bm, 0.20, 0.10, 1.6, segments=7, center=(-0.75, 0.35, 3.65), rot_euler=(-0.35, -0.58, 0), mat_idx=0)
-    bm_add_cylinder(bm, 0.20, 0.10, 1.6, segments=7, center=(0.82, -0.35, 3.70), rot_euler=(0.35, 0.55, 0), mat_idx=0)
-    # Multi-cluster stylized canopy
-    clusters = [
-        ((0.0, 0.0, 5.15), 1.85, (1.15, 1.10, 0.85)),
-        ((-1.25, 0.45, 4.45), 1.35, (1.10, 1.05, 0.85)),
-        ((1.35, -0.45, 4.50), 1.30, (1.10, 1.05, 0.85)),
-        ((0.25, 1.15, 4.65), 1.25, (1.05, 1.10, 0.85)),
-        ((-0.35, -1.10, 4.55), 1.25, (1.05, 1.10, 0.85)),
-        ((0.0, 0.0, 6.35), 1.25, (1.05, 1.05, 0.85)),
-    ]
-    for pos, rad, sc in clusters:
-        bm_add_sphere(bm, rad, center=pos, scale=sc, subdivisions=2, mat_idx=1)
-
-    obj = make_mesh_object("stylized_oak_tree_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.45)
-    if phase == "final":
-        apply_bevel_and_normals(obj, width=0.0, segments=1)
-        bm_col = bmesh.new()
-        bm_add_cylinder(bm_col, 0.55, 0.40, 3.2, segments=8, center=(0, 0, 1.6))
-        make_mesh_object("stylized_oak_tree_proxy-colonly", bm_col, col)
-    else:
-        apply_clay_override(col)
+    bm_col = bmesh.new()
+    bm_add_box(bm_col, (3.0, 0.26, 1.20), center=(0.0, 0.0, 0.60))
+    make_mesh_object("timber_fence_proxy-colonly", bm_col, col)
     return col
 
 
 BUILDERS = {
+    "village_tavern": build_village_tavern,
     "flemish_cottage_a": build_flemish_cottage_a,
     "flemish_cottage_b": build_flemish_cottage_b,
-    "village_tavern": build_village_tavern,
     "smithy_workshop": build_smithy_workshop,
     "stone_canal_bridge": build_stone_canal_bridge,
     "village_stone_well": build_village_stone_well,
@@ -744,18 +1033,14 @@ BUILDERS = {
     "wooden_horse_cart": build_wooden_horse_cart,
     "lantern_post": build_lantern_post,
     "timber_fence_section": build_timber_fence_section,
-    "stylized_oak_tree": build_stylized_oak_tree,
 }
-
-BLOCKOUT_HEROES = ["village_tavern", "flemish_cottage_a", "stone_canal_bridge", "village_stone_well"]
 
 
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument("--phase", choices=["blockout", "final"], default="final")
     parser.add_argument("--out-dir", default="assets/models/village_poc")
-    parser.add_argument("--render-dir", default=".tmp/renders")
+    parser.add_argument("--render-dir", default=".tmp/renders/arch_v2")
     parser.add_argument("--tex-dir", default=".tmp/textures")
     args = parser.parse_args(argv)
 
@@ -766,23 +1051,30 @@ def main() -> None:
     godot_tex_dir = os.path.join(out_dir, "textures")
 
     clear_scene()
-    tex_paths = generate_all_textures(tex_dir, godot_ground_dir=godot_tex_dir)
+    # Reuse our freshly generated 1024px canonical textures if already on disk
+    tex_paths = generate_all_textures(tex_dir, godot_ground_dir=godot_tex_dir, size=1024, force=False)
 
-    targets = BLOCKOUT_HEROES if args.phase == "blockout" else list(BUILDERS.keys())
-    qa_renders = {"village_tavern", "flemish_cottage_a", "flemish_cottage_b", "smithy_workshop", "stone_canal_bridge", "village_stone_well", "stylized_oak_tree"}
+    qa_renders = {"village_tavern", "flemish_cottage_a", "stone_canal_bridge", "market_stall", "wooden_horse_cart"}
 
-    for name in targets:
+    for name, fn in BUILDERS.items():
         clear_scene()
         mats = _create_material_palette(tex_paths)
-        col = BUILDERS[name](mats, args.phase)
-        if args.phase == "blockout":
-            setup_temp_studio_and_render(col, render_dir, f"{name}_blockout", views=["front", "iso_34"])
-            print(f"[BLOCKOUT] Rendered {name}")
-        else:
-            if name in qa_renders:
-                setup_temp_studio_and_render(col, render_dir, f"{name}_qa", views=["front", "iso_34", "back_top"])
-            metrics = export_collection_glb(col, os.path.join(out_dir, f"{name}.glb"))
-            print(f"[EXPORTED] {metrics}")
+        col = fn(mats)
+        ivy_names = {o.name for o in col.objects if "ivy" in o.name.lower()}
+        bake_collection_vertex_ao(
+            col,
+            samples=18,
+            max_dist=2.2,
+            min_ao=0.38,
+            ground_contact_height=0.55,
+            ground_contact_strength=0.28,
+            apply_mods=True,
+            exclude_names=ivy_names,
+        )
+        if name in qa_renders:
+            setup_temp_studio_and_render(col, render_dir, f"{name}_qa", views=["front", "iso_34"])
+        metrics = export_collection_glb(col, os.path.join(out_dir, f"{name}.glb"))
+        print(f"[EXPORTED] {metrics}")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,8 @@ class_name Village3DAssetLoader
 extends RefCounted
 
 ## Loads Blender-exported .glb assets and PBR textures for the Full-3D Village PoC.
-## Uses Godot's imported PackedScene cache when available, with GLTFDocument fallback.
+## Automatically configures glTF vertex-color AO multiply and crisp alpha-scissor foliage
+## materials for Godot 4.3 gl_compatibility.
 
 const MODEL_DIR := "res://assets/models/village_poc/"
 const TEX_DIR := "res://assets/models/village_poc/textures/"
@@ -47,8 +48,43 @@ func instantiate_glb(asset_name: String) -> Node3D:
 func _configure_meshes(root: Node) -> void:
 	for child in root.get_children():
 		if child is MeshInstance3D:
-			(child as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			var mi := child as MeshInstance3D
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			_configure_mesh_materials(mi)
 		_configure_meshes(child)
+
+
+func _configure_mesh_materials(mi: MeshInstance3D) -> void:
+	var mesh := mi.mesh
+	if mesh == null:
+		return
+	var scount := mesh.get_surface_count()
+	for s in range(scount):
+		var mat := mi.get_active_material(s)
+		if not (mat is BaseMaterial3D):
+			continue
+		var bmat := mat as BaseMaterial3D
+		# Enable glTF Vertex Color AO multiply whenever the surface carries vertex colors
+		var has_vcol := false
+		if mesh is ArrayMesh:
+			var fmt := (mesh as ArrayMesh).surface_get_format(s)
+			has_vcol = (fmt & Mesh.ARRAY_FORMAT_COLOR) != 0
+		if has_vcol:
+			bmat.vertex_color_use_as_albedo = true
+			bmat.vertex_color_is_srgb = true
+
+		# Ensure alpha-cutout foliage cards use crisp alpha scissor & double-sided rendering
+		var mname := bmat.resource_name.to_lower()
+		if mname.find("foliage") != -1 or mname.find("leaf") != -1 or mname.find("ivy") != -1:
+			bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			bmat.alpha_scissor_threshold = 0.44
+			bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			bmat.roughness = maxf(bmat.roughness, 0.72)
+		elif mname.find("bunting") != -1 or mname.find("membrane") != -1 or mname.find("wing") != -1:
+			bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		# Clamp accidental over-bright window emissions so ACES never blows out to pure white
+		if mname.find("window") != -1 and bmat.emission_enabled:
+			bmat.emission_energy_multiplier = minf(bmat.emission_energy_multiplier, 0.55)
 
 
 func has_static_collider(root: Node) -> bool:

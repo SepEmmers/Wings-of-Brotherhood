@@ -48,7 +48,7 @@ func _ready() -> void:
 	world_builder.build(self, asset_loader)
 
 	player = PlayerScript.new()
-	player.setup(asset_loader, Vector3(0.0, 0.15, 3.6))
+	player.setup(asset_loader, Vector3(-3.4, 0.15, 3.6))
 	add_child(player)
 	player.disturbance_created.connect(_on_disturbance_created)
 	player.prop_grab_changed.connect(_on_prop_grab_changed)
@@ -80,31 +80,31 @@ func _spawn_npcs() -> void:
 		{
 			"role": "Tavernkeeper",
 			"watch": false,
-			"tint": Color(0.55, 0.25, 0.18),
+			"tint": Color(0.48, 0.18, 0.20),
 			"route": [Vector3(-6.2, 0.1, -6.5), Vector3(-2.5, 0.1, -4.5), Vector3(-6.5, 0.1, -3.5)],
 		},
 		{
 			"role": "Blacksmith",
 			"watch": false,
-			"tint": Color(0.24, 0.22, 0.21),
+			"tint": Color(0.28, 0.22, 0.18),
 			"route": [Vector3(-7.6, 0.1, 7.6), Vector3(-5.8, 0.1, 4.2), Vector3(-8.4, 0.1, 5.2)],
 		},
 		{
 			"role": "Merchant",
 			"watch": false,
-			"tint": Color(0.24, 0.36, 0.52),
+			"tint": Color(0.22, 0.30, 0.44),
 			"route": [Vector3(2.8, 0.1, -3.6), Vector3(-1.8, 0.1, 4.0), Vector3(3.4, 0.1, 2.2)],
 		},
 		{
 			"role": "Townswoman",
 			"watch": false,
-			"tint": Color(0.46, 0.42, 0.22),
+			"tint": Color(0.45, 0.18, 0.23),
 			"route": [Vector3(4.5, 0.1, -7.2), Vector3(2.0, 0.1, 0.8), Vector3(-2.6, 0.1, -1.8)],
 		},
 		{
 			"role": "Orchardist",
 			"watch": false,
-			"tint": Color(0.26, 0.44, 0.24),
+			"tint": Color(0.24, 0.36, 0.20),
 			"route": [Vector3(21.2, 0.1, -1.2), Vector3(16.0, 0.72, 0.0), Vector3(11.0, 0.1, 1.0), Vector3(21.8, 0.1, 2.2)],
 		},
 		{
@@ -336,8 +336,7 @@ func _on_disturbance_created(pos: Vector3, kind: String, severity: float) -> voi
 
 
 func _process(delta: float) -> void:
-	if world_builder.forge_light != null:
-		world_builder.forge_light.light_energy = 2.1 + sin(Time.get_ticks_msec() * 0.014) * 0.45
+	world_builder.update_ambient_motion(Time.get_ticks_msec() * 0.001)
 
 	if _smoke_mode:
 		_step_smoke_test(delta)
@@ -379,9 +378,9 @@ func _step_smoke_test(_delta: float) -> void:
 func _setup_capture_shots() -> void:
 	_hud_layer.visible = false
 	_capture_cam = Camera3D.new()
-	_capture_cam.fov = 56.0
+	_capture_cam.fov = 52.0
 	_capture_cam.near = 0.1
-	_capture_cam.far = 200.0
+	_capture_cam.far = 260.0
 	add_child(_capture_cam)
 	_capture_cam.current = true
 	_capture_shots = [
@@ -389,29 +388,43 @@ func _setup_capture_shots() -> void:
 			"name": "village_poc_square_hero.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(9.5, 3.4, 3.6),
-			"target": Vector3(-5.0, 2.2, -5.0),
+			"pos": Vector3(10.2, 3.8, 5.2),
+			"target": Vector3(-4.5, 2.2, -5.0),
 		},
 		{
 			"name": "village_poc_tavern_alley.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(-2.8, 2.5, -2.0),
-			"target": Vector3(-10.5, 2.8, -10.5),
+			"pos": Vector3(-3.2, 2.6, -2.6),
+			"target": Vector3(-11.2, 3.0, -10.8),
+		},
+		{
+			"name": "village_poc_canal_bridge.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(11.6, 3.6, 11.8),
+			"target": Vector3(16.8, 1.2, -4.0),
 		},
 		{
 			"name": "village_poc_sunset_dragon.png",
 			"mood": "sunset",
-			"stage": 3,
-			"pos": Vector3(4.2, 2.5, 6.8),
-			"target": Vector3(-0.8, 1.6, 2.5),
+			"stage": 2,
+			"pos": Vector3(-0.8, 2.0, 7.2),
+			"target": Vector3(-4.2, 1.4, 2.8),
+		},
+		{
+			"name": "village_poc_night_lanterns.png",
+			"mood": "night",
+			"stage": 2,
+			"pos": Vector3(7.5, 3.2, 7.0),
+			"target": Vector3(-5.0, 2.0, -5.0),
 		},
 		{
 			"name": "village_poc_aerial.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(2.0, 22.0, 27.0),
-			"target": Vector3(2.0, 0.0, -1.0),
+			"pos": Vector3(2.5, 21.0, 26.5),
+			"target": Vector3(2.5, 0.5, -2.5),
 		},
 	]
 	_test_frame = 0
