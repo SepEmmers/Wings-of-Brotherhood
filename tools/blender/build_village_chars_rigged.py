@@ -37,7 +37,9 @@ from blender_kit_utils import (
     bm_add_sphere,
     clear_scene,
     get_or_create_collection,
+    link_to_collection,
     make_mesh_object,
+    set_radial_normals,
     setup_temp_studio_and_render,
     uv_box_project,
 )
@@ -123,8 +125,41 @@ def _create_char_materials(tex_paths: dict[str, tuple[str, str, str]]) -> dict[s
         "eye_iris": make_pbr_material("Mat_Char_IrisWarm", None, base_color=_srgb(0.24, 0.16, 0.09), roughness=0.10),
         "eye_iris_blue": make_pbr_material("Mat_Char_IrisBlueHazel", None, base_color=_srgb(0.26, 0.36, 0.42), roughness=0.10),
         "eye_pupil": make_pbr_material("Mat_Char_Pupil", None, base_color=_srgb(0.04, 0.04, 0.05), roughness=0.06),
-        "hair_chestnut": make_pbr_material("Mat_Char_HairBrownShort", tex_paths["hair_brown_short"], roughness=0.72, normal_strength=1.15),
-        "hair_dark": make_pbr_material("Mat_Char_HairDark", tex_paths["hair_dark_strands"], roughness=0.74, normal_strength=1.05),
+        "hair_chestnut": make_pbr_material("Mat_Char_HairBrownShort", tex_paths["hair_brown_short"], roughness=0.78, specular=0.15, normal_strength=1.15),
+        "hair_dark": make_pbr_material("Mat_Char_HairDark", tex_paths["hair_dark_strands"], roughness=0.78, specular=0.15, normal_strength=1.05),
+        "hair_card_crew": make_pbr_material(
+            "Mat_HairCard_CrewBrown",
+            tex_paths["hair_card_crew_brown"],
+            roughness=0.74,
+            specular=0.12,
+            normal_strength=0.95,
+            alpha_clip=True,
+            alpha_threshold=0.32,
+            double_sided=True,
+            use_vertex_ao=True,
+        ),
+        "hair_card_brunette": make_pbr_material(
+            "Mat_HairCard_Brunette",
+            tex_paths["hair_card_ribbon_brunette"],
+            roughness=0.58,
+            specular=0.18,
+            normal_strength=1.00,
+            alpha_clip=True,
+            alpha_threshold=0.34,
+            double_sided=True,
+            use_vertex_ao=True,
+        ),
+        "hair_card_beard": make_pbr_material(
+            "Mat_HairCard_BeardDark",
+            tex_paths["hair_card_beard_dark"],
+            roughness=0.72,
+            specular=0.14,
+            normal_strength=1.00,
+            alpha_clip=True,
+            alpha_threshold=0.33,
+            double_sided=True,
+            use_vertex_ao=True,
+        ),
         "boy_coat": make_pbr_material("Mat_Boy_SageEmeraldWool", tex_paths["cloth_sage_wool"], roughness=0.84, normal_strength=0.90),
         "boy_coat_trim": make_pbr_material("Mat_Boy_CoatTrim", None, base_color=_srgb(0.11, 0.22, 0.16), roughness=0.78),
         "linen_cream": make_pbr_material("Mat_Char_CreamLinen", tex_paths["cloth_linen_cream"], roughness=0.86, normal_strength=0.70),
@@ -299,14 +334,14 @@ def _add_sculpted_head_and_face(
             segments=6,
             mat_idx=m_hair,
         )
-        # Natural straight/gently arched eyebrow
-        brow_arch = 0.025 if hair_style == "player_buzz_crew" else 0.029
+        # Natural sleek straight/gently arched eyebrow sitting flush on brow ridge (not a thick clay caterpillar!)
+        brow_arch = 0.0235 if hair_style == "player_buzz_crew" else 0.027
         bm_add_loft_tube(
             bm,
             [
-                ((sx * 0.014 * s, ey - 0.009 * s, ez + 0.023 * s), 0.006 * s, 0.0045 * s),
-                ((sx * 0.036 * s, ey - 0.010 * s, ez + brow_arch * s), 0.0065 * s, 0.005 * s),
-                ((sx * 0.056 * s, ey - 0.001 * s, ez + 0.021 * s), 0.0045 * s, 0.004 * s),
+                ((sx * 0.015 * s, ey - 0.005 * s, ez + 0.022 * s), 0.0046 * s, 0.0030 * s),
+                ((sx * 0.036 * s, ey - 0.006 * s, ez + brow_arch * s), 0.0050 * s, 0.0032 * s),
+                ((sx * 0.055 * s, ey + 0.002 * s, ez + 0.020 * s), 0.0032 * s, 0.0024 * s),
             ],
             segments=6,
             mat_idx=m_hair,
@@ -314,13 +349,13 @@ def _add_sculpted_head_and_face(
         # Sculpted ears nestled along temples
         bm_add_sphere(bm, 0.021 * s, center=(sx * 0.092 * s, 0.006 * s, head_z - 0.005 * s), scale=(0.45, 0.72, 1.15), subdivisions=2, mat_idx=m_blush)
 
-    # 5. Subtle warm upper & lower lips + subtle chin cleft dimple for player likeness!
+    # 5. Subtle warm upper & lower lips positioned cleanly proud of the jaw plane so Subsurf keeps them visible!
     bm_add_loft_tube(
         bm,
         [
-            ((-0.021 * s, -0.090 * s, head_z - 0.052 * s), 0.004 * s, 0.004 * s),
-            ((0.0, -0.098 * s, head_z - 0.050 * s), 0.0065 * s, 0.0055 * s),
-            ((0.021 * s, -0.090 * s, head_z - 0.052 * s), 0.004 * s, 0.004 * s),
+            ((-0.022 * s, -0.095 * s, head_z - 0.052 * s), 0.0045 * s, 0.0042 * s),
+            ((0.0, -0.104 * s, head_z - 0.050 * s), 0.0072 * s, 0.0060 * s),
+            ((0.022 * s, -0.095 * s, head_z - 0.052 * s), 0.0045 * s, 0.0042 * s),
         ],
         segments=6,
         mat_idx=m_lip,
@@ -328,9 +363,9 @@ def _add_sculpted_head_and_face(
     bm_add_loft_tube(
         bm,
         [
-            ((-0.017 * s, -0.089 * s, head_z - 0.058 * s), 0.0038 * s, 0.0038 * s),
-            ((0.0, -0.097 * s, head_z - 0.059 * s), 0.0058 * s, 0.0052 * s),
-            ((0.017 * s, -0.089 * s, head_z - 0.058 * s), 0.0038 * s, 0.0038 * s),
+            ((-0.018 * s, -0.094 * s, head_z - 0.058 * s), 0.0042 * s, 0.0040 * s),
+            ((0.0, -0.103 * s, head_z - 0.059 * s), 0.0065 * s, 0.0056 * s),
+            ((0.018 * s, -0.094 * s, head_z - 0.058 * s), 0.0042 * s, 0.0040 * s),
         ],
         segments=6,
         mat_idx=m_lip,
@@ -339,37 +374,19 @@ def _add_sculpted_head_and_face(
     if hair_style == "player_buzz_crew":
         bm_add_sphere(bm, 0.022 * s, center=(0.0, -0.062 * s, head_z - 0.088 * s), scale=(1.15, 0.85, 0.72), subdivisions=1, mat_idx=m_skin)
 
-    # 6. Sculpted Hairstyles (including crisp short crew/buzz cut modeled directly after user's photos!)
+    # 6. Flush Tapered Under-Scalp Bases (NEVER a thick protruding Lego helmet — paired with fibrous alpha hair cards!)
     if hair_style == "player_buzz_crew":
-        # Clean, tight, crisp short medium-brown crew/buzz cut matching user photos:
-        #   - Slightly fuller rounded top crown (no long bangs!)
-        #   - Clean natural masculine forehead hairline right above upper brow
-        #   - Closely tapered sides above ears and cleanly trimmed nape at back of skull!
+        # Skin-tight close-cropped scalp under-fade (+2.5mm cleanly covering crown, temples & nape with ZERO pink gaps,
+        # while staying sleek and flush — layered tangential alpha hair cards soften every silhouette edge!)
         buzz_rings = [
-            # Nape/temple hairline base (wrapped around back & sides, open cleanly across face!)
-            _ellipse_ring(0.0, 0.018 * s, head_z - 0.015 * s, 0.096 * s, 0.104 * s, 18, front_bulge=-0.55),
-            _ellipse_ring(0.0, 0.012 * s, head_z + 0.024 * s, 0.101 * s, 0.111 * s, 18, front_bulge=-0.42),
-            # Forehead hairline level (just above brow!)
-            _ellipse_ring(0.0, 0.005 * s, head_z + 0.062 * s, 0.103 * s, 0.115 * s, 18, front_bulge=-0.04),
-            # Upper forehead & temples (slightly fuller on top like a sharp crew cut!)
-            _ellipse_ring(0.0, 0.006 * s, head_z + 0.096 * s, 0.098 * s, 0.112 * s, 18, front_bulge=0.04),
-            _ellipse_ring(0.0, 0.008 * s, head_z + 0.128 * s, 0.078 * s, 0.092 * s, 18),
-            _ellipse_ring(0.0, 0.008 * s, head_z + 0.146 * s, 0.042 * s, 0.052 * s, 18),
+            _ellipse_ring(0.0, 0.022 * s, head_z - 0.024 * s, 0.090 * s, 0.097 * s, 18, front_bulge=-0.68),
+            _ellipse_ring(0.0, 0.016 * s, head_z + 0.014 * s, 0.096 * s, 0.106 * s, 18, front_bulge=-0.52),
+            _ellipse_ring(0.0, 0.008 * s, head_z + 0.056 * s, 0.097 * s, 0.110 * s, 18, front_bulge=-0.10),
+            _ellipse_ring(0.0, 0.007 * s, head_z + 0.092 * s, 0.091 * s, 0.105 * s, 18, front_bulge=0.01),
+            _ellipse_ring(0.0, 0.009 * s, head_z + 0.122 * s, 0.068 * s, 0.081 * s, 18),
+            _ellipse_ring(0.0, 0.009 * s, head_z + 0.137 * s, 0.032 * s, 0.040 * s, 18),
         ]
         _add_shaped_loft(bm, buzz_rings, mat_idx=m_hair, cap_start=False, cap_end=True)
-        # Subtle short textured top crown cap + clean close-cropped sideburn taper in front of ears
-        bm_add_sphere(bm, 0.098 * s, center=(0.0, 0.010 * s, head_z + 0.062 * s), scale=(1.03, 1.10, 0.94), subdivisions=2, mat_idx=m_hair)
-        for sx in (-1.0, 1.0):
-            bm_add_loft_tube(
-                bm,
-                [
-                    ((sx * 0.092 * s, -0.024 * s, head_z + 0.055 * s), 0.014 * s, 0.018 * s),
-                    ((sx * 0.093 * s, -0.016 * s, head_z + 0.012 * s), 0.011 * s, 0.014 * s),
-                    ((sx * 0.088 * s, -0.012 * s, head_z - 0.018 * s), 0.006 * s, 0.009 * s),
-                ],
-                segments=6,
-                mat_idx=m_hair,
-            )
 
     elif hair_style == "boy_tousled":
         # Generous lush hair volume dome cleanly enveloping the entire upper cranium (never shrinks inside skin!)
@@ -418,48 +435,451 @@ def _add_sculpted_head_and_face(
             )
 
     elif hair_style == "villager_coif":
-        # Full sculpted brunette hair cap cleanly covering crown + soft parted front waves + tidy rear bun
-        bm_add_sphere(bm, 0.110 * s, center=(0.0, 0.012 * s, head_z + 0.046 * s), scale=(1.04, 1.08, 1.02), subdivisions=3, mat_idx=m_hair)
-        for sx in (-1.0, 1.0):
-            bm_add_loft_tube(
-                bm,
-                [
-                    ((sx * 0.012 * s, -0.068 * s, head_z + 0.104 * s), 0.030 * s, 0.024 * s),
-                    ((sx * 0.076 * s, -0.056 * s, head_z + 0.056 * s), 0.032 * s, 0.024 * s),
-                    ((sx * 0.096 * s, 0.005 * s, head_z - 0.008 * s), 0.028 * s, 0.022 * s),
-                    ((sx * 0.052 * s, 0.092 * s, head_z - 0.022 * s), 0.024 * s, 0.020 * s),
-                ],
-                segments=8,
-                mat_idx=m_hair,
-            )
-        bm_add_sphere(bm, 0.058 * s, center=(0.0, 0.116 * s, head_z - 0.015 * s), scale=(1.06, 0.90, 0.98), subdivisions=2, mat_idx=m_hair)
-        # Authentic crisp folded white Flemish linen coif cap sitting cleanly OVER the hair crown!
+        # Slim flush brunette inner scalp + compact bun (swept layered hair ribbons frame forehead IN FRONT OF coif!)
+        bm_add_sphere(bm, 0.097 * s, center=(0.0, 0.014 * s, head_z + 0.044 * s), scale=(1.02, 1.05, 0.99), subdivisions=2, mat_idx=m_hair)
+        bm_add_sphere(bm, 0.046 * s, center=(0.0, 0.114 * s, head_z - 0.018 * s), scale=(1.05, 0.85, 0.94), subdivisions=2, mat_idx=m_hair)
+        # Authentic folded white Flemish linen coif cap set slightly BACK on crown so lush parted front hair shows cleanly!
         if coif_mat is not None:
             coif_rings = [
-                _ellipse_ring(0.0, 0.034 * s, head_z - 0.035 * s, 0.114 * s, 0.110 * s, 18, front_bulge=-0.16),
-                _ellipse_ring(0.0, 0.026 * s, head_z + 0.022 * s, 0.122 * s, 0.126 * s, 18),
-                _ellipse_ring(0.0, 0.018 * s, head_z + 0.090 * s, 0.118 * s, 0.124 * s, 18),
-                _ellipse_ring(0.0, 0.016 * s, head_z + 0.140 * s, 0.088 * s, 0.098 * s, 18),
-                _ellipse_ring(0.0, 0.018 * s, head_z + 0.162 * s, 0.040 * s, 0.048 * s, 18),
+                _ellipse_ring(0.0, 0.056 * s, head_z - 0.032 * s, 0.108 * s, 0.096 * s, 18, front_bulge=-0.28),
+                _ellipse_ring(0.0, 0.050 * s, head_z + 0.024 * s, 0.116 * s, 0.108 * s, 18, front_bulge=-0.22),
+                _ellipse_ring(0.0, 0.044 * s, head_z + 0.088 * s, 0.114 * s, 0.110 * s, 18, front_bulge=-0.12),
+                _ellipse_ring(0.0, 0.038 * s, head_z + 0.138 * s, 0.086 * s, 0.092 * s, 18),
+                _ellipse_ring(0.0, 0.036 * s, head_z + 0.160 * s, 0.038 * s, 0.046 * s, 18),
             ]
             _add_shaped_loft(bm, coif_rings, mat_idx=coif_mat, cap_start=False, cap_end=True)
             for sx in (-1.0, 1.0):
-                bm_add_box(bm, (0.028 * s, 0.100 * s, 0.100 * s), center=(sx * 0.116 * s, -0.024 * s, head_z + 0.048 * s), rot_euler=(0.14, sx * 0.25, -sx * 0.22), mat_idx=coif_mat)
+                bm_add_box(bm, (0.026 * s, 0.092 * s, 0.096 * s), center=(sx * 0.114 * s, 0.008 * s, head_z + 0.050 * s), rot_euler=(0.14, sx * 0.25, -sx * 0.22), mat_idx=coif_mat)
 
     elif hair_style == "watchman_short":
-        bm_add_sphere(bm, 0.108 * s, center=(0.0, 0.014 * s, head_z + 0.044 * s), scale=(1.04, 1.08, 1.02), subdivisions=3, mat_idx=m_hair)
-        bm_add_loft_tube(
-            bm,
-            [
-                ((-0.056 * s, -0.052 * s, head_z - 0.048 * s), 0.016 * s, 0.016 * s),
-                ((-0.036 * s, -0.082 * s, head_z - 0.078 * s), 0.024 * s, 0.022 * s),
-                ((0.0, -0.088 * s, head_z - 0.095 * s), 0.032 * s, 0.028 * s),
-                ((0.036 * s, -0.082 * s, head_z - 0.078 * s), 0.024 * s, 0.022 * s),
-                ((0.056 * s, -0.052 * s, head_z - 0.048 * s), 0.016 * s, 0.016 * s),
-            ],
-            segments=7,
-            mat_idx=m_hair,
+        # Flush inner scalp well inside kettle helm — ZERO solid Playmobil chin-ring beard!
+        # Layered alpha-feathered beard, mustache & under-helm hair cards are built on `char_watchman_hair_cards`!
+        bm_add_sphere(bm, 0.096 * s, center=(0.0, 0.014 * s, head_z + 0.044 * s), scale=(1.00, 1.04, 0.96), subdivisions=2, mat_idx=m_hair)
+
+
+# ---------------------------------------------------------------------------
+# Realistic Layered Fibrous Alpha-Cutout Hair Card Builders (Zero Lego Caps!)
+# ---------------------------------------------------------------------------
+
+def _bm_add_hair_card(
+    bm: bmesh.types.BMesh,
+    root_pos: Vector,
+    grow_dir: Vector,
+    out_dir: Vector,
+    length: float,
+    width: float,
+    arch: float = 0.008,
+    tip_curl: float = 0.0,
+    cup: float = 0.003,
+    mat_idx: int = 0,
+    uv_layer: bmesh.types.BMLayerItem | None = None,
+    col_layer: bmesh.types.BMLayerItem | None = None,
+    root_tint: float = 0.78,
+    tip_tint: float = 1.04,
+) -> None:
+    """Build a smoothly arched 3x4 C-profile curved alpha hair-card ribbon (UV v=0 root -> v=1 wispy tip)."""
+    t = grow_dir.normalized()
+    n = (out_dir - t * out_dir.dot(t))
+    if n.length < 1e-5:
+        ref = Vector((0.0, 0.0, 1.0)) if abs(t.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+        n = (ref - t * ref.dot(t)).normalized()
+    else:
+        n.normalize()
+    side = t.cross(n).normalized()
+
+    # 4 lengthwise stations (v = 0, 0.33, 0.67, 1.0) x 3 cross-width verts (u = 0, 0.5, 1.0)
+    v_steps = (0.0, 0.34, 0.68, 1.0)
+    u_steps = (0.0, 0.5, 1.0)
+    grid: list[list[bmesh.types.BMVert]] = []
+    for v_frac in v_steps:
+        # Gentle organic arch outward in middle + optional tip lift/curl
+        lift = math.sin(v_frac * math.pi) * arch + (v_frac * v_frac) * tip_curl
+        # Slight width swell mid-card then taper softly at tips
+        w_scale = 0.88 + 0.18 * math.sin(v_frac * math.pi)
+        center = root_pos + t * (v_frac * length) + n * lift
+        row: list[bmesh.types.BMVert] = []
+        for u_frac in u_steps:
+            u_off = (u_frac - 0.5) * width * w_scale
+            # Subtle C-curve cup across width so card never looks razor-flat from oblique views
+            c_bend = -cup * (1.0 if u_frac != 0.5 else 0.0)
+            co = center + side * u_off + n * c_bend
+            row.append(bm.verts.new(co))
+        grid.append(row)
+
+    for iv in range(3):
+        v0, v1 = v_steps[iv], v_steps[iv + 1]
+        c0 = root_tint + (tip_tint - root_tint) * v0
+        c1 = root_tint + (tip_tint - root_tint) * v1
+        for iu in range(2):
+            u0, u1 = u_steps[iu], u_steps[iu + 1]
+            v00 = grid[iv][iu]
+            v10 = grid[iv][iu + 1]
+            v11 = grid[iv + 1][iu + 1]
+            v01 = grid[iv + 1][iu]
+            try:
+                f = bm.faces.new((v00, v10, v11, v01))
+            except ValueError:
+                continue
+            f.material_index = mat_idx
+            f.smooth = True
+            uvs = ((u0, v0), (u1, v0), (u1, v1), (u0, v1))
+            cols = ((c0, c0, c0, 1.0), (c0, c0, c0, 1.0), (c1, c1, c1, 1.0), (c1, c1, c1, 1.0))
+            for loop, uv, col in zip(f.loops, uvs, cols):
+                if uv_layer is not None:
+                    loop[uv_layer].uv = uv
+                if col_layer is not None:
+                    loop[col_layer] = col
+
+
+def _skull_surf(head_z: float, s: float, az_rad: float, elev_rad: float, radial_off: float = 0.0) -> tuple[Vector, Vector]:
+    """Sample exact cranium surface point & outward normal (az=0 -> front -Y, az=pi -> back +Y, elev=pi/2 -> top +Z)."""
+    cx, cy, cz = 0.0, 0.005 * s, head_z + 0.022 * s
+    rx = 0.094 * s + radial_off
+    ry = 0.106 * s + radial_off
+    rz = 0.110 * s + radial_off
+    ce = math.cos(elev_rad)
+    se = math.sin(elev_rad)
+    sa = math.sin(az_rad)
+    ca = math.cos(az_rad)
+    # Character faces -Y when az=0!
+    p = Vector((cx + rx * ce * sa, cy - ry * ce * ca, cz + rz * se))
+    n = Vector((ce * sa / max(rx, 1e-4), -ce * ca / max(ry, 1e-4), se / max(rz, 1e-4))).normalized()
+    return p, n
+
+
+def _finalize_hair_cards_object(
+    name: str,
+    bm: bmesh.types.BMesh,
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
+    arm_obj: bpy.types.Object,
+    capsules: list[dict],
+    radial_center: tuple[float, float, float],
+    radial_blend: float = 0.88,
+) -> bpy.types.Object:
+    """Finalize un-Subsurfed alpha hair-card mesh with smooth radial normals and 100% rigid Head skinning."""
+    obj = make_mesh_object(name, bm, col, mat=[mat], recalc_normals=False)
+    tri = obj.modifiers.new(name="Triangulate", type="TRIANGULATE")
+    tri.quad_method = "BEAUTY"
+    bake_all_modifiers(obj)
+    set_radial_normals(obj, [radial_center], blend=radial_blend)
+    assign_smooth_bone_weights(
+        obj,
+        arm_obj,
+        capsules,
+        max_influences=1,
+        custom_vertex_rule=lambda co, mi: {"Head": 1.0},
+    )
+    return obj
+
+
+def _build_boy_crew_hair_cards(
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
+    arm_obj: bpy.types.Object,
+    capsules: list[dict],
+    head_z: float,
+    s: float,
+) -> bpy.types.Object:
+    """Build 360+ dense, staggered, TANGENTIAL overlapping short crew/buzz cut hair cards matching the user's real hair!"""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    col_layer = bm.loops.layers.color.new("Col")
+
+    def _jit(idx: int, salt: int) -> float:
+        x = math.sin(idx * 12.9898 + salt * 78.233) * 43758.5453
+        return (x - math.floor(x)) * 2.0 - 1.0
+
+    # 1. Soft Feathered Forehead Hairline Fringe (planted slightly inside upper brow scalp, sweeping DOWN-FORWARD tangentially
+    #    so feathery wispy tips soften the hairline organically instead of forming a hard horizontal ledge!)
+    for i in range(28):
+        frac = (i / 27.0) * 2.0 - 1.0
+        az = frac * math.radians(66.0)
+        elev = math.radians(33.0 + 7.0 * (frac * frac) + _jit(i, 1) * 2.5)
+        p, n = _skull_surf(head_z, s, az, elev, radial_off=0.002 * s)
+        # Tangent downward-forward along forehead curvature (almost flush — zero spiky fence!)
+        down_t = Vector((math.sin(az) * 0.14, -math.cos(az) * 0.20, -0.96))
+        tang = (down_t - n * down_t.dot(n)).normalized()
+        grow = (tang * 0.94 + n * 0.08).normalized()
+        length = (0.024 + 0.005 * _jit(i, 2)) * s
+        width = (0.026 + 0.004 * _jit(i, 3)) * s
+        _bm_add_hair_card(
+            bm, p, grow, n, length, width,
+            arch=0.003 * s, tip_curl=0.001 * s, cup=0.0025 * s,
+            uv_layer=uv_layer, col_layer=col_layer,
+            root_tint=0.84, tip_tint=1.02,
         )
+
+    # 2. Dense Staggered Fibonacci-Style Overlapping Crown & Top Shingles (lying tangentially forward/radial like real short hair!)
+    n_crown = 190
+    golden_ang = math.pi * (3.0 - math.sqrt(5.0))
+    for i in range(n_crown):
+        # Distribute evenly over upper cranium dome (elev 28 deg -> 88 deg!)
+        t_h = (i + 0.5) / float(n_crown)
+        elev_deg = 27.0 + t_h * 61.0 + _jit(i, 4) * 3.0
+        az = (i * golden_ang) % math.tau + _jit(i, 5) * 0.14
+        # Respect natural masculine forehead curve at front
+        front_cos = math.cos(az)
+        if front_cos > 0.35 and elev_deg < 32.0 + 4.0 * (1.0 - front_cos):
+            elev_deg = 32.0 + 4.0 * (1.0 - front_cos)
+        elev = math.radians(min(elev_deg, 88.5))
+        p, n = _skull_surf(head_z, s, az, elev, radial_off=(0.0025 + 0.002 * (t_h)) * s)
+
+        # Natural crew-cut flow: swept gently forward across crown, radiating smoothly down at sides/back!
+        if front_cos > -0.25:
+            flow_raw = Vector((math.sin(az) * 0.30, -0.92, -0.18 if elev_deg < 55.0 else 0.05))
+        else:
+            flow_raw = Vector((math.sin(az) * 0.45, -math.cos(az) * 0.45, -0.78))
+        tang = (flow_raw - n * flow_raw.dot(n))
+        if tang.length < 1e-4:
+            tang = Vector((0.0, -1.0, 0.0))
+        else:
+            tang.normalize()
+        # 88% tangential shingle + 12% soft fuzzy lift (creates lush realistic crew silhouette with ZERO grey edge-on ridges!)
+        lift = 0.12 + 0.07 * t_h
+        grow = (tang * (1.0 - lift) + n * lift).normalized()
+        length = (0.026 + 0.006 * t_h + _jit(i, 6) * 0.004) * s
+        width = (0.032 + _jit(i, 7) * 0.005) * s
+        _bm_add_hair_card(
+            bm, p, grow, n, length, width,
+            arch=0.0045 * s, tip_curl=0.002 * s, cup=0.003 * s,
+            uv_layer=uv_layer, col_layer=col_layer,
+            root_tint=0.80 + _jit(i, 8) * 0.05, tip_tint=1.04 + _jit(i, 9) * 0.05,
+        )
+
+    # 3. Dense Close-Cropped Tapered Sides, Temples & Back Nape (staggered tangential downward shingles!)
+    n_sides = 145
+    for i in range(n_sides):
+        t_s = (i + 0.5) / float(n_sides)
+        elev_deg = 26.0 - t_s * 46.0 + _jit(i, 10) * 3.5  # 26 deg down to -20 deg
+        # Wrap temples, behind ears, and full back nape (az 62..298 deg; narrows cleanly toward nape at bottom!)
+        min_az = 62.0 + max(0.0, (0.0 - elev_deg)) * 1.9
+        az_span = 360.0 - 2.0 * min_az
+        az = math.radians(min_az + ((i * 137.508) % az_span))
+        elev = math.radians(elev_deg)
+        p, n = _skull_surf(head_z, s, az, elev, radial_off=0.002 * s)
+        down_raw = Vector((math.sin(az) * 0.10, 0.18, -0.96))
+        tang = (down_raw - n * down_raw.dot(n)).normalized()
+        grow = (tang * 0.93 + n * 0.08).normalized()
+        taper = max(0.55, 1.0 - t_s * 0.45)
+        length = (0.022 * taper + _jit(i, 11) * 0.003) * s
+        width = (0.028 * taper + _jit(i, 12) * 0.004) * s
+        _bm_add_hair_card(
+            bm, p, grow, n, length, width,
+            arch=0.0025 * s, tip_curl=0.001 * s, cup=0.002 * s,
+            uv_layer=uv_layer, col_layer=col_layer,
+            root_tint=0.82, tip_tint=1.00,
+        )
+
+    # 3b. Soft Feathered Nape Hairline Row (dissolves the lower back scalp rim cleanly!)
+    for i in range(18):
+        frac = (i / 17.0) * 2.0 - 1.0
+        az = math.pi + frac * math.radians(66.0)
+        elev = math.radians(-16.0 - (1.0 - frac * frac) * 5.0 + _jit(i, 15) * 2.0)
+        p, n = _skull_surf(head_z, s, az, elev, radial_off=0.0025 * s)
+        down_raw = Vector((0.0, 0.12, -0.98))
+        tang = (down_raw - n * down_raw.dot(n)).normalized()
+        grow = (tang * 0.95 + n * 0.06).normalized()
+        _bm_add_hair_card(
+            bm, p, grow, n, (0.017 + _jit(i, 16) * 0.003) * s, 0.024 * s,
+            arch=0.002 * s, tip_curl=0.0, cup=0.002 * s,
+            uv_layer=uv_layer, col_layer=col_layer,
+            root_tint=0.84, tip_tint=1.00,
+        )
+
+    # 4. Clean Feathered Sideburn Taper right in front of each ear
+    for sx in (-1.0, 1.0):
+        for k in range(5):
+            az = sx * math.radians(72.0 + k * 2.2)
+            elev = math.radians(20.0 - k * 8.5)
+            p, n = _skull_surf(head_z, s, az, elev, radial_off=0.002 * s)
+            down = (Vector((0.0, 0.10, -0.98)) - n * 0.05).normalized()
+            _bm_add_hair_card(
+                bm, p, down, n, (0.018 - k * 0.0018) * s, 0.020 * s,
+                arch=0.002 * s, tip_curl=0.0, cup=0.002 * s,
+                uv_layer=uv_layer, col_layer=col_layer,
+                root_tint=0.82, tip_tint=0.98,
+            )
+
+    return _finalize_hair_cards_object(
+        "char_boy_hair_cards",
+        bm,
+        col,
+        mat,
+        arm_obj,
+        capsules,
+        radial_center=(0.0, 0.006 * s, head_z + 0.015 * s),
+        radial_blend=0.72,
+    )
+
+
+def _build_villager_hair_cards(
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
+    arm_obj: bpy.types.Object,
+    capsules: list[dict],
+    head_z: float,
+    s: float,
+) -> bpy.types.Object:
+    """Build lush center-parted sweeping chestnut-brunette alpha hair waves framing her face in front of the Flemish coif!"""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    col_layer = bm.loops.layers.color.new("Col")
+
+    # 1. Lush Center-Parted Sweeping Forehead Waves (clearly visible in front of the setback white linen coif!)
+    for sx in (-1.0, 1.0):
+        for layer in range(3):
+            for k in range(10):
+                frac = k / 9.0
+                # Start crisp & close to natural center part at upper forehead and sweep down & back around temples!
+                az = sx * math.radians(1.5 + frac * 80.0)
+                elev = math.radians(41.0 - frac * 22.0 + layer * 4.0)
+                p, n = _skull_surf(head_z, s, az, elev, radial_off=(0.0035 + layer * 0.003) * s)
+                sweep_raw = Vector((sx * math.cos(az) * 0.88, math.sin(abs(az)) * 0.56 + 0.14, -0.62 - frac * 0.22))
+                tang = (sweep_raw - n * sweep_raw.dot(n)).normalized()
+                grow = (tang * 0.94 + n * 0.08).normalized()
+                _bm_add_hair_card(
+                    bm, p, grow, n,
+                    length=(0.074 + layer * 0.008) * s,
+                    width=(0.040 - layer * 0.004) * s,
+                    arch=0.008 * s, tip_curl=-0.003 * s, cup=0.004 * s,
+                    uv_layer=uv_layer, col_layer=col_layer,
+                    root_tint=0.78, tip_tint=1.06,
+                )
+
+        # 2. Delicate Loose Face-Framing Cheek Wisps flowing continuously out of the parted temple waves!
+        for k in range(4):
+            az = sx * math.radians(46.0 + k * 9.0)
+            elev = math.radians(24.0 - k * 5.0)
+            p, n = _skull_surf(head_z, s, az, elev, radial_off=0.0045 * s)
+            grow = Vector((sx * 0.12, -0.06 + k * 0.10, -0.97)).normalized()
+            _bm_add_hair_card(
+                bm, p, grow, n,
+                length=(0.088 + k * 0.010) * s,
+                width=0.028 * s,
+                arch=0.008 * s, tip_curl=0.005 * s, cup=0.003 * s,
+                uv_layer=uv_layer, col_layer=col_layer,
+                root_tint=0.82, tip_tint=1.08,
+            )
+
+    # 3. Layered Coiled Hair Ribbons wrapping the rear bun + soft nape wisps peeking under coif!
+    bun_c = Vector((0.0, 0.114 * s, head_z - 0.018 * s))
+    for k in range(16):
+        ang = (k / 16.0) * math.tau
+        rad_dir = Vector((math.cos(ang), 0.35, math.sin(ang))).normalized()
+        tan_dir = Vector((-math.sin(ang), 0.08, math.cos(ang))).normalized()
+        p = bun_c + rad_dir * (0.045 * s)
+        _bm_add_hair_card(
+            bm, p, tan_dir, rad_dir,
+            length=0.064 * s, width=0.034 * s,
+            arch=0.008 * s, tip_curl=-0.005 * s, cup=0.004 * s,
+            uv_layer=uv_layer, col_layer=col_layer,
+            root_tint=0.76, tip_tint=1.04,
+        )
+
+    return _finalize_hair_cards_object(
+        "char_villager_hair_cards",
+        bm,
+        col,
+        mat,
+        arm_obj,
+        capsules,
+        radial_center=(0.0, 0.015 * s, head_z + 0.020 * s),
+        radial_blend=0.76,
+    )
+
+
+def _build_watchman_hair_cards(
+    col: bpy.types.Collection,
+    mat: bpy.types.Material,
+    arm_obj: bpy.types.Object,
+    capsules: list[dict],
+    head_z: float,
+    s: float,
+) -> bpy.types.Object:
+    """Build rugged layered alpha-feathered medieval short beard, mustache & under-helm hair cards (ZERO Playmobil chin-ring!)."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    col_layer = bm.loops.layers.color.new("Col")
+
+    def _jit(idx: int, salt: int) -> float:
+        x = math.sin(idx * 17.13 + salt * 53.71) * 43758.5453
+        return (x - math.floor(x)) * 2.0 - 1.0
+
+    # 1. Layered Rugged Short Medieval Beard (staggered overlapping tiers so cheeks blend organically into chin!)
+    beard_tiers = [
+        (-0.034, 0.083, 0.094, 74.0, 17, 0.042, 0.029, 0.14),  # Upper cheek fade (longer overlap!)
+        (-0.052, 0.074, 0.087, 70.0, 17, 0.046, 0.030, 0.17),  # Mid jawline full beard tier
+        (-0.072, 0.056, 0.072, 60.0, 15, 0.046, 0.030, 0.21),  # Lower chin / goatee tier
+        (-0.090, 0.036, 0.048, 44.0, 9,  0.038, 0.028, 0.08),  # Under-chin fullness
+    ]
+    bid = 0
+    for z_off, rx, ry, max_deg, count, clen, cwid, ftilt in beard_tiers:
+        for k in range(count):
+            bid += 1
+            frac = (k / max(count - 1, 1)) * 2.0 - 1.0
+            if z_off > -0.045 and abs(frac) < 0.30:
+                continue
+            az = frac * math.radians(max_deg) + _jit(bid, 4) * 0.05
+            z_jit = z_off + _jit(bid, 5) * 0.007  # Organic staggered vertical root heights!
+            p = Vector((math.sin(az) * rx * s, -0.012 * s - math.cos(az) * ry * s, head_z + z_jit * s))
+            n = Vector((math.sin(az), -math.cos(az), -0.18)).normalized()
+            grow = Vector((-math.sin(az) * 0.16, -ftilt + abs(frac) * 0.10, -0.94)).normalized()
+            _bm_add_hair_card(
+                bm, p, grow, n,
+                length=(clen + _jit(bid, 1) * 0.006) * s,
+                width=(cwid + _jit(bid, 2) * 0.004) * s,
+                arch=0.006 * s, tip_curl=0.003 * s, cup=0.003 * s,
+                uv_layer=uv_layer, col_layer=col_layer,
+                root_tint=0.78, tip_tint=1.04,
+            )
+
+    # 2. Natural Layered Mustache curving softly over upper lip down into beard!
+    for sx in (-1.0, 1.0):
+        for k in range(6):
+            frac = k / 5.0
+            px = sx * (0.005 + frac * 0.033) * s
+            py = (-0.100 + frac * frac * 0.017) * s
+            pz = head_z + (-0.040 - frac * 0.010) * s
+            p = Vector((px, py, pz))
+            n = Vector((sx * 0.35, -0.92, 0.10)).normalized()
+            grow = Vector((sx * (0.55 - frac * 0.24), 0.12 * frac, -0.80 - frac * 0.15)).normalized()
+            _bm_add_hair_card(
+                bm, p, grow, n,
+                length=(0.025 + frac * 0.009) * s,
+                width=0.020 * s,
+                arch=0.004 * s, tip_curl=0.002 * s, cup=0.002 * s,
+                uv_layer=uv_layer, col_layer=col_layer,
+                root_tint=0.80, tip_tint=1.02,
+            )
+
+    # 3. Fuller Cropped Sideburns & Nape Hair peeking naturally beneath the wide-brimmed kettle helm!
+    for elev_deg, count, clen in ((8.0, 24, 0.044), (-8.0, 20, 0.038)):
+        for k in range(count):
+            bid += 1
+            frac = k / max(count - 1, 1)
+            az = math.radians(66.0 + frac * 228.0)
+            p, n = _skull_surf(head_z, s, az, math.radians(elev_deg + _jit(bid, 6) * 3.0), radial_off=0.002 * s)
+            grow = (Vector((math.sin(az) * 0.14, -math.cos(az) * 0.16, -0.96)) + n * 0.10).normalized()
+            _bm_add_hair_card(
+                bm, p, grow, n,
+                length=(clen + _jit(bid, 3) * 0.005) * s,
+                width=0.030 * s,
+                arch=0.005 * s, tip_curl=0.002 * s, cup=0.003 * s,
+                uv_layer=uv_layer, col_layer=col_layer,
+                root_tint=0.78, tip_tint=1.02,
+            )
+
+    return _finalize_hair_cards_object(
+        "char_watchman_hair_cards",
+        bm,
+        col,
+        mat,
+        arm_obj,
+        capsules,
+        radial_center=(0.0, -0.01 * s, head_z - 0.035 * s),
+        radial_blend=0.78,
+    )
 
 
 def _add_apose_arm_and_hand(
@@ -1148,6 +1568,7 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     arm_obj, capsules = _build_humanoid_armature_and_capsules("BoyRig", col, dims)
     rigid_map = {9: "Head", 10: "Head", 11: "Head", 12: "Head", 13: "Head"}
     assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map)
+    _build_boy_crew_hair_cards(col, mats["hair_card_crew"], arm_obj, capsules, head_z=1.695, s=1.02)
     _bake_humanoid_animations(arm_obj, is_watchman=False)
     return col
 
@@ -1294,6 +1715,7 @@ def build_char_villager(mats: dict[str, bpy.types.Material]) -> bpy.types.Collec
             return {"Head": 1.0}
         return None
     assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map, custom_vertex_rule=villager_rule)
+    _build_villager_hair_cards(col, mats["hair_card_brunette"], arm_obj, capsules, head_z=1.535, s=0.98)
     _bake_humanoid_animations(arm_obj, is_watchman=False)
     return col
 
@@ -1536,13 +1958,72 @@ def build_char_watchman(mats: dict[str, bpy.types.Material]) -> bpy.types.Collec
     def gear_rule(co: Vector, mi: int) -> dict[str, float] | None:
         return {"HandL": 1.0} if co.x > 0.0 else {"HandR": 1.0}
     assign_smooth_bone_weights(gear_obj, arm_obj, capsules, max_influences=1, custom_vertex_rule=gear_rule)
+    _build_watchman_hair_cards(col, mats["hair_card_beard"], arm_obj, capsules, head_z=1.645, s=1.04)
     _bake_humanoid_animations(arm_obj, is_watchman=True)
     return col
 
 
+def _render_head_portrait_qa(col: bpy.types.Collection, render_dir: str, name: str, head_z: float) -> None:
+    """Render tight studio portrait close-ups (front & 3/4) focused on head & fibrous alpha hair cards!"""
+    studio = get_or_create_collection("_TempPortraitStudio")
+    world = bpy.data.worlds.get("StudioWorld") or bpy.data.worlds.new("StudioWorld")
+    world.use_nodes = True
+    bg = next((n for n in world.node_tree.nodes if n.type == "BACKGROUND"), None)
+    if bg:
+        bg.inputs["Color"].default_value = (0.48, 0.54, 0.62, 1.0)
+        bg.inputs["Strength"].default_value = 0.85
+    bpy.context.scene.world = world
+
+    for lname, energy, lcol, rot_deg in (
+        ("PKey", 3.4, (1.0, 0.92, 0.78), (44, 14, -36)),
+        ("PFill", 1.4, (0.78, 0.86, 1.0), (55, -20, 135)),
+        ("PRim", 1.8, (1.0, 0.90, 0.74), (32, 0, 165)),
+    ):
+        ld = bpy.data.lights.new(name=lname, type="SUN")
+        ld.energy = energy
+        ld.color = lcol
+        lo = bpy.data.objects.new(lname, ld)
+        lo.rotation_euler = tuple(math.radians(a) for a in rot_deg)
+        link_to_collection(lo, studio)
+
+    scene = bpy.context.scene
+    for engine in ("BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH"):
+        try:
+            scene.render.engine = engine
+            break
+        except TypeError:
+            continue
+    scene.render.resolution_x = 512
+    scene.render.resolution_y = 512
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+
+    cam_data = bpy.data.cameras.new("PortraitCam")
+    cam_data.lens = 58.0
+    cam_obj = bpy.data.objects.new("PortraitCam", cam_data)
+    link_to_collection(cam_obj, studio)
+    scene.camera = cam_obj
+
+    target = Vector((0.0, 0.0, head_z + 0.015))
+    for tag, offset in (
+        ("head_front", Vector((0.0, -0.78, 0.03))),
+        ("head_34", Vector((0.52, -0.60, 0.14))),
+        ("head_back", Vector((-0.26, 0.74, 0.14))),
+    ):
+        cam_obj.location = target + offset
+        cam_obj.rotation_euler = (target - cam_obj.location).normalized().to_track_quat("-Z", "Y").to_euler()
+        scene.render.filepath = os.path.join(render_dir, f"{name}_{tag}.png")
+        bpy.ops.render.render(write_still=True)
+
+    for o in list(studio.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.collections.remove(studio)
+
+
 def _render_posed_qa(col: bpy.types.Collection, render_dir: str, name: str) -> None:
-    """Render isolated Idle (front, 3/4, back) and mid-Walk stride QA shots with NLA tracks muted during preview."""
+    """Render isolated Idle (front, 3/4, back), tight Head Portraits, and mid-Walk stride QA shots."""
     arm_obj = next((o for o in col.objects if o.type == "ARMATURE"), None)
+    head_z = 1.695 if "boy" in name else (1.535 if "villager" in name else 1.645)
     if arm_obj and arm_obj.animation_data:
         for tr in arm_obj.animation_data.nla_tracks:
             tr.mute = True
@@ -1552,6 +2033,7 @@ def _render_posed_qa(col: bpy.types.Collection, render_dir: str, name: str) -> N
             bpy.context.scene.frame_set(12)
             bpy.context.view_layer.update()
         setup_temp_studio_and_render(col, render_dir, f"{name}_idle", views=["front", "iso_34", "back_top"])
+        _render_head_portrait_qa(col, render_dir, name, head_z)
 
         walk_act = bpy.data.actions.get("Walk")
         if walk_act:

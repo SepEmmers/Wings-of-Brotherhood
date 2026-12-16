@@ -73,9 +73,18 @@ func _configure_mesh_materials(mi: MeshInstance3D) -> void:
 			bmat.vertex_color_use_as_albedo = true
 			bmat.vertex_color_is_srgb = true
 
-		# Ensure alpha-cutout foliage cards use crisp alpha scissor & double-sided rendering
+		# Use crisp linear+anisotropic filtering on 3D PBR textures & hair cards (never 2D Nearest!)
+		bmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+		# Ensure alpha-cutout foliage & realistic hair cards use crisp alpha scissor & double-sided rendering
 		var mname := bmat.resource_name.to_lower()
-		if mname.find("foliage") != -1 or mname.find("leaf") != -1 or mname.find("ivy") != -1:
+		if mname.find("haircard") != -1 or mname.find("hair_card") != -1:
+			bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			bmat.alpha_scissor_threshold = 0.34
+			bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			bmat.roughness = maxf(bmat.roughness, 0.70)
+			bmat.metallic_specular = 0.14
+		elif mname.find("foliage") != -1 or mname.find("leaf") != -1 or mname.find("ivy") != -1:
 			bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			bmat.alpha_scissor_threshold = 0.44
 			bmat.cull_mode = BaseMaterial3D.CULL_DISABLED

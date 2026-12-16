@@ -243,6 +243,151 @@ def _generate_leaf_cluster_rgba(size: int, seed: int = 1201, palette_mode: str =
     return rgba, rgh, nrm
 
 
+def _generate_hair_card_rgba(
+    size: int = 512,
+    seed: int = 1501,
+    style: str = "crew_brown",
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Generate realistic studio-grade RGBA alpha-cutout fibrous hair-card textures (v=0 root -> v=1 wispy tips).
+
+    Styles:
+      - `crew_brown`      : Fine short warm-brown crew/buzz cut bristles with feathered root & feathery wispy tips
+      - `ribbon_brunette` : Sweeping silky chestnut-brunette hair lock ribbon splitting into tapered wispy tips
+      - `beard_dark`      : Rugged short textured dark-brown facial hair / cropped hair tuft with soft cheek fade
+    """
+    rng = np.random.default_rng(seed)
+    # Row 0 = bottom (v=0 root in Blender UV after flip? Wait: write_png_rgba writes row 0 at TOP of PNG!)
+    # In Blender UV: v=0 is BOTTOM of image (row size-1), v=1 is TOP of image (row 0)!
+    yy_img, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
+    vv = 1.0 - yy_img  # v=0 at bottom (root), v=1 at top (tip)!
+
+    alpha = np.zeros((size, size), dtype=np.float32)
+    height = np.zeros((size, size), dtype=np.float32)
+    tone = np.zeros((size, size), dtype=np.float32)
+    strand_id = np.zeros((size, size), dtype=np.float32)
+
+    if style == "crew_brown":
+        n_strands = 92
+        dark_col = (0.14, 0.095, 0.062)
+        mid_col = (0.31, 0.22, 0.145)
+        tip_col = (0.48, 0.36, 0.24)
+        base_rgh = 0.56
+    elif style == "ribbon_brunette":
+        n_strands = 105
+        dark_col = (0.11, 0.068, 0.044)
+        mid_col = (0.26, 0.165, 0.105)
+        tip_col = (0.43, 0.295, 0.19)
+        base_rgh = 0.44
+    else:  # beard_dark
+        n_strands = 88
+        dark_col = (0.08, 0.055, 0.042)
+        mid_col = (0.19, 0.135, 0.098)
+        tip_col = (0.33, 0.24, 0.17)
+        base_rgh = 0.60
+
+    for i in range(n_strands):
+        frac = (i + 0.5) / float(n_strands)
+        if style == "crew_brown":
+            u0 = 0.07 + frac * 0.86 + rng.uniform(-0.015, 0.015)
+            # Soft arched bristle tuft silhouette (shorter at card edges, fuller in middle)
+            edge_arch = 1.0 - ((u0 - 0.5) * 1.95) ** 2
+            v_start = max(0.0, rng.uniform(0.00, 0.14) + (1.0 - max(0.0, edge_arch)) * 0.10)
+            v_end = np.clip(0.54 + 0.38 * max(0.0, edge_arch) + rng.uniform(-0.14, 0.10), 0.32, 0.985)
+            wave_amp = rng.uniform(0.006, 0.022)
+            wave_freq = rng.uniform(2.5, 5.5)
+            splay = (u0 - 0.5) * rng.uniform(0.04, 0.14)
+            base_w = rng.uniform(0.009, 0.017)
+        elif style == "ribbon_brunette":
+            # Group into 3 soft sub-locks near tips so the ends look feathery & separated!
+            sub_idx = i % 3
+            sub_center = (0.24, 0.50, 0.76)[sub_idx]
+            u0 = 0.09 + frac * 0.82 + rng.uniform(-0.012, 0.012)
+            v_start = rng.uniform(0.0, 0.04)
+            edge_arch = 1.0 - ((u0 - 0.5) * 1.85) ** 2
+            v_end = np.clip(0.68 + 0.28 * max(0.0, edge_arch) + rng.uniform(-0.16, 0.06), 0.45, 0.99)
+            wave_amp = rng.uniform(0.010, 0.026)
+            wave_freq = rng.uniform(3.0, 5.0)
+            # Gently pull strands slightly toward their sub-lock tip
+            splay = (sub_center - u0) * rng.uniform(0.18, 0.38)
+            base_w = rng.uniform(0.009, 0.016)
+        else:  # beard_dark
+            u0 = 0.08 + frac * 0.84 + rng.uniform(-0.016, 0.016)
+            edge_arch = 1.0 - ((u0 - 0.5) * 1.92) ** 2
+            v_start = rng.uniform(0.00, 0.18) + (1.0 - max(0.0, edge_arch)) * 0.08
+            v_end = np.clip(0.56 + 0.38 * max(0.0, edge_arch) + rng.uniform(-0.16, 0.09), 0.34, 0.985)
+            wave_amp = rng.uniform(0.014, 0.032)
+            wave_freq = rng.uniform(4.5, 8.5)
+            splay = (u0 - 0.5) * rng.uniform(-0.12, 0.10)
+            base_w = rng.uniform(0.009, 0.017)
+
+        phase = rng.uniform(0.0, np.pi * 2.0)
+        t_len = np.clip((vv - v_start) / max(v_end - v_start, 0.05), 0.0, 1.0)
+        in_span = (vv >= v_start) & (vv <= v_end)
+
+        # Strand centerline curving smoothly from root to tip
+        u_curve = u0 + splay * (t_len ** 1.4) + wave_amp * np.sin(t_len * wave_freq + phase) * (0.25 + 0.75 * t_len)
+        # Taper softly at root (for feathered hairline!) and sharply to a fine bristle tip
+        root_taper = np.clip(t_len * 5.5 + (0.45 if style == "ribbon_brunette" else 0.15), 0.25, 1.0)
+        tip_taper = np.clip((1.0 - t_len) * 2.4, 0.06, 1.0) ** 0.78
+        w = base_w * root_taper * tip_taper
+
+        du = np.abs(xx - u_curve) / np.maximum(w, 1e-4)
+        mask = in_span & (du < 1.0)
+        profile = np.sqrt(np.clip(1.0 - du * du, 0.0, 1.0))
+
+        # Per-strand shade + root-to-tip warmth (darker near roots, brighter warm sheen mid-to-tip!)
+        s_var = rng.uniform(-0.22, 0.24)
+        s_tone = np.clip(0.18 + 0.52 * (t_len ** 0.85) + 0.18 * profile + s_var, 0.0, 1.0)
+        # Slight depth layering so overlapping strands have crisp normal separation
+        s_h = np.clip(profile * 0.65 + (i / float(n_strands)) * 0.35, 0.0, 1.0)
+
+        # Smooth antialiased alpha edge at very outer fiber rim
+        s_alpha = np.where(mask, np.clip((1.0 - du) * 3.0, 0.0, 1.0), 0.0)
+        take = s_alpha > (alpha * 0.55)
+        alpha = np.maximum(alpha, s_alpha)
+        tone = np.where(mask & take, s_tone, tone)
+        height = np.where(mask & take, s_h, height)
+        strand_id = np.where(mask & take, frac, strand_id)
+
+    # Subtle micro-fiber highlight grain along hair direction
+    n_fine = _tileable_fbm(size, seed + 17, [(24, 0.5), (72, 0.5)], stretch_x=3.5, stretch_y=0.5)
+    t_val = np.clip(tone * 0.88 + n_fine * 0.12, 0.0, 1.0)
+    low_rgb = _lerp_color(dark_col, mid_col, np.clip(t_val * 2.0, 0.0, 1.0))
+    high_rgb = _lerp_color(mid_col, tip_col, np.clip((t_val - 0.5) * 2.0, 0.0, 1.0))
+    final_rgb = np.where((t_val > 0.5)[..., None], high_rgb, low_rgb)
+
+    # Dilate hair RGB cleanly into transparent margins so mipmapping NEVER creates dark fringes!
+    for _ in range(5):
+        empty = alpha < 0.35
+        shifted = (
+            np.roll(final_rgb, 1, axis=0).astype(np.float32) * (np.roll(alpha, 1, axis=0) >= 0.35)[..., None]
+            + np.roll(final_rgb, -1, axis=0).astype(np.float32) * (np.roll(alpha, -1, axis=0) >= 0.35)[..., None]
+            + np.roll(final_rgb, 1, axis=1).astype(np.float32) * (np.roll(alpha, 1, axis=1) >= 0.35)[..., None]
+            + np.roll(final_rgb, -1, axis=1).astype(np.float32) * (np.roll(alpha, -1, axis=1) >= 0.35)[..., None]
+        )
+        cnt = (
+            (np.roll(alpha, 1, axis=0) >= 0.35).astype(np.float32)
+            + (np.roll(alpha, -1, axis=0) >= 0.35).astype(np.float32)
+            + (np.roll(alpha, 1, axis=1) >= 0.35).astype(np.float32)
+            + (np.roll(alpha, -1, axis=1) >= 0.35).astype(np.float32)
+        )
+        fill_mask = empty & (cnt > 0.0)
+        avg_col = np.clip(shifted / np.maximum(cnt[..., None], 1.0), 0, 255).astype(np.uint8)
+        final_rgb = np.where(fill_mask[..., None], avg_col, final_rgb)
+
+    bg_fill = np.array([int(mid_col[0] * 255), int(mid_col[1] * 255), int(mid_col[2] * 255)], dtype=np.uint8)
+    still_black = final_rgb.sum(axis=-1) == 0
+    final_rgb = np.where(still_black[..., None], bg_fill[None, None, :], final_rgb)
+
+    a_u8 = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+    rgba = np.concatenate([final_rgb, a_u8[..., None]], axis=-1)
+    # Glossy hair highlight band along mid-shaft + softer matte roots/tips
+    sheen_band = np.exp(-(((vv - 0.52) * 3.2) ** 2)) * 0.14
+    rgh = np.clip((base_rgh + (1.0 - height) * 0.24 - sheen_band) * 255.0, 0, 255).astype(np.uint8)
+    nrm = _height_to_normal(height * 0.78 + n_fine * 0.22, 2.8)
+    return rgba, rgh, nrm
+
+
 # ---------------------------------------------------------------------------
 # 16 High-Craft Stylized Semi-Realistic Medieval PBR Textures (1024x1024)
 # ---------------------------------------------------------------------------
@@ -255,6 +400,31 @@ def generate_all_textures(
 ) -> dict[str, tuple[str, str, str]]:
     """Generate all stylized PBR texture triplets (RGB or RGBA) and sync Godot ground/foliage maps."""
     os.makedirs(tex_dir, exist_ok=True)
+    all_prefixes = (
+        "plaster_warm", "oak_timber", "oak_bark", "brick_flemish", "stone_masonry",
+        "slate_roof", "terracotta_roof", "cobble_stone", "dirt_path", "grass_meadow",
+        "iron_dark", "awning_striped", "window_leaded", "shutter_green",
+        "dragon_obsidian", "dragon_wing_leather", "dragon_royal_gold",
+        "cloth_sage_wool", "cloth_burgundy_wool", "cloth_crimson_wool", "cloth_slate_wool",
+        "cloth_linen_cream", "leather_saddle", "leather_boot_dark", "steel_forged",
+        "hair_brown_short", "hair_dark_strands", "skin_warm",
+        "leaf_cluster_oak", "leaf_cluster_ivy",
+        "hair_card_crew_brown", "hair_card_ribbon_brunette", "hair_card_beard_dark",
+    )
+    if not force:
+        cached_paths: dict[str, tuple[str, str, str]] = {}
+        all_exist = True
+        for prefix in all_prefixes:
+            p_alb = os.path.join(tex_dir, f"{prefix}_albedo.png")
+            p_rgh = os.path.join(tex_dir, f"{prefix}_rough.png")
+            p_nrm = os.path.join(tex_dir, f"{prefix}_normal.png")
+            if os.path.exists(p_alb) and os.path.exists(p_rgh) and os.path.exists(p_nrm):
+                cached_paths[prefix] = (p_alb, p_rgh, p_nrm)
+            else:
+                all_exist = False
+                break
+        if all_exist:
+            return cached_paths
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
 
     specs: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
@@ -563,14 +733,14 @@ def generate_all_textures(
         _height_to_normal(st_h, 2.0),
     )
 
-    # Textured short hair strands (crisp buzz/crew-cut micro-strands so hair NEVER looks like smooth plastic!)
-    hr_str = _tileable_fbm(cs, 1381, [(18, 0.35), (56, 0.40), (112, 0.25)], stretch_x=2.8, stretch_y=0.65)
-    hr_patch = _tileable_fbm(cs, 1389, [(6, 0.5), (16, 0.5)])
+    # Textured short hair strands (crisp buzz/crew-cut scalp stubble so under-cap blends with alpha hair cards!)
+    hr_str = _tileable_fbm(cs, 1381, [(22, 0.35), (64, 0.40), (128, 0.25)], stretch_x=2.6, stretch_y=0.70)
+    hr_patch = _tileable_fbm(cs, 1389, [(8, 0.5), (20, 0.5)])
     hr_h = np.clip(hr_str * 0.72 + hr_patch * 0.28, 0.0, 1.0)
-    hr_nrm = _height_to_normal(hr_h, 2.6)
-    hr_rgh = np.clip((0.64 + (1.0 - hr_h) * 0.22) * 255.0, 0, 255).astype(np.uint8)
-    specs["hair_brown_short"] = (_lerp_color((0.16, 0.11, 0.07), (0.36, 0.25, 0.16), hr_h), hr_rgh, hr_nrm)
-    specs["hair_dark_strands"] = (_lerp_color((0.08, 0.06, 0.05), (0.21, 0.15, 0.11), hr_h), hr_rgh, hr_nrm)
+    hr_nrm = _height_to_normal(hr_h, 2.8)
+    hr_rgh = np.clip((0.68 + (1.0 - hr_h) * 0.20) * 255.0, 0, 255).astype(np.uint8)
+    specs["hair_brown_short"] = (_lerp_color((0.18, 0.125, 0.085), (0.38, 0.275, 0.185), hr_h), hr_rgh, hr_nrm)
+    specs["hair_dark_strands"] = (_lerp_color((0.11, 0.075, 0.055), (0.26, 0.18, 0.125), hr_h), hr_rgh, hr_nrm)
 
     # Stylized warm natural skin with subtle soft micro-texture
     sk_n = _tileable_fbm(cs, 1409, [(6, 0.45), (20, 0.35), (56, 0.20)])
@@ -580,10 +750,13 @@ def generate_all_textures(
         _height_to_normal(sk_n, 0.55),
     )
 
-    # 16 & 17. Alpha-cutout painterly foliage leaf-cluster cards (512x512 RGBA for crisp silhouettes)
+    # 16, 17 & 18. Alpha-cutout painterly foliage leaf-cluster cards + realistic fibrous hair cards (512x512 RGBA!)
     fol_size = min(size, 512)
     specs["leaf_cluster_oak"] = _generate_leaf_cluster_rgba(fol_size, seed=1201, palette_mode="oak")
     specs["leaf_cluster_ivy"] = _generate_leaf_cluster_rgba(fol_size, seed=1209, palette_mode="ivy")
+    specs["hair_card_crew_brown"] = _generate_hair_card_rgba(fol_size, seed=1501, style="crew_brown")
+    specs["hair_card_ribbon_brunette"] = _generate_hair_card_rgba(fol_size, seed=1511, style="ribbon_brunette")
+    specs["hair_card_beard_dark"] = _generate_hair_card_rgba(fol_size, seed=1521, style="beard_dark")
 
     paths: dict[str, tuple[str, str, str]] = {}
     for prefix, (alb, rgh, nrm) in specs.items():
@@ -641,6 +814,7 @@ def make_pbr_material(
     base_color: tuple[float, float, float, float] = (0.7, 0.7, 0.7, 1.0),
     metallic: float = 0.0,
     roughness: float = 0.65,
+    specular: float = 0.50,
     emission_color: tuple[float, float, float, float] | None = None,
     emission_strength: float = 0.0,
     normal_strength: float = 0.85,
@@ -675,6 +849,8 @@ def make_pbr_material(
     bsdf.inputs["Base Color"].default_value = base_color
     bsdf.inputs["Metallic"].default_value = metallic
     bsdf.inputs["Roughness"].default_value = roughness
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = specular
 
     if emission_color is not None and emission_strength > 0.0:
         if "Emission Color" in bsdf.inputs:
