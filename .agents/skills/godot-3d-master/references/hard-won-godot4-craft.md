@@ -58,3 +58,27 @@ Concrete engineering & visual-craft lessons discovered and verified through live
   - **Non-Axis-Aligned Water Waves:** Combine 4 rotated wave vectors (`dot(world_pos.xz, dir)`) instead of `sin(x)*cos(y)` (which produces obvious polka-dot grids!), plus Fresnel sky sheen and shoreline edge foam.
   - **Rolling Horizon Ring & Counter-Clockwise Winding:** Always verify `SurfaceTool` triangle winding (`[a, c, b, a, d, c]`) so terrain normals point `+Y` upward into the sun (inverted winding turns hills pitch-dark!). Frame the skyline with rolling hills, distant trees, and a focal landmark silhouette (e.g., church spire) fading into warm atmospheric fog.
   - **Gracefully Splayed Grass Clumps (`MultiMeshInstance3D`):** Fan 6–7 curved grass blades outward at `30°–55°` strictly on grass verges (never vertical needle cones poking through cobblestones!).
+
+---
+
+## 7. Skinned Blender 4.5 Armatures & NLA `AnimationPlayer` Export to Godot 4.3
+
+1. **Always sculpt living characters in a relaxed ~35–38° A-pose (NEVER rigid primitive dolls with shoulder spheres):**
+   - Start upper sleeves *flush inside* a continuous sloped shoulder yoke so there are zero protruding ball-joint seams from behind (3rd-person camera check!).
+   - Bake geometry modifiers (`Subsurf`, `Triangulate`) and Vertex AO *before* attaching the `ARMATURE` modifier.
+   - Keep razor-sharp hard-surface gear & creature crests (halberds, lanterns, dragon jaw, gold tail spearheads) in separate **un-Subsurfed** sibling meshes bound to the same `Armature` so Subsurf never shrinks blades or stretches teeth/mouth strings across joints.
+2. **Character-Space Bone Animation (`R_local = R_rest.inv() @ R_char @ R_rest`):**
+   - Converting intuitive character-space Euler deltas (`+X` Left, `-Y` Forward, `+Z` Up) through each bone's rest matrix eliminates bone-roll sign bugs across arms, knees, dragon inner/outer wings, and tail chains.
+   - Split dragon wings into `WingInnerL/R` + `WingOuterL/R` with ~22% phase lag so outer wings tuck on upstroke and whip wide on downstroke.
+3. **Mandatory Blender 4.5 Rigged GLB Export Flags:**
+   - **NEVER set `export_apply=True`** when exporting an `Armature` + skinned `MESH` — it bakes away the `ARMATURE` modifier and destroys skinning!
+   - Use `export_apply=False`, `export_skins=True`, `export_animations=True`, `export_animation_mode="NLA_TRACKS"`, `export_nla_strips=True`, `export_nla_strips_merged_animation_name=""`, `export_frame_step=1`.
+   - Mute all NLA tracks while rendering isolated single-action studio QA previews (otherwise Blender blends all stacked NLA strips simultaneously!), then unmute all tracks before exporting.
+4. **Godot 4.3 `AnimationPlayer` Loop & Crossfade Rules:**
+   - Imported glTF NLA clips default to `Animation.LOOP_NONE`! On scene setup, explicitly set `anim.loop_mode = Animation.LOOP_LINEAR` on all locomotion/idle loops (`Idle`, `Walk`, `Run`, `Jump`, `CarryIdle`, `CarryWalk`, `Flee`, `FlyHover`, `FlyFast`, `GroundIdle`), keeping one-shots (`Roll`, `Greet`, `Shove`, `FlameBreath`) at `LOOP_NONE`.
+   - Always use smooth crossfades (`play(clip, 0.16)`), scale `speed_scale` by ground velocity to prevent foot-sliding, randomize NPC start `seek()`, and layer subtle procedural turning bank + landing squash on `visual_root`.
+5. **Seamless Procedural Horizon Rings (Zero Polar Wrap Seam):**
+   - Never rely on `SurfaceTool.generate_normals()` across a wrapped polar ring (`ang = 0` vs `TAU`) — it splits normals along a sharp straight seam line! Use modular vertex indexing `(si + 1) % segs` and set exact analytical central-difference normals directly from the continuous heightfield `h(x, z)`.
+6. **True Hollow Wells & Full-Height Building Stairs:**
+   - Wells must use a watertight hollow annular masonry ring (`_add_hollow_stone_ring`) descending to recessed dark glossy water inside the shaft — never solid capped cylinders.
+   - Exterior doors resting on stone foundation plinths (`0.60–0.68m`) must have multi-riser stepped stone staircases reaching flush to the door sill, with surrounding props kept clear of the steps.

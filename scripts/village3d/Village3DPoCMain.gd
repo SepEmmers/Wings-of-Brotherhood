@@ -362,15 +362,19 @@ func _step_smoke_test(_delta: float) -> void:
 			if npc.state != NpcAIScript.State.PATROL:
 				any_alert = true
 				break
-		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert:
-			push_error("VILLAGE3D_SMOKE_FAIL player=%s props=%d alert=%s" % [str(player.global_position), world_builder.physics_props.size(), str(any_alert)])
+		var p_anims: int = player._anim_player.get_animation_list().size() if player._anim_player != null else 0
+		var d_anims: int = dragon._anim_player.get_animation_list().size() if dragon._anim_player != null else 0
+		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 5 or d_anims < 3:
+			push_error("VILLAGE3D_SMOKE_FAIL player=%s props=%d alert=%s p_anims=%d d_anims=%d" % [str(player.global_position), world_builder.physics_props.size(), str(any_alert), p_anims, d_anims])
 			get_tree().quit(1)
 			return
-		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s" % [
+		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d" % [
 			world_builder.physics_props.size(),
 			npcs.size(),
 			dragon.stage,
 			MOODS[_mood_idx],
+			p_anims,
+			d_anims,
 		])
 		get_tree().quit(0)
 
@@ -404,6 +408,27 @@ func _setup_capture_shots() -> void:
 			"stage": 2,
 			"pos": Vector3(11.6, 3.6, 11.8),
 			"target": Vector3(16.8, 1.2, -4.0),
+		},
+		{
+			"name": "village_poc_well_stairs_qa.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-1.4, 2.55, 2.2),
+			"target": Vector3(-1.5, 0.9, -0.5),
+		},
+		{
+			"name": "village_poc_hills_boy_qa.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-3.8, 1.85, 3.6),
+			"target": Vector3(45.0, 2.5, 0.0),
+		},
+		{
+			"name": "village_poc_dragon_closeup.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-0.4, 2.15, 7.6),
+			"target": Vector3(-3.6, 1.55, 3.8),
 		},
 		{
 			"name": "village_poc_sunset_dragon.png",

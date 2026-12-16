@@ -216,11 +216,11 @@
 
 ## `scripts/village3d/` (6)
 - `Village3DAssetLoader.gd` (146L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
-- `Village3DDragon.gd` (273L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
-- `Village3DNpcAI.gd` (302L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
-- `Village3DPlayer.gd` (425L) — `Village3DPlayer` — GTA / RDR2-style over-the-shoulder 3rd-person protagonist controller for
-- `Village3DPoCMain.gd` (455L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
-- `Village3DWorldBuilder.gd` (953L) — `Village3DWorldBuilder` — Builds the polished 64m x 64m Flemish Medieval Village diorama + rolling
+- `Village3DDragon.gd` (331L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
+- `Village3DNpcAI.gd` (360L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
+- `Village3DPlayer.gd` (496L) — `Village3DPlayer` — GTA / RDR2-style over-the-shoulder 3rd-person protagonist controller for
+- `Village3DPoCMain.gd` (480L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
+- `Village3DWorldBuilder.gd` (971L) — `Village3DWorldBuilder` — Builds the polished 64m x 64m Flemish Medieval Village diorama + rolling
 
 ## `scripts/world/` (5)
 - `BorderlandConnectorLayer.gd` (1852L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas

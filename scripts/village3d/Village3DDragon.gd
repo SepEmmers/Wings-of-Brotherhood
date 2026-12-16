@@ -20,6 +20,13 @@ var _tail_1: Node3D
 var _tail_2: Node3D
 var _neck_head: Node3D
 
+var _anim_player: AnimationPlayer = null
+var _cur_anim: String = ""
+var _bank_roll: float = 0.0
+var _pitch_tilt: float = 0.0
+var _prev_pos: Vector3 = Vector3.ZERO
+var _prev_yaw: float = 0.0
+
 var _flap_t: float = 0.0
 var _cur_scale: float = 0.92
 var _flame_particles: CPUParticles3D
@@ -37,6 +44,15 @@ func setup(asset_loader, owner_player) -> void:
 	visual_root = asset_loader.instantiate_glb("dragon_golden_3d")
 	add_child(visual_root)
 
+	_anim_player = _find_animation_player(visual_root)
+	if _anim_player != null:
+		for loop_clip in ["FlyHover", "FlyFast", "GroundIdle"]:
+			if _anim_player.has_animation(loop_clip):
+				_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
+		if _anim_player.has_animation("FlameBreath"):
+			_anim_player.get_animation("FlameBreath").loop_mode = Animation.LOOP_NONE
+		_play_anim("FlyHover", 0.0, 1.0)
+
 	_body = visual_root.find_child("Body", true, false) as Node3D
 	_neck_head = visual_root.find_child("NeckHead", true, false) as Node3D
 	_wing_l = visual_root.find_child("WingL", true, false) as Node3D
@@ -45,9 +61,31 @@ func setup(asset_loader, owner_player) -> void:
 	_tail_2 = visual_root.find_child("Tail2", true, false) as Node3D
 
 	position = player.global_position + Vector3(-1.4, 2.0, 1.2)
+	_prev_pos = position
 	scale = Vector3.ONE * STAGE_SCALES[stage]
 
 	_setup_flame_vfx()
+
+
+func _find_animation_player(root: Node) -> AnimationPlayer:
+	if root == null:
+		return null
+	if root is AnimationPlayer:
+		return root as AnimationPlayer
+	for c in root.get_children():
+		var found := _find_animation_player(c)
+		if found != null:
+			return found
+	return null
+
+
+func _play_anim(clip: String, blend: float = 0.22, speed: float = 1.0, force_restart: bool = false) -> void:
+	if _anim_player == null or not _anim_player.has_animation(clip):
+		return
+	if force_restart or _cur_anim != clip:
+		_cur_anim = clip
+		_anim_player.play(clip, blend)
+	_anim_player.speed_scale = speed
 
 
 func _setup_flame_vfx() -> void:
@@ -104,12 +142,13 @@ func fire_flame_breath() -> void:
 	_flame_timer = 0.48
 
 	var aim_pt: Vector3 = player.get_aim_point(15.0)
-	var mouth_origin := global_position + (global_transform.basis.z * (0.75 * _cur_scale)) + Vector3(0.0, 0.45 * _cur_scale, 0.0)
+	var mouth_origin := global_position + (global_transform.basis.z * (0.90 * _cur_scale)) + Vector3(0.0, 1.24 * _cur_scale, 0.0)
 	var dir: Vector3 = (aim_pt - mouth_origin).normalized()
 	if dir.length_squared() < 0.01:
 		dir = player.get_aim_direction()
 
 	rotation.y = atan2(dir.x, dir.z)
+	_play_anim("FlameBreath", 0.08, 1.15, true)
 	_flame_particles.global_position = mouth_origin
 	_flame_particles.direction = Vector3(0.0, 0.0, 1.0)
 	_flame_particles.emitting = true
@@ -251,6 +290,9 @@ func _process(delta: float) -> void:
 	var target_pos: Vector3 = player.global_position - p_right * side_dist - p_fwd * (0.85 * _cur_scale) + Vector3(0.0, height_off, 0.0)
 
 	global_position = global_position.lerp(target_pos, minf(1.0, delta * 4.5))
+	var vel_vec := (global_position - _prev_pos) / maxf(delta, 0.001)
+	_prev_pos = global_position
+	var h_spd := Vector2(vel_vec.x, vel_vec.z).length()
 
 	if _flame_timer <= 0.0:
 		var move_vec: Vector3 = target_pos - global_position
@@ -259,15 +301,31 @@ func _process(delta: float) -> void:
 			var target_yaw := atan2(face_dir.x, face_dir.z)
 			rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 6.0))
 
-	# Wing & Tail articulation
+	# Smooth aerodynamic banking into turns & subtle climb/dive pitch!
+	var yaw_rate := wrapf(rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
+	_prev_yaw = rotation.y
+	var target_bank := clampf(-yaw_rate * 0.16, -0.42, 0.42)
+	var target_pitch := clampf(-vel_vec.y * 0.06, -0.22, 0.22)
+	_bank_roll = lerpf(_bank_roll, target_bank, minf(1.0, delta * 5.5))
+	_pitch_tilt = lerpf(_pitch_tilt, target_pitch, minf(1.0, delta * 5.5))
+	visual_root.rotation.z = _bank_roll
+	visual_root.rotation.x = _pitch_tilt
+
+	# Drive multi-joint Skeleton3D AnimationPlayer with stage-scaled wingbeat cadence!
+	if _anim_player != null:
+		var stage_cadence := 1.38 if stage == 1 else (1.02 if stage == 2 else 0.78)
+		if _flame_timer > 0.0:
+			_play_anim("FlameBreath", 0.08, 1.10)
+		elif h_spd > 2.4:
+			_play_anim("FlyFast", 0.24, stage_cadence * clampf(h_spd / 4.2, 0.90, 1.35))
+		else:
+			_play_anim("FlyHover", 0.28, stage_cadence)
+		return
+
+	# Legacy fallback if non-rigged model is loaded
 	var flap := sin(_flap_t) * 0.52
-	if _wing_l:
-		_wing_l.rotation.z = -flap - 0.12
-	if _wing_r:
-		_wing_r.rotation.z = flap + 0.12
-	if _tail_1:
-		_tail_1.rotation.y = sin(_flap_t * 0.6) * 0.22
-	if _tail_2:
-		_tail_2.rotation.y = sin(_flap_t * 0.6 - 0.8) * 0.30
-	if _neck_head:
-		_neck_head.rotation.x = sin(_flap_t * 0.75) * 0.08
+	if _wing_l: _wing_l.rotation.z = -flap - 0.12
+	if _wing_r: _wing_r.rotation.z = flap + 0.12
+	if _tail_1: _tail_1.rotation.y = sin(_flap_t * 0.6) * 0.22
+	if _tail_2: _tail_2.rotation.y = sin(_flap_t * 0.6 - 0.8) * 0.30
+	if _neck_head: _neck_head.rotation.x = sin(_flap_t * 0.75) * 0.08

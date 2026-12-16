@@ -415,55 +415,73 @@ void fragment() {
 	terrain.add_child(water_mesh)
 
 
+func _sample_flanders_hill_y(x: float, z: float, r_inner: float, r_outer: float) -> float:
+	var rad := sqrt(x * x + z * z)
+	# Exact inverse of rad = lerpf(r_inner, r_outer, rt * rt * 0.42 + rt * 0.58)
+	var u := clampf((rad - r_inner) / maxf(r_outer - r_inner, 0.001), 0.0, 1.0)
+	var rt := (-0.58 + sqrt(0.58 * 0.58 + 4.0 * 0.42 * u)) / (2.0 * 0.42)
+	var ang := atan2(z, x)
+	var canal_dip := 1.0 - exp(-pow((x - 16.0) / 14.0, 2.0)) * 0.76
+	var hill := (
+		sin(x * 0.028 + 0.7) * cos(z * 0.024 - 0.4) * 7.8
+		+ sin(x * 0.062 - z * 0.052) * 3.6
+		+ cos(ang * 3.0 + 0.5) * 3.0
+	)
+	var edge_blend := smoothstep(0.0, 0.24, rt)
+	return lerpf(-0.08, (7.4 + hill) * canal_dip, edge_blend)
+
+
 func _build_distant_flanders_horizon() -> void:
 	var horizon := Node3D.new()
 	horizon.name = "FlandersHorizon"
 	world_root.add_child(horizon)
 
-	# Sculpted rolling Flanders hills ring surrounding the 64x64m village (radius 30..165m)
+	# Sculpted rolling Flanders hills ring surrounding the 64x64m village (radius 29..190m)
+	# Uses exact analytical smooth normals from the continuous heightfield + modular wrap so there is ZERO seam at ang = 0 / TAU!
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings := 18
-	var segs := 64
+	var rings := 22
+	var segs := 72
 	var r_inner := 29.0
 	var r_outer := 190.0
+	var eps := 0.45
 
 	var pts: Array = []
 	for ri in range(rings + 1):
 		var rt := float(ri) / float(rings)
 		var rad := lerpf(r_inner, r_outer, rt * rt * 0.42 + rt * 0.58)
 		var row: Array = []
-		for si in range(segs + 1):
+		for si in range(segs):
 			var ang := (float(si) / float(segs)) * TAU
 			var x := cos(ang) * rad
 			var z := sin(ang) * rad
-			var canal_dip := 1.0 - exp(-pow((x - 16.0) / 14.0, 2.0)) * 0.76
-			var hill := (
-				sin(x * 0.028 + 0.7) * cos(z * 0.024 - 0.4) * 7.8
-				+ sin(x * 0.062 - z * 0.052) * 3.6
-				+ cos(ang * 3.0 + 0.5) * 3.0
-			)
-			var edge_blend := smoothstep(0.0, 0.24, rt)
-			var y := lerpf(-0.08, (7.4 + hill) * canal_dip, edge_blend)
+			var y := _sample_flanders_hill_y(x, z, r_inner, r_outer)
+			# Analytical central-difference smooth normal -> 100% continuous across full 360 degrees!
+			var h_l := _sample_flanders_hill_y(x - eps, z, r_inner, r_outer)
+			var h_r := _sample_flanders_hill_y(x + eps, z, r_inner, r_outer)
+			var h_d := _sample_flanders_hill_y(x, z - eps, r_inner, r_outer)
+			var h_u := _sample_flanders_hill_y(x, z + eps, r_inner, r_outer)
+			var nrm := Vector3(h_l - h_r, 2.0 * eps, h_d - h_u).normalized()
 			# Bright warm sunlit olive pastures & golden Flanders wheat patches (multiplied by grass texture!)
 			var patch := 0.5 + 0.5 * sin(x * 0.042 + z * 0.032)
 			var col := Color(0.84, 0.90, 0.72).lerp(Color(1.06, 1.00, 0.76), patch)
-			row.append([Vector3(x, y, z), Vector2(x * 0.09, z * 0.09), col])
+			row.append([Vector3(x, y, z), Vector2(x * 0.09, z * 0.09), col, nrm])
 		pts.append(row)
 
-	# Counter-clockwise winding viewed from +Y so normals point UP (+Y) into the sun!
+	# Counter-clockwise winding viewed from +Y so faces point UP (+Y) into the sun, with exact modular wrap (si + 1) % segs!
 	for ri in range(rings):
 		for si in range(segs):
+			var si_next := (si + 1) % segs
 			var a = pts[ri][si]
-			var b = pts[ri][si + 1]
-			var c = pts[ri + 1][si + 1]
+			var b = pts[ri][si_next]
+			var c = pts[ri + 1][si_next]
 			var d = pts[ri + 1][si]
 			for tri_v in [a, c, b, a, d, c]:
+				st.set_normal(tri_v[3])
 				st.set_color(tri_v[2])
 				st.set_uv(tri_v[1])
 				st.add_vertex(tri_v[0])
 
-	st.generate_normals()
 	var hills_mesh := MeshInstance3D.new()
 	hills_mesh.name = "RollingFlandersHills"
 	hills_mesh.mesh = st.commit()
@@ -873,9 +891,9 @@ void fragment() {
 
 func _spawn_physics_props() -> void:
 	_prop_spawns = [
-		# Tavern porch & side alley
-		{"kind": "barrel", "pos": Vector3(-7.4, 0.02, -7.2), "yaw": 12.0},
-		{"kind": "barrel", "pos": Vector3(-8.2, 0.02, -7.8), "yaw": 48.0},
+		# Tavern porch & side alley (kept clear of the 3-step stone entrance staircase!)
+		{"kind": "barrel", "pos": Vector3(-11.4, 0.02, -6.2), "yaw": 12.0},
+		{"kind": "barrel", "pos": Vector3(-12.2, 0.02, -6.8), "yaw": 48.0},
 		{"kind": "crate", "pos": Vector3(-6.4, 0.02, -8.1), "yaw": 22.0},
 		{"kind": "crate", "pos": Vector3(-6.4, 0.78, -8.1), "yaw": 35.0},
 		{"kind": "keg", "pos": Vector3(-9.5, 0.02, -6.4), "yaw": 0.0},

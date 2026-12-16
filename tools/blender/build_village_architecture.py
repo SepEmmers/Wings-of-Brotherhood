@@ -425,6 +425,78 @@ def _add_arched_door_unit(
         bm_add_sphere(bm, 0.042, center=_p(sx, -0.01, -0.08), subdivisions=1, mat_idx=ring_mat)
 
 
+def _add_stone_staircase(
+    bm: bmesh.types.BMesh,
+    cx: float,
+    wall_y: float,
+    top_z: float,
+    width: float,
+    steps: int = 3,
+    tread_depth: float = 0.34,
+    mat_stone: int = 4,
+) -> None:
+    """Build a proper stepped dressed-stone exterior entrance staircase reaching flush up to the door threshold."""
+    landing_depth = 0.44
+    for i in range(steps):
+        # i = 0 is top landing touching wall_y (height = top_z), stepping outward in -Y down to the cobbles
+        frac = float(steps - i) / float(steps)
+        step_h = top_z * frac
+        y_back = wall_y if i == 0 else (wall_y - landing_depth - (i - 1) * tread_depth)
+        seg_d = landing_depth if i == 0 else tread_depth
+        y_center = y_back - seg_d * 0.5
+        step_w = width + i * 0.08
+        # Solid masonry riser block
+        bm_add_box(bm, (step_w, seg_d + 0.04, step_h), center=(cx, y_center, step_h * 0.5), mat_idx=mat_stone)
+        # Protruding bullnose stone tread slab capping each step
+        bm_add_box(bm, (step_w + 0.06, seg_d + 0.08, 0.07), center=(cx, y_center - 0.02, step_h - 0.02), mat_idx=mat_stone)
+    # Low dressed-stone side cheek curbs flanking the upper stairs for authentic medieval stoop framing
+    total_d = landing_depth + (steps - 1) * tread_depth
+    for sx in (-1.0, 1.0):
+        cheek_x = cx + sx * (width * 0.5 + 0.14)
+        bm_add_box(bm, (0.16, landing_depth + tread_depth * 0.75, top_z + 0.14), center=(cheek_x, wall_y - (landing_depth + tread_depth * 0.75) * 0.5, (top_z + 0.14) * 0.5), mat_idx=mat_stone)
+        bm_add_box(bm, (0.20, landing_depth + tread_depth * 0.82, 0.07), center=(cheek_x, wall_y - (landing_depth + tread_depth * 0.75) * 0.5, top_z + 0.15), mat_idx=mat_stone)
+
+
+def _add_hollow_stone_ring(
+    bm: bmesh.types.BMesh,
+    r_outer_bot: float,
+    r_outer_top: float,
+    r_inner_bot: float,
+    r_inner_top: float,
+    z_bot: float,
+    z_top: float,
+    segments: int = 16,
+    mat_outer: int = 0,
+    mat_inner: int | None = None,
+    mat_top: int | None = None,
+) -> None:
+    """Create a watertight hollow annular masonry cylinder (true open interior shaft, never capped solid!)."""
+    m_in = mat_outer if mat_inner is None else mat_inner
+    m_top = mat_outer if mat_top is None else mat_top
+    ob, ot, ib, it = [], [], [], []
+    for i in range(segments):
+        ang = (i / float(segments)) * math.tau
+        ca, sa = math.cos(ang), math.sin(ang)
+        ob.append(bm.verts.new((ca * r_outer_bot, sa * r_outer_bot, z_bot)))
+        ot.append(bm.verts.new((ca * r_outer_top, sa * r_outer_top, z_top)))
+        ib.append(bm.verts.new((ca * r_inner_bot, sa * r_inner_bot, z_bot)))
+        it.append(bm.verts.new((ca * r_inner_top, sa * r_inner_top, z_top)))
+    for i in range(segments):
+        j = (i + 1) % segments
+        # Outer wall (outward normal)
+        f_out = bm.faces.new((ob[i], ob[j], ot[j], ot[i]))
+        f_out.material_index = mat_outer
+        # Inner shaft wall (inward normal toward hole center!)
+        f_in = bm.faces.new((ib[j], ib[i], it[i], it[j]))
+        f_in.material_index = m_in
+        # Top annular coping rim (+Z normal)
+        f_top = bm.faces.new((ot[i], ot[j], it[j], it[i]))
+        f_top.material_index = m_top
+        # Bottom annular ring (-Z normal)
+        f_bot = bm.faces.new((ob[j], ob[i], ib[i], ib[j]))
+        f_bot.material_index = mat_outer
+
+
 def _add_chimney_with_pots(bm: bmesh.types.BMesh, center_xy: tuple[float, float], z0: float, z1: float, mat_brick: int, mat_stone: int, mat_terra: int, w: float = 0.84) -> None:
     cx, cy = center_xy
     bm_add_box(bm, (w, w, z1 - z0), center=(cx, cy, (z0 + z1) * 0.5), mat_idx=mat_brick)
@@ -468,9 +540,9 @@ def build_village_tavern(mats: dict[str, bpy.types.Material]) -> bpy.types.Colle
 
     # Footprint: 9.2m wide (X) x 5.8m deep (Y), front faces -Y (exports to Godot +Z!)
     w1, d1 = 9.0, 5.5
-    # Heavy stone ashlar foundation plinth (0..0.68) + alternating stone corner quoins!
+    # Heavy stone ashlar foundation plinth (0..0.68) + proper 3-step entrance staircase reaching flush to the door!
     bm_add_box(bm, (w1 + 0.24, d1 + 0.24, 0.68), center=(0.0, 0.0, 0.34), mat_idx=4)
-    bm_add_box(bm, (2.2, 0.75, 0.22), center=(0.0, -d1 * 0.5 - 0.34, 0.11), mat_idx=4)  # Doorstep
+    _add_stone_staircase(bm, cx=0.0, wall_y=-d1 * 0.5 - 0.06, top_z=0.66, width=2.05, steps=3, tread_depth=0.34, mat_stone=4)
     # Warm Flemish brick ground floor (0.68..3.35)
     bm_add_box(bm, (w1, d1, 2.67), center=(0.0, 0.0, 2.015), mat_idx=2)
     _add_corner_quoins(bm, w1 + 0.06, d1 + 0.06, 0.68, 3.32, mat_stone=4)
@@ -573,7 +645,7 @@ def build_flemish_cottage_a(mats: dict[str, bpy.types.Material]) -> bpy.types.Co
     ]
 
     bm_add_box(bm, (6.2, 5.2, 0.60), center=(0.0, 0.0, 0.30), mat_idx=4)
-    bm_add_box(bm, (1.55, 0.68, 0.22), center=(0.0, -2.85, 0.11), mat_idx=4)
+    _add_stone_staircase(bm, cx=0.0, wall_y=-2.50, top_z=0.60, width=1.48, steps=3, tread_depth=0.32, mat_stone=4)
     # Brick ground floor + stone corner quoins
     bm_add_box(bm, (5.9, 4.9, 2.50), center=(0.0, 0.0, 1.85), mat_idx=2)
     _add_corner_quoins(bm, 5.96, 4.96, 0.60, 3.06, mat_stone=4)
@@ -634,7 +706,7 @@ def build_flemish_cottage_b(mats: dict[str, bpy.types.Material]) -> bpy.types.Co
     ]
 
     bm_add_box(bm, (6.8, 5.4, 0.60), center=(0.0, 0.0, 0.30), mat_idx=4)
-    bm_add_box(bm, (1.65, 0.72, 0.22), center=(-1.1, -2.95, 0.11), mat_idx=4)
+    _add_stone_staircase(bm, cx=-1.1, wall_y=-2.60, top_z=0.60, width=1.55, steps=3, tread_depth=0.32, mat_stone=4)
     bm_add_box(bm, (6.5, 5.1, 2.80), center=(0.0, 0.0, 2.00), mat_idx=0)
     _add_corner_quoins(bm, 6.56, 5.16, 0.60, 3.36, mat_stone=4)
     bm_add_box(bm, (6.72, 5.34, 2.25), center=(0.0, 0.0, 4.525), mat_idx=3)
@@ -808,38 +880,51 @@ def build_stone_canal_bridge(mats: dict[str, bpy.types.Material]) -> bpy.types.C
 def build_village_stone_well(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     col = get_or_create_collection("col_village_stone_well")
     bm = bmesh.new()
-    # 0 stone, 1 timber, 2 slate, 3 iron, 4 rope, 5 cobble
-    mat_list = [mats["stone"], mats["timber"], mats["slate"], mats["iron"], mats["rope"], mats["cobble"]]
+    # 0 stone, 1 timber, 2 slate, 3 iron, 4 rope, 5 cobble, 6 well_shaft_dark, 7 well_water
+    mat_shaft_dark = make_pbr_material("MatWellShaftDark", None, base_color=(0.012, 0.015, 0.018, 1.0), roughness=0.94)
+    mat_well_water = make_pbr_material("MatWellWater", None, base_color=(0.010, 0.035, 0.042, 1.0), metallic=0.15, roughness=0.08)
+    mat_list = [mats["stone"], mats["timber"], mats["slate"], mats["iron"], mats["rope"], mats["cobble"], mat_shaft_dark, mat_well_water]
 
-    # Circular blue-slate flagstone base apron + dressed stone well drum + bevelled stone rim
-    bm_add_cylinder(bm, 1.52, 1.44, 0.16, segments=16, center=(0, 0, 0.08), mat_idx=5)
-    bm_add_cylinder(bm, 0.94, 0.90, 0.86, segments=14, center=(0, 0, 0.56), mat_idx=0)
-    bm_add_cylinder(bm, 1.02, 1.00, 0.16, segments=14, center=(0, 0, 1.05), mat_idx=0)
-    bm_add_cylinder(bm, 0.72, 0.72, 0.05, segments=12, center=(0, 0, 0.72), mat_idx=2)
+    # Circular blue-slate flagstone base apron (solid under ring, open well shaft descends inside!)
+    bm_add_cylinder(bm, 1.54, 1.46, 0.14, segments=18, center=(0, 0, 0.07), mat_idx=5)
+    # TRUE HOLLOW annular dressed-stone well drum (outer 0.94..0.91, open interior hole radius 0.64!)
+    _add_hollow_stone_ring(bm, 0.94, 0.91, 0.64, 0.64, z_bot=0.12, z_top=1.00, segments=16, mat_outer=0, mat_inner=6, mat_top=0)
+    # TRUE HOLLOW overhanging dressed-stone coping rim framing the open dark well hole!
+    _add_hollow_stone_ring(bm, 1.04, 1.02, 0.62, 0.60, z_bot=0.98, z_top=1.14, segments=16, mat_outer=0, mat_inner=6, mat_top=0)
+    # Deep interior dark masonry shadow lining + glossy dark reflective water disk recessed deep at z = 0.28!
+    _add_hollow_stone_ring(bm, 0.65, 0.65, 0.62, 0.62, z_bot=0.14, z_top=0.99, segments=16, mat_outer=6, mat_inner=6, mat_top=6)
+    bm_add_cylinder(bm, 0.63, 0.63, 0.04, segments=16, center=(0, 0, 0.28), mat_idx=7)
 
-    # Oak canopy posts + diagonal knee-braces + iron-banded windlass crank
-    for sx in (-0.84, 0.84):
-        bm_add_box(bm, (0.17, 0.17, 1.78), center=(sx, 0.0, 1.88), mat_idx=1)
-        bm_add_box(bm, (0.11, 0.11, 0.52), center=(sx - math.copysign(0.20, sx), 0.0, 2.38), rot_euler=(0.0, math.copysign(0.75, sx), 0.0), mat_idx=1)
-    bm_add_cylinder(bm, 0.095, 0.095, 1.80, segments=10, center=(0, 0, 1.82), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=1)
+    # Oak canopy posts resting cleanly on the hollow stone coping ring + diagonal knee-braces + iron-banded windlass
+    for sx in (-0.82, 0.82):
+        bm_add_box(bm, (0.17, 0.17, 1.66), center=(sx, 0.0, 1.94), mat_idx=1)
+        bm_add_box(bm, (0.11, 0.11, 0.52), center=(sx - math.copysign(0.20, sx), 0.0, 2.40), rot_euler=(0.0, math.copysign(0.75, sx), 0.0), mat_idx=1)
+    bm_add_cylinder(bm, 0.095, 0.095, 1.78, segments=10, center=(0, 0, 1.84), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=1)
     # Coiled rope around windlass
-    bm_add_cylinder(bm, 0.12, 0.12, 0.42, segments=10, center=(0, 0, 1.82), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=4)
+    bm_add_cylinder(bm, 0.125, 0.125, 0.42, segments=10, center=(0, 0, 1.84), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=4)
     # Iron crank handle
-    bm_add_box(bm, (0.06, 0.06, 0.24), center=(0.98, 0.0, 1.92), mat_idx=3)
-    bm_add_cylinder(bm, 0.028, 0.028, 0.22, segments=8, center=(1.08, 0.0, 2.02), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=1)
+    bm_add_box(bm, (0.06, 0.06, 0.24), center=(0.96, 0.0, 1.94), mat_idx=3)
+    bm_add_cylinder(bm, 0.028, 0.028, 0.22, segments=8, center=(1.06, 0.0, 2.04), rot_euler=(0.0, math.pi * 0.5, 0.0), mat_idx=1)
 
-    # Hanging hemp rope + oak water bucket with iron hoops
-    bm_add_cylinder(bm, 0.022, 0.022, 0.62, segments=6, center=(0, 0, 1.48), mat_idx=4)
-    bm_add_cylinder(bm, 0.15, 0.19, 0.30, segments=12, center=(0, 0, 1.24), mat_idx=1)
-    bm_add_cylinder(bm, 0.185, 0.185, 0.028, segments=12, center=(0, 0, 1.32), mat_idx=3)
-    bm_add_cylinder(bm, 0.165, 0.165, 0.028, segments=12, center=(0, 0, 1.15), mat_idx=3)
+    # Hanging hemp rope descending INTO the open dark well hole + banded oak bucket hanging inside the opening!
+    bm_add_cylinder(bm, 0.022, 0.022, 0.92, segments=6, center=(0, 0, 1.36), mat_idx=4)
+    # Hollow-rimmed bucket (staves + iron hoops + interior dark water sheen!)
+    _add_hollow_stone_ring(bm, 0.15, 0.19, 0.12, 0.16, z_bot=0.78, z_top=1.08, segments=12, mat_outer=1, mat_inner=1, mat_top=1)
+    bm_add_cylinder(bm, 0.145, 0.145, 0.04, segments=12, center=(0, 0, 0.80), mat_idx=1)
+    bm_add_cylinder(bm, 0.15, 0.15, 0.02, segments=12, center=(0, 0, 1.00), mat_idx=7)
+    bm_add_cylinder(bm, 0.188, 0.188, 0.028, segments=12, center=(0, 0, 1.01), mat_idx=3)
+    bm_add_cylinder(bm, 0.165, 0.165, 0.028, segments=12, center=(0, 0, 0.85), mat_idx=3)
+    # Iron bail handle on bucket
+    bm_add_box(bm, (0.34, 0.022, 0.022), center=(0, 0, 1.15), mat_idx=3)
+    for sx in (-0.16, 0.16):
+        bm_add_box(bm, (0.022, 0.022, 0.12), center=(sx, 0, 1.10), mat_idx=3)
 
     # Pitched slate roof canopy with exposed rafters & ridge cap
-    _add_gable_prism(bm, 2.30, 1.85, 2.60, 3.42, mat_idx_wall=1, mat_idx_roof=2, mat_idx_timber=1, overhang_x=0.28, overhang_y=0.26, ridge_axis="X", with_rafters=True)
+    _add_gable_prism(bm, 2.30, 1.85, 2.62, 3.44, mat_idx_wall=1, mat_idx_roof=2, mat_idx_timber=1, overhang_x=0.28, overhang_y=0.26, ridge_axis="X", with_rafters=True)
 
     obj = make_mesh_object("village_stone_well_body", bm, col, mat=mat_list)
     uv_box_project(obj, 0.56)
-    apply_bevel_and_normals(obj, width=0.012, segments=2)
+    apply_bevel_and_normals(obj, width=0.010, segments=2)
 
     bm_col = bmesh.new()
     bm_add_cylinder(bm_col, 1.04, 1.04, 2.8, segments=8, center=(0, 0, 1.4))
@@ -1040,8 +1125,9 @@ def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", default="assets/models/village_poc")
-    parser.add_argument("--render-dir", default=".tmp/renders/arch_v2")
+    parser.add_argument("--render-dir", default=".tmp/renders/arch_v3")
     parser.add_argument("--tex-dir", default=".tmp/textures")
+    parser.add_argument("--only", default="", help="Comma-separated builder names to run")
     args = parser.parse_args(argv)
 
     repo_root = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -1054,9 +1140,12 @@ def main() -> None:
     # Reuse our freshly generated 1024px canonical textures if already on disk
     tex_paths = generate_all_textures(tex_dir, godot_ground_dir=godot_tex_dir, size=1024, force=False)
 
-    qa_renders = {"village_tavern", "flemish_cottage_a", "stone_canal_bridge", "market_stall", "wooden_horse_cart"}
+    qa_renders = {"village_tavern", "flemish_cottage_a", "village_stone_well"}
+    only_set = {s.strip() for s in args.only.split(",") if s.strip()}
 
     for name, fn in BUILDERS.items():
+        if only_set and name not in only_set:
+            continue
         clear_scene()
         mats = _create_material_palette(tex_paths)
         col = fn(mats)

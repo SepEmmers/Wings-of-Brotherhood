@@ -42,6 +42,15 @@ var _p_arm_r: Node3D = null
 var _p_leg_l: Node3D = null
 var _p_leg_r: Node3D = null
 
+var _anim_player: AnimationPlayer = null
+var _cur_anim: String = ""
+var _action_anim_timer: float = 0.0
+var _action_anim_name: String = ""
+var _was_on_floor: bool = true
+var _land_squash: float = 0.0
+var _turn_bank: float = 0.0
+var _prev_yaw: float = 0.0
+
 var input_enabled: bool = true
 var world_props_ref: Array[RigidBody3D] = []
 var npcs_ref: Array = []
@@ -100,6 +109,15 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 
 
 func _cache_rig_parts() -> void:
+	_anim_player = _find_animation_player(visual_root)
+	if _anim_player != null:
+		for loop_clip in ["Idle", "Walk", "Run", "Jump", "CarryIdle", "CarryWalk", "Flee"]:
+			if _anim_player.has_animation(loop_clip):
+				_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
+		for oneshot_clip in ["Roll", "Greet", "Shove"]:
+			if _anim_player.has_animation(oneshot_clip):
+				_anim_player.get_animation(oneshot_clip).loop_mode = Animation.LOOP_NONE
+		_play_anim("Idle", 0.0, 1.0)
 	_p_torso = visual_root.find_child("Torso", true, false) as Node3D
 	_p_head = visual_root.find_child("Head", true, false) as Node3D
 	_p_cloak = visual_root.find_child("Cloak", true, false) as Node3D
@@ -107,6 +125,33 @@ func _cache_rig_parts() -> void:
 	_p_arm_r = visual_root.find_child("ArmR", true, false) as Node3D
 	_p_leg_l = visual_root.find_child("LegL", true, false) as Node3D
 	_p_leg_r = visual_root.find_child("LegR", true, false) as Node3D
+
+
+func _find_animation_player(root: Node) -> AnimationPlayer:
+	if root == null:
+		return null
+	if root is AnimationPlayer:
+		return root as AnimationPlayer
+	for c in root.get_children():
+		var found := _find_animation_player(c)
+		if found != null:
+			return found
+	return null
+
+
+func _play_anim(clip: String, blend: float = 0.16, speed: float = 1.0, force_restart: bool = false) -> void:
+	if _anim_player == null or not _anim_player.has_animation(clip):
+		return
+	if force_restart or _cur_anim != clip:
+		_cur_anim = clip
+		_anim_player.play(clip, blend)
+	_anim_player.speed_scale = speed
+
+
+func trigger_action_anim(clip: String, duration: float, speed: float = 1.0) -> void:
+	_action_anim_name = clip
+	_action_anim_timer = duration
+	_play_anim(clip, 0.08, speed, true)
 
 
 func add_camera_shake(strength: float, duration: float) -> void:
@@ -224,40 +269,62 @@ func _apply_camera_rig(delta: float = 0.016) -> void:
 func _animate_body(delta: float, is_sprinting: bool) -> void:
 	var h_speed := Vector2(velocity.x, velocity.z).length()
 	var carry_pose := is_instance_valid(carried_prop)
+	var on_floor := is_on_floor()
+
+	# Crisp landing squash-and-stretch spring
+	if on_floor and not _was_on_floor:
+		_land_squash = 1.0
+	_was_on_floor = on_floor
+	_land_squash = maxf(0.0, _land_squash - delta * 6.5)
+	var sq := sin(_land_squash * PI) * 0.09
+	visual_root.scale = Vector3(1.0 + sq * 0.65, 1.0 - sq, 1.0 + sq * 0.65)
+
+	# Smooth turning lean/bank into corners while running
+	var yaw_delta := wrapf(visual_root.rotation.y - _prev_yaw, -PI, PI)
+	_prev_yaw = visual_root.rotation.y
+	var target_bank := clampf(yaw_delta * 2.2 * clampf(h_speed / SPRINT_SPEED, 0.0, 1.0), -0.14, 0.14)
+	_turn_bank = lerpf(_turn_bank, target_bank, minf(1.0, delta * 10.0))
+	visual_root.rotation.z = _turn_bank
+
+	if _action_anim_timer > 0.0:
+		_action_anim_timer = maxf(0.0, _action_anim_timer - delta)
+
+	if _anim_player != null:
+		if _roll_timer > 0.0:
+			_play_anim("Roll", 0.06, 1.20)
+		elif _action_anim_timer > 0.0 and _anim_player.has_animation(_action_anim_name):
+			_play_anim(_action_anim_name, 0.08, 1.05)
+		elif not on_floor:
+			_play_anim("Jump", 0.12, 1.0)
+		elif carry_pose:
+			if h_speed > 0.35:
+				_play_anim("CarryWalk", 0.16, clampf(h_speed / 3.8, 0.75, 1.35))
+			else:
+				_play_anim("CarryIdle", 0.18, 1.0)
+		elif h_speed > 0.35:
+			if is_sprinting and h_speed > 5.4:
+				_play_anim("Run", 0.14, clampf(h_speed / 6.8, 0.85, 1.32))
+			else:
+				_play_anim("Walk", 0.16, clampf(h_speed / 3.9, 0.72, 1.42))
+		else:
+			_play_anim("Idle", 0.22, 1.0)
+		return
+
+	# Legacy fallback if a non-rigged model is ever loaded
 	if h_speed > 0.35:
 		_anim_t += delta * (11.5 if is_sprinting else 7.8)
 		var swing := sin(_anim_t) * (0.68 if is_sprinting else 0.48)
-		if _p_leg_l:
-			_p_leg_l.rotation.x = swing
-		if _p_leg_r:
-			_p_leg_r.rotation.x = -swing
-		if _p_arm_l:
-			_p_arm_l.rotation.x = 1.15 if carry_pose else -swing * 0.85
-		if _p_arm_r:
-			_p_arm_r.rotation.x = 1.15 if carry_pose else swing * 0.85
+		if _p_leg_l: _p_leg_l.rotation.x = swing
+		if _p_leg_r: _p_leg_r.rotation.x = -swing
+		if _p_arm_l: _p_arm_l.rotation.x = 1.15 if carry_pose else -swing * 0.85
+		if _p_arm_r: _p_arm_r.rotation.x = 1.15 if carry_pose else swing * 0.85
 		if _p_torso:
 			_p_torso.position.y = 0.86 + absf(sin(_anim_t)) * 0.045
 			_p_torso.rotation.x = -0.14 if is_sprinting else -0.05
-		if _p_cloak:
-			_p_cloak.rotation.x = 0.35 if is_sprinting else 0.16 + absf(sin(_anim_t)) * 0.08
 	else:
 		_anim_t += delta * 2.2
-		if _p_leg_l:
-			_p_leg_l.rotation.x = lerpf(_p_leg_l.rotation.x, 0.0, delta * 10.0)
-		if _p_leg_r:
-			_p_leg_r.rotation.x = lerpf(_p_leg_r.rotation.x, 0.0, delta * 10.0)
-		if _p_arm_l:
-			_p_arm_l.rotation.x = lerpf(_p_arm_l.rotation.x, 1.15 if carry_pose else 0.0, delta * 10.0)
-		if _p_arm_r:
-			_p_arm_r.rotation.x = lerpf(_p_arm_r.rotation.x, 1.15 if carry_pose else 0.0, delta * 10.0)
-		if _p_torso:
-			_p_torso.position.y = 0.86 + sin(_anim_t) * 0.012
-			_p_torso.rotation.x = lerpf(_p_torso.rotation.x, 0.0, delta * 10.0)
-		if _p_cloak:
-			_p_cloak.rotation.x = lerpf(_p_cloak.rotation.x, 0.04 + sin(_anim_t) * 0.03, delta * 8.0)
-
-	if _roll_timer > 0.0 and _p_torso:
-		_p_torso.rotation.x -= delta * 16.0
+		if _p_leg_l: _p_leg_l.rotation.x = lerpf(_p_leg_l.rotation.x, 0.0, delta * 10.0)
+		if _p_leg_r: _p_leg_r.rotation.x = lerpf(_p_leg_r.rotation.x, 0.0, delta * 10.0)
 
 
 func _trigger_dodge_roll() -> void:
@@ -266,7 +333,8 @@ func _trigger_dodge_roll() -> void:
 	var fwd := visual_root.global_transform.basis.z
 	fwd.y = 0.0
 	_roll_dir = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
-	_roll_timer = 0.30
+	_roll_timer = 0.42
+	_play_anim("Roll", 0.05, 1.20, true)
 	SoundManager.play_dodge()
 
 
@@ -313,6 +381,7 @@ func _throw_carried_prop() -> void:
 	prop.linear_velocity = velocity * 0.4 + (aim_dir * 12.5 + Vector3(0.0, 3.8, 0.0))
 	prop.angular_velocity = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
 	SoundManager.play_slash()
+	trigger_action_anim("Shove", 0.42, 1.35)
 	prop_grab_changed.emit("")
 	disturbance_created.emit(prop.global_position, "crate_throw", 0.65)
 
@@ -382,6 +451,7 @@ func cast_rope_yank() -> bool:
 		best_node.call("on_rope_yanked", pull_dir * 8.5 + Vector3(0, 3.2, 0))
 		disturbance_created.emit(best_node.global_position, "rope_yank", 0.9)
 	SoundManager.play_rope()
+	trigger_action_anim("Shove", 0.38, 1.45)
 	_update_rope_visual()
 	return true
 
@@ -410,6 +480,7 @@ func _update_rope_visual() -> void:
 
 
 func _social_ping(is_greet: bool) -> void:
+	trigger_action_anim("Greet" if is_greet else "Shove", 0.78 if is_greet else 0.56, 1.10)
 	var nearest: Node = null
 	var best_d := 4.8
 	for npc in npcs_ref:

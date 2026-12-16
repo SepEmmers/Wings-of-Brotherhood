@@ -26,6 +26,10 @@ var _p_arm_l: Node3D
 var _p_arm_r: Node3D
 var _p_leg_l: Node3D
 var _p_leg_r: Node3D
+var _anim_player: AnimationPlayer = null
+var _cur_anim: String = ""
+var _action_anim_timer: float = 0.0
+var _action_anim_name: String = ""
 
 var player_ref = null
 var watchmen_ref: Array = []
@@ -59,20 +63,32 @@ func setup(
 
 	visual_root = asset_loader.instantiate_glb("char_watchman_3d" if is_watchman else "char_villager_3d")
 	add_child(visual_root)
+	_anim_player = _find_animation_player(visual_root)
+	if _anim_player != null:
+		for loop_clip in ["Idle", "Walk", "Run", "Jump", "CarryIdle", "CarryWalk", "Flee"]:
+			if _anim_player.has_animation(loop_clip):
+				_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
+		for oneshot_clip in ["Roll", "Greet", "Shove"]:
+			if _anim_player.has_animation(oneshot_clip):
+				_anim_player.get_animation(oneshot_clip).loop_mode = Animation.LOOP_NONE
+		_play_anim("Idle", 0.0, 1.0)
+		_anim_player.seek(randf() * 1.4, true)
 	_p_torso = visual_root.find_child("Torso", true, false) as Node3D
 	_p_arm_l = visual_root.find_child("ArmL", true, false) as Node3D
 	_p_arm_r = visual_root.find_child("ArmR", true, false) as Node3D
 	_p_leg_l = visual_root.find_child("LegL", true, false) as Node3D
 	_p_leg_r = visual_root.find_child("LegR", true, false) as Node3D
 
-	if not is_watchman and _p_torso is MeshInstance3D:
-		var mi := _p_torso as MeshInstance3D
-		if mi.mesh != null and mi.mesh.get_surface_count() > 0:
-			var mat := mi.get_active_material(0)
+	if not is_watchman:
+		var dress_mesh := visual_root.find_child("char_villager_mesh", true, false) as MeshInstance3D
+		if dress_mesh == null and _p_torso is MeshInstance3D:
+			dress_mesh = _p_torso as MeshInstance3D
+		if dress_mesh != null and dress_mesh.mesh != null and dress_mesh.mesh.get_surface_count() > 0:
+			var mat := dress_mesh.get_active_material(0)
 			if mat is StandardMaterial3D:
 				var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 				dup.albedo_color = tunic_tint
-				mi.set_surface_override_material(0, dup)
+				dress_mesh.set_surface_override_material(0, dup)
 
 	speech_label = Label3D.new()
 	speech_label.position = Vector3(0.0, 2.28, 0.0)
@@ -106,10 +122,15 @@ func on_rope_yanked(impulse: Vector3) -> void:
 		say("Help! Watchman, he's got a rope!", 3.2)
 
 
-func on_player_social(is_greet: bool, _player_pos: Vector3) -> void:
+func on_player_social(is_greet: bool, player_pos: Vector3) -> void:
 	if state == State.PURSUE:
 		return
+	var to_p := player_pos - global_position
+	to_p.y = 0.0
+	if to_p.length_squared() > 0.01:
+		visual_root.rotation.y = atan2(to_p.x, to_p.z)
 	if is_greet:
+		_trigger_action_anim("Greet", 0.85, 1.0)
 		if is_watchman:
 			say("Keep the peace in Heverlee, lad.", 2.8)
 		else:
@@ -121,6 +142,7 @@ func on_player_social(is_greet: bool, _player_pos: Vector3) -> void:
 			say(lines[randi() % lines.size()], 2.8)
 	else:
 		if is_watchman:
+			_trigger_action_anim("Shove", 0.55, 1.1)
 			state = State.PURSUE
 			_state_timer = 7.0
 			say("Watch your tongue, boy! Move along!", 3.0)
@@ -216,6 +238,7 @@ func _physics_process(delta: float) -> void:
 				var dist_p := global_position.distance_to(target)
 				if dist_p < 1.55 and _shove_cooldown <= 0.0:
 					_shove_cooldown = 2.0
+					_trigger_action_anim("Shove", 0.60, 1.15)
 					var push: Vector3 = (player_ref.global_position - global_position).normalized()
 					player_ref.velocity += Vector3(push.x * 7.5, 3.0, push.z * 7.5)
 					player_ref.add_camera_shake(0.08, 0.2)
@@ -278,25 +301,60 @@ func _find_nearest_watchman():
 	return best
 
 
+func _find_animation_player(root: Node) -> AnimationPlayer:
+	if root == null:
+		return null
+	if root is AnimationPlayer:
+		return root as AnimationPlayer
+	for c in root.get_children():
+		var found := _find_animation_player(c)
+		if found != null:
+			return found
+	return null
+
+
+func _play_anim(clip: String, blend: float = 0.18, speed: float = 1.0, force_restart: bool = false) -> void:
+	if _anim_player == null or not _anim_player.has_animation(clip):
+		return
+	if force_restart or _cur_anim != clip:
+		_cur_anim = clip
+		_anim_player.play(clip, blend)
+	_anim_player.speed_scale = speed
+
+
+func _trigger_action_anim(clip: String, duration: float, speed: float = 1.0) -> void:
+	_action_anim_name = clip
+	_action_anim_timer = duration
+	_play_anim(clip, 0.08, speed, true)
+
+
 func _animate_npc(delta: float) -> void:
 	var h_spd := Vector2(velocity.x, velocity.z).length()
+	if _action_anim_timer > 0.0:
+		_action_anim_timer = maxf(0.0, _action_anim_timer - delta)
+
+	if _anim_player != null:
+		if _action_anim_timer > 0.0 and _anim_player.has_animation(_action_anim_name):
+			_play_anim(_action_anim_name, 0.08, 1.05)
+		elif state == State.FLEE_TO_WATCH and h_spd > 0.6:
+			_play_anim("Flee", 0.14, clampf(h_spd / 4.2, 0.90, 1.35))
+		elif state == State.PURSUE and h_spd > 2.8:
+			_play_anim("Run", 0.14, clampf(h_spd / 4.8, 0.85, 1.30))
+		elif h_spd > 0.25:
+			_play_anim("Walk", 0.18, clampf(h_spd / 2.2, 0.72, 1.35))
+		else:
+			_play_anim("Idle", 0.24, 0.95)
+		return
+
 	if h_spd > 0.25:
 		_anim_t += delta * (h_spd * 2.2)
 		var sw := sin(_anim_t) * 0.48
-		if _p_leg_l:
-			_p_leg_l.rotation.x = sw
-		if _p_leg_r:
-			_p_leg_r.rotation.x = -sw
-		if _p_arm_l:
-			_p_arm_l.rotation.x = -sw * 0.75
-		if _p_arm_r:
-			_p_arm_r.rotation.x = 0.25 if is_watchman else sw * 0.75
+		if _p_leg_l: _p_leg_l.rotation.x = sw
+		if _p_leg_r: _p_leg_r.rotation.x = -sw
+		if _p_arm_l: _p_arm_l.rotation.x = -sw * 0.75
+		if _p_arm_r: _p_arm_r.rotation.x = 0.25 if is_watchman else sw * 0.75
 	else:
-		if _p_leg_l:
-			_p_leg_l.rotation.x = lerpf(_p_leg_l.rotation.x, 0.0, delta * 8.0)
-		if _p_leg_r:
-			_p_leg_r.rotation.x = lerpf(_p_leg_r.rotation.x, 0.0, delta * 8.0)
-		if _p_arm_l:
-			_p_arm_l.rotation.x = lerpf(_p_arm_l.rotation.x, 0.0, delta * 8.0)
-		if _p_arm_r:
-			_p_arm_r.rotation.x = lerpf(_p_arm_r.rotation.x, 0.0, delta * 8.0)
+		if _p_leg_l: _p_leg_l.rotation.x = lerpf(_p_leg_l.rotation.x, 0.0, delta * 8.0)
+		if _p_leg_r: _p_leg_r.rotation.x = lerpf(_p_leg_r.rotation.x, 0.0, delta * 8.0)
+		if _p_arm_l: _p_arm_l.rotation.x = lerpf(_p_arm_l.rotation.x, 0.0, delta * 8.0)
+		if _p_arm_r: _p_arm_r.rotation.x = lerpf(_p_arm_r.rotation.x, 0.0, delta * 8.0)

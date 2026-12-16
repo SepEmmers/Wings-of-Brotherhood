@@ -1,0 +1,1505 @@
+"""Blender 4.5 sculpted, Armature-rigged, NLA-animated Character Builder for the 3D Medieval Flemish Village PoC.
+
+Upgrades all three living humanoids from stiff primitive mannequins to cohesive, sculpted, smoothly skinned
+`Skeleton3D` + `AnimationPlayer` game characters:
+  - `char_boy_3d.glb`      — Canonical Protagonist (emerald wool coat with split tails, cream cravat, leather
+                             baldric & brass buckle, slate trousers, cuffed riding boots, tousled chestnut hair)
+  - `char_villager_3d.glb` — Canonical Flemish Villager (burgundy laced bodice, smooth puffed-to-tapered sleeves,
+                             pleated long skirt, cream linen apron & tied sash, white Flemish coif cap)
+  - `char_watchman_3d.glb` — Canonical Bruges Watchman (crimson coat, riveted leather cuirass & pauldrons,
+                             brushed iron kettle helm, steel halberd in HandR, glowing brass lantern in HandL)
+
+Every character is built in a clean 38-deg A-pose with seamless shoulder-to-sleeve flow (ZERO ball-joint bumps!),
+sculpted facial planes & multi-lock hair, smooth capsule skinning weights, and 10 fluid keyframed NLA animation clips:
+  Idle, Walk, Run, Jump, Roll, CarryIdle, CarryWalk, Greet, Shove, Flee.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import sys
+import bmesh
+import bpy
+from mathutils import Euler, Matrix, Vector
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+
+from pbr_textures import generate_all_textures, make_pbr_material
+from blender_kit_utils import (
+    bake_all_modifiers,
+    bake_collection_vertex_ao,
+    bm_add_box,
+    bm_add_cylinder,
+    bm_add_sphere,
+    clear_scene,
+    get_or_create_collection,
+    make_mesh_object,
+    setup_temp_studio_and_render,
+    uv_box_project,
+)
+
+
+def bm_add_loft_tube(
+    bm: bmesh.types.BMesh,
+    stations: list[tuple[tuple[float, float, float], float, float]],
+    segments: int = 12,
+    mat_idx: int = 0,
+    cap_start: bool = True,
+    cap_end: bool = True,
+) -> None:
+    """Loft a smooth elliptical organic tube along `[(center_xyz, rx, ry), ...]` with parallel-transport frames."""
+    pts = [Vector(s[0]) for s in stations]
+    n = len(pts)
+    if n < 2:
+        return
+    # Compute smooth tangents + twist-free parallel transport frames
+    tangents: list[Vector] = []
+    for i in range(n):
+        if i == 0:
+            t = pts[1] - pts[0]
+        elif i == n - 1:
+            t = pts[-1] - pts[-2]
+        else:
+            t = pts[i + 1] - pts[i - 1]
+        if t.length < 1e-6:
+            t = Vector((0.0, 0.0, 1.0))
+        else:
+            t.normalize()
+        tangents.append(t)
+
+    # Initial frame
+    t0 = tangents[0]
+    ref = Vector((1.0, 0.0, 0.0)) if abs(t0.x) < 0.85 else Vector((0.0, 1.0, 0.0))
+    u = (ref - t0 * ref.dot(t0)).normalized()
+    v = t0.cross(u).normalized()
+
+    rings: list[list[tuple[float, float, float]]] = []
+    for i in range(n):
+        if i > 0:
+            ti = tangents[i]
+            u = u - ti * u.dot(ti)
+            if u.length < 1e-5:
+                ref = Vector((1.0, 0.0, 0.0)) if abs(ti.x) < 0.85 else Vector((0.0, 1.0, 0.0))
+                u = (ref - ti * ref.dot(ti)).normalized()
+            else:
+                u.normalize()
+            v = ti.cross(u).normalized()
+        c = pts[i]
+        rx, ry = float(stations[i][1]), float(stations[i][2])
+        ring = []
+        for s in range(segments):
+            ang = (s / float(segments)) * math.tau
+            p = c + u * (math.cos(ang) * rx) + v * (math.sin(ang) * ry)
+            ring.append((p.x, p.y, p.z))
+        rings.append(ring)
+
+    _add_shaped_loft(bm, rings, mat_idx=mat_idx, cap_start=cap_start, cap_end=cap_end)
+from blender_rig_utils import (
+    assign_smooth_bone_weights,
+    bake_nla_action,
+    create_armature_object,
+    export_rigged_collection_glb,
+    set_bone_char_loc,
+    set_bone_char_rot,
+)
+
+
+def _srgb(r: float, g: float, b: float, a: float = 1.0) -> tuple[float, float, float, float]:
+    def _lin(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return (_lin(r), _lin(g), _lin(b), a)
+
+
+def _create_char_materials(tex_paths: dict[str, tuple[str, str, str]]) -> dict[str, bpy.types.Material]:
+    return {
+        "skin": make_pbr_material("Mat_Char_Skin", None, base_color=_srgb(0.84, 0.65, 0.52), roughness=0.62),
+        "skin_shadow": make_pbr_material("Mat_Char_SkinBlush", None, base_color=_srgb(0.75, 0.53, 0.42), roughness=0.64),
+        "skin_lip": make_pbr_material("Mat_Char_Lip", None, base_color=_srgb(0.66, 0.40, 0.34), roughness=0.54),
+        "eye_white": make_pbr_material("Mat_Char_Sclera", None, base_color=_srgb(0.93, 0.91, 0.87), roughness=0.20),
+        "eye_iris": make_pbr_material("Mat_Char_Iris", None, base_color=_srgb(0.24, 0.16, 0.09), roughness=0.12),
+        "eye_pupil": make_pbr_material("Mat_Char_Pupil", None, base_color=_srgb(0.05, 0.04, 0.04), roughness=0.08),
+        "hair_chestnut": make_pbr_material("Mat_Char_HairChestnut", None, base_color=_srgb(0.30, 0.17, 0.10), roughness=0.70),
+        "hair_dark": make_pbr_material("Mat_Char_HairDark", None, base_color=_srgb(0.16, 0.11, 0.08), roughness=0.72),
+        "boy_coat": make_pbr_material("Mat_Boy_EmeraldCoat", None, base_color=_srgb(0.14, 0.36, 0.24), roughness=0.80),
+        "boy_coat_trim": make_pbr_material("Mat_Boy_CoatTrim", None, base_color=_srgb(0.10, 0.26, 0.18), roughness=0.76),
+        "linen_cream": make_pbr_material("Mat_Char_CreamLinen", None, base_color=_srgb(0.82, 0.77, 0.67), roughness=0.86),
+        "trouser_slate": make_pbr_material("Mat_Char_SlateTrousers", None, base_color=_srgb(0.21, 0.22, 0.25), roughness=0.84),
+        "leather_brown": make_pbr_material("Mat_Char_Leather", None, base_color=_srgb(0.33, 0.19, 0.11), roughness=0.56),
+        "leather_boot": make_pbr_material("Mat_Char_BootLeather", None, base_color=_srgb(0.20, 0.13, 0.09), roughness=0.52),
+        "brass": make_pbr_material("Mat_Char_Brass", None, base_color=_srgb(0.84, 0.65, 0.24), metallic=0.84, roughness=0.28),
+        "villager_dress": make_pbr_material("Mat_Villager_Burgundy", None, base_color=_srgb(0.46, 0.17, 0.22), roughness=0.82),
+        "villager_bodice": make_pbr_material("Mat_Villager_Bodice", None, base_color=_srgb(0.34, 0.13, 0.17), roughness=0.78),
+        "watch_crimson": make_pbr_material("Mat_Watch_Crimson", None, base_color=_srgb(0.54, 0.15, 0.15), roughness=0.80),
+        "watch_cuirass": make_pbr_material("Mat_Watch_Cuirass", None, base_color=_srgb(0.36, 0.21, 0.12), roughness=0.50),
+        "steel": make_pbr_material("Mat_Steel_Brushed", None, base_color=_srgb(0.60, 0.64, 0.70), metallic=0.86, roughness=0.28),
+        "helm_iron": make_pbr_material("Mat_Helm_Iron", None, base_color=_srgb(0.33, 0.36, 0.41), metallic=0.84, roughness=0.34),
+        "timber": make_pbr_material("Mat_Oak_Timber", tex_paths["oak_timber"], roughness=0.76, normal_strength=0.9),
+        "lantern_warm": make_pbr_material(
+            "Mat_Watch_LanternGlow",
+            None,
+            base_color=_srgb(1.0, 0.84, 0.44),
+            roughness=0.18,
+            emission_color=_srgb(1.0, 0.72, 0.24),
+            emission_strength=1.55,
+        ),
+    }
+
+
+def _add_shaped_loft(
+    bm: bmesh.types.BMesh,
+    rings_pts: list[list[tuple[float, float, float]]],
+    mat_idx: int = 0,
+    cap_start: bool = True,
+    cap_end: bool = True,
+) -> None:
+    """Create a smooth lofted organic mesh from explicit cross-section vertex rings (all same length)."""
+    n_rings = len(rings_pts)
+    n_seg = len(rings_pts[0])
+    v_rings = [[bm.verts.new(p) for p in ring] for ring in rings_pts]
+    for ri in range(n_rings - 1):
+        r0 = v_rings[ri]
+        r1 = v_rings[ri + 1]
+        for s in range(n_seg):
+            sn = (s + 1) % n_seg
+            f = bm.faces.new((r0[s], r0[sn], r1[sn], r1[s]))
+            f.material_index = mat_idx
+            f.smooth = True
+    if cap_start:
+        c0 = sum((Vector(p) for p in rings_pts[0]), Vector()) / float(n_seg)
+        vc = bm.verts.new(c0)
+        for s in range(n_seg):
+            sn = (s + 1) % n_seg
+            f = bm.faces.new((v_rings[0][sn], v_rings[0][s], vc))
+            f.material_index = mat_idx
+            f.smooth = True
+    if cap_end:
+        c1 = sum((Vector(p) for p in rings_pts[-1]), Vector()) / float(n_seg)
+        vc = bm.verts.new(c1)
+        for s in range(n_seg):
+            sn = (s + 1) % n_seg
+            f = bm.faces.new((v_rings[-1][s], v_rings[-1][sn], vc))
+            f.material_index = mat_idx
+            f.smooth = True
+
+
+def _ellipse_ring(
+    cx: float,
+    cy: float,
+    cz: float,
+    rx: float,
+    ry: float,
+    segments: int = 16,
+    front_bulge: float = 0.0,
+    back_flatten: float = 0.0,
+    pleats: int = 0,
+    pleat_amp: float = 0.0,
+) -> list[tuple[float, float, float]]:
+    """Build a horizontal anatomical cross-section ring (character faces -Y)."""
+    pts: list[tuple[float, float, float]] = []
+    for i in range(segments):
+        ang = (i / float(segments)) * math.tau
+        ca = math.cos(ang)
+        sa = math.sin(ang)
+        r_mod = 1.0 + (pleat_amp * math.sin(ang * pleats) if pleats > 0 else 0.0)
+        x = cx + ca * rx * r_mod
+        # sa < 0 is front (-Y), sa > 0 is back (+Y)
+        y_scale = ry * r_mod
+        if sa < 0.0 and front_bulge != 0.0:
+            y_scale *= 1.0 + front_bulge * (-sa)
+        elif sa > 0.0 and back_flatten != 0.0:
+            y_scale *= 1.0 - back_flatten * sa
+        y = cy + sa * y_scale
+        pts.append((x, y, cz))
+    return pts
+
+
+def _add_sculpted_head_and_face(
+    bm: bmesh.types.BMesh,
+    neck_z: float,
+    head_z: float,
+    scale: float,
+    m_skin: int,
+    m_blush: int,
+    m_lip: int,
+    m_eye_w: int,
+    m_iris: int,
+    m_pupil: int,
+    m_hair: int,
+    hair_style: str = "boy_tousled",
+    coif_mat: int | None = None,
+) -> None:
+    """Build an expressive, sculpted stylized medieval head with defined jaw/cheeks, recessed eyes, nose, lips, ears & multi-lock hair."""
+    s = scale
+    # 1. Sculpted neck tapering cleanly from trapezius base up into under-jaw
+    bm_add_loft_tube(
+        bm,
+        [
+            ((0.0, 0.008 * s, neck_z - 0.03 * s), 0.068 * s, 0.064 * s),
+            ((0.0, 0.004 * s, neck_z + 0.025 * s), 0.056 * s, 0.055 * s),
+            ((0.0, 0.000, neck_z + 0.075 * s), 0.053 * s, 0.054 * s),
+            ((0.0, -0.004 * s, neck_z + 0.11 * s), 0.058 * s, 0.062 * s),
+        ],
+        segments=14,
+        mat_idx=m_skin,
+    )
+
+    # 2. Anatomically sculpted stylized head (tapered chin -> jawline -> cheeks -> brow -> rounded cranium)
+    # Character faces -Y!
+    head_rings = [
+        _ellipse_ring(0.0, -0.022 * s, head_z - 0.105 * s, 0.036 * s, 0.042 * s, 16, front_bulge=0.22),  # Chin tip
+        _ellipse_ring(0.0, -0.014 * s, head_z - 0.078 * s, 0.062 * s, 0.074 * s, 16, front_bulge=0.16),  # Jawline
+        _ellipse_ring(0.0, -0.006 * s, head_z - 0.042 * s, 0.084 * s, 0.095 * s, 16, front_bulge=0.08),  # Cheeks / mouth
+        _ellipse_ring(0.0, -0.004 * s, head_z - 0.006 * s, 0.092 * s, 0.104 * s, 16, front_bulge=0.04),  # Cheekbone / eye line
+        _ellipse_ring(0.0, 0.000, head_z + 0.030 * s, 0.095 * s, 0.108 * s, 16, front_bulge=0.06),       # Brow ridge
+        _ellipse_ring(0.0, 0.006 * s, head_z + 0.074 * s, 0.092 * s, 0.106 * s, 16, back_flatten=-0.04), # Forehead / occiput
+        _ellipse_ring(0.0, 0.010 * s, head_z + 0.112 * s, 0.070 * s, 0.084 * s, 16),                     # Upper crown
+        _ellipse_ring(0.0, 0.008 * s, head_z + 0.130 * s, 0.036 * s, 0.044 * s, 16),                     # Top cap
+    ]
+    _add_shaped_loft(bm, head_rings, mat_idx=m_skin, cap_start=True, cap_end=True)
+
+    # 3. Sculpted nose (bridge + subtle tip)
+    bm_add_loft_tube(
+        bm,
+        [
+            ((0.0, -0.098 * s, head_z + 0.014 * s), 0.011 * s, 0.012 * s),
+            ((0.0, -0.112 * s, head_z - 0.014 * s), 0.015 * s, 0.016 * s),
+            ((0.0, -0.116 * s, head_z - 0.025 * s), 0.014 * s, 0.012 * s),
+            ((0.0, -0.100 * s, head_z - 0.031 * s), 0.012 * s, 0.008 * s),
+        ],
+        segments=8,
+        mat_idx=m_skin,
+    )
+
+    # 4. Expressive eyes (almond sclera + iris + glossy dark pupil + sculpted upper eyelid + arched eyebrows!)
+    for sx in (-1.0, 1.0):
+        ex = sx * 0.036 * s
+        ey = -0.094 * s
+        ez = head_z + 0.003 * s
+        # Sclera almond
+        bm_add_sphere(bm, 0.0165 * s, center=(ex, ey, ez), scale=(1.18, 0.65, 0.82), subdivisions=2, mat_idx=m_eye_w)
+        # Warm iris
+        bm_add_sphere(bm, 0.0105 * s, center=(ex * 0.98, ey - 0.0075 * s, ez), scale=(1.0, 0.55, 1.02), subdivisions=2, mat_idx=m_iris)
+        # Glossy pupil
+        bm_add_sphere(bm, 0.0058 * s, center=(ex * 0.98, ey - 0.0115 * s, ez), scale=(1.0, 0.45, 1.0), subdivisions=1, mat_idx=m_pupil)
+        # Sculpted upper eyelid lash rim
+        bm_add_loft_tube(
+            bm,
+            [
+                ((ex - sx * 0.018 * s, ey - 0.006 * s, ez + 0.004 * s), 0.004 * s, 0.004 * s),
+                ((ex, ey - 0.011 * s, ez + 0.012 * s), 0.0055 * s, 0.005 * s),
+                ((ex + sx * 0.018 * s, ey - 0.004 * s, ez + 0.005 * s), 0.004 * s, 0.004 * s),
+            ],
+            segments=6,
+            mat_idx=m_hair,
+        )
+        # Expressive arched eyebrow
+        bm_add_loft_tube(
+            bm,
+            [
+                ((sx * 0.016 * s, ey - 0.009 * s, ez + 0.024 * s), 0.0055 * s, 0.0045 * s),
+                ((sx * 0.036 * s, ey - 0.010 * s, ez + 0.029 * s), 0.006 * s, 0.005 * s),
+                ((sx * 0.056 * s, ey - 0.001 * s, ez + 0.023 * s), 0.004 * s, 0.004 * s),
+            ],
+            segments=6,
+            mat_idx=m_hair,
+        )
+        # Sculpted ears nestled along temples
+        bm_add_sphere(bm, 0.021 * s, center=(sx * 0.092 * s, 0.006 * s, head_z - 0.005 * s), scale=(0.45, 0.72, 1.15), subdivisions=2, mat_idx=m_blush)
+
+    # 5. Subtle warm upper & lower lips
+    bm_add_loft_tube(
+        bm,
+        [
+            ((-0.020 * s, -0.090 * s, head_z - 0.053 * s), 0.004 * s, 0.004 * s),
+            ((0.0, -0.098 * s, head_z - 0.051 * s), 0.0065 * s, 0.0055 * s),
+            ((0.020 * s, -0.090 * s, head_z - 0.053 * s), 0.004 * s, 0.004 * s),
+        ],
+        segments=6,
+        mat_idx=m_lip,
+    )
+    bm_add_loft_tube(
+        bm,
+        [
+            ((-0.016 * s, -0.089 * s, head_z - 0.058 * s), 0.0035 * s, 0.0035 * s),
+            ((0.0, -0.096 * s, head_z - 0.059 * s), 0.0055 * s, 0.005 * s),
+            ((0.016 * s, -0.089 * s, head_z - 0.058 * s), 0.0035 * s, 0.0035 * s),
+        ],
+        segments=6,
+        mat_idx=m_lip,
+    )
+
+    # 6. Multi-lock sculpted hair (lush full crown coverage — ZERO bald spots! — & natural side-parted locks!)
+    if hair_style == "boy_tousled":
+        # Generous lush hair volume dome cleanly enveloping the entire upper cranium (never shrinks inside skin!)
+        bm_add_sphere(bm, 0.114 * s, center=(0.0, 0.012 * s, head_z + 0.052 * s), scale=(1.05, 1.12, 1.04), subdivisions=3, mat_idx=m_hair)
+        # Crown top-sweep volume from side part across forehead & temples
+        for i, (x0, y0, z0, xm, ym, zm, x1, y1, z1, r0) in enumerate(
+            [
+                # Sweeping side-parted fringe curving naturally across brow (not vertical spikes!)
+                (0.055, -0.045, 0.132, 0.005, -0.098, 0.098, -0.068, -0.088, 0.052, 0.036),
+                (0.062, -0.032, 0.128, 0.025, -0.092, 0.088, -0.025, -0.108, 0.048, 0.034),
+                (0.052, -0.020, 0.125, 0.064, -0.080, 0.075, 0.086, -0.058, 0.024, 0.032),
+                (-0.028, -0.055, 0.128, -0.074, -0.078, 0.078, -0.098, -0.036, 0.014, 0.033),
+                # Soft temple side-locks framing ears
+                (-0.076, -0.015, 0.098, -0.104, -0.012, 0.030, -0.094, 0.005, -0.038, 0.028),
+                (0.076, -0.015, 0.098, 0.104, -0.012, 0.030, 0.094, 0.005, -0.038, 0.028),
+            ]
+        ):
+            bm_add_loft_tube(
+                bm,
+                [
+                    ((x0 * s, y0 * s, head_z + z0 * s), r0 * s, r0 * 0.72 * s),
+                    ((xm * s, ym * s, head_z + zm * s), r0 * 0.94 * s, r0 * 0.68 * s),
+                    ((x1 * s, y1 * s, head_z + z1 * s), r0 * 0.42 * s, r0 * 0.34 * s),
+                ],
+                segments=8,
+                mat_idx=m_hair,
+            )
+        # Lush back-of-head & nape locks sweeping down from crown to collar
+        for i in range(9):
+            frac = (i / 8.0) * 2.0 - 1.0
+            ang = frac * math.radians(80.0)
+            sx_a = math.sin(ang)
+            cy_a = math.cos(ang)
+            drop_z = -0.078 - (1.0 - abs(frac)) * 0.024
+            r_top = 0.034 * s
+            bm_add_loft_tube(
+                bm,
+                [
+                    ((sx_a * 0.048 * s, cy_a * 0.058 * s, head_z + 0.122 * s), r_top * 1.15, r_top * 0.95),
+                    ((sx_a * 0.106 * s, cy_a * 0.118 * s, head_z + 0.038 * s), r_top, r_top * 0.85),
+                    ((sx_a * 0.098 * s, cy_a * 0.110 * s, head_z - 0.038 * s), r_top * 0.80, r_top * 0.68),
+                    ((sx_a * 0.076 * s, cy_a * 0.092 * s, head_z + drop_z * s), r_top * 0.32, r_top * 0.28),
+                ],
+                segments=7,
+                mat_idx=m_hair,
+            )
+
+    elif hair_style == "villager_coif":
+        # Full sculpted brunette hair cap cleanly covering crown + soft parted front waves + tidy rear bun
+        bm_add_sphere(bm, 0.110 * s, center=(0.0, 0.012 * s, head_z + 0.046 * s), scale=(1.04, 1.08, 1.02), subdivisions=3, mat_idx=m_hair)
+        for sx in (-1.0, 1.0):
+            bm_add_loft_tube(
+                bm,
+                [
+                    ((sx * 0.012 * s, -0.068 * s, head_z + 0.104 * s), 0.030 * s, 0.024 * s),
+                    ((sx * 0.076 * s, -0.056 * s, head_z + 0.056 * s), 0.032 * s, 0.024 * s),
+                    ((sx * 0.096 * s, 0.005 * s, head_z - 0.008 * s), 0.028 * s, 0.022 * s),
+                    ((sx * 0.052 * s, 0.092 * s, head_z - 0.022 * s), 0.024 * s, 0.020 * s),
+                ],
+                segments=8,
+                mat_idx=m_hair,
+            )
+        bm_add_sphere(bm, 0.058 * s, center=(0.0, 0.116 * s, head_z - 0.015 * s), scale=(1.06, 0.90, 0.98), subdivisions=2, mat_idx=m_hair)
+        # Authentic crisp folded white Flemish linen coif cap sitting cleanly OVER the hair crown!
+        if coif_mat is not None:
+            coif_rings = [
+                _ellipse_ring(0.0, 0.034 * s, head_z - 0.035 * s, 0.114 * s, 0.110 * s, 18, front_bulge=-0.16),
+                _ellipse_ring(0.0, 0.026 * s, head_z + 0.022 * s, 0.122 * s, 0.126 * s, 18),
+                _ellipse_ring(0.0, 0.018 * s, head_z + 0.090 * s, 0.118 * s, 0.124 * s, 18),
+                _ellipse_ring(0.0, 0.016 * s, head_z + 0.140 * s, 0.088 * s, 0.098 * s, 18),
+                _ellipse_ring(0.0, 0.018 * s, head_z + 0.162 * s, 0.040 * s, 0.048 * s, 18),
+            ]
+            _add_shaped_loft(bm, coif_rings, mat_idx=coif_mat, cap_start=False, cap_end=True)
+            for sx in (-1.0, 1.0):
+                bm_add_box(bm, (0.028 * s, 0.100 * s, 0.100 * s), center=(sx * 0.116 * s, -0.024 * s, head_z + 0.048 * s), rot_euler=(0.14, sx * 0.25, -sx * 0.22), mat_idx=coif_mat)
+
+    elif hair_style == "watchman_short":
+        bm_add_sphere(bm, 0.108 * s, center=(0.0, 0.014 * s, head_z + 0.044 * s), scale=(1.04, 1.08, 1.02), subdivisions=3, mat_idx=m_hair)
+        bm_add_loft_tube(
+            bm,
+            [
+                ((-0.056 * s, -0.052 * s, head_z - 0.048 * s), 0.016 * s, 0.016 * s),
+                ((-0.036 * s, -0.082 * s, head_z - 0.078 * s), 0.024 * s, 0.022 * s),
+                ((0.0, -0.088 * s, head_z - 0.095 * s), 0.032 * s, 0.028 * s),
+                ((0.036 * s, -0.082 * s, head_z - 0.078 * s), 0.024 * s, 0.022 * s),
+                ((0.056 * s, -0.052 * s, head_z - 0.048 * s), 0.016 * s, 0.016 * s),
+            ],
+            segments=7,
+            mat_idx=m_hair,
+        )
+
+
+def _add_apose_arm_and_hand(
+    bm: bmesh.types.BMesh,
+    side: float,  # +1.0 Left (+X), -1.0 Right (-X)
+    sh_pos: Vector,
+    el_pos: Vector,
+    wr_pos: Vector,
+    hand_tip: Vector,
+    r_deltoid: float,
+    r_elbow: float,
+    r_wrist: float,
+    m_sleeve: int,
+    m_cuff: int,
+    m_skin: int,
+    puffed_upper: bool = False,
+) -> None:
+    """Build a seamless, continuous A-pose sleeve -> cuff -> sculpted palm & thumb (ZERO protruding shoulder balls!)."""
+    # Sleeve starts FLUSH INSIDE the sloped shoulder yoke (shifted 0.038m inward!) so there is NEVER a bump from behind!
+    root_in = sh_pos + Vector((-side * 0.040, 0.004, 0.008))
+    mid_up = sh_pos.lerp(el_pos, 0.45)
+    mid_lo = el_pos.lerp(wr_pos, 0.55)
+    cuff_start = el_pos.lerp(wr_pos, 0.86)
+
+    up_r = r_deltoid * (1.16 if puffed_upper else 0.90)
+    # Continuous smooth sleeve loft from inside shoulder yoke down to wrist cuff
+    bm_add_loft_tube(
+        bm,
+        [
+            (tuple(root_in), r_deltoid * 0.95, r_deltoid * 1.08),
+            (tuple(sh_pos), r_deltoid * 0.96, r_deltoid * 1.02),
+            (tuple(mid_up), up_r, up_r * 0.96),
+            (tuple(el_pos), r_elbow, r_elbow * 0.96),
+            (tuple(mid_lo), r_elbow * 0.88, r_elbow * 0.84),
+            (tuple(cuff_start), r_wrist * 1.05, r_wrist * 1.02),
+            (tuple(wr_pos), r_wrist * 0.92, r_wrist * 0.90),
+        ],
+        segments=12,
+        mat_idx=m_sleeve,
+    )
+    # Turned-back rolled sleeve cuff ring (accent material)
+    cuff_end = wr_pos + (wr_pos - el_pos).normalized() * 0.015
+    bm_add_loft_tube(
+        bm,
+        [
+            (tuple(cuff_start), r_wrist * 1.18, r_wrist * 1.15),
+            (tuple(cuff_end), r_wrist * 1.12, r_wrist * 1.10),
+        ],
+        segments=12,
+        mat_idx=m_cuff,
+    )
+    # Sculpted hand (wrist -> palm -> tapered mittened fingers + opposable thumb!)
+    palm_mid = wr_pos.lerp(hand_tip, 0.46)
+    knuckle = wr_pos.lerp(hand_tip, 0.72)
+    bm_add_loft_tube(
+        bm,
+        [
+            (tuple(wr_pos), r_wrist * 0.76, r_wrist * 0.68),
+            (tuple(palm_mid), r_wrist * 0.92, r_wrist * 0.64),
+            (tuple(knuckle), r_wrist * 0.86, r_wrist * 0.52),
+            (tuple(hand_tip), r_wrist * 0.46, r_wrist * 0.30),
+        ],
+        segments=10,
+        mat_idx=m_skin,
+    )
+    # Opposable thumb pointing forward-downward
+    thumb_base = wr_pos.lerp(palm_mid, 0.65) + Vector((0.0, -0.022, -0.008))
+    thumb_tip = thumb_base + Vector((side * 0.016, -0.036, -0.028))
+    bm_add_loft_tube(
+        bm,
+        [
+            (tuple(thumb_base), 0.014, 0.013),
+            (tuple(thumb_base.lerp(thumb_tip, 0.55)), 0.012, 0.011),
+            (tuple(thumb_tip), 0.008, 0.008),
+        ],
+        segments=7,
+        mat_idx=m_skin,
+    )
+
+
+def _add_sculpted_leg_and_boot(
+    bm: bmesh.types.BMesh,
+    x_hip: float,
+    hip_z: float,
+    knee_z: float,
+    ankle_z: float,
+    r_thigh: float,
+    r_knee: float,
+    r_calf: float,
+    m_trouser: int,
+    m_boot: int,
+    m_cuff: int,
+) -> None:
+    """Build an anatomical slightly-bent trouser leg + cuffed leather medieval riding boot with sole & heel."""
+    # Upper thigh -> knee -> upper shin (slight natural 3-deg knee forward offset for clean IK/FK bending!)
+    bm_add_loft_tube(
+        bm,
+        [
+            ((x_hip, 0.006, hip_z + 0.04), r_thigh * 1.05, r_thigh * 1.08),
+            ((x_hip, 0.002, (hip_z + knee_z) * 0.5), r_thigh * 0.92, r_thigh * 0.94),
+            ((x_hip, -0.012, knee_z), r_knee, r_knee * 1.02),
+            ((x_hip, 0.004, knee_z - 0.10), r_calf, r_calf * 1.04),
+            ((x_hip, 0.006, ankle_z + 0.08), r_calf * 0.78, r_calf * 0.80),
+        ],
+        segments=12,
+        mat_idx=m_trouser,
+    )
+    # Turned-over leather boot cuff around mid-calf
+    cuff_z = (knee_z + ankle_z) * 0.52
+    bm_add_loft_tube(
+        bm,
+        [
+            ((x_hip, 0.004, cuff_z + 0.05), r_calf * 1.08, r_calf * 1.12),
+            ((x_hip, 0.005, cuff_z - 0.02), r_calf * 0.96, r_calf * 1.00),
+        ],
+        segments=12,
+        mat_idx=m_cuff,
+    )
+    # Boot shaft down to ankle
+    bm_add_loft_tube(
+        bm,
+        [
+            ((x_hip, 0.005, cuff_z + 0.01), r_calf * 0.94, r_calf * 0.96),
+            ((x_hip, 0.006, ankle_z + 0.03), r_calf * 0.74, r_calf * 0.76),
+            ((x_hip, 0.004, 0.035), r_calf * 0.76, r_calf * 0.86),
+        ],
+        segments=12,
+        mat_idx=m_boot,
+    )
+    # Sculpted leather foot vamp & rounded toe facing -Y!
+    bm_add_loft_tube(
+        bm,
+        [
+            ((x_hip, 0.052, 0.048), 0.042, 0.038),
+            ((x_hip, -0.015, 0.056), 0.048, 0.046),
+            ((x_hip, -0.095, 0.044), 0.046, 0.036),
+            ((x_hip, -0.155, 0.030), 0.036, 0.022),
+            ((x_hip, -0.175, 0.024), 0.018, 0.014),
+        ],
+        segments=10,
+        mat_idx=m_boot,
+    )
+    # Grounded boot sole + subtle heel block
+    bm_add_box(bm, (0.094, 0.228, 0.024), center=(x_hip, -0.052, 0.012), mat_idx=m_cuff)
+
+
+# ---------------------------------------------------------------------------
+# Humanoid Rig & 10 Fluid NLA Animations (Shared Across Boy, Villager & Watchman!)
+# ---------------------------------------------------------------------------
+
+def _build_humanoid_armature_and_capsules(
+    name: str,
+    col: bpy.types.Collection,
+    dims: dict[str, float],
+) -> tuple[bpy.types.Object, list[dict]]:
+    """Build a 20-bone anatomical Humanoid Armature matching our A-pose character dimensions."""
+    hip_z = dims["hip_z"]
+    waist_z = dims["waist_z"]
+    chest_z = dims["chest_z"]
+    neck_z = dims["neck_z"]
+    head_z = dims["head_z"]
+    sh_x = dims["sh_x"]
+    sh_z = dims["sh_z"]
+    el_pos_l = dims["el_pos_l"]
+    wr_pos_l = dims["wr_pos_l"]
+    hand_tip_l = dims["hand_tip_l"]
+    leg_x = dims["leg_x"]
+    knee_z = dims["knee_z"]
+    ankle_z = dims["ankle_z"]
+
+    bones = [
+        {"name": "Hips", "head": (0.0, 0.0, hip_z), "tail": (0.0, 0.0, waist_z), "parent": None},
+        {"name": "Spine", "head": (0.0, 0.0, waist_z), "tail": (0.0, 0.0, chest_z), "parent": "Hips"},
+        {"name": "Chest", "head": (0.0, 0.0, chest_z), "tail": (0.0, 0.0, neck_z), "parent": "Spine"},
+        {"name": "Neck", "head": (0.0, 0.0, neck_z), "tail": (0.0, 0.0, head_z - 0.04), "parent": "Chest"},
+        {"name": "Head", "head": (0.0, 0.0, head_z - 0.04), "tail": (0.0, 0.0, head_z + 0.15), "parent": "Neck"},
+        {"name": "CoatTail", "head": (0.0, 0.05, hip_z - 0.02), "tail": (0.0, 0.08, knee_z + 0.08), "parent": "Hips"},
+    ]
+
+    for tag, sx in (("L", 1.0), ("R", -1.0)):
+        sh = (sx * sh_x, 0.005, sh_z)
+        el = (sx * el_pos_l.x, el_pos_l.y, el_pos_l.z)
+        wr = (sx * wr_pos_l.x, wr_pos_l.y, wr_pos_l.z)
+        ht = (sx * hand_tip_l.x, hand_tip_l.y, hand_tip_l.z)
+        bones.extend(
+            [
+                {"name": f"Shoulder{tag}", "head": (sx * 0.04, 0.005, sh_z - 0.01), "tail": sh, "parent": "Chest"},
+                {"name": f"UpperArm{tag}", "head": sh, "tail": el, "parent": f"Shoulder{tag}"},
+                {"name": f"Forearm{tag}", "head": el, "tail": wr, "parent": f"UpperArm{tag}"},
+                {"name": f"Hand{tag}", "head": wr, "tail": ht, "parent": f"Forearm{tag}"},
+                {"name": f"Thigh{tag}", "head": (sx * leg_x, 0.0, hip_z), "tail": (sx * leg_x, -0.01, knee_z), "parent": "Hips"},
+                {"name": f"Shin{tag}", "head": (sx * leg_x, -0.01, knee_z), "tail": (sx * leg_x, 0.005, ankle_z), "parent": f"Thigh{tag}"},
+                {"name": f"Foot{tag}", "head": (sx * leg_x, 0.005, ankle_z), "tail": (sx * leg_x, -0.15, 0.03), "parent": f"Shin{tag}"},
+            ]
+        )
+
+    arm_obj = create_armature_object(name, bones, col)
+
+    # Smooth skinning capsules matching the exact bone segments
+    is_skirt = bool(dims.get("has_skirt", False))
+    capsules: list[dict] = [
+        {"bone": "Hips", "a": (0.0, 0.0, hip_z - 0.04), "b": (0.0, 0.0, waist_z), "radius": 0.14, "falloff": 0.11, "weight_mul": 1.15},
+        {"bone": "Spine", "a": (0.0, 0.0, waist_z), "b": (0.0, 0.0, chest_z), "radius": 0.14, "falloff": 0.11, "weight_mul": 1.10},
+        {"bone": "Chest", "a": (0.0, 0.0, chest_z), "b": (0.0, 0.0, neck_z - 0.01), "radius": 0.15, "falloff": 0.11, "weight_mul": 1.25},
+        {"bone": "Neck", "a": (0.0, 0.0, neck_z), "b": (0.0, 0.0, head_z - 0.07), "radius": 0.06, "falloff": 0.06},
+        {"bone": "Head", "a": (0.0, 0.0, head_z - 0.06), "b": (0.0, 0.0, head_z + 0.16), "radius": 0.13, "falloff": 0.08, "weight_mul": 1.45, "z_min": neck_z + 0.03},
+    ]
+    if is_skirt:
+        capsules.append({"bone": "CoatTail", "a": (0.0, 0.0, hip_z - 0.10), "b": (0.0, 0.0, 0.16), "radius": 0.24, "falloff": 0.14, "weight_mul": 1.20, "z_max": waist_z + 0.02})
+    else:
+        capsules.append({"bone": "CoatTail", "a": (0.0, 0.08, hip_z - 0.04), "b": (0.0, 0.11, knee_z + 0.12), "radius": 0.12, "falloff": 0.09, "weight_mul": 0.85, "z_max": hip_z + 0.02})
+
+    for tag, sx in (("L", 1.0), ("R", -1.0)):
+        sh = (sx * sh_x, 0.005, sh_z)
+        el = (sx * el_pos_l.x, el_pos_l.y, el_pos_l.z)
+        wr = (sx * wr_pos_l.x, wr_pos_l.y, wr_pos_l.z)
+        ht = (sx * hand_tip_l.x, hand_tip_l.y, hand_tip_l.z)
+        capsules.extend(
+            [
+                {"bone": f"Shoulder{tag}", "a": (sx * 0.09, 0.005, sh_z), "b": sh, "radius": 0.075, "falloff": 0.08, "side": tag, "z_min": chest_z - 0.04},
+                {"bone": f"UpperArm{tag}", "a": sh, "b": el, "radius": 0.068, "falloff": 0.075, "side": tag, "weight_mul": 1.15},
+                {"bone": f"Forearm{tag}", "a": el, "b": wr, "radius": 0.056, "falloff": 0.065, "side": tag, "weight_mul": 1.25},
+                {"bone": f"Hand{tag}", "a": wr, "b": ht, "radius": 0.055, "falloff": 0.055, "side": tag, "weight_mul": 1.40},
+                {"bone": f"Thigh{tag}", "a": (sx * leg_x, 0.0, hip_z - 0.03), "b": (sx * leg_x, -0.01, knee_z + 0.03), "radius": 0.095, "falloff": 0.08, "side": tag, "z_max": hip_z + 0.05, "weight_mul": 1.0 if not is_skirt else 0.72},
+                {"bone": f"Shin{tag}", "a": (sx * leg_x, -0.01, knee_z - 0.02), "b": (sx * leg_x, 0.005, ankle_z + 0.04), "radius": 0.082, "falloff": 0.07, "side": tag, "z_max": knee_z + 0.08},
+                {"bone": f"Foot{tag}", "a": (sx * leg_x, 0.02, ankle_z), "b": (sx * leg_x, -0.17, 0.02), "radius": 0.075, "falloff": 0.06, "side": tag, "z_max": ankle_z + 0.08, "weight_mul": 1.35},
+            ]
+        )
+
+    return arm_obj, capsules
+
+
+def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = False) -> None:
+    """Bake 10 fluid, expressive, multi-joint NLA animation clips onto any humanoid Armature!
+
+    Character-space rotation reference (`+X` Left, `-Y` Forward, `+Z` Up):
+      - UP bones (Hips/Spine/Chest/Neck/Head): `+rx` leans forward, `-rx` leans back, `+rz` turns right, `-rz` turns left
+      - DOWN bones (Legs/Arms): `-rx` swings FORWARD, `+rx` swings BACKWARD
+      - Left arm (`+X`): `+ry` adducts DOWN to side from 38-deg A-pose, `-ry` lifts UP overhead!
+      - Right arm (`-X`): `-ry` adducts DOWN to side from 38-deg A-pose, `+ry` lifts UP overhead!
+    """
+    # Base arm drop from 38-deg A-pose down to confident natural relaxed arms (~31 deg adduction!)
+    adduct = 31.0
+    r_hold_extra = -12.0 if is_watchman else 0.0  # Watchman holds halberd slightly further out/ready!
+
+    # 1. IDLE (2.4s loop = 72 frames @ 30fps): soft chest breath, gentle weight shift, relaxed arm sway, subtle look
+    def pose_idle(arm: bpy.types.Object, p: float) -> None:
+        w1 = math.sin(p * math.tau)
+        w2 = math.sin(p * math.tau * 2.0)
+        set_bone_char_loc(arm, "Hips", dx=0.008 * w1, dy=0.0, dz=0.008 * w2)
+        set_bone_char_rot(arm, "Hips", rx_deg=1.5 * w2, ry_deg=1.2 * w1, rz_deg=2.2 * w1)
+        set_bone_char_rot(arm, "Spine", rx_deg=-1.8 * w2, ry_deg=-0.8 * w1, rz_deg=-1.5 * w1)
+        set_bone_char_rot(arm, "Chest", rx_deg=-2.4 * w2, ry_deg=-0.6 * w1, rz_deg=-1.2 * w1)
+        set_bone_char_rot(arm, "Neck", rx_deg=1.2 * w2, rz_deg=2.8 * w1)
+        set_bone_char_rot(arm, "Head", rx_deg=2.2 * math.sin(p * math.tau + 0.5), ry_deg=2.0 * w1, rz_deg=5.5 * math.sin(p * math.tau - 0.3))
+        set_bone_char_rot(arm, "ShoulderL", ry_deg=2.0 * w2)
+        set_bone_char_rot(arm, "ShoulderR", ry_deg=-2.0 * w2)
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=3.0 + 2.5 * w1, ry_deg=adduct + 2.0 * w2, rz_deg=-5.0)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-18.0 - 4.0 * w2 if not is_watchman else -44.0 - 4.0 * w2, ry_deg=6.0)
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=(3.0 - 2.5 * w1) if not is_watchman else -10.0 + 2.0 * w1, ry_deg=-(adduct + r_hold_extra) - 2.0 * w2, rz_deg=5.0)
+        set_bone_char_rot(arm, "ForearmR", rx_deg=(-18.0 + 3.0 * w1) if not is_watchman else -52.0 + 3.0 * w2, ry_deg=-6.0)
+        # Subtle relaxed knee softness
+        set_bone_char_rot(arm, "ThighL", rx_deg=-2.5 - 1.2 * w1)
+        set_bone_char_rot(arm, "ShinL", rx_deg=4.5 + 1.5 * w1)
+        set_bone_char_rot(arm, "ThighR", rx_deg=-2.5 + 1.2 * w1)
+        set_bone_char_rot(arm, "ShinR", rx_deg=4.5 - 1.5 * w1)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=2.5 * w2)
+
+    bake_nla_action(arm_obj, "Idle", 72, pose_idle, fps=30, loop=True, step=3)
+
+    # 2. WALK (0.90s loop = 27 frames -> use 28 frames): full contact-down-passing-up anatomical gait!
+    def pose_walk(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        c = math.cos(a)
+        bob = -0.026 * math.cos(a * 2.0)  # lowest at contact/down, highest at passing!
+        set_bone_char_loc(arm, "Hips", dx=0.022 * s, dy=0.0, dz=bob)
+        set_bone_char_rot(arm, "Hips", rx_deg=4.0 + 2.0 * math.cos(a * 2.0), ry_deg=3.5 * s, rz_deg=-8.5 * s)
+        set_bone_char_rot(arm, "Spine", rx_deg=3.5, ry_deg=-2.5 * s, rz_deg=5.5 * s)
+        set_bone_char_rot(arm, "Chest", rx_deg=2.5, ry_deg=-2.0 * s, rz_deg=6.5 * s)
+        set_bone_char_rot(arm, "Neck", rx_deg=-3.5, rz_deg=-2.5 * s)
+        set_bone_char_rot(arm, "Head", rx_deg=-2.0 + 1.5 * math.cos(a * 2.0), rz_deg=-2.0 * s)
+
+        # Left & Right legs (opposite phases: Left forward when s > 0!)
+        for tag, ph in (("L", a), ("R", a + math.pi)):
+            sp = math.sin(ph)
+            cp = math.cos(ph)
+            # Thigh swings forward (-rx) and back (+rx)
+            thigh_rx = -28.0 * sp - 4.0
+            # Knee flexes sharply (+rx bends shin BACKWARD!) during swing recovery (when cp > 0)
+            knee_bend = max(0.0, cp) * 48.0 + max(0.0, -sp) * 14.0 + 6.0
+            # Foot heel strike (-rx toes up) when swinging forward, push-off (+rx toes down) behind
+            foot_rx = -14.0 * max(0.0, sp) + 18.0 * max(0.0, -sp) - knee_bend * 0.28
+            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=thigh_rx)
+            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=knee_bend)
+            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=foot_rx)
+
+        # Opposite arm swing with natural delayed elbow flexion!
+        arm_l_sw = 26.0 * s  # When Left leg forward (s>0), Left arm swings BACK (+rx)!
+        arm_r_sw = -26.0 * s
+        el_l_bend = -14.0 - max(0.0, -s) * 28.0 - max(0.0, -c) * 10.0
+        el_r_bend = -14.0 - max(0.0, s) * 28.0 - max(0.0, c) * 10.0
+        set_bone_char_rot(arm, "ShoulderL", rz_deg=3.5 * s)
+        set_bone_char_rot(arm, "ShoulderR", rz_deg=3.5 * s)
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=arm_l_sw if not is_watchman else arm_l_sw * 0.45 - 8.0, ry_deg=adduct - 3.0)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=el_l_bend if not is_watchman else -46.0 + 6.0 * s)
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=arm_r_sw if not is_watchman else arm_r_sw * 0.35 - 12.0, ry_deg=-(adduct + r_hold_extra) + 3.0)
+        set_bone_char_rot(arm, "ForearmR", rx_deg=el_r_bend if not is_watchman else -56.0 - 6.0 * s)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=8.0 + 7.5 * math.sin(a * 2.0 - 0.7), rz_deg=-4.0 * s)
+
+    bake_nla_action(arm_obj, "Walk", 28, pose_walk, fps=30, loop=True, step=2)
+
+    # 3. RUN (0.60s loop = 18 frames): athletic sprint lean, high knee drive, energetic bent-elbow pumping!
+    def pose_run(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        c = math.cos(a)
+        bob = -0.048 * math.cos(a * 2.0) + 0.015
+        set_bone_char_loc(arm, "Hips", dx=0.018 * s, dy=0.0, dz=bob)
+        set_bone_char_rot(arm, "Hips", rx_deg=11.0 + 3.5 * math.cos(a * 2.0), ry_deg=4.0 * s, rz_deg=-13.0 * s)
+        set_bone_char_rot(arm, "Spine", rx_deg=8.5, ry_deg=-2.5 * s, rz_deg=8.0 * s)
+        set_bone_char_rot(arm, "Chest", rx_deg=7.5, ry_deg=-2.0 * s, rz_deg=10.0 * s)
+        set_bone_char_rot(arm, "Neck", rx_deg=-12.0, rz_deg=-4.0 * s)
+        set_bone_char_rot(arm, "Head", rx_deg=-8.0 + 2.5 * math.cos(a * 2.0), rz_deg=-3.0 * s)
+
+        for tag, ph in (("L", a), ("R", a + math.pi)):
+            sp = math.sin(ph)
+            cp = math.cos(ph)
+            thigh_rx = -48.0 * sp - 10.0
+            knee_bend = max(0.0, cp) * 78.0 + max(0.0, -sp) * 32.0 + 12.0
+            foot_rx = -18.0 * max(0.0, sp) + 26.0 * max(0.0, -sp) - knee_bend * 0.25
+            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=thigh_rx)
+            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=knee_bend)
+            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=foot_rx)
+
+        # Athletic 80-deg bent elbows pumping energetically!
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=44.0 * s + 6.0, ry_deg=adduct - 8.0)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-78.0 - 16.0 * (-s))
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=(-44.0 * s + 6.0) if not is_watchman else (-24.0 * s - 14.0), ry_deg=-(adduct - 8.0))
+        set_bone_char_rot(arm, "ForearmR", rx_deg=(-78.0 - 16.0 * s) if not is_watchman else -68.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=24.0 + 12.0 * math.sin(a * 2.0 - 0.6), rz_deg=-7.0 * s)
+
+    bake_nla_action(arm_obj, "Run", 18, pose_run, fps=30, loop=True, step=1)
+
+    # 4. JUMP (0.60s loop/hold = 18 frames): airborne athletic leap with lifted arms & staggered tucked knees!
+    def pose_jump(arm: bpy.types.Object, p: float) -> None:
+        w = math.sin(p * math.tau)
+        set_bone_char_loc(arm, "Hips", dz=0.05 + 0.02 * w)
+        set_bone_char_rot(arm, "Hips", rx_deg=8.0 + 2.0 * w)
+        set_bone_char_rot(arm, "Spine", rx_deg=5.0)
+        set_bone_char_rot(arm, "Chest", rx_deg=-6.0 + 3.0 * w)
+        set_bone_char_rot(arm, "Head", rx_deg=-6.0)
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=-38.0 - 8.0 * w, ry_deg=6.0)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-42.0)
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=24.0 + 6.0 * w, ry_deg=-10.0)
+        set_bone_char_rot(arm, "ForearmR", rx_deg=-48.0)
+        set_bone_char_rot(arm, "ThighL", rx_deg=-52.0 - 4.0 * w)
+        set_bone_char_rot(arm, "ShinL", rx_deg=78.0)
+        set_bone_char_rot(arm, "FootL", rx_deg=18.0)
+        set_bone_char_rot(arm, "ThighR", rx_deg=18.0 + 4.0 * w)
+        set_bone_char_rot(arm, "ShinR", rx_deg=42.0)
+        set_bone_char_rot(arm, "FootR", rx_deg=24.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=34.0 + 6.0 * w)
+
+    bake_nla_action(arm_obj, "Jump", 18, pose_jump, fps=30, loop=True, step=2)
+
+    # 5. ROLL (0.50s one-shot = 15 frames): true tucked forward combat somersault!
+    def pose_roll(arm: bpy.types.Object, p: float) -> None:
+        # Smooth bell curve for crouch tuck & full 360-deg forward rotation
+        tuck = math.sin(p * math.pi)
+        spin_deg = p * 360.0
+        set_bone_char_loc(arm, "Hips", dz=-0.36 * tuck)
+        set_bone_char_rot(arm, "Hips", rx_deg=spin_deg)
+        set_bone_char_rot(arm, "Spine", rx_deg=32.0 * tuck)
+        set_bone_char_rot(arm, "Chest", rx_deg=28.0 * tuck)
+        set_bone_char_rot(arm, "Head", rx_deg=26.0 * tuck)
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=-58.0 * tuck, ry_deg=adduct)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-92.0 * tuck)
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=-58.0 * tuck, ry_deg=-adduct)
+        set_bone_char_rot(arm, "ForearmR", rx_deg=-92.0 * tuck)
+        set_bone_char_rot(arm, "ThighL", rx_deg=-86.0 * tuck)
+        set_bone_char_rot(arm, "ShinL", rx_deg=118.0 * tuck)
+        set_bone_char_rot(arm, "ThighR", rx_deg=-80.0 * tuck)
+        set_bone_char_rot(arm, "ShinR", rx_deg=112.0 * tuck)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=38.0 * tuck)
+
+    bake_nla_action(arm_obj, "Roll", 15, pose_roll, fps=30, loop=False, step=1)
+
+    # 6. CARRY IDLE (2.0s loop = 60 frames): braced stance holding heavy crate/barrel in front of chest!
+    def pose_carry_idle(arm: bpy.types.Object, p: float) -> None:
+        w = math.sin(p * math.tau)
+        set_bone_char_loc(arm, "Hips", dz=-0.03 + 0.008 * w)
+        set_bone_char_rot(arm, "Hips", rx_deg=-4.0)
+        set_bone_char_rot(arm, "Spine", rx_deg=-5.0 - 1.5 * w)
+        set_bone_char_rot(arm, "Chest", rx_deg=-4.0 - 1.5 * w)
+        set_bone_char_rot(arm, "Head", rx_deg=8.0 + 1.5 * w)
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=-46.0 - 2.0 * w, ry_deg=adduct - 14.0, rz_deg=12.0)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-64.0, rz_deg=14.0)
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=-46.0 - 2.0 * w, ry_deg=-(adduct - 14.0), rz_deg=-12.0)
+        set_bone_char_rot(arm, "ForearmR", rx_deg=-64.0, rz_deg=-14.0)
+        set_bone_char_rot(arm, "ThighL", rx_deg=-10.0)
+        set_bone_char_rot(arm, "ShinL", rx_deg=16.0)
+        set_bone_char_rot(arm, "ThighR", rx_deg=-10.0)
+        set_bone_char_rot(arm, "ShinR", rx_deg=16.0)
+
+    bake_nla_action(arm_obj, "CarryIdle", 60, pose_carry_idle, fps=30, loop=True, step=4)
+
+    # 7. CARRY WALK (0.93s loop = 28 frames): steady weighted footsteps while cradling prop!
+    def pose_carry_walk(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        bob = -0.022 * math.cos(a * 2.0) - 0.03
+        set_bone_char_loc(arm, "Hips", dx=0.024 * s, dz=bob)
+        set_bone_char_rot(arm, "Hips", rx_deg=-2.0, ry_deg=3.0 * s, rz_deg=-5.0 * s)
+        set_bone_char_rot(arm, "Spine", rx_deg=-4.0, rz_deg=3.5 * s)
+        set_bone_char_rot(arm, "Chest", rx_deg=-3.0, rz_deg=2.5 * s)
+        set_bone_char_rot(arm, "Head", rx_deg=6.0)
+        for tag, ph in (("L", a), ("R", a + math.pi)):
+            sp = math.sin(ph)
+            cp = math.cos(ph)
+            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=-22.0 * sp - 10.0)
+            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=max(0.0, cp) * 40.0 + 14.0)
+            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=-10.0 * max(0.0, sp) + 12.0 * max(0.0, -sp))
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=-48.0 + 3.0 * math.cos(a * 2.0), ry_deg=adduct - 14.0, rz_deg=12.0)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-62.0, rz_deg=14.0)
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=-48.0 + 3.0 * math.cos(a * 2.0), ry_deg=-(adduct - 14.0), rz_deg=-12.0)
+        set_bone_char_rot(arm, "ForearmR", rx_deg=-62.0, rz_deg=-14.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=6.0 + 5.0 * math.sin(a * 2.0 - 0.5))
+
+    bake_nla_action(arm_obj, "CarryWalk", 28, pose_carry_walk, fps=30, loop=True, step=2)
+
+    # 8. GREET (0.87s one-shot = 26 frames): friendly raised wave + warm head nod!
+    def pose_greet(arm: bpy.types.Object, p: float) -> None:
+        env = math.sin(p * math.pi)
+        wave = math.sin(p * math.tau * 2.0) * env
+        set_bone_char_rot(arm, "Spine", rx_deg=-4.0 * env, rz_deg=-6.0 * env)
+        set_bone_char_rot(arm, "Chest", rx_deg=-4.0 * env, rz_deg=-6.0 * env)
+        set_bone_char_rot(arm, "Head", rx_deg=10.0 * math.sin(p * math.tau) * env, ry_deg=6.0 * env)
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=4.0, ry_deg=adduct)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-20.0)
+        # Right arm lifts high and waves cheerfully!
+        set_bone_char_rot(arm, "ShoulderR", ry_deg=14.0 * env)
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=-42.0 * env, ry_deg=-(adduct * (1.0 - env)) + 52.0 * env)
+        set_bone_char_rot(arm, "ForearmR", rx_deg=-68.0 * env, ry_deg=26.0 * wave)
+        set_bone_char_rot(arm, "HandR", ry_deg=18.0 * wave)
+
+    bake_nla_action(arm_obj, "Greet", 26, pose_greet, fps=30, loop=False, step=2)
+
+    # 9. SHOVE (0.67s one-shot = 20 frames): wind-up & decisive forward lunge shove / halberd thrust!
+    def pose_shove(arm: bpy.types.Object, p: float) -> None:
+        # 0..0.3 wind-up, 0.3..0.6 explosive strike, 0.6..1.0 recover
+        if p < 0.30:
+            t = p / 0.30
+            lunge = -0.35 * math.sin(t * math.pi * 0.5)
+        elif p < 0.60:
+            t = (p - 0.30) / 0.30
+            lunge = -0.35 + 1.35 * math.sin(t * math.pi * 0.5)
+        else:
+            t = (p - 0.60) / 0.40
+            lunge = 1.0 - t
+        set_bone_char_loc(arm, "Hips", dy=-0.12 * max(0.0, lunge), dz=-0.04 * abs(lunge))
+        set_bone_char_rot(arm, "Hips", rx_deg=10.0 * lunge, rz_deg=-18.0 * lunge)
+        set_bone_char_rot(arm, "Spine", rx_deg=8.0 * lunge, rz_deg=-10.0 * lunge)
+        set_bone_char_rot(arm, "Chest", rx_deg=8.0 * lunge, rz_deg=-12.0 * lunge)
+        set_bone_char_rot(arm, "Head", rx_deg=-12.0 * lunge, rz_deg=16.0 * lunge)
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=-68.0 * max(0.0, lunge) + 18.0 * max(0.0, -lunge), ry_deg=adduct - 14.0 * max(0.0, lunge))
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-26.0 * (1.0 - max(0.0, lunge) * 0.6))
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=-82.0 * max(0.0, lunge) + 26.0 * max(0.0, -lunge), ry_deg=-(adduct - 14.0 * max(0.0, lunge)))
+        set_bone_char_rot(arm, "ForearmR", rx_deg=-34.0 * (1.0 - max(0.0, lunge) * 0.7))
+        set_bone_char_rot(arm, "ThighL", rx_deg=-28.0 * max(0.0, lunge))
+        set_bone_char_rot(arm, "ShinL", rx_deg=32.0 * max(0.0, lunge))
+        set_bone_char_rot(arm, "ThighR", rx_deg=26.0 * max(0.0, lunge))
+        set_bone_char_rot(arm, "ShinR", rx_deg=18.0 * max(0.0, lunge))
+
+    bake_nla_action(arm_obj, "Shove", 20, pose_shove, fps=30, loop=False, step=1)
+
+    # 10. FLEE (0.53s loop = 16 frames): panicked villager run with hunched shoulders & frantic high arms!
+    def pose_flee(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        set_bone_char_loc(arm, "Hips", dx=0.025 * s, dz=-0.042 * math.cos(a * 2.0))
+        set_bone_char_rot(arm, "Hips", rx_deg=16.0, rz_deg=-14.0 * s)
+        set_bone_char_rot(arm, "Spine", rx_deg=10.0, rz_deg=10.0 * s)
+        set_bone_char_rot(arm, "Chest", rx_deg=8.0, rz_deg=12.0 * s)
+        set_bone_char_rot(arm, "Head", rx_deg=-14.0, rz_deg=18.0 * math.sin(a * 0.5))
+        set_bone_char_rot(arm, "ShoulderL", ry_deg=-14.0)
+        set_bone_char_rot(arm, "ShoulderR", ry_deg=14.0)
+        set_bone_char_rot(arm, "UpperArmL", rx_deg=48.0 * s - 28.0, ry_deg=16.0)
+        set_bone_char_rot(arm, "ForearmL", rx_deg=-96.0 - 14.0 * s)
+        set_bone_char_rot(arm, "UpperArmR", rx_deg=-48.0 * s - 28.0, ry_deg=-16.0)
+        set_bone_char_rot(arm, "ForearmR", rx_deg=-96.0 + 14.0 * s)
+        for tag, ph in (("L", a), ("R", a + math.pi)):
+            sp = math.sin(ph)
+            cp = math.cos(ph)
+            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=-46.0 * sp - 12.0)
+            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=max(0.0, cp) * 76.0 + 16.0)
+            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=-14.0 * max(0.0, sp) + 22.0 * max(0.0, -sp))
+        set_bone_char_rot(arm, "CoatTail", rx_deg=26.0 + 10.0 * math.sin(a * 2.0))
+
+    bake_nla_action(arm_obj, "Flee", 16, pose_flee, fps=30, loop=True, step=1)
+
+
+# ---------------------------------------------------------------------------
+# 1. Protagonist Boy (`char_boy_3d.glb` — Height 1.72m)
+# ---------------------------------------------------------------------------
+
+def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
+    col = get_or_create_collection("col_char_boy_3d")
+    # Material indices:
+    # 0 coat, 1 coat_trim, 2 linen, 3 trousers, 4 leather, 5 boot, 6 brass,
+    # 7 skin, 8 blush, 9 lip, 10 eye_w, 11 iris, 12 pupil, 13 hair
+    mat_list = [
+        mats["boy_coat"], mats["boy_coat_trim"], mats["linen_cream"], mats["trouser_slate"],
+        mats["leather_brown"], mats["leather_boot"], mats["brass"],
+        mats["skin"], mats["skin_shadow"], mats["skin_lip"],
+        mats["eye_white"], mats["eye_iris"], mats["eye_pupil"], mats["hair_chestnut"],
+    ]
+
+    bm = bmesh.new()
+    # Sculpted anatomical torso + continuous sloped shoulder yoke (ZERO protruding ball seams!)
+    torso_rings = [
+        _ellipse_ring(0.0, 0.008, 0.88, 0.148, 0.112, 16),                        # Hip base
+        _ellipse_ring(0.0, 0.004, 1.00, 0.132, 0.102, 16),                        # Cinched waist
+        _ellipse_ring(0.0, -0.004, 1.15, 0.156, 0.118, 16, front_bulge=0.08),     # Lower ribcage
+        _ellipse_ring(0.0, -0.006, 1.29, 0.184, 0.122, 16, front_bulge=0.10),     # Broad chest
+        _ellipse_ring(0.0, 0.000, 1.37, 0.186, 0.106, 16, back_flatten=0.06),     # Smooth shoulder yoke
+        _ellipse_ring(0.0, 0.004, 1.43, 0.122, 0.088, 16),                        # Trapezius slope into collar
+        _ellipse_ring(0.0, 0.004, 1.46, 0.072, 0.070, 16),                        # Collar opening
+    ]
+    _add_shaped_loft(bm, torso_rings, mat_idx=0, cap_start=True, cap_end=True)
+
+    # Tailored turned-up coat collar + folded coat lapels + tucked cream cravat scarf!
+    collar_rings = [
+        _ellipse_ring(0.0, 0.008, 1.42, 0.086, 0.082, 16),
+        _ellipse_ring(0.0, 0.012, 1.49, 0.088, 0.084, 16, front_bulge=-0.12),
+    ]
+    _add_shaped_loft(bm, collar_rings, mat_idx=1, cap_start=False, cap_end=False)
+    # Cream linen cravat tucked into V-neck front
+    bm_add_loft_tube(
+        bm,
+        [
+            ((0.0, -0.074, 1.43), 0.044, 0.022),
+            ((0.0, -0.108, 1.35), 0.046, 0.024),
+            ((0.0, -0.120, 1.25), 0.032, 0.016),
+        ],
+        segments=10,
+        mat_idx=2,
+    )
+    # Subtle dark emerald lapel trim framing the cravat V
+    for sx in (-1.0, 1.0):
+        bm_add_loft_tube(
+            bm,
+            [
+                ((sx * 0.065, -0.068, 1.44), 0.016, 0.014),
+                ((sx * 0.056, -0.114, 1.32), 0.018, 0.014),
+                ((sx * 0.028, -0.120, 1.21), 0.014, 0.012),
+            ],
+            segments=6,
+            mat_idx=1,
+        )
+
+    # Seamless continuous flared medieval coat skirt with crisp tailored front-split V-opening!
+    # Builds ONE welded grid of outer+inner vertices across all 4 vertical rings so Subsurf creates silky cloth!
+    tail_rings = []
+    for z, rx, ry, y_off, open_deg in (
+        (1.00, 0.148, 0.114, 0.006, 12.0),   # Nearly closed right below the belt!
+        (0.86, 0.172, 0.132, 0.012, 22.0),
+        (0.72, 0.200, 0.156, 0.024, 34.0),
+        (0.58, 0.222, 0.176, 0.036, 46.0),   # Graceful V-split at hem for free leg stride!
+    ):
+        ring = []
+        start_a = -90.0 + open_deg
+        span_a = 360.0 - open_deg * 2.0
+        for i in range(16):
+            frac = i / 15.0
+            ang = math.radians(start_a + frac * span_a)
+            pleat = 1.0 + 0.035 * math.sin(frac * math.tau * 3.0)
+            ring.append((math.cos(ang) * rx * pleat, y_off + math.sin(ang) * ry * pleat, z))
+        tail_rings.append(ring)
+
+    v_out_rows = [[bm.verts.new(p) for p in r] for r in tail_rings]
+    v_in_rows = [[bm.verts.new((p[0] * 0.91, p[1] * 0.91, p[2])) for p in r] for r in tail_rings]
+    n_rows = len(tail_rings)
+    n_cols = len(tail_rings[0])
+    for ri in range(n_rows - 1):
+        for s in range(n_cols - 1):
+            f_out = bm.faces.new((v_out_rows[ri][s], v_out_rows[ri][s + 1], v_out_rows[ri + 1][s + 1], v_out_rows[ri + 1][s]))
+            f_out.material_index = 0
+            f_out.smooth = True
+            f_in = bm.faces.new((v_in_rows[ri][s + 1], v_in_rows[ri][s], v_in_rows[ri + 1][s], v_in_rows[ri + 1][s + 1]))
+            f_in.material_index = 1
+            f_in.smooth = True
+        # Seal front split edges cleanly!
+        for edge_s in (0, n_cols - 1):
+            quad = (
+                (v_out_rows[ri][edge_s], v_out_rows[ri + 1][edge_s], v_in_rows[ri + 1][edge_s], v_in_rows[ri][edge_s])
+                if edge_s == 0
+                else (v_in_rows[ri][edge_s], v_in_rows[ri + 1][edge_s], v_out_rows[ri + 1][edge_s], v_out_rows[ri][edge_s])
+            )
+            f_e = bm.faces.new(quad)
+            f_e.material_index = 1
+    for s in range(n_cols - 1):
+        f_hem = bm.faces.new((v_out_rows[-1][s], v_out_rows[-1][s + 1], v_in_rows[-1][s + 1], v_in_rows[-1][s]))
+        f_hem.material_index = 1
+
+    # Leather belt + proudly sitting diagonal leather baldric strap + brass buckle + leather satchel pouch
+    belt_rings = [
+        _ellipse_ring(0.0, 0.004, 0.972, 0.154, 0.122, 16),
+        _ellipse_ring(0.0, 0.004, 1.032, 0.150, 0.118, 16),
+    ]
+    _add_shaped_loft(bm, belt_rings, mat_idx=4, cap_start=False, cap_end=False)
+    bm_add_box(bm, (0.072, 0.036, 0.068), center=(0.0, -0.124, 1.002), mat_idx=6)  # Brass belt buckle
+    # Diagonal baldric strap cleanly proud of the emerald coat surface front & back!
+    bm_add_loft_tube(
+        bm,
+        [
+            ((-0.118, -0.092, 1.408), 0.026, 0.015),
+            ((-0.042, -0.148, 1.245), 0.026, 0.015),
+            ((0.056, -0.138, 1.095), 0.026, 0.015),
+            ((0.158, -0.028, 0.992), 0.026, 0.015),
+            ((0.132, 0.116, 1.060), 0.026, 0.015),
+            ((0.014, 0.148, 1.240), 0.026, 0.015),
+            ((-0.115, 0.112, 1.408), 0.026, 0.015),
+            ((-0.118, -0.092, 1.408), 0.026, 0.015),
+        ],
+        segments=6,
+        mat_idx=4,
+    )
+    bm_add_box(bm, (0.052, 0.026, 0.048), center=(-0.042, -0.154, 1.245), mat_idx=6)  # Brass baldric clasp
+    bm_add_box(bm, (0.075, 0.120, 0.130), center=(0.174, 0.015, 0.92), rot_euler=(0.0, -0.10, 0.0), mat_idx=4)  # Hip pouch
+    bm_add_box(bm, (0.024, 0.032, 0.026), center=(0.212, 0.015, 0.93), mat_idx=6)  # Pouch clasp
+
+    # Seamless A-pose Arms (fuller tailored wool sleeves, zero shoulder bumps!)
+    sh_x, sh_z = 0.172, 1.345
+    el_l = Vector((0.345, 0.022, 1.155))
+    wr_l = Vector((0.485, -0.024, 0.975))
+    ht_l = Vector((0.545, -0.046, 0.895))
+    for sx in (1.0, -1.0):
+        _add_apose_arm_and_hand(
+            bm,
+            sx,
+            Vector((sx * sh_x, 0.005, sh_z)),
+            Vector((sx * el_l.x, el_l.y, el_l.z)),
+            Vector((sx * wr_l.x, wr_l.y, wr_l.z)),
+            Vector((sx * ht_l.x, ht_l.y, ht_l.z)),
+            r_deltoid=0.068,
+            r_elbow=0.054,
+            r_wrist=0.042,
+            m_sleeve=0,
+            m_cuff=2,  # Cream linen rolled cuffs!
+            m_skin=7,
+        )
+
+    # Sculpted trousers + cuffed leather riding boots
+    leg_x = 0.092
+    for sx in (1.0, -1.0):
+        _add_sculpted_leg_and_boot(
+            bm, sx * leg_x, hip_z=0.88, knee_z=0.49, ankle_z=0.11,
+            r_thigh=0.074, r_knee=0.056, r_calf=0.054,
+            m_trouser=3, m_boot=5, m_cuff=4,
+        )
+
+    # Sculpted Head, Face & Multi-lock Tousled Chestnut Hair
+    _add_sculpted_head_and_face(
+        bm, neck_z=1.45, head_z=1.595, scale=1.02,
+        m_skin=7, m_blush=8, m_lip=9, m_eye_w=10, m_iris=11, m_pupil=12, m_hair=13,
+        hair_style="boy_tousled",
+    )
+
+    obj = make_mesh_object("char_boy_mesh", bm, col, mat=mat_list)
+    uv_box_project(obj, 1.0)
+    # Smooth subdivision + triangulate baked BEFORE Vertex AO & Armature binding!
+    sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
+    sub.levels = 1
+    sub.render_levels = 1
+    tri = obj.modifiers.new(name="Triangulate", type="TRIANGULATE")
+    tri.quad_method = "BEAUTY"
+    bake_all_modifiers(obj)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+
+    bake_collection_vertex_ao(col, samples=16, max_dist=0.55, min_ao=0.56, ground_contact_height=0.12, ground_contact_strength=0.16, apply_mods=False)
+
+    dims = {
+        "hip_z": 0.90, "waist_z": 1.03, "chest_z": 1.24, "neck_z": 1.44, "head_z": 1.595,
+        "sh_x": sh_x, "sh_z": sh_z, "el_pos_l": el_l, "wr_pos_l": wr_l, "hand_tip_l": ht_l,
+        "leg_x": leg_x, "knee_z": 0.49, "ankle_z": 0.11, "has_skirt": False,
+    }
+    arm_obj, capsules = _build_humanoid_armature_and_capsules("BoyRig", col, dims)
+    # Eyes, lips & hair move 100% rigidly with Head so facial features never distort!
+    rigid_map = {9: "Head", 10: "Head", 11: "Head", 12: "Head", 13: "Head"}
+    assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map)
+    _bake_humanoid_animations(arm_obj, is_watchman=False)
+    return col
+
+
+# ---------------------------------------------------------------------------
+# 2. Flemish Villager (`char_villager_3d.glb` — Height 1.66m)
+# ---------------------------------------------------------------------------
+
+def build_char_villager(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
+    col = get_or_create_collection("col_char_villager_3d")
+    # 0 dress, 1 bodice, 2 linen, 3 leather_boot, 4 leather_brown,
+    # 5 skin, 6 blush, 7 lip, 8 eye_w, 9 iris, 10 pupil, 11 hair
+    mat_list = [
+        mats["villager_dress"], mats["villager_bodice"], mats["linen_cream"],
+        mats["leather_boot"], mats["leather_brown"],
+        mats["skin"], mats["skin_shadow"], mats["skin_lip"],
+        mats["eye_white"], mats["eye_iris"], mats["eye_pupil"], mats["hair_dark"],
+    ]
+
+    bm = bmesh.new()
+    # Sculpted Flemish laced bodice + graceful shoulder slope
+    bodice_rings = [
+        _ellipse_ring(0.0, 0.004, 0.94, 0.132, 0.104, 16),                        # Cinched waist
+        _ellipse_ring(0.0, -0.004, 1.06, 0.128, 0.100, 16),                       # Narrow ribcage
+        _ellipse_ring(0.0, -0.010, 1.19, 0.154, 0.122, 16, front_bulge=0.18),     # Bust / chest
+        _ellipse_ring(0.0, -0.004, 1.30, 0.158, 0.104, 16, front_bulge=0.06),     # Upper bodice & shoulder yoke
+        _ellipse_ring(0.0, 0.002, 1.36, 0.112, 0.084, 16),                        # Collar slope
+    ]
+    _add_shaped_loft(bm, bodice_rings, mat_idx=1, cap_start=True, cap_end=True)
+
+    # Cream linen chemise neckline peeking cleanly above the bodice
+    chemise_rings = [
+        _ellipse_ring(0.0, 0.000, 1.31, 0.118, 0.092, 16),
+        _ellipse_ring(0.0, 0.002, 1.385, 0.076, 0.072, 16),
+    ]
+    _add_shaped_loft(bm, chemise_rings, mat_idx=2, cap_start=False, cap_end=True)
+    # Front bodice lacing ties
+    for lz in (1.06, 1.12, 1.18, 1.24):
+        bm_add_box(bm, (0.052, 0.014, 0.012), center=(0.0, -0.118, lz), mat_idx=2)
+
+    # Flowing pleated full-length Flemish wool skirt (waist z=0.96 -> ankle hem z=0.14!)
+    skirt_rings = [
+        _ellipse_ring(0.0, 0.004, 0.96, 0.138, 0.108, 20),
+        _ellipse_ring(0.0, 0.006, 0.80, 0.195, 0.165, 20, pleats=8, pleat_amp=0.03),
+        _ellipse_ring(0.0, 0.008, 0.56, 0.258, 0.228, 20, pleats=8, pleat_amp=0.05),
+        _ellipse_ring(0.0, 0.010, 0.34, 0.305, 0.275, 20, pleats=8, pleat_amp=0.06),
+        _ellipse_ring(0.0, 0.012, 0.15, 0.330, 0.298, 20, pleats=8, pleat_amp=0.065),
+    ]
+    _add_shaped_loft(bm, skirt_rings, mat_idx=0, cap_start=True, cap_end=True)
+
+    # Crisp Cream Linen Front Apron hugging the front skirt + waist sash & bow at back!
+    apron_rings = []
+    for z, rx, ry in ((0.96, 0.148, 0.118), (0.78, 0.208, 0.178), (0.54, 0.268, 0.240), (0.30, 0.308, 0.280)):
+        ring = []
+        for i in range(10):
+            frac = i / 9.0
+            ang = math.radians(-145.0 + frac * 110.0)  # Front -90 deg arc!
+            pleat = 1.0 + 0.035 * math.sin(frac * math.tau * 2.0)
+            ring.append((math.cos(ang) * rx * pleat, 0.004 + math.sin(ang) * ry * pleat, z))
+        apron_rings.append(ring)
+    # Welded continuous apron rows (no Subsurf notch seams!)
+    v_ap_rows = [[bm.verts.new(p) for p in r] for r in apron_rings]
+    for ri in range(len(apron_rings) - 1):
+        for s in range(len(v_ap_rows[0]) - 1):
+            f = bm.faces.new((v_ap_rows[ri][s], v_ap_rows[ri][s + 1], v_ap_rows[ri + 1][s + 1], v_ap_rows[ri + 1][s]))
+            f.material_index = 2
+            f.smooth = True
+    # Tied linen apron waist sash & cute rear bow
+    _add_shaped_loft(bm, [_ellipse_ring(0.0, 0.004, 0.94, 0.146, 0.116, 16), _ellipse_ring(0.0, 0.004, 0.985, 0.144, 0.114, 16)], mat_idx=2, cap_start=False, cap_end=False)
+    for sx in (-1.0, 1.0):
+        bm_add_loft_tube(
+            bm,
+            [
+                ((0.0, 0.118, 0.96), 0.020, 0.014),
+                ((sx * 0.065, 0.145, 0.93), 0.024, 0.012),
+                ((sx * 0.052, 0.156, 0.78), 0.016, 0.008),
+            ],
+            segments=6,
+            mat_idx=2,
+        )
+
+    # Smooth A-pose sleeves (graceful puff easing smoothly into slender forearms -> ZERO detached red balls!)
+    sh_x, sh_z = 0.148, 1.295
+    el_l = Vector((0.315, 0.018, 1.115))
+    wr_l = Vector((0.445, -0.022, 0.945))
+    ht_l = Vector((0.502, -0.042, 0.870))
+    for sx in (1.0, -1.0):
+        _add_apose_arm_and_hand(
+            bm, sx,
+            Vector((sx * sh_x, 0.004, sh_z)),
+            Vector((sx * el_l.x, el_l.y, el_l.z)),
+            Vector((sx * wr_l.x, wr_l.y, wr_l.z)),
+            Vector((sx * ht_l.x, ht_l.y, ht_l.z)),
+            r_deltoid=0.056, r_elbow=0.042, r_wrist=0.032,
+            m_sleeve=0, m_cuff=2, m_skin=5, puffed_upper=True,
+        )
+
+    # Sturdy leather shoes peeking naturally beneath the skirt hem
+    leg_x = 0.088
+    for sx in (1.0, -1.0):
+        bm_add_loft_tube(
+            bm,
+            [
+                ((sx * leg_x, 0.005, 0.24), 0.042, 0.044),
+                ((sx * leg_x, 0.004, 0.09), 0.036, 0.038),
+                ((sx * leg_x, -0.025, 0.044), 0.042, 0.042),
+                ((sx * leg_x, -0.125, 0.030), 0.034, 0.024),
+                ((sx * leg_x, -0.155, 0.022), 0.018, 0.014),
+            ],
+            segments=10,
+            mat_idx=3,
+        )
+
+    # Sculpted Head + Flemish white linen coif cap
+    _add_sculpted_head_and_face(
+        bm, neck_z=1.39, head_z=1.535, scale=0.98,
+        m_skin=5, m_blush=6, m_lip=7, m_eye_w=8, m_iris=9, m_pupil=10, m_hair=11,
+        hair_style="villager_coif", coif_mat=2,
+    )
+
+    obj = make_mesh_object("char_villager_mesh", bm, col, mat=mat_list)
+    uv_box_project(obj, 1.0)
+    sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
+    sub.levels = 1
+    sub.render_levels = 1
+    tri = obj.modifiers.new(name="Triangulate", type="TRIANGULATE")
+    tri.quad_method = "BEAUTY"
+    bake_all_modifiers(obj)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+
+    bake_collection_vertex_ao(col, samples=16, max_dist=0.55, min_ao=0.56, ground_contact_height=0.14, ground_contact_strength=0.16, apply_mods=False)
+
+    dims = {
+        "hip_z": 0.88, "waist_z": 0.99, "chest_z": 1.19, "neck_z": 1.38, "head_z": 1.535,
+        "sh_x": sh_x, "sh_z": sh_z, "el_pos_l": el_l, "wr_pos_l": wr_l, "hand_tip_l": ht_l,
+        "leg_x": leg_x, "knee_z": 0.46, "ankle_z": 0.10, "has_skirt": True,
+    }
+    arm_obj, capsules = _build_humanoid_armature_and_capsules("VillagerRig", col, dims)
+    rigid_map = {7: "Head", 8: "Head", 9: "Head", 10: "Head", 11: "Head"}
+    # Keep coif cap (linen above z=1.42) strictly rigid on Head!
+    def villager_rule(co: Vector, mi: int) -> dict[str, float] | None:
+        if mi == 2 and co.z > 1.40:
+            return {"Head": 1.0}
+        return None
+    assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map, custom_vertex_rule=villager_rule)
+    _bake_humanoid_animations(arm_obj, is_watchman=False)
+    return col
+
+
+# ---------------------------------------------------------------------------
+# 3. Bruges City Watchman (`char_watchman_3d.glb` — Height 1.78m + Halberd + Lantern!)
+# ---------------------------------------------------------------------------
+
+def build_char_watchman(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
+    col = get_or_create_collection("col_char_watchman_3d")
+    # 0 crimson, 1 cuirass, 2 trousers, 3 boot, 4 leather, 5 brass, 6 steel, 7 helm_iron,
+    # 8 timber, 9 lantern_glow, 10 skin, 11 blush, 12 lip, 13 eye_w, 14 iris, 15 pupil, 16 hair
+    mat_list = [
+        mats["watch_crimson"], mats["watch_cuirass"], mats["trouser_slate"], mats["leather_boot"],
+        mats["leather_brown"], mats["brass"], mats["steel"], mats["helm_iron"],
+        mats["timber"], mats["lantern_warm"],
+        mats["skin"], mats["skin_shadow"], mats["skin_lip"],
+        mats["eye_white"], mats["eye_iris"], mats["eye_pupil"], mats["hair_dark"],
+    ]
+
+    bm = bmesh.new()
+    # Broad heroic crimson coat torso + sculpted riveted leather cuirass overlay!
+    torso_rings = [
+        _ellipse_ring(0.0, 0.008, 0.90, 0.162, 0.122, 16),
+        _ellipse_ring(0.0, 0.004, 1.04, 0.150, 0.114, 16),
+        _ellipse_ring(0.0, -0.006, 1.20, 0.184, 0.136, 16, front_bulge=0.10),
+        _ellipse_ring(0.0, -0.008, 1.34, 0.214, 0.138, 16, front_bulge=0.10),
+        _ellipse_ring(0.0, 0.000, 1.42, 0.212, 0.118, 16, back_flatten=0.06),
+        _ellipse_ring(0.0, 0.004, 1.48, 0.132, 0.096, 16),
+        _ellipse_ring(0.0, 0.004, 1.51, 0.078, 0.076, 16),
+    ]
+    _add_shaped_loft(bm, torso_rings, mat_idx=0, cap_start=True, cap_end=True)
+
+    # Sculpted leather cuirass breastplate hugging chest cleanly
+    cuirass_rings = [
+        _ellipse_ring(0.0, 0.002, 1.03, 0.162, 0.125, 16),
+        _ellipse_ring(0.0, -0.006, 1.19, 0.196, 0.148, 16, front_bulge=0.12),
+        _ellipse_ring(0.0, -0.008, 1.33, 0.212, 0.146, 16, front_bulge=0.10),
+        _ellipse_ring(0.0, 0.000, 1.40, 0.175, 0.124, 16),
+    ]
+    _add_shaped_loft(bm, cuirass_rings, mat_idx=1, cap_start=True, cap_end=True)
+    # Brass cuirass rivets & center seam
+    for rz in (1.12, 1.21, 1.30):
+        for sx in (-1.0, 1.0):
+            bm_add_sphere(bm, 0.011, center=(sx * 0.11, -0.142, rz), subdivisions=1, mat_idx=5)
+
+    # Crimson tunic waist tassets / skirt panels (front-split for full leg stride!)
+    for sx in (-1.0, 1.0):
+        bm_add_box(bm, (0.14, 0.18, 0.28), center=(sx * 0.10, 0.02, 0.78), rot_euler=(0.06, -sx * 0.08, 0.0), mat_idx=0)
+    bm_add_box(bm, (0.30, 0.05, 0.30), center=(0.0, 0.128, 0.78), rot_euler=(-0.10, 0.0, 0.0), mat_idx=0)
+
+    # Heavy leather sword belt + brass buckle + leather pouch
+    _add_shaped_loft(bm, [_ellipse_ring(0.0, 0.004, 0.99, 0.168, 0.130, 16), _ellipse_ring(0.0, 0.004, 1.055, 0.166, 0.128, 16)], mat_idx=4, cap_start=False, cap_end=False)
+    bm_add_box(bm, (0.078, 0.036, 0.072), center=(0.0, -0.132, 1.022), mat_idx=5)
+
+    # Broad A-pose Crimson Sleeves + leather cuffs + hands
+    sh_x, sh_z = 0.195, 1.395
+    el_l = Vector((0.375, 0.022, 1.195))
+    wr_l = Vector((0.520, -0.024, 1.010))
+    ht_l = Vector((0.582, -0.046, 0.930))
+    for sx in (1.0, -1.0):
+        _add_apose_arm_and_hand(
+            bm, sx,
+            Vector((sx * sh_x, 0.005, sh_z)),
+            Vector((sx * el_l.x, el_l.y, el_l.z)),
+            Vector((sx * wr_l.x, wr_l.y, wr_l.z)),
+            Vector((sx * ht_l.x, ht_l.y, ht_l.z)),
+            r_deltoid=0.072, r_elbow=0.056, r_wrist=0.044,
+            m_sleeve=0, m_cuff=4, m_skin=10,
+        )
+        # Sleek curved leather shoulder strap/epaulette lying FLAT across shoulder top (not a ball!)
+        bm_add_box(bm, (0.12, 0.095, 0.022), center=(sx * 0.165, 0.002, 1.445), rot_euler=(0.0, sx * 0.34, 0.0), mat_idx=1)
+
+    # Sturdy armored boots & trousers
+    leg_x = 0.102
+    for sx in (1.0, -1.0):
+        _add_sculpted_leg_and_boot(
+            bm, sx * leg_x, hip_z=0.90, knee_z=0.50, ankle_z=0.12,
+            r_thigh=0.084, r_knee=0.064, r_calf=0.060,
+            m_trouser=2, m_boot=3, m_cuff=4,
+        )
+
+    # Sculpted Watchman Head + Stubble/Beard
+    _add_sculpted_head_and_face(
+        bm, neck_z=1.50, head_z=1.645, scale=1.04,
+        m_skin=10, m_blush=11, m_lip=12, m_eye_w=13, m_iris=14, m_pupil=15, m_hair=16,
+        hair_style="watchman_short",
+    )
+
+    # Crisp Iron Kettle-Hat Helmet sitting right over his brow (rigidly weighted to Head!)
+    helm_rings = [
+        _ellipse_ring(0.0, 0.004, 1.66, 0.185, 0.195, 18),  # Wide flared medieval kettle brim!
+        _ellipse_ring(0.0, 0.004, 1.69, 0.132, 0.142, 18),
+        _ellipse_ring(0.0, 0.004, 1.74, 0.118, 0.128, 18),
+        _ellipse_ring(0.0, 0.004, 1.795, 0.082, 0.090, 18),
+        _ellipse_ring(0.0, 0.004, 1.825, 0.032, 0.036, 18),
+    ]
+    _add_shaped_loft(bm, helm_rings, mat_idx=7, cap_start=False, cap_end=True)
+    # Brass brow band around kettle helmet
+    _add_shaped_loft(bm, [_ellipse_ring(0.0, 0.004, 1.685, 0.138, 0.148, 18), _ellipse_ring(0.0, 0.004, 1.705, 0.132, 0.142, 18)], mat_idx=5, cap_start=False, cap_end=False)
+
+    # Build organic body mesh (with Subsurf!) SEPARATE from crisp un-Subsurfed Halberd & Patrol Lantern!
+    obj = make_mesh_object("char_watchman_mesh", bm, col, mat=mat_list)
+    uv_box_project(obj, 1.0)
+    sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
+    sub.levels = 1
+    sub.render_levels = 1
+    tri = obj.modifiers.new(name="Triangulate", type="TRIANGULATE")
+    tri.quad_method = "BEAUTY"
+    bake_all_modifiers(obj)
+    for p in obj.data.polygons:
+        p.use_smooth = True
+
+    # Crisp Hard-Surface Watchman Gear (Halberd + Brass Patrol Lantern — NEVER Subsurfed so blades & iron stay sharp!)
+    bm_gear = bmesh.new()
+    # Steel Halberd gripped cleanly in Right Hand (-X -> HandR), angled slightly upright when HandR is posed in Idle!
+    hx, hy, hz = -ht_l.x + 0.01, ht_l.y - 0.01, ht_l.z + 0.02
+    # Polearm shaft (rotated +32 deg in A-pose so when HandR adducts down in Idle/Walk, halberd stands proudly VERTICAL!)
+    h_rot = (0.35, -0.42, 0.0)
+    h_mat = Euler(h_rot, "XYZ").to_matrix()
+    def _hp(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+        v = h_mat @ Vector((lx, ly, lz))
+        return (hx + v.x, hy + v.y, hz + v.z)
+    bm_add_cylinder(bm_gear, 0.024, 0.022, 2.05, segments=10, center=_hp(0.0, 0.0, 0.30), rot_euler=h_rot, mat_idx=8)
+    # Iron ferrule collars & butt cap
+    bm_add_cylinder(bm_gear, 0.030, 0.030, 0.14, segments=10, center=_hp(0.0, 0.0, 1.05), rot_euler=h_rot, mat_idx=7)
+    bm_add_cylinder(bm_gear, 0.028, 0.010, 0.12, segments=10, center=_hp(0.0, 0.0, -0.74), rot_euler=h_rot, mat_idx=7)
+    # Brushed steel crescent axe blade + rear fluke spike + spear top!
+    bm_add_box(bm_gear, (0.018, 0.24, 0.30), center=_hp(0.0, -0.12, 1.18), rot_euler=h_rot, mat_idx=6)
+    bm_add_box(bm_gear, (0.020, 0.18, 0.065), center=_hp(0.0, 0.10, 1.22), rot_euler=h_rot, mat_idx=6)
+    bm_add_cylinder(bm_gear, 0.032, 0.004, 0.36, segments=6, center=_hp(0.0, 0.0, 1.48), rot_euler=h_rot, mat_idx=6)
+
+    # Warm Glowing Brass Patrol Lantern hanging naturally downward from Left Hand (+X -> HandL!)
+    lx, ly, lz = ht_l.x - 0.01, ht_l.y - 0.01, ht_l.z - 0.02
+    l_rot = (-0.82, 0.48, 0.0)
+    l_mat = Euler(l_rot, "XYZ").to_matrix()
+    def _lp(px: float, py: float, pz: float) -> tuple[float, float, float]:
+        v = l_mat @ Vector((px, py, pz))
+        return (lx + v.x, ly + v.y, lz + v.z)
+    bm_add_cylinder(bm_gear, 0.010, 0.010, 0.12, segments=8, center=_lp(0.0, 0.0, -0.05), rot_euler=l_rot, mat_idx=7)
+    bm_add_cylinder(bm_gear, 0.098, 0.042, 0.075, segments=8, center=_lp(0.0, 0.0, -0.13), rot_euler=l_rot, mat_idx=7)
+    bm_add_cylinder(bm_gear, 0.072, 0.076, 0.17, segments=8, center=_lp(0.0, 0.0, -0.24), rot_euler=l_rot, mat_idx=9)
+    # 4 vertical dark iron lantern cage ribs
+    for ra in (0.0, math.pi * 0.5, math.pi, math.pi * 1.5):
+        bm_add_box(bm_gear, (0.016, 0.016, 0.18), center=_lp(math.cos(ra) * 0.078, math.sin(ra) * 0.078, -0.24), rot_euler=l_rot, mat_idx=7)
+    bm_add_cylinder(bm_gear, 0.090, 0.082, 0.04, segments=8, center=_lp(0.0, 0.0, -0.34), rot_euler=l_rot, mat_idx=7)
+
+    gear_obj = make_mesh_object("char_watchman_gear", bm_gear, col, mat=mat_list)
+    uv_box_project(gear_obj, 1.0)
+    tri_g = gear_obj.modifiers.new(name="Triangulate", type="TRIANGULATE")
+    tri_g.quad_method = "BEAUTY"
+    bake_all_modifiers(gear_obj)
+
+    bake_collection_vertex_ao(col, samples=16, max_dist=0.55, min_ao=0.56, ground_contact_height=0.14, ground_contact_strength=0.16, apply_mods=False)
+
+    dims = {
+        "hip_z": 0.92, "waist_z": 1.06, "chest_z": 1.28, "neck_z": 1.49, "head_z": 1.645,
+        "sh_x": sh_x, "sh_z": sh_z, "el_pos_l": el_l, "wr_pos_l": wr_l, "hand_tip_l": ht_l,
+        "leg_x": leg_x, "knee_z": 0.50, "ankle_z": 0.12, "has_skirt": False,
+    }
+    arm_obj, capsules = _build_humanoid_armature_and_capsules("WatchmanRig", col, dims)
+    rigid_map = {12: "Head", 13: "Head", 14: "Head", 15: "Head", 16: "Head"}
+    def watchman_rule(co: Vector, mi: int) -> dict[str, float] | None:
+        if mi in (5, 7) and co.z > 1.58:
+            return {"Head": 1.0}
+        return None
+    assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map, custom_vertex_rule=watchman_rule)
+    # Weight crisp gear strictly: Halberd (x < 0) -> HandR, Patrol Lantern (x > 0) -> HandL!
+    def gear_rule(co: Vector, mi: int) -> dict[str, float] | None:
+        return {"HandL": 1.0} if co.x > 0.0 else {"HandR": 1.0}
+    assign_smooth_bone_weights(gear_obj, arm_obj, capsules, max_influences=1, custom_vertex_rule=gear_rule)
+    _bake_humanoid_animations(arm_obj, is_watchman=True)
+    return col
+
+
+def _render_posed_qa(col: bpy.types.Collection, render_dir: str, name: str) -> None:
+    """Render both Idle-front, Idle-3/4, Idle-back (shoulder check!), and mid-Walk stride QA shots!"""
+    arm_obj = next((o for o in col.objects if o.type == "ARMATURE"), None)
+    if arm_obj and arm_obj.animation_data:
+        # Pose cleanly in Idle (arms naturally down!) for front / 3/4 / back inspection
+        idle_act = bpy.data.actions.get("Idle")
+        if idle_act:
+            arm_obj.animation_data.action = idle_act
+            bpy.context.scene.frame_set(12)
+            bpy.context.view_layer.update()
+        setup_temp_studio_and_render(col, render_dir, f"{name}_idle", views=["front", "iso_34", "back_top"])
+
+        # Pose mid-Walk stride to verify knees, elbows, shoulders & weapons deform cleanly!
+        walk_act = bpy.data.actions.get("Walk")
+        if walk_act:
+            arm_obj.animation_data.action = walk_act
+            bpy.context.scene.frame_set(7)
+            bpy.context.view_layer.update()
+        setup_temp_studio_and_render(col, render_dir, f"{name}_walk", views=["iso_34"])
+
+        # Clear active action before export so NLA tracks export cleanly!
+        arm_obj.animation_data.action = None
+        bpy.context.scene.frame_set(0)
+        for pb in arm_obj.pose.bones:
+            pb.location = Vector((0.0, 0.0, 0.0))
+            pb.rotation_euler = Euler((0.0, 0.0, 0.0), "XYZ")
+        bpy.context.view_layer.update()
+
+
+BUILDERS = {
+    "char_boy_3d": build_char_boy,
+    "char_villager_3d": build_char_villager,
+    "char_watchman_3d": build_char_watchman,
+}
+
+
+def main() -> None:
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out-dir", default="assets/models/village_poc")
+    parser.add_argument("--render-dir", default=".tmp/renders/chars_v4")
+    parser.add_argument("--tex-dir", default=".tmp/textures")
+    parser.add_argument("--only", default="")
+    args = parser.parse_args(argv)
+
+    repo_root = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+    out_dir = os.path.join(repo_root, args.out_dir)
+    render_dir = os.path.join(repo_root, args.render_dir)
+    tex_dir = os.path.join(repo_root, args.tex_dir)
+    godot_tex_dir = os.path.join(out_dir, "textures")
+
+    clear_scene()
+    tex_paths = generate_all_textures(tex_dir, godot_ground_dir=godot_tex_dir, size=1024, force=False)
+    only_set = {s.strip() for s in args.only.split(",") if s.strip()}
+
+    for name, fn in BUILDERS.items():
+        if only_set and name not in only_set:
+            continue
+        clear_scene()
+        mats = _create_char_materials(tex_paths)
+        col = fn(mats)
+        _render_posed_qa(col, render_dir, name)
+        metrics = export_rigged_collection_glb(col, os.path.join(out_dir, f"{name}.glb"))
+        print(f"[EXPORTED_RIGGED] {metrics}")
+
+
+if __name__ == "__main__":
+    main()
