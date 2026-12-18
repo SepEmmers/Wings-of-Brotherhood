@@ -22,6 +22,7 @@ var watchmen: Array = []
 var _mood_idx: int = 0
 var _hud_elev_timer: float = 0.0
 var _smoke_mode: bool = false
+var _smoke_start_pos: Vector3 = Vector3.ZERO
 var _capture_mode: bool = false
 var _test_frame: int = 0
 var _capture_cam: Camera3D = null
@@ -320,9 +321,12 @@ func _process(delta: float) -> void:
 
 func _step_smoke_test(_delta: float) -> void:
 	_test_frame += 1
-	if _test_frame == 5:
-		player.velocity = Vector3(2.5, 0.0, -2.5)
-	elif _test_frame == 12:
+	if _test_frame == 1:
+		_smoke_start_pos = player.global_position
+	elif _test_frame >= 5 and _test_frame <= 32:
+		player.velocity.x = 4.5
+		player.velocity.z = 0.0
+	if _test_frame == 12:
 		dragon.cycle_stage()
 	elif _test_frame == 18:
 		_cycle_lighting_mood()
@@ -340,12 +344,13 @@ func _step_smoke_test(_delta: float) -> void:
 		var d_anims: int = dragon._anim_player.get_animation_list().size() if dragon._anim_player != null else 0
 		var ground_y: float = world_builder.sample_ground_height(player.global_position.x, player.global_position.z)
 		var g_diff := absf(player.global_position.y - ground_y)
-		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 5 or d_anims < 3 or g_diff > 2.5:
-			push_error("VILLAGE3D_SMOKE_FAIL player=%s ground_y=%.2f diff=%.2f props=%d alert=%s p_anims=%d d_anims=%d" % [str(player.global_position), ground_y, g_diff, world_builder.physics_props.size(), str(any_alert), p_anims, d_anims])
+		var moved := Vector2(player.global_position.x - _smoke_start_pos.x, player.global_position.z - _smoke_start_pos.z).length()
+		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 5 or d_anims < 3 or g_diff > 2.5 or moved < 0.35:
+			push_error("VILLAGE3D_SMOKE_FAIL player=%s moved=%.2f ground_y=%.2f diff=%.2f props=%d alert=%s p_anims=%d d_anims=%d" % [str(player.global_position), moved, ground_y, g_diff, world_builder.physics_props.size(), str(any_alert), p_anims, d_anims])
 			get_tree().quit(1)
 			return
 		var st: Dictionary = world_builder.get_stats()
-		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d bldgs=%d trees=%d elev_span=%.1f g_diff=%.2f" % [
+		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d bldgs=%d glb_bldgs=%d trees=%d elev_span=%.1f g_diff=%.2f moved=%.2f" % [
 			world_builder.physics_props.size(),
 			npcs.size(),
 			dragon.stage,
@@ -353,9 +358,11 @@ func _step_smoke_test(_delta: float) -> void:
 			p_anims,
 			d_anims,
 			int(st.get("buildings_count", 0)),
+			int(st.get("glb_buildings_count", 0)),
 			int(st.get("trees_count", 0)),
 			float(st.get("elev_span_m", 0.0)),
 			g_diff,
+			moved,
 		])
 		get_tree().quit(0)
 
@@ -365,7 +372,7 @@ func _setup_capture_shots() -> void:
 	_capture_cam = Camera3D.new()
 	_capture_cam.fov = 54.0
 	_capture_cam.near = 0.15
-	_capture_cam.far = 1600.0
+	_capture_cam.far = 1800.0
 	add_child(_capture_cam)
 	_capture_cam.current = true
 	var sp: Vector3 = world_builder.get_player_spawn()
@@ -377,14 +384,14 @@ func _setup_capture_shots() -> void:
 			"name": "village_poc_sjw_church_hero.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": h.call(sp.x - 14.0, sp.z - 2.0, 5.0),
-			"target": Vector3(cc.x - 2.0, cc.y + 8.5, cc.z),
+			"pos": h.call(sp.x - 1.5, sp.z + 7.5, 4.2),
+			"target": Vector3(cc.x + 2.0, cc.y + 8.5, cc.z + 3.0),
 		},
 		{
 			"name": "village_poc_sjw_main_road_slope.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": h.call(48.0, 12.0, 12.0),
+			"pos": h.call(48.0, 12.0, 11.0),
 			"target": h.call(85.0, -75.0, 5.0),
 		},
 		{
@@ -405,15 +412,15 @@ func _setup_capture_shots() -> void:
 			"name": "village_poc_sjw_aerial_wide.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(-180.0, 310.0, 340.0),
+			"pos": Vector3(-180.0, 300.0, 340.0),
 			"target": Vector3(45.0, 14.0, -30.0),
 		},
 		{
 			"name": "village_poc_sjw_sunset.png",
 			"mood": "sunset",
 			"stage": 2,
-			"pos": Vector3(cc.x - 42.0, cc.y + 38.0, cc.z + 62.0),
-			"target": Vector3(cc.x, cc.y + 9.0, cc.z),
+			"pos": Vector3(cc.x - 28.0, cc.y + 26.0, cc.z + 52.0),
+			"target": Vector3(cc.x + 2.0, cc.y + 8.0, cc.z + 2.0),
 		},
 	]
 	_test_frame = 0

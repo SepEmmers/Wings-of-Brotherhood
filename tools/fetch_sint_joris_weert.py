@@ -773,23 +773,36 @@ def main() -> None:
     scatter_in_polys(scrub_polys, spacing=16.0, min_s=0.68, max_s=1.10, cap=260)
     scatter_in_polys(park_polys, spacing=24.0, min_s=0.90, max_s=1.35, cap=90)
 
-    # 10. Verified player spawn on Sint-Jorisplein (outside all buildings & water)
-    spawn_candidates = [
-        (-16.5, 22.0), (-12.0, 24.0), (-22.0, 18.0), (0.0, 22.0), (-18.0, 16.0), (24.0, -8.0),
-    ]
-    spawn_xz = (-16.5, 22.0)
-    for cx, cz in spawn_candidates:
-        blocked = False
+    # 10. Verified wide-open player spawn on Sint-Jorisplein (strictly clear of all buildings & water)
+    def min_dist_to_any_building(px: float, pz: float) -> float:
+        best = 999.0
         for bb, poly in building_bboxes:
-            if bb[0] - 2.0 <= cx <= bb[1] + 2.0 and bb[2] - 2.0 <= cz <= bb[3] + 2.0:
-                if point_in_poly(cx, cz, poly):
-                    blocked = True
-                    break
-        if not blocked:
+            if bb[0] - best <= px <= bb[1] + best and bb[2] - best <= pz <= bb[3] + best:
+                if point_in_poly(px, pz, poly):
+                    return 0.0
+                for i in range(len(poly)):
+                    p0 = poly[i]
+                    p1 = poly[(i + 1) % len(poly)]
+                    d = math.sqrt(point_to_seg_dist_sq(px, pz, p0[0], p0[1], p1[0], p1[1]))
+                    if d < best:
+                        best = d
+        return best
+
+    spawn_candidates = [
+        (8.0, 19.5), (4.0, 18.5), (12.0, 18.0), (-26.0, 6.0), (16.0, 15.0), (24.0, -4.0),
+    ]
+    spawn_xz = (8.0, 19.5)
+    for cx, cz in spawn_candidates:
+        in_water = any(
+            bb[0] <= cx <= bb[1] and bb[2] <= cz <= bb[3] and in_poly_with_holes(cx, cz, o, inners)
+            for bb, o, inners in water_checks
+        )
+        if not in_water and min_dist_to_any_building(cx, cz) >= 5.0:
             spawn_xz = (cx, cz)
             break
+    print(f"Verified player spawn {spawn_xz} clearance={min_dist_to_any_building(*spawn_xz):.2f}m")
 
-    # 11. Real street patrol routes near Sint-Joriskerk
+    # 11. Real street patrol routes near Sint-Joriskerk (strictly clear of building walls)
     stone_near_church = [
         r for r in roads
         if r["surface"] == "stone"
@@ -806,24 +819,24 @@ def main() -> None:
         ("Watchman Pieter", True, [1.0, 1.0, 1.0]),
         ("Watchman Hendrik", True, [1.0, 1.0, 1.0]),
     ]
-    # Guarantee first 2 routes circle Sint-Jorisplein close to the player spawn
-    plaza_loop = [[-22.0, 18.0], [-14.0, 18.0], [-6.0, 19.0], [10.0, 19.5], [-6.0, 19.0]]
-    church_side = [[-22.0, 12.0], [-25.0, -4.0], [-29.0, -18.0], [-25.0, -4.0]]
-    npc_routes.append({"role": roles[5][0], "watch": True, "tint": roles[5][2], "pts": plaza_loop})
-    npc_routes.append({"role": roles[0][0], "watch": False, "tint": roles[0][2], "pts": church_side})
+    plaza_loop = [[4.0, 19.5], [14.0, 19.0], [21.0, 14.0], [18.0, 24.0], [8.0, 23.0]]
+    church_side = [[-26.0, 8.0], [-25.5, -2.0], [-28.0, -14.0], [-25.5, -2.0]]
+    plaza_loop_clean = [p for p in plaza_loop if min_dist_to_any_building(p[0], p[1]) >= 2.2] or [list(spawn_xz)]
+    church_side_clean = [p for p in church_side if min_dist_to_any_building(p[0], p[1]) >= 2.2] or plaza_loop_clean
+    npc_routes.append({"role": roles[5][0], "watch": True, "tint": roles[5][2], "pts": plaza_loop_clean})
+    npc_routes.append({"role": roles[0][0], "watch": False, "tint": roles[0][2], "pts": church_side_clean})
     for idx, (rname, is_w, tint) in enumerate([roles[1], roles[2], roles[3], roles[4], roles[6]]):
         if stone_near_church:
             rd = stone_near_church[idx % len(stone_near_church)]
-            # Pick a 45m slice closest to the church
             pts = rd["pts"]
             best_i = min(range(len(pts)), key=lambda i: math.hypot(pts[i][0], pts[i][1]))
             lo = max(0, best_i - 4)
             hi = min(len(pts), best_i + 5)
-            sl = pts[lo:hi]
+            sl = [p for p in pts[lo:hi] if min_dist_to_any_building(p[0], p[1]) >= 2.2]
             if len(sl) >= 2:
                 npc_routes.append({"role": rname, "watch": is_w, "tint": tint, "pts": sl})
                 continue
-        npc_routes.append({"role": rname, "watch": is_w, "tint": tint, "pts": plaza_loop})
+        npc_routes.append({"role": rname, "watch": is_w, "tint": tint, "pts": plaza_loop_clean})
 
     payload = {
         "meta": {
