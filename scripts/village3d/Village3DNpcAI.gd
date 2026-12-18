@@ -49,6 +49,8 @@ func setup(
 	waypoints = route
 	player_ref = owner_player
 	name = "NPC_%s" % p_role.replace(" ", "_")
+	floor_max_angle = deg_to_rad(52.0)
+	floor_snap_length = 0.35
 
 	if not waypoints.is_empty():
 		position = waypoints[0]
@@ -132,12 +134,12 @@ func on_player_social(is_greet: bool, player_pos: Vector3) -> void:
 	if is_greet:
 		_trigger_action_anim("Greet", 0.85, 1.0)
 		if is_watchman:
-			say("Keep the peace in Heverlee, lad.", 2.8)
+			say("Keep the peace in Sint-Joris-Weert, lad.", 2.8)
 		else:
 			var lines := [
-				"Fine afternoon by the well.",
-				"De Gouden Gans has fresh ale.",
-				"Mind that golden drake near the stalls!",
+				"Fine afternoon by Sint-Joriskerk.",
+				"Steep climb up to Meerdaalwoud today.",
+				"Mind that golden drake near Sint-Jorisplein!",
 			]
 			say(lines[randi() % lines.size()], 2.8)
 	else:
@@ -242,7 +244,7 @@ func _physics_process(delta: float) -> void:
 					var push: Vector3 = (player_ref.global_position - global_position).normalized()
 					player_ref.velocity += Vector3(push.x * 7.5, 3.0, push.z * 7.5)
 					player_ref.add_camera_shake(0.08, 0.2)
-					say("Watch yourself in Heverlee!", 2.6)
+					say("Watch yourself near the church!", 2.6)
 					SoundManager.play_hit()
 				if dist_p > 18.0 and _state_timer <= 0.0:
 					state = State.SEARCH_COOLDOWN

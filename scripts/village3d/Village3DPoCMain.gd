@@ -1,10 +1,10 @@
 extends Node3D
 
-## Root director for the Full-3D Medieval Flemish Village Proof of Concept ("Heverlee Mill-Crossroads").
+## Root director for the Full-3D Sint-Joris-Weert Proof of Concept (Real OSM + Flanders 1m LiDAR).
 ## Supports live playable sandbox, --smoke-village-poc headless test, and --capture-village-poc screenshots.
 
 const AssetLoaderScript := preload("res://scripts/village3d/Village3DAssetLoader.gd")
-const WorldBuilderScript := preload("res://scripts/village3d/Village3DWorldBuilder.gd")
+const WorldBuilderScript := preload("res://scripts/village3d/Village3DSJWBuilder.gd")
 const PlayerScript := preload("res://scripts/village3d/Village3DPlayer.gd")
 const DragonScript := preload("res://scripts/village3d/Village3DDragon.gd")
 const NpcAIScript := preload("res://scripts/village3d/Village3DNpcAI.gd")
@@ -20,6 +20,7 @@ var npcs: Array = []
 var watchmen: Array = []
 
 var _mood_idx: int = 0
+var _hud_elev_timer: float = 0.0
 var _smoke_mode: bool = false
 var _capture_mode: bool = false
 var _test_frame: int = 0
@@ -41,19 +42,21 @@ func _ready() -> void:
 	_capture_mode = all_args.has("--capture-village-poc")
 
 	if DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_title("Wings of the Brotherhood — 3D Village Proof of Concept")
+		DisplayServer.window_set_title("Wings of the Brotherhood — Sint-Joris-Weert 3D (Real OSM + LiDAR)")
 
 	asset_loader = AssetLoaderScript.new()
 	world_builder = WorldBuilderScript.new()
 	world_builder.build(self, asset_loader)
 
 	player = PlayerScript.new()
-	player.setup(asset_loader, Vector3(-3.4, 0.15, 3.6))
+	player.world_builder_ref = world_builder
+	player.setup(asset_loader, world_builder.get_player_spawn())
 	add_child(player)
 	player.disturbance_created.connect(_on_disturbance_created)
 	player.prop_grab_changed.connect(_on_prop_grab_changed)
 
 	dragon = DragonScript.new()
+	dragon.world_builder_ref = world_builder
 	dragon.setup(asset_loader, player)
 	add_child(dragon)
 	dragon.stage_changed.connect(_on_dragon_stage_changed)
@@ -76,50 +79,7 @@ func _ready() -> void:
 
 
 func _spawn_npcs() -> void:
-	var specs := [
-		{
-			"role": "Tavernkeeper",
-			"watch": false,
-			"tint": Color(0.48, 0.18, 0.20),
-			"route": [Vector3(-6.2, 0.1, -6.5), Vector3(-2.5, 0.1, -4.5), Vector3(-6.5, 0.1, -3.5)],
-		},
-		{
-			"role": "Blacksmith",
-			"watch": false,
-			"tint": Color(0.28, 0.22, 0.18),
-			"route": [Vector3(-7.6, 0.1, 7.6), Vector3(-5.8, 0.1, 4.2), Vector3(-8.4, 0.1, 5.2)],
-		},
-		{
-			"role": "Merchant",
-			"watch": false,
-			"tint": Color(0.22, 0.30, 0.44),
-			"route": [Vector3(2.8, 0.1, -3.6), Vector3(-1.8, 0.1, 4.0), Vector3(3.4, 0.1, 2.2)],
-		},
-		{
-			"role": "Townswoman",
-			"watch": false,
-			"tint": Color(0.45, 0.18, 0.23),
-			"route": [Vector3(4.5, 0.1, -7.2), Vector3(2.0, 0.1, 0.8), Vector3(-2.6, 0.1, -1.8)],
-		},
-		{
-			"role": "Orchardist",
-			"watch": false,
-			"tint": Color(0.24, 0.36, 0.20),
-			"route": [Vector3(21.2, 0.1, -1.2), Vector3(16.0, 0.72, 0.0), Vector3(11.0, 0.1, 1.0), Vector3(21.8, 0.1, 2.2)],
-		},
-		{
-			"role": "Watchman Pieter",
-			"watch": true,
-			"tint": Color.WHITE,
-			"route": [Vector3(-4.2, 0.1, -2.5), Vector3(4.2, 0.1, -2.5), Vector3(4.2, 0.1, 3.8), Vector3(-4.2, 0.1, 3.8)],
-		},
-		{
-			"role": "Watchman Hendrik",
-			"watch": true,
-			"tint": Color.WHITE,
-			"route": [Vector3(10.5, 0.1, -1.4), Vector3(16.0, 0.72, 0.0), Vector3(21.0, 0.1, 0.0), Vector3(10.5, 0.1, 1.8)],
-		},
-	]
+	var specs: Array = world_builder.get_npc_routes()
 	for s in specs:
 		var npc := NpcAIScript.new()
 		var typed_route: Array[Vector3] = []
@@ -209,7 +169,7 @@ func _build_hud() -> void:
 	_pause_panel.add_child(pv)
 
 	var title := Label.new()
-	title.text = "Heverlee 3D PoC — Menu"
+	title.text = "Sint-Joris-Weert 3D — Menu"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color(0.98, 0.86, 0.56))
@@ -248,7 +208,14 @@ func _refresh_badge() -> void:
 	if _badge_label == null:
 		return
 	var mood_str := str(MOOD_LABELS.get(MOODS[_mood_idx], "Afternoon"))
-	_badge_label.text = "Heverlee Mill-Crossroads (Full-3D PoC)  |  %s  |  %s" % [mood_str, dragon.get_stage_label()]
+	var st: Dictionary = world_builder.get_stats()
+	var asl_m: float = world_builder.get_asl_elevation(player.global_position.x, player.global_position.z) if player != null else float(st.get("min_elev_m", 0.0))
+	var bldgs := int(st.get("buildings_count", 0))
+	var roads_tot := int(st.get("stone_roads_count", 0)) + int(st.get("dirt_roads_count", 0))
+	var trees := int(st.get("trees_count", 0))
+	_badge_label.text = "Sint-Joris-Weert (Real OSM + 1m LiDAR)  |  %s  |  %s\nElev: %.1fm ASL  •  %d Buildings  •  %d Roads  •  %d Trees" % [
+		mood_str, dragon.get_stage_label(), asl_m, bldgs, roads_tot, trees,
+	]
 
 
 func _input(event: InputEvent) -> void:
@@ -340,6 +307,10 @@ func _on_disturbance_created(pos: Vector3, kind: String, severity: float) -> voi
 
 func _process(delta: float) -> void:
 	world_builder.update_ambient_motion(Time.get_ticks_msec() * 0.001)
+	_hud_elev_timer += delta
+	if _hud_elev_timer >= 0.35:
+		_hud_elev_timer = 0.0
+		_refresh_badge()
 
 	if _smoke_mode:
 		_step_smoke_test(delta)
@@ -358,7 +329,7 @@ func _step_smoke_test(_delta: float) -> void:
 	elif _test_frame == 24:
 		dragon.fire_flame_breath()
 	elif _test_frame == 30:
-		_on_disturbance_created(Vector3(0.0, 0.2, 0.0), "keg_blast", 1.0)
+		_on_disturbance_created(player.global_position, "keg_blast", 1.0)
 	elif _test_frame >= 45:
 		var any_alert := false
 		for npc in npcs:
@@ -367,17 +338,24 @@ func _step_smoke_test(_delta: float) -> void:
 				break
 		var p_anims: int = player._anim_player.get_animation_list().size() if player._anim_player != null else 0
 		var d_anims: int = dragon._anim_player.get_animation_list().size() if dragon._anim_player != null else 0
-		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 5 or d_anims < 3:
-			push_error("VILLAGE3D_SMOKE_FAIL player=%s props=%d alert=%s p_anims=%d d_anims=%d" % [str(player.global_position), world_builder.physics_props.size(), str(any_alert), p_anims, d_anims])
+		var ground_y: float = world_builder.sample_ground_height(player.global_position.x, player.global_position.z)
+		var g_diff := absf(player.global_position.y - ground_y)
+		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 5 or d_anims < 3 or g_diff > 2.5:
+			push_error("VILLAGE3D_SMOKE_FAIL player=%s ground_y=%.2f diff=%.2f props=%d alert=%s p_anims=%d d_anims=%d" % [str(player.global_position), ground_y, g_diff, world_builder.physics_props.size(), str(any_alert), p_anims, d_anims])
 			get_tree().quit(1)
 			return
-		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d" % [
+		var st: Dictionary = world_builder.get_stats()
+		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d bldgs=%d trees=%d elev_span=%.1f g_diff=%.2f" % [
 			world_builder.physics_props.size(),
 			npcs.size(),
 			dragon.stage,
 			MOODS[_mood_idx],
 			p_anims,
 			d_anims,
+			int(st.get("buildings_count", 0)),
+			int(st.get("trees_count", 0)),
+			float(st.get("elev_span_m", 0.0)),
+			g_diff,
 		])
 		get_tree().quit(0)
 
@@ -385,74 +363,57 @@ func _step_smoke_test(_delta: float) -> void:
 func _setup_capture_shots() -> void:
 	_hud_layer.visible = false
 	_capture_cam = Camera3D.new()
-	_capture_cam.fov = 52.0
-	_capture_cam.near = 0.1
-	_capture_cam.far = 260.0
+	_capture_cam.fov = 54.0
+	_capture_cam.near = 0.15
+	_capture_cam.far = 1600.0
 	add_child(_capture_cam)
 	_capture_cam.current = true
+	var sp: Vector3 = world_builder.get_player_spawn()
+	var cc: Vector3 = world_builder.get_church_center()
+	var h := func(x: float, z: float, dy: float) -> Vector3:
+		return Vector3(x, world_builder.sample_ground_height(x, z) + dy, z)
 	_capture_shots = [
 		{
-			"name": "village_poc_square_hero.png",
+			"name": "village_poc_sjw_church_hero.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(10.2, 3.8, 5.2),
-			"target": Vector3(-4.5, 2.2, -5.0),
+			"pos": h.call(sp.x - 14.0, sp.z - 2.0, 5.0),
+			"target": Vector3(cc.x - 2.0, cc.y + 8.5, cc.z),
 		},
 		{
-			"name": "village_poc_tavern_alley.png",
+			"name": "village_poc_sjw_main_road_slope.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(-3.2, 2.6, -2.6),
-			"target": Vector3(-11.2, 3.0, -10.8),
+			"pos": h.call(48.0, 12.0, 12.0),
+			"target": h.call(85.0, -75.0, 5.0),
 		},
 		{
-			"name": "village_poc_canal_bridge.png",
+			"name": "village_poc_sjw_dirt_woods.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(11.6, 3.6, 11.8),
-			"target": Vector3(16.8, 1.2, -4.0),
+			"pos": h.call(220.0, 120.0, 9.0),
+			"target": h.call(305.0, 55.0, 3.5),
 		},
 		{
-			"name": "village_poc_well_stairs_qa.png",
+			"name": "village_poc_sjw_aerial_center.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(-1.4, 2.55, 2.2),
-			"target": Vector3(-1.5, 0.9, -0.5),
+			"pos": Vector3(cc.x - 65.0, cc.y + 105.0, cc.z + 115.0),
+			"target": Vector3(cc.x + 15.0, cc.y + 2.0, cc.z - 10.0),
 		},
 		{
-			"name": "village_poc_hills_boy_qa.png",
+			"name": "village_poc_sjw_aerial_wide.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(-3.8, 1.85, 3.6),
-			"target": Vector3(45.0, 2.5, 0.0),
+			"pos": Vector3(-180.0, 310.0, 340.0),
+			"target": Vector3(45.0, 14.0, -30.0),
 		},
 		{
-			"name": "village_poc_dragon_closeup.png",
-			"mood": "afternoon",
-			"stage": 2,
-			"pos": Vector3(-5.8, 1.55, 7.6),
-			"target": Vector3(-3.8, 0.95, 4.4),
-		},
-		{
-			"name": "village_poc_sunset_dragon.png",
+			"name": "village_poc_sjw_sunset.png",
 			"mood": "sunset",
 			"stage": 2,
-			"pos": Vector3(-0.8, 2.0, 7.2),
-			"target": Vector3(-4.2, 1.4, 2.8),
-		},
-		{
-			"name": "village_poc_night_lanterns.png",
-			"mood": "night",
-			"stage": 2,
-			"pos": Vector3(7.5, 3.2, 7.0),
-			"target": Vector3(-5.0, 2.0, -5.0),
-		},
-		{
-			"name": "village_poc_aerial.png",
-			"mood": "afternoon",
-			"stage": 2,
-			"pos": Vector3(2.5, 21.0, 26.5),
-			"target": Vector3(2.5, 0.5, -2.5),
+			"pos": Vector3(cc.x - 42.0, cc.y + 38.0, cc.z + 62.0),
+			"target": Vector3(cc.x, cc.y + 9.0, cc.z),
 		},
 	]
 	_test_frame = 0

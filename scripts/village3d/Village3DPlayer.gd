@@ -9,7 +9,7 @@ signal disturbance_created(world_pos: Vector3, kind: String, severity: float)
 signal prop_grab_changed(prop_name: String)
 
 const WALK_SPEED := 4.8
-const SPRINT_SPEED := 8.0
+const SPRINT_SPEED := 9.5
 const JUMP_VEL := 6.2
 const GRAVITY := 18.0
 
@@ -52,6 +52,7 @@ var _turn_bank: float = 0.0
 var _prev_yaw: float = 0.0
 
 var input_enabled: bool = true
+var world_builder_ref = null
 var world_props_ref: Array[RigidBody3D] = []
 var npcs_ref: Array = []
 
@@ -60,6 +61,8 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 	loader = asset_loader
 	name = "PlayerBoy3D"
 	position = spawn_pos
+	floor_max_angle = deg_to_rad(52.0)
+	floor_snap_length = 0.35
 
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -89,7 +92,7 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 	camera = Camera3D.new()
 	camera.fov = 58.0
 	camera.near = 0.08
-	camera.far = 160.0
+	camera.far = 1400.0
 	camera.current = true
 	spring_arm.add_child(camera)
 
@@ -247,6 +250,9 @@ func _physics_process(delta: float) -> void:
 			velocity.z = lerpf(velocity.z, 0.0, minf(1.0, delta * 14.0))
 
 	move_and_slide()
+	if global_position.y < -15.0 and world_builder_ref != null and world_builder_ref.has_method("get_player_spawn"):
+		global_position = world_builder_ref.get_player_spawn()
+		velocity = Vector3.ZERO
 	_update_carried_prop(delta)
 	_animate_body(delta, is_sprinting)
 

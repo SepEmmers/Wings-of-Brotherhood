@@ -141,6 +141,7 @@ func make_pbr_material(tex_prefix: String, uv_scale: Vector3 = Vector3(4.0, 4.0,
 	var mat := StandardMaterial3D.new()
 	mat.uv1_scale = uv_scale
 	mat.roughness = roughness_val
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var alb := load_texture(tex_prefix + "_albedo.png")
 	if alb != null:
 		mat.albedo_texture = alb
