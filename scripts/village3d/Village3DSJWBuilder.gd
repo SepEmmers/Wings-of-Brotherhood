@@ -19,6 +19,10 @@ extends RefCounted
 ##     lantern posts, fences, bunting garlands, bobbing rowboats, & GLB physics props
 
 const DATA_PATH := "res://data/sint_joris_weert_3d.json"
+## Optional full map exported from tools/sjw_map_builder.html (same schema + props[]).
+const EDITS_PATH := "res://data/sint_joris_weert_edits.json"
+const MAP_PROP_GLBS := ["village_stone_well", "market_stall", "tavern_table_bench", "wooden_horse_cart", "timber_fence_section", "bunting_garland", "wooden_rowboat", "stone_canal_bridge", "stylized_bush", "stylized_oak_tree"]
+var _map_props: Variant = null
 const CORE_GLB_RADIUS := 125.0
 
 var loader
@@ -74,13 +78,17 @@ func build(parent_root: Node3D, asset_loader) -> void:
 	var core_bldg_boxes: Array = _build_buildings(data.get("buildings", []))
 	_build_trees(data.get("trees", []))
 	_scatter_core_bushes(data.get("trees", []), core_bldg_boxes)
-	_place_plaza_dressing()
-	_spawn_physics_props()
+	if _map_props is Array:
+		_place_map_props(_map_props as Array)
+	else:
+		_place_plaza_dressing()
+		_spawn_physics_props()
 	set_time_mood("afternoon")
 
 
 func _load_map_data() -> Dictionary:
-	var f := FileAccess.open(DATA_PATH, FileAccess.READ)
+	var path := EDITS_PATH if FileAccess.file_exists(EDITS_PATH) else DATA_PATH
+	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null:
 		return {}
 	var txt := f.get_as_text()
@@ -108,6 +116,7 @@ func _load_map_data() -> Dictionary:
 		_heights[i] = float(h_arr[i])
 	_biome_grid = str(data.get("biome_grid", ""))
 	_npc_routes_raw = data.get("npc_routes", [])
+	_map_props = data.get("props", null)
 	return data
 
 
@@ -1389,6 +1398,42 @@ func _place_plaza_dressing() -> void:
 		var bs: Array = boat_spots[bi]
 		var boat := _place_glb_prop("wooden_rowboat", float(bs[0]), float(bs[1]), float(bs[2]), 1.15, Vector3.ZERO, 0.14)
 		_bobbing_boats.append({"node": boat, "base_y": boat.position.y, "phase": float(bi) * 1.9})
+
+
+func _place_map_props(props: Array) -> void:
+	# Props authored in tools/sjw_map_builder.html: {asset, x, z, yaw_deg, scale}
+	var boat_idx := 0
+	for raw in props:
+		if not (raw is Dictionary):
+			continue
+		var p: Dictionary = raw
+		var asset := str(p.get("asset", ""))
+		var px := float(p.get("x", 0.0))
+		var pz := float(p.get("z", 0.0))
+		var yaw := float(p.get("yaw_deg", 0.0))
+		var sc := clampf(float(p.get("scale", 1.0)), 0.3, 4.0)
+		match asset:
+			"lantern_post":
+				_place_lantern(px, pz, yaw)
+			"crate", "barrel", "keg":
+				_prop_spawns.append({"kind": asset, "pos": Vector3(px, sample_ground_height(px, pz) + 0.04, pz), "yaw": yaw})
+			"wooden_rowboat":
+				var boat := _place_glb_prop(asset, px, pz, yaw, sc, Vector3.ZERO, 0.14)
+				_bobbing_boats.append({"node": boat, "base_y": boat.position.y, "phase": float(boat_idx) * 1.9})
+				boat_idx += 1
+			"bunting_garland":
+				_place_glb_prop(asset, px, pz, yaw, sc, Vector3.ZERO, 4.7)
+			_:
+				if asset in MAP_PROP_GLBS:
+					var col := Vector3.ZERO
+					match asset:
+						"village_stone_well": col = Vector3(1.8, 2.8, 1.8)
+						"market_stall": col = Vector3(3.2, 2.5, 1.2)
+						"tavern_table_bench": col = Vector3(2.0, 0.9, 1.7)
+						"wooden_horse_cart": col = Vector3(1.8, 1.6, 3.0)
+						"timber_fence_section": col = Vector3(2.9, 1.2, 0.3)
+					_place_glb_prop(asset, px, pz, yaw, sc, col * sc)
+	reset_physics_props()
 
 
 func _spawn_physics_props() -> void:
