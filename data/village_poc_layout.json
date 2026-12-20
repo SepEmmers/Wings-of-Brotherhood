@@ -1,9 +1,8 @@
 {
   "buildings": [
-    { "id": "Placeholder_Parsonage", "glb": "", "pos": [-19.5, -45.0], "yaw": 82.0, "size": [7.6, 4.6, 5.6], "wall_mat": "plaster", "roof_mat": "terra", "ridge_h": 3.0, "plinth_embed": 1.2, "door_front": true, "stepped_gable": false, "smoke": true },
-    { "id": "Placeholder_TitheBarn", "glb": "", "pos": [9.2, -46.5], "yaw": -90.0, "size": [9.4, 4.4, 6.2], "wall_mat": "limestone", "roof_mat": "thatch", "ridge_h": 3.8, "plinth_embed": 1.3, "door_front": true, "stepped_gable": false, "smoke": false },
     { "id": "Placeholder_KerkRowW", "glb": "rowhouse_step_a", "pos": [-9.5, -23.5], "yaw": 90.0, "scale": 1.0, "col_size": [7.8, 5.4, 5.2], "smoke": true },
     { "id": "Placeholder_KerkRowE", "glb": "", "pos": [5.5, -23.5], "yaw": -90.0, "size": [7.8, 5.0, 5.0], "wall_mat": "brick", "roof_mat": "slate", "ridge_h": 3.1, "plinth_embed": 1.0, "door_front": true, "stepped_gable": true, "smoke": false },
+    { "id": "Placeholder_GreenCottageE", "glb": "", "pos": [8.2, -41.5], "yaw": -108.0, "size": [7.2, 4.4, 4.8], "wall_mat": "plaster", "roof_mat": "terra", "ridge_h": 2.9, "plinth_embed": 1.0, "door_front": true, "stepped_gable": false, "smoke": true },
     { "id": "Placeholder_Bakery", "glb": "", "pos": [-26.5, 11.5], "yaw": 92.0, "size": [8.4, 4.8, 5.8], "wall_mat": "brick", "roof_mat": "terra", "ridge_h": 3.2, "plinth_embed": 1.0, "door_front": true, "stepped_gable": false, "smoke": true },
     { "id": "Placeholder_Cooperage", "glb": "", "pos": [-26.0, 23.5], "yaw": 88.0, "size": [8.8, 3.8, 5.4], "wall_mat": "timber", "roof_mat": "thatch", "ridge_h": 2.8, "plinth_embed": 1.0, "door_front": true, "stepped_gable": false, "smoke": false },
     { "id": "Placeholder_TavernStables", "glb": "", "pos": [-23.5, -13.5], "yaw": 42.0, "size": [9.6, 3.4, 4.8], "wall_mat": "timber", "roof_mat": "thatch", "ridge_h": 2.6, "plinth_embed": 1.0, "door_front": true, "stepped_gable": false, "smoke": false },
@@ -11,41 +10,75 @@
     { "id": "Placeholder_SouthRowB", "glb": "", "pos": [2.2, 30.0], "yaw": -18.0, "size": [6.8, 4.5, 4.8], "wall_mat": "brick", "roof_mat": "slate", "ridge_h": 3.0, "plinth_embed": 1.0, "door_front": true, "stepped_gable": true, "smoke": false },
     { "id": "Placeholder_SouthLaneC", "glb": "", "pos": [-17.5, 35.0], "yaw": 40.0, "size": [7.4, 4.2, 5.0], "wall_mat": "plaster", "roof_mat": "thatch", "ridge_h": 3.1, "plinth_embed": 1.0, "door_front": true, "stepped_gable": false, "smoke": true },
     { "id": "Placeholder_WeaversCottage", "glb": "", "pos": [27.0, -18.5], "yaw": -65.0, "size": [6.8, 4.4, 4.8], "wall_mat": "plaster", "roof_mat": "terra", "ridge_h": 2.8, "plinth_embed": 1.1, "door_front": true, "stepped_gable": false, "smoke": true },
-    { "id": "Placeholder_MillersCottage", "glb": "", "pos": [40.5, 5.5], "yaw": -115.0, "size": [6.6, 4.2, 4.8], "wall_mat": "plaster", "roof_mat": "thatch", "ridge_h": 2.9, "plinth_embed": 1.8, "door_front": true, "stepped_gable": false, "smoke": true },
-    { "id": "Placeholder_LongBarn", "glb": "", "pos": [-47.0, -16.0], "yaw": 8.0, "size": [15.2, 4.6, 6.8], "wall_mat": "brick", "roof_mat": "thatch", "ridge_h": 4.1, "plinth_embed": 1.4, "door_front": true, "stepped_gable": false, "smoke": true },
-    { "id": "Placeholder_FarmShed", "glb": "", "pos": [-48.5, 2.0], "yaw": 102.0, "size": [8.2, 3.6, 5.0], "wall_mat": "timber", "roof_mat": "thatch", "ridge_h": 2.8, "plinth_embed": 1.3, "door_front": true, "stepped_gable": false, "smoke": false },
     { "id": "Core_CottageEastA", "glb": "flemish_cottage_a", "pos": [25.8, -6.8], "yaw": -76.0, "scale": 1.02, "col_size": [6.2, 5.4, 5.2] },
-    { "id": "Core_CottageEastB", "glb": "flemish_cottage_b", "pos": [28.5, 11.8], "yaw": -110.0, "scale": 0.98, "col_size": [6.5, 5.6, 5.2] }
+    { "id": "Core_CottageEastB", "glb": "flemish_cottage_b", "pos": [28.5, 11.8], "yaw": -110.0, "scale": 0.98, "col_size": [6.5, 5.6, 5.2] },
+    { "id": "Placeholder_Parsonage", "glb": "", "pos": [-44.0, -92.0], "yaw": 74.0, "size": [8.2, 4.8, 5.8], "wall_mat": "plaster", "roof_mat": "terra", "ridge_h": 3.2, "plinth_embed": 2.2, "door_front": true, "stepped_gable": false, "smoke": true },
+    { "id": "Placeholder_TitheBarn", "glb": "", "pos": [2.0, -84.0], "yaw": -82.0, "size": [10.4, 4.6, 6.4], "wall_mat": "limestone", "roof_mat": "thatch", "ridge_h": 3.9, "plinth_embed": 2.2, "door_front": true, "stepped_gable": false, "smoke": false },
+    { "id": "Placeholder_FarmhouseLongBarn", "glb": "", "pos": [-98.0, 16.0], "yaw": 12.0, "size": [16.8, 4.6, 7.0], "wall_mat": "brick", "roof_mat": "thatch", "ridge_h": 4.2, "plinth_embed": 2.0, "door_front": true, "stepped_gable": false, "smoke": true },
+    { "id": "Placeholder_LivestockBarn", "glb": "", "pos": [-114.0, 32.0], "yaw": 98.0, "size": [11.2, 4.0, 6.0], "wall_mat": "timber", "roof_mat": "thatch", "ridge_h": 3.4, "plinth_embed": 2.0, "door_front": true, "stepped_gable": false, "smoke": false },
+    { "id": "Placeholder_FarmGranary", "glb": "", "pos": [-84.0, 34.0], "yaw": -78.0, "size": [7.2, 4.2, 4.8], "wall_mat": "plaster", "roof_mat": "terra", "ridge_h": 2.8, "plinth_embed": 1.8, "door_front": true, "stepped_gable": false, "smoke": false },
+    { "id": "Placeholder_MillersCottage", "glb": "", "pos": [74.0, -10.0], "yaw": -110.0, "size": [7.0, 4.3, 4.9], "wall_mat": "plaster", "roof_mat": "thatch", "ridge_h": 2.9, "plinth_embed": 2.2, "door_front": true, "stepped_gable": false, "smoke": true },
+    { "id": "Placeholder_MillSackShed", "glb": "", "pos": [84.0, -2.5], "yaw": -132.0, "size": [5.8, 3.3, 4.2], "wall_mat": "timber", "roof_mat": "slate", "ridge_h": 2.2, "plinth_embed": 2.2, "door_front": true, "stepped_gable": false, "smoke": false },
+    { "id": "Placeholder_LockkeepersCottage", "glb": "", "pos": [27.5, 92.0], "yaw": -90.0, "size": [7.4, 4.4, 5.0], "wall_mat": "brick", "roof_mat": "terra", "ridge_h": 2.9, "plinth_embed": 1.6, "door_front": true, "stepped_gable": false, "smoke": true },
+    { "id": "Placeholder_BoatbuildersShed", "glb": "", "pos": [5.5, 96.0], "yaw": 90.0, "size": [8.6, 3.6, 5.2], "wall_mat": "timber", "roof_mat": "thatch", "ridge_h": 2.6, "plinth_embed": 1.6, "door_front": true, "stepped_gable": false, "smoke": false },
+    { "id": "Placeholder_TollWatchHut", "glb": "", "pos": [-91.5, -83.0], "yaw": 42.0, "size": [5.4, 3.8, 4.2], "wall_mat": "limestone", "roof_mat": "slate", "ridge_h": 2.5, "plinth_embed": 2.0, "door_front": true, "stepped_gable": false, "smoke": true },
+    { "id": "Placeholder_WoodcuttersCabin", "glb": "", "pos": [85.0, 78.0], "yaw": -42.0, "size": [6.8, 3.8, 4.8], "wall_mat": "timber", "roof_mat": "thatch", "ridge_h": 2.7, "plinth_embed": 2.2, "door_front": true, "stepped_gable": false, "smoke": true },
+    { "id": "Placeholder_TimberLeanTo", "glb": "", "pos": [75.5, 84.0], "yaw": 24.0, "size": [5.4, 2.8, 3.8], "wall_mat": "timber_dark", "roof_mat": "thatch", "ridge_h": 1.6, "plinth_embed": 2.0, "door_front": false, "stepped_gable": false, "smoke": false }
   ],
   "fences": [
     { "p0": [31.0, -17.0], "p1": [38.5, -17.0], "posts": 3, "skip_start": false, "skip_end": false },
     { "p0": [38.5, -17.0], "p1": [38.5, -4.5], "posts": 4, "skip_start": true, "skip_end": false },
     { "p0": [31.0, -4.5], "p1": [38.5, -4.5], "posts": 3, "skip_start": false, "skip_end": true },
-    { "p0": [-56.0, -6.0], "p1": [-36.0, -6.0], "posts": 5, "skip_start": false, "skip_end": false },
-    { "p0": [-56.0, -6.0], "p1": [-56.0, 12.0], "posts": 5, "skip_start": true, "skip_end": false },
-    { "p0": [-56.0, 12.0], "p1": [-36.0, 12.0], "posts": 5, "skip_start": true, "skip_end": false },
-    { "p0": [-36.0, -6.0], "p1": [-36.0, 12.0], "posts": 5, "skip_start": true, "skip_end": true }
+    { "p0": [-108.0, 28.0], "p1": [-80.0, 28.0], "posts": 7, "skip_start": false, "skip_end": false },
+    { "p0": [-108.0, 28.0], "p1": [-108.0, 48.0], "posts": 5, "skip_start": true, "skip_end": false },
+    { "p0": [-108.0, 48.0], "p1": [-80.0, 48.0], "posts": 7, "skip_start": true, "skip_end": false },
+    { "p0": [-80.0, 28.0], "p1": [-80.0, 48.0], "posts": 5, "skip_start": true, "skip_end": true },
+    { "p0": [-120.0, -6.0], "p1": [-92.0, -6.0], "posts": 7, "skip_start": false, "skip_end": false },
+    { "p0": [-120.0, -6.0], "p1": [-120.0, 10.0], "posts": 4, "skip_start": true, "skip_end": false },
+    { "p0": [-120.0, 10.0], "p1": [-92.0, 10.0], "posts": 7, "skip_start": true, "skip_end": false },
+    { "p0": [-92.0, -6.0], "p1": [-92.0, 10.0], "posts": 4, "skip_start": true, "skip_end": true }
   ],
   "trees": [
     [-22.0, -19.5, 18.0, 1.12], [-19.0, 16.5, 75.0, 1.06], [-16.0, -34.0, 130.0, 1.24],
     [9.8, -18.2, 45.0, 1.02], [9.5, 13.5, -60.0, 1.10], [-32.5, 6.5, 110.0, 1.18],
     [-34.0, -28.0, 22.0, 1.26], [24.5, 7.5, -25.0, 1.02], [34.0, 17.5, 85.0, 1.18],
     [35.5, -24.0, -110.0, 1.05], [42.0, -19.0, 32.0, 0.98], [44.5, -14.0, 160.0, 0.92],
-    [10.5, -39.0, 15.0, 1.20], [-11.0, -56.0, 95.0, 1.32], [14.0, -59.0, 210.0, 1.25],
-    [-59.0, -25.0, 42.0, 1.30], [-58.0, 22.0, 140.0, 1.22], [-6.0, 42.0, 80.0, 1.18],
-    [8.0, 41.0, 195.0, 1.14], [34.0, 34.0, 55.0, 1.26]
+    [-6.0, 42.0, 80.0, 1.18], [8.0, 41.0, 195.0, 1.14], [34.0, 34.0, 55.0, 1.26],
+    [-5.5, -47.0, 40.0, 1.48], [6.5, -52.0, 160.0, 1.22], [-12.0, -62.0, 75.0, 1.28],
+    [2.0, -68.0, 210.0, 1.24], [-22.0, -78.0, 12.0, 1.32], [8.0, -78.0, 145.0, 1.26],
+    [-36.5, -104.0, 85.0, 1.38], [-38.0, -124.0, 220.0, 1.32], [-16.0, -132.0, 18.0, 1.44],
+    [5.0, -125.0, 135.0, 1.36], [5.5, -102.0, 280.0, 1.28], [-29.0, -93.0, 62.0, 1.22],
+    [-52.0, -86.0, 190.0, 1.30], [-68.0, -78.0, 40.0, 1.24], [-96.0, -98.0, 115.0, 1.38],
+    [-72.0, -102.0, 240.0, 1.26], [-56.0, 16.0, 55.0, 1.24], [-68.0, 6.0, 175.0, 1.20],
+    [-86.0, 4.0, 30.0, 1.15], [-124.0, 18.0, 142.0, 1.34], [-126.0, 36.0, 220.0, 1.28],
+    [-74.0, 32.0, 95.0, 1.05], [-66.0, 38.0, 210.0, 1.02], [-80.0, 20.0, 14.0, 0.96],
+    [-112.0, 44.0, 130.0, 1.16], [52.0, -14.0, 45.0, 1.18], [66.0, -2.0, 160.0, 1.22],
+    [94.0, -28.0, 88.0, 1.26], [124.0, -18.0, 230.0, 1.34], [116.0, -40.0, 15.0, 1.24],
+    [9.2, 58.0, 64.0, 1.22], [23.8, 66.0, 185.0, 1.18], [8.8, 82.0, 120.0, 1.28],
+    [34.0, 84.0, 240.0, 1.24], [29.0, 104.0, 38.0, 1.30], [72.0, 68.0, 15.0, 1.34],
+    [92.0, 64.0, 95.0, 1.42], [98.0, 78.0, 210.0, 1.38], [94.0, 90.0, 140.0, 1.44],
+    [80.0, 94.0, 50.0, 1.36], [66.0, 84.0, 275.0, 1.30], [64.0, 58.0, 180.0, 1.26]
   ],
   "bushes": [
     [-16.2, -9.8, 20.0, 0.85], [-15.5, 13.5, 45.0, 0.92], [-6.2, -15.6, 80.0, 0.88],
     [10.6, -13.2, 140.0, 0.76], [10.8, 8.8, 65.0, 0.80], [21.2, -9.5, 35.0, 0.86],
-    [21.4, 4.8, 125.0, 0.78], [-12.8, -36.5, 55.0, 0.90], [6.5, -36.5, 115.0, 0.86],
-    [45.5, -3.0, 210.0, 0.92], [49.0, 3.5, 18.0, 0.84], [-38.0, -18.0, 90.0, 0.94],
-    [-21.0, 29.5, 165.0, 0.88], [26.0, 25.5, 30.0, 0.82]
+    [21.4, 4.8, 125.0, 0.78], [-21.0, 29.5, 165.0, 0.88], [26.0, 25.5, 30.0, 0.82],
+    [-8.5, -44.0, 55.0, 0.90], [4.2, -46.5, 115.0, 0.88], [-9.2, -72.0, 42.0, 0.92],
+    [-21.5, -95.2, 18.0, 0.90], [-10.5, -95.2, 145.0, 0.88], [-34.5, -112.0, 70.0, 0.95],
+    [2.5, -112.0, 195.0, 0.92], [-18.0, -127.8, 30.0, 0.94], [-40.0, -86.0, 110.0, 0.86],
+    [6.5, -82.0, 240.0, 0.90], [-78.5, -84.0, 25.0, 0.92], [-86.0, -91.0, 160.0, 0.88],
+    [-46.0, 14.0, 80.0, 0.94], [-64.0, 14.0, 200.0, 0.90], [-88.0, 26.0, 35.0, 0.86],
+    [-106.0, 22.0, 125.0, 0.92], [-116.0, 18.0, 250.0, 0.95], [58.0, -8.0, 48.0, 0.90],
+    [88.0, -16.0, 135.0, 0.94], [104.0, -28.0, 210.0, 0.92], [118.0, -18.0, 15.0, 0.88],
+    [22.5, 76.0, 72.0, 0.84], [24.0, 96.0, 188.0, 0.86], [9.5, 92.0, 44.0, 0.82],
+    [76.0, 76.0, 112.0, 0.96], [88.0, 72.0, 224.0, 0.94], [82.0, 88.0, 60.0, 0.92]
   ],
   "lanterns": [
     [-5.8, -5.8, -135.0], [3.6, -2.5, 40.0], [-5.8, 5.4, -45.0],
     [11.4, -2.4, 90.0], [20.6, 2.4, -90.0], [-13.4, 3.8, 0.0],
     [-4.8, -26.8, 90.0], [1.8, -36.5, -90.0], [11.4, 15.8, 90.0],
-    [20.6, 25.8, -90.0]
+    [20.6, 25.8, -90.0], [-5.2, -44.2, 90.0], [-13.2, -94.8, 0.0],
+    [-18.8, -94.8, 180.0], [21.0, 92.5, -90.0], [-93.5, 22.8, 45.0],
+    [-78.5, -85.5, 135.0]
   ]
 }

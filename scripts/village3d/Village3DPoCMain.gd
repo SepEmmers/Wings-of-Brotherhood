@@ -120,7 +120,7 @@ func _spawn_npcs() -> void:
 			"role": "Sexton",
 			"watch": false,
 			"tint": Color(0.22, 0.22, 0.26),
-			"route": [Vector3(-5.0, 0.1, -40.5), Vector3(2.5, 0.1, -40.5), Vector3(-2.0, 0.1, -24.5)],
+			"route": [Vector3(-16.0, 0.1, -99.5), Vector3(-16.0, 0.1, -110.0), Vector3(-22.5, 0.1, -104.5), Vector3(-10.5, 0.1, -104.5)],
 		},
 		{
 			"role": "Baker",
@@ -138,7 +138,19 @@ func _spawn_npcs() -> void:
 			"role": "Miller",
 			"watch": false,
 			"tint": Color(0.68, 0.64, 0.54),
-			"route": [Vector3(44.0, 0.1, -4.5), Vector3(34.0, 0.1, -1.5), Vector3(42.0, 0.1, 1.8)],
+			"route": [Vector3(77.5, 0.1, -11.5), Vector3(92.0, 0.1, -17.5), Vector3(104.0, 0.1, -21.5)],
+		},
+		{
+			"role": "Farmer Willem",
+			"watch": false,
+			"tint": Color(0.42, 0.34, 0.22),
+			"route": [Vector3(-96.0, 0.1, 22.0), Vector3(-88.0, 0.1, 26.0), Vector3(-104.0, 0.1, 25.5)],
+		},
+		{
+			"role": "Lockkeeper Bram",
+			"watch": false,
+			"tint": Color(0.20, 0.30, 0.34),
+			"route": [Vector3(23.5, 0.1, 88.0), Vector3(23.5, 0.1, 95.5), Vector3(16.0, 0.45, 90.0), Vector3(10.5, 0.1, 92.0)],
 		},
 		{
 			"role": "Watchman Pieter",
@@ -156,7 +168,7 @@ func _spawn_npcs() -> void:
 			"role": "Watchman Jan",
 			"watch": true,
 			"tint": Color.WHITE,
-			"route": [Vector3(-2.0, 0.1, -14.0), Vector3(-2.0, 0.1, -27.5), Vector3(-2.0, 0.1, -39.0), Vector3(-2.0, 0.1, -24.0)],
+			"route": [Vector3(-2.0, 0.1, -14.0), Vector3(-2.0, 0.1, -29.0), Vector3(-2.0, 0.1, -42.5), Vector3(-2.0, 0.1, -24.0)],
 		},
 	]
 	for s in specs:
@@ -365,10 +377,11 @@ func _input(event: InputEvent) -> void:
 func _get_drone_bookmarks() -> Array[Dictionary]:
 	return [
 		{"name": "Market Square", "pos": Vector3(10.2, 4.2, 6.2), "target": Vector3(-4.5, 2.0, -5.0)},
-		{"name": "Kerkplein", "pos": Vector3(6.5, 5.5, -27.5), "target": Vector3(-2.0, 5.0, -49.0)},
-		{"name": "Canal Quay", "pos": Vector3(14.5, 4.8, 12.5), "target": Vector3(17.5, 1.5, 31.0)},
-		{"name": "Windmill Knoll", "pos": Vector3(31.0, 7.5, 6.5), "target": Vector3(52.0, 9.0, -6.0)},
-		{"name": "Overview", "pos": Vector3(-8.0, 54.0, 74.0), "target": Vector3(2.0, 1.0, -6.0)},
+		{"name": "Church Hill & Graveyard", "pos": Vector3(-34.0, 16.5, -82.0), "target": Vector3(-16.0, 11.5, -115.0)},
+		{"name": "West Valley Farmstead", "pos": Vector3(-62.0, 14.0, 44.0), "target": Vector3(-98.0, 4.0, 20.0)},
+		{"name": "Windmill Ridge", "pos": Vector3(68.0, 15.5, 4.0), "target": Vector3(112.0, 14.5, -24.0)},
+		{"name": "Canal Quay & South Lock", "pos": Vector3(15.0, 10.5, 58.0), "target": Vector3(17.0, 2.0, 92.0)},
+		{"name": "Full Valley Overview", "pos": Vector3(-24.0, 106.0, 148.0), "target": Vector3(0.0, 4.0, -20.0)},
 	]
 
 
@@ -522,44 +535,51 @@ func _setup_capture_shots() -> void:
 	_capture_cam = Camera3D.new()
 	_capture_cam.fov = 52.0
 	_capture_cam.near = 0.1
-	_capture_cam.far = 540.0
+	_capture_cam.far = 760.0
 	add_child(_capture_cam)
 	_capture_cam.current = true
 	_capture_shots = [
 		{
-			"name": "village_poc_settlement_overview.png",
+			"name": "village_poc_valley_overview.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(-14.0, 56.0, 76.0),
-			"target": Vector3(4.0, 1.0, -8.0),
+			"pos": Vector3(-24.0, 106.0, 148.0),
+			"target": Vector3(0.0, 4.0, -20.0),
+		},
+		{
+			"name": "village_poc_church_hill_graveyard.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-34.0, 16.5, -82.0),
+			"target": Vector3(-16.0, 11.5, -115.0),
+		},
+		{
+			"name": "village_poc_west_farmstead.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-62.0, 14.0, 44.0),
+			"target": Vector3(-98.0, 4.0, 20.0),
+		},
+		{
+			"name": "village_poc_windmill_ridge.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(68.0, 15.5, 4.0),
+			"target": Vector3(112.0, 14.5, -24.0),
 		},
 		{
 			"name": "village_poc_kerkstraat_sightline.png",
 			"mood": "afternoon",
 			"stage": 2,
 			"pos": Vector3(-2.0, 3.4, -4.5),
-			"target": Vector3(-3.0, 8.5, -50.0),
+			"target": Vector3(-9.0, 11.5, -105.0),
 		},
 		{
-			"name": "village_poc_canal_watermill.png",
+			"name": "village_poc_canal_lock_watermill.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(15.2, 6.2, 8.5),
-			"target": Vector3(17.5, 2.0, 32.0),
-		},
-		{
-			"name": "village_poc_windmill_east.png",
-			"mood": "afternoon",
-			"stage": 2,
-			"pos": Vector3(10.5, 4.4, 3.5),
-			"target": Vector3(50.0, 10.5, -6.0),
-		},
-		{
-			"name": "village_poc_door_zfight_macro.png",
-			"mood": "afternoon",
-			"stage": 2,
-			"pos": Vector3(-7.0, 2.1, -6.5),
-			"target": Vector3(-9.3, 1.65, -8.9),
+			"pos": Vector3(15.0, 10.5, 58.0),
+			"target": Vector3(17.0, 2.0, 92.0),
 		},
 		{
 			"name": "village_poc_square_hero.png",
@@ -574,13 +594,6 @@ func _setup_capture_shots() -> void:
 			"stage": 2,
 			"pos": Vector3(-0.2, 2.05, 7.6),
 			"target": Vector3(-4.2, 1.35, 3.2),
-		},
-		{
-			"name": "village_poc_night_lanterns.png",
-			"mood": "night",
-			"stage": 2,
-			"pos": Vector3(7.5, 3.2, 7.0),
-			"target": Vector3(-5.0, 2.0, -5.0),
 		},
 	]
 	_test_frame = 0

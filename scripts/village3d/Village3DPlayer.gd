@@ -89,7 +89,7 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 	camera = Camera3D.new()
 	camera.fov = 58.0
 	camera.near = 0.08
-	camera.far = 480.0
+	camera.far = 680.0
 	camera.current = true
 	spring_arm.add_child(camera)
 

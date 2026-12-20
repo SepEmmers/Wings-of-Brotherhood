@@ -4,14 +4,14 @@ extends Node3D
 ## Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC.
 ## Toggle with [Tab] or [F2]. Supports mouse-look, WASD/arrows flight, Space/E up,
 ## Ctrl/Q down, Shift fast / Alt macro-inspect speed, Wheel base-speed adjust,
-## [1]-[5] viewpoint bookmarks, [F] drop protagonist here, and [H] hide HUD.
+## [1]-[6] viewpoint bookmarks, [F] drop protagonist here, and [H] hide HUD.
 
 signal teleport_player_requested(world_pos: Vector3)
 signal hud_visibility_toggled(hidden: bool)
 
 const MIN_SPEED := 1.5
-const MAX_SPEED := 60.0
-const MAX_RADIUS := 220.0
+const MAX_SPEED := 95.0
+const MAX_RADIUS := 380.0
 const MIN_Y := -1.2
 
 var camera: Camera3D
@@ -31,7 +31,7 @@ func _ready() -> void:
 	camera.name = "DroneCamera3D"
 	camera.fov = 56.0
 	camera.near = 0.04
-	camera.far = 540.0
+	camera.far = 760.0
 	camera.current = false
 	add_child(camera)
 
@@ -110,6 +110,8 @@ func handle_input_event(event: InputEvent) -> void:
 					snap_to_bookmark(3)
 				KEY_5:
 					snap_to_bookmark(4)
+				KEY_6:
+					snap_to_bookmark(5)
 				KEY_H:
 					hud_hidden = not hud_hidden
 					hud_visibility_toggled.emit(hud_hidden)
@@ -176,7 +178,7 @@ func _process(delta: float) -> void:
 
 
 func get_hud_text() -> String:
-	return "[DRONE CAM] Pos (%.1f, %.1f, %.1f)  |  Speed %.1f m/s  |  Tab: Exit  |  Wheel: Speed  |  Shift/Alt: Fast/Macro  |  1-5: Views  |  F: Drop Boy  |  H: Hide HUD" % [
+	return "[DRONE CAM] Pos (%.1f, %.1f, %.1f)  |  Speed %.1f m/s  |  Tab: Exit  |  Wheel: Speed  |  Shift/Alt: Fast/Macro  |  1-6: Views  |  F: Drop Boy  |  H: Hide HUD" % [
 		global_position.x,
 		global_position.y,
 		global_position.z,

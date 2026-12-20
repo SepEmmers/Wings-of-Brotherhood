@@ -1,9 +1,10 @@
 class_name Village3DWorldBuilder
 extends RefCounted
 
-## Builds the expanded 156m x 156m Medieval Flanders settlement ("Heverlee-aan-de-Dijle")
-## plus seamless rolling Flanders hills out to r=280m. Delegates district massing,
-## existing GLB placement, and placeholder landmarks to Village3DSettlementLayout.
+## Builds the expanded 304m x 304m Medieval Flanders countryside valley ("Heverlee-aan-de-Dijle")
+## plus seamless rolling Flanders hills out to r=420m. Keeps the intimate village core intact
+## while spreading out Church Hill, West Farmstead, Windmill Ridge, South Lock, and SE Woodlot.
+## Delegates district massing, existing GLB placement, and placeholder landmarks to Village3DSettlementLayout.
 
 const SettlementLayoutScript := preload("res://scripts/village3d/Village3DSettlementLayout.gd")
 
@@ -49,31 +50,41 @@ func reload_settlement_layout() -> int:
 
 
 func sample_ground_y(x: float, z: float) -> float:
-	# Core flat Market Square, Tavern, Smithy & Stone Bridge basin (r < 24m)
+	# Core flat Market Square, Tavern, Smithy & Stone Bridge basin (r < 22m)
 	var dist_core := sqrt(x * x + z * z)
-	var core_mask := smoothstep(20.0, 29.0, dist_core)
+	var core_mask := smoothstep(22.0, 32.0, dist_core)
 	# Keep canal bank flat along X in [10..22]
-	var canal_mask := smoothstep(1.0, 5.5, maxf(0.0, absf(x - 16.0) - 5.2))
+	var canal_mask := smoothstep(0.8, 6.0, maxf(0.0, absf(x - 16.0) - 5.2))
 
-	# 1. Kerkplein elevated Parish Church plateau centered at (-2, -48) -> +1.35m
-	var d_kerk := Vector2(x + 2.0, z + 48.0).length()
-	var kerk_h := (1.0 - smoothstep(12.5, 22.0, d_kerk)) * 1.35
-	# Smooth south church stair ramp corridor along X in [-6..+2], Z in [-36..-28]
-	if z > -37.0 and z < -28.0 and absf(x + 2.0) < 4.5:
-		var ramp_t := smoothstep(-29.0, -35.8, z)
-		kerk_h = lerpf(kerk_h, ramp_t * 1.35, 1.0 - smoothstep(2.5, 4.5, absf(x + 2.0)))
+	# 1. North Village Green (Lindeplein) gentle swell at (-2, -46) -> +0.45m
+	var d_green := Vector2(x + 2.0, z + 46.0).length()
+	var green_h := (1.0 - smoothstep(7.0, 18.0, d_green)) * 0.45
 
-	# 2. Windmill Knoll (Molenberg) centered at (+52, -6) -> +4.80m
-	var d_mill := Vector2(x - 52.0, z + 6.0).length()
-	var mill_h := (1.0 - smoothstep(9.0, 26.5, d_mill)) * 4.80
+	# 2. St. Martin's Church Hill & Walled Graveyard (Kerkberg) at (-16, -112) -> +6.50m
+	var d_church := Vector2(x + 16.0, z + 112.0).length()
+	var church_h := (1.0 - smoothstep(20.0, 46.0, d_church)) * 6.50
 
-	# 3. Gentle meadow undulation in outer West Farmstead & South Green
-	var west_mask := smoothstep(-28.0, -44.0, x)
-	var south_mask := smoothstep(28.0, 44.0, z)
-	var wave := (sin(x * 0.065 + 0.5) * cos(z * 0.055 - 0.3) * 0.5 + 0.5) * 0.95
-	var meadow_h := wave * maxf(west_mask, south_mask) * 0.85
+	# 3. Distant Eastern Windmill Ridge (Molenberg) at (+112, -24) -> +8.50m
+	var d_mill := Vector2(x - 112.0, z + 24.0).length()
+	var mill_h := (1.0 - smoothstep(12.0, 44.0, d_mill)) * 8.50
 
-	return maxf(0.0, (kerk_h + mill_h + meadow_h) * core_mask * canal_mask)
+	# 4. West/SW Valley Farmstead Knoll at (-100, +24) -> +1.85m
+	var d_farm := Vector2(x + 100.0, z - 24.0).length()
+	var farm_h := (1.0 - smoothstep(22.0, 50.0, d_farm)) * 1.85
+
+	# 5. SE Oak Woodlot Rise at (+86, +78) -> +3.20m
+	var d_wood := Vector2(x - 86.0, z - 78.0).length()
+	var wood_h := (1.0 - smoothstep(14.0, 40.0, d_wood)) * 3.20
+
+	# 6. NW Steenweg Approach Rise at (-86, -92) -> +2.20m
+	var d_nw := Vector2(x + 86.0, z + 92.0).length()
+	var nw_h := (1.0 - smoothstep(12.0, 36.0, d_nw)) * 2.20
+
+	# 7. Gentle rolling countryside meadow undulation outside the village core
+	var wave := (sin(x * 0.042 + 0.5) * cos(z * 0.038 - 0.3) * 0.5 + 0.5) * 0.75
+	var meadow_h := wave * smoothstep(34.0, 60.0, dist_core)
+
+	return maxf(0.0, (green_h + church_h + mill_h + farm_h + wood_h + nw_h + meadow_h) * core_mask * canal_mask)
 
 
 func update_ambient_motion(time_sec: float) -> void:
@@ -86,8 +97,12 @@ func update_ambient_motion(time_sec: float) -> void:
 	if settlement_layout != null:
 		if settlement_layout.moored_boat_north != null and is_instance_valid(settlement_layout.moored_boat_north):
 			var bn: Node3D = settlement_layout.moored_boat_north
-			bn.position.y = -0.50 + cos(time_sec * 1.32) * 0.030
+			bn.position.y = -0.47 + cos(time_sec * 1.32) * 0.030
 			bn.rotation.z = cos(time_sec * 1.05) * 0.028
+		if settlement_layout.moored_boat_south != null and is_instance_valid(settlement_layout.moored_boat_south):
+			var bs: Node3D = settlement_layout.moored_boat_south
+			bs.position.y = -0.47 + sin(time_sec * 1.18 + 1.1) * 0.028
+			bs.rotation.z = sin(time_sec * 0.96 + 0.7) * 0.026
 		if settlement_layout.windmill_sails_pivot != null and is_instance_valid(settlement_layout.windmill_sails_pivot):
 			settlement_layout.windmill_sails_pivot.rotation.z = time_sec * 0.38
 		if settlement_layout.watermill_wheel_pivot != null and is_instance_valid(settlement_layout.watermill_wheel_pivot):
@@ -112,7 +127,7 @@ func _setup_lighting_and_sky() -> void:
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.75
 	env.fog_enabled = true
-	env.fog_density = 0.0028
+	env.fog_density = 0.0014
 	env.fog_sky_affect = 0.35
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.07
@@ -126,7 +141,7 @@ func _setup_lighting_and_sky() -> void:
 	sun_light = DirectionalLight3D.new()
 	sun_light.name = "SunLight"
 	sun_light.shadow_enabled = true
-	sun_light.directional_shadow_max_distance = 135.0
+	sun_light.directional_shadow_max_distance = 220.0
 	sun_light.directional_shadow_fade_start = 0.82
 	sun_light.shadow_bias = 0.03
 	sun_light.shadow_normal_bias = 1.4
@@ -149,7 +164,7 @@ func set_time_mood(mood: String) -> void:
 			sun_light.light_energy = 1.40
 			env.ambient_light_energy = 0.38
 			env.fog_light_color = Color(0.86, 0.58, 0.38)
-			env.fog_density = 0.0036
+			env.fog_density = 0.0020
 			_set_lantern_energy(2.9)
 		"night":
 			sky_mat.sky_top_color = Color(0.03, 0.05, 0.13)
@@ -161,7 +176,7 @@ func set_time_mood(mood: String) -> void:
 			sun_light.light_energy = 0.48
 			env.ambient_light_energy = 0.30
 			env.fog_light_color = Color(0.08, 0.12, 0.22)
-			env.fog_density = 0.0044
+			env.fog_density = 0.0028
 			_set_lantern_energy(4.6)
 		_:
 			current_mood = "afternoon"
@@ -175,7 +190,7 @@ func set_time_mood(mood: String) -> void:
 			sun_light.light_energy = 1.42
 			env.ambient_light_energy = 0.44
 			env.fog_light_color = Color(0.88, 0.81, 0.67)
-			env.fog_density = 0.0026
+			env.fog_density = 0.0014
 			_set_lantern_energy(1.35)
 
 
@@ -261,24 +276,58 @@ void fragment() {
 	float n_macro = fbm(wp * 0.065);
 	float n_edge = (fbm(wp * 0.28) - 0.5) * 2.2;
 
-	// Cobblestones: Marktplein, Kerkstraat, Kerkplein forecourt, NW Steenweg, West Quay towpath, East Bridge road
+	// Cobblestones: Marktplein, Kerkstraat, North Village Green cross, NW Steenweg, West Quay towpath, East Bridge road
 	float d_sq = sd_round_box(wp - vec2(-1.8, 0.0), vec2(12.2, 11.4), 2.4);
 	float d_kerkstraat = sd_round_box(wp - vec2(-2.0, -24.0), vec2(3.1, 14.5), 0.8);
-	float d_kerkplein = sd_round_box(wp - vec2(-2.0, -41.0), vec2(8.8, 4.8), 1.6);
-	float d_steenweg = sd_segment(wp, vec2(-11.0, -10.0), vec2(-42.0, -56.0)) - 2.4;
+	float d_north_green = sd_round_box(wp - vec2(-2.0, -44.0), vec2(5.2, 4.4), 1.8);
+	float d_steenweg_near = sd_segment(wp, vec2(-11.0, -10.0), vec2(-42.0, -46.0)) - 2.3;
 	float d_bridge_w = sd_round_box(wp - vec2(9.8, 0.0), vec2(3.6, 2.3), 0.8);
 	float d_bridge_e = sd_round_box(wp - vec2(25.5, 0.0), vec2(6.6, 2.2), 0.8);
 	float d_canal_quay = sd_round_box(wp - vec2(11.1, 4.0), vec2(1.6, 30.0), 0.5);
-	float d_cobble = min(min(min(d_sq, d_kerkstraat), min(d_kerkplein, d_steenweg)), min(min(d_bridge_w, d_bridge_e), d_canal_quay)) + n_edge * 0.70;
+	float d_cobble = min(min(min(d_sq, d_kerkstraat), min(d_north_green, d_steenweg_near)), min(min(d_bridge_w, d_bridge_e), d_canal_quay)) + n_edge * 0.70;
 
-	// Trodden Dirt Lanes: Artisan Lane, South Cottage Lane, Footbridge link, West Farm track, Windmill & Watermill tracks
+	// Village lanes & winding country roads out to Church Hill, West Farmstead, Windmill Ridge, NW Toll-Gate, South Lock & SE Woodlot
 	float d_artisan = sd_segment(wp, vec2(-20.5, -15.0), vec2(-20.5, 29.0)) - 2.3;
-	float d_south_lane = sd_segment(wp, vec2(-3.0, 11.0), vec2(-3.0, 44.0)) - 2.2;
+	float d_south_lane = sd_segment(wp, vec2(-3.0, 11.0), vec2(-3.0, 46.0)) - 2.2;
 	float d_footbridge = sd_segment(wp, vec2(-3.0, 23.5), vec2(24.0, 23.5)) - 1.9;
-	float d_farm_track = sd_segment(wp, vec2(-20.5, -7.5), vec2(-52.0, -8.0)) - 2.2;
-	float d_mill_track = sd_segment(wp, vec2(29.0, 0.0), vec2(49.5, -5.0)) - 2.1;
-	float d_watermill_track = sd_segment(wp, vec2(23.5, 0.0), vec2(24.5, 33.0)) - 1.9;
-	float d_dirt_roads = min(min(min(d_artisan, d_south_lane), min(d_footbridge, d_farm_track)), min(d_mill_track, d_watermill_track)) + n_edge * 0.85;
+
+	// Church Hill Pilgrimage Lane (Kerkpad) + Parsonage/Tithe branches + graveyard walkway
+	float d_kerkpad1 = sd_segment(wp, vec2(-2.0, -46.0), vec2(-6.0, -68.0)) - 2.1;
+	float d_kerkpad2 = sd_segment(wp, vec2(-6.0, -68.0), vec2(-14.0, -88.0)) - 2.0;
+	float d_kerkpad3 = sd_segment(wp, vec2(-14.0, -88.0), vec2(-16.0, -98.0)) - 2.1;
+	float d_parson_rd = sd_segment(wp, vec2(-14.0, -88.0), vec2(-40.0, -90.0)) - 1.7;
+	float d_tithe_rd = sd_segment(wp, vec2(-10.0, -80.0), vec2(1.0, -84.0)) - 1.7;
+	float d_gy_path = sd_segment(wp, vec2(-16.0, -97.0), vec2(-16.0, -113.0)) - 1.4;
+	float d_church_net = min(min(min(d_kerkpad1, d_kerkpad2), min(d_kerkpad3, d_parson_rd)), min(d_tithe_rd, d_gy_path));
+
+	// West Valley Farmstead road & yard apron
+	float d_farm1 = sd_segment(wp, vec2(-20.5, 8.0), vec2(-48.0, 10.0)) - 2.1;
+	float d_farm2 = sd_segment(wp, vec2(-48.0, 10.0), vec2(-74.0, 18.0)) - 2.1;
+	float d_farm3 = sd_segment(wp, vec2(-74.0, 18.0), vec2(-96.0, 24.0)) - 2.2;
+	float d_farm_yard = sd_round_box(wp - vec2(-98.0, 24.0), vec2(12.0, 7.5), 2.5);
+	float d_farm_net = min(min(d_farm1, d_farm2), min(d_farm3, d_farm_yard));
+
+	// Windmill Ridge cart track
+	float d_mill1 = sd_segment(wp, vec2(29.0, 0.0), vec2(54.0, -4.0)) - 2.1;
+	float d_mill2 = sd_segment(wp, vec2(54.0, -4.0), vec2(78.0, -12.0)) - 2.0;
+	float d_mill3 = sd_segment(wp, vec2(78.0, -12.0), vec2(106.0, -23.0)) - 2.1;
+	float d_mill_net = min(min(d_mill1, d_mill2), d_mill3);
+
+	// NW Steenweg outer trade road
+	float d_nw1 = sd_segment(wp, vec2(-42.0, -46.0), vec2(-82.0, -88.0)) - 2.3;
+	float d_nw2 = sd_segment(wp, vec2(-82.0, -88.0), vec2(-124.0, -126.0)) - 2.2;
+	float d_nw_net = min(d_nw1, d_nw2);
+
+	// South Canal towpaths & Lock approach + SE Woodcutter's track
+	float d_tow_w = sd_segment(wp, vec2(11.0, 32.0), vec2(11.0, 112.0)) - 1.7;
+	float d_tow_e1 = sd_segment(wp, vec2(24.5, 33.0), vec2(25.5, 92.0)) - 1.8;
+	float d_tow_e2 = sd_segment(wp, vec2(25.5, 92.0), vec2(25.5, 110.0)) - 1.7;
+	float d_wood1 = sd_segment(wp, vec2(25.0, 36.0), vec2(54.0, 56.0)) - 1.8;
+	float d_wood2 = sd_segment(wp, vec2(54.0, 56.0), vec2(82.0, 76.0)) - 1.8;
+	float d_south_net = min(min(min(d_tow_w, d_tow_e1), d_tow_e2), min(d_wood1, d_wood2));
+
+	float d_core_lanes = min(min(d_artisan, d_south_lane), d_footbridge);
+	float d_dirt_roads = min(min(d_core_lanes, d_church_net), min(min(d_farm_net, d_mill_net), min(d_nw_net, d_south_net))) + n_edge * 0.85;
 
 	float cobble_w = 1.0 - smoothstep(-0.70, 0.85, d_cobble);
 	float dirt_road_w = (1.0 - smoothstep(-0.65, 1.15, d_dirt_roads)) * (1.0 - cobble_w * 0.88);
@@ -307,6 +356,20 @@ void fragment() {
 
 	vec3 alb = c_alb * c_final + d_alb * d_final + g_alb * g_final;
 	alb *= (0.85 + n_macro * 0.30);
+
+	// Harvest gold grain fields & tilled loam patches around West Farmstead & Windmill Ridge (zero extra geometry!)
+	float d_crop1 = sd_round_box(wp - vec2(-118.0, -4.0), vec2(15.0, 11.0), 2.2);
+	float d_crop2 = sd_round_box(wp - vec2(-76.0, 48.0), vec2(16.0, 10.0), 2.2);
+	float d_crop3 = sd_round_box(wp - vec2(-114.0, 52.0), vec2(14.0, 10.0), 2.0);
+	float d_crop4 = sd_round_box(wp - vec2(92.0, -52.0), vec2(16.0, 11.0), 2.2);
+	float d_crop5 = sd_round_box(wp - vec2(104.0, 12.0), vec2(15.0, 11.0), 2.2);
+	float gold_mask = (1.0 - smoothstep(-1.0, 1.4, min(min(d_crop1, d_crop2), min(d_crop4, d_crop5)))) * g_final;
+	float loam_mask = (1.0 - smoothstep(-1.0, 1.4, d_crop3)) * g_final;
+	float furrow = 0.5 + 0.5 * sin(wp.x * 2.1 + wp.y * 0.4);
+	vec3 wheat_col = mix(vec3(0.58, 0.49, 0.22), vec3(0.74, 0.62, 0.28), furrow * 0.75 + n_macro * 0.25);
+	vec3 loam_col = mix(vec3(0.28, 0.21, 0.14), vec3(0.38, 0.29, 0.19), furrow);
+	alb = mix(alb, wheat_col, gold_mask * 0.88);
+	alb = mix(alb, loam_col, loam_mask * 0.86);
 
 	// Ground-contact damp moss darkening right alongside canal quay edges
 	float quay_dist = min(abs(wp.x - 12.4), abs(wp.x - 19.6));
@@ -393,20 +456,21 @@ func _build_terrain_and_canal() -> void:
 	var mat_bed: StandardMaterial3D = loader.make_pbr_material("cobble_stone", Vector3(4.0, 32.0, 1.0), 0.92, 0.8)
 	mat_bed.albedo_color = Color(0.24, 0.30, 0.28)
 
-	# Sculpted settlement terrain banks matching sample_ground_y(x, z) 1:1
-	_build_sculpted_bank(terrain, "WestTerrainVisual", -84.0, 12.06, -84.0, 84.0, 48, 64, splat_mat)
-	_build_sculpted_bank(terrain, "EastTerrainVisual", 19.94, 84.0, -84.0, 84.0, 36, 64, splat_mat)
+	# Sculpted settlement terrain banks matching sample_ground_y(x, z) 1:1 across 324m x 324m
+	_build_sculpted_bank(terrain, "WestTerrainVisual", -162.0, 12.06, -162.0, 162.0, 72, 96, splat_mat)
+	_build_sculpted_bank(terrain, "EastTerrainVisual", 19.94, 162.0, -162.0, 162.0, 60, 96, splat_mat)
 
 	# Canal bed & stone quay walls (cleanly abutting West/East banks with zero overlap!)
-	_add_static_box(terrain, "CanalBed", Vector3(7.6, 0.6, 174.0), Vector3(16.0, -1.75, 0.0), mat_bed)
-	_add_static_box(terrain, "CanalWallWest", Vector3(0.58, 1.72, 172.0), Vector3(12.35, -0.84, 0.0), mat_stone_quay, true)
-	_add_static_box(terrain, "CanalWallEast", Vector3(0.58, 1.72, 172.0), Vector3(19.65, -0.84, 0.0), mat_stone_quay, true)
+	_add_static_box(terrain, "CanalBed", Vector3(7.6, 0.6, 330.0), Vector3(16.0, -1.75, 0.0), mat_bed)
+	_add_static_box(terrain, "CanalWallWest", Vector3(0.58, 1.72, 328.0), Vector3(12.35, -0.84, 0.0), mat_stone_quay, true)
+	_add_static_box(terrain, "CanalWallEast", Vector3(0.58, 1.72, 328.0), Vector3(19.65, -0.84, 0.0), mat_stone_quay, true)
 
-	# Coping kerbs with openings at Stone Bridge (Z in [-2.3..2.3]) AND Timber Footbridge (Z in [22.0..25.0])
+	# Coping kerbs with openings at Stone Bridge (Z=0), Timber Footbridge (Z=23.5) & South Lock Bridge (Z=90)
 	var kerb_spans := [
-		[-84.0, -2.35],
+		[-162.0, -2.35],
 		[2.35, 22.05],
-		[24.95, 84.0],
+		[24.95, 87.5],
+		[92.5, 162.0],
 	]
 	for side_x in [12.35, 19.65]:
 		for sp in kerb_spans:
@@ -416,9 +480,9 @@ func _build_terrain_and_canal() -> void:
 			var cz := (z0 + z1) * 0.5
 			_add_static_box(terrain, "QuayCap", Vector3(0.76, 0.24, len_z), Vector3(side_x, 0.14, cz), mat_capstone, true)
 
-	# Wooden mooring bollards along the quay towpath
+	# Wooden mooring bollards along the quay towpath down to the South Lock
 	var mat_oak: StandardMaterial3D = loader.make_pbr_material("oak_timber", Vector3(1.5, 1.5, 1.0), 0.78, 0.95)
-	for bz in [-26.0, -14.0, -7.2, 6.4, 13.5, 29.0, 42.0]:
+	for bz in [-26.0, -14.0, -7.2, 6.4, 13.5, 29.0, 42.0, 58.0, 74.0, 84.5, 96.0, 108.0]:
 		for bx in [11.82, 20.18]:
 			var post := MeshInstance3D.new()
 			var pcyl := CylinderMesh.new()
@@ -478,9 +542,9 @@ void fragment() {
 	water_mesh = MeshInstance3D.new()
 	water_mesh.name = "CanalWater"
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(6.72, 174.0)
+	pm.size = Vector2(6.72, 330.0)
 	pm.subdivide_width = 16
-	pm.subdivide_depth = 80
+	pm.subdivide_depth = 140
 	water_mesh.mesh = pm
 	water_mesh.material_override = water_shader_mat
 	water_mesh.position = Vector3(16.0, -0.46, 0.0)
@@ -492,14 +556,14 @@ func _sample_flanders_hill_y(x: float, z: float, r_inner: float, r_outer: float)
 	var u := clampf((rad - r_inner) / maxf(r_outer - r_inner, 0.001), 0.0, 1.0)
 	var rt := (-0.58 + sqrt(0.58 * 0.58 + 4.0 * 0.42 * u)) / (2.0 * 0.42)
 	var ang := atan2(z, x)
-	var canal_dip := 1.0 - exp(-pow((x - 16.0) / 16.0, 2.0)) * 0.78
+	var canal_dip := 1.0 - exp(-pow((x - 16.0) / 18.0, 2.0)) * 0.78
 	var hill := (
-		sin(x * 0.019 + 0.7) * cos(z * 0.017 - 0.4) * 11.5
-		+ sin(x * 0.042 - z * 0.036) * 4.8
-		+ cos(ang * 3.0 + 0.5) * 4.0
+		sin(x * 0.014 + 0.7) * cos(z * 0.013 - 0.4) * 14.0
+		+ sin(x * 0.032 - z * 0.028) * 5.8
+		+ cos(ang * 3.0 + 0.5) * 4.6
 	)
-	var edge_blend := smoothstep(0.0, 0.28, rt)
-	return lerpf(-0.18, (10.5 + hill) * canal_dip, edge_blend)
+	var edge_blend := smoothstep(0.0, 0.30, rt)
+	return lerpf(-0.35, (14.5 + hill) * canal_dip, edge_blend)
 
 
 func _build_distant_flanders_horizon() -> void:
@@ -509,11 +573,11 @@ func _build_distant_flanders_horizon() -> void:
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings := 20
-	var segs := 72
-	var r_inner := 80.0
-	var r_outer := 280.0
-	var eps := 0.8
+	var rings := 22
+	var segs := 80
+	var r_inner := 156.0
+	var r_outer := 420.0
+	var eps := 1.0
 
 	var pts: Array = []
 	for ri in range(rings + 1):
@@ -558,21 +622,21 @@ func _build_distant_flanders_horizon() -> void:
 	hills_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	horizon.add_child(hills_mesh)
 
-	# Distant oak tree-line framing the 156m settlement skyline
+	# Distant oak tree-line framing the 304m valley skyline
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90421
-	for i in range(44):
-		var ang := (float(i) / 44.0) * TAU + rng.randf_range(-0.06, 0.06)
-		var rad := rng.randf_range(88.0, 134.0)
+	for i in range(64):
+		var ang := (float(i) / 64.0) * TAU + rng.randf_range(-0.05, 0.05)
+		var rad := rng.randf_range(166.0, 238.0)
 		var tx := cos(ang) * rad
 		var tz := sin(ang) * rad
-		if absf(tx - 16.0) < 9.0:
+		if absf(tx - 16.0) < 10.0:
 			continue
 		var ty := _sample_flanders_hill_y(tx, tz, r_inner, r_outer) - 0.15
 		var tree: Node3D = loader.instantiate_glb("stylized_oak_tree")
 		tree.position = Vector3(tx, ty, tz)
 		tree.rotation_degrees = Vector3(0.0, rng.randf_range(0.0, 360.0), 0.0)
-		tree.scale = Vector3.ONE * rng.randf_range(1.4, 2.2)
+		tree.scale = Vector3.ONE * rng.randf_range(1.6, 2.5)
 		horizon.add_child(tree)
 
 
@@ -581,10 +645,10 @@ func _build_perimeter_bounds() -> void:
 	bounds.name = "WorldBounds"
 	world_root.add_child(bounds)
 	var walls := [
-		[Vector3(160.0, 10.0, 1.5), Vector3(0.0, 5.0, -78.0)],
-		[Vector3(160.0, 10.0, 1.5), Vector3(0.0, 5.0, 78.0)],
-		[Vector3(1.5, 10.0, 160.0), Vector3(-78.0, 5.0, 0.0)],
-		[Vector3(1.5, 10.0, 160.0), Vector3(78.0, 5.0, 0.0)],
+		[Vector3(308.0, 14.0, 1.5), Vector3(0.0, 7.0, -152.0)],
+		[Vector3(308.0, 14.0, 1.5), Vector3(0.0, 7.0, 152.0)],
+		[Vector3(1.5, 14.0, 308.0), Vector3(-152.0, 7.0, 0.0)],
+		[Vector3(1.5, 14.0, 308.0), Vector3(152.0, 7.0, 0.0)],
 	]
 	for w in walls:
 		var cs := CollisionShape3D.new()
@@ -713,12 +777,18 @@ func _spawn_physics_props() -> void:
 		["crate", 22.4, -3.2, 24.0, 0.02],
 		["barrel", 23.2, -3.6, 60.0, 0.02],
 		["keg", 22.6, 3.2, 0.0, 0.02],
-		# Churchyard forecourt
-		["barrel", 2.8, -38.8, 18.0, 0.02],
-		["crate", -6.2, -38.5, -14.0, 0.02],
-		# West Farmstead yard
-		["barrel", -40.5, -10.8, 35.0, 0.02],
-		["crate", -39.4, -10.2, 8.0, 0.02],
+		# Church Hill lychgate
+		["barrel", -12.5, -96.5, 18.0, 0.02],
+		["crate", -19.5, -96.5, -14.0, 0.02],
+		# West Valley Farmstead yard
+		["barrel", -94.0, 21.5, 35.0, 0.02],
+		["crate", -92.8, 22.4, 8.0, 0.02],
+		# South Canal Lock wharf
+		["barrel", 10.6, 93.5, 22.0, 0.02],
+		["crate", 23.2, 93.2, -16.0, 0.02],
+		# Windmill Miller's Cottage
+		["barrel", 77.5, -13.5, 44.0, 0.02],
+		["crate", 78.6, -12.8, 12.0, 0.02],
 	]
 	_prop_spawns.clear()
 	for r in raw:

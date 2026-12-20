@@ -1,10 +1,10 @@
 class_name Village3DSettlementLayout
 extends RefCounted
 
-## Builds the expanded 156m x 156m Medieval Flanders small village settlement
-## ("Heverlee-aan-de-Dijle") combining our existing polished Blender GLBs with
-## clean, readable, Z-fighting-free architectural blockout placeholders for all
-## new landmarks and neighborhood buildings.
+## Builds the expanded 304m x 304m Medieval Flanders countryside valley
+## ("Heverlee-aan-de-Dijle") keeping the intimate village core intact while spreading
+## out Church Hill & Graveyard, West Farmstead, Windmill Ridge, South Canal Lock,
+## NW Toll-Gate, and SE Woodlot with clean, Z-fighting-free blockout landmarks.
 
 const LAYOUT_JSON_PATH := "res://data/village_poc_layout.json"
 
@@ -19,6 +19,7 @@ var _json_lanterns: Array[Node3D] = []
 var windmill_sails_pivot: Node3D = null
 var watermill_wheel_pivot: Node3D = null
 var moored_boat_north: Node3D = null
+var moored_boat_south: Node3D = null
 
 
 func build_settlement(wb, root: Node3D, asset_loader) -> void:
@@ -31,9 +32,11 @@ func build_settlement(wb, root: Node3D, asset_loader) -> void:
 	world_root.add_child(_static_landmarks_root)
 
 	_place_core_polished_assets()
+	_build_north_green_cross(_static_landmarks_root)
 	_build_kerkplein_landmarks(_static_landmarks_root)
 	_build_market_landmarks(_static_landmarks_root)
 	_build_canal_quay_and_watermill(_static_landmarks_root)
+	_build_south_canal_lock(_static_landmarks_root)
 	_build_garden_plots(_static_landmarks_root)
 	_build_windmill_landmark(_static_landmarks_root)
 	_build_farm_and_gate_landmarks(_static_landmarks_root)
@@ -477,42 +480,126 @@ func _place_core_polished_assets() -> void:
 	world_builder._place_static("bunting_garland", Vector3(-16.2, 4.45, -7.2), -56.0, 0.95)
 
 
+func _build_north_green_cross(parent: Node3D) -> void:
+	# North Village Green (Lindeplein) stone market cross framing the north end of Kerkstraat
+	var green := Node3D.new()
+	green.name = "NorthVillageGreenCross"
+	var gx := -2.0
+	var gz := -45.5
+	var gy := _y(gx, gz)
+	green.position = Vector3(gx, gy, gz)
+	parent.add_child(green)
+
+	# 3-tier strictly shrinking limestone steps (zero coplanar faces)
+	_add_box(green, "CrossStep1", Vector3(2.8, 0.55, 2.8), Vector3(0.0, 0.025, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
+	_add_box(green, "CrossStep2", Vector3(2.0, 0.28, 2.0), Vector3(0.0, 0.44, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
+	_add_box(green, "CrossStep3", Vector3(1.3, 0.26, 1.3), Vector3(0.0, 0.71, 0.0), _mat_limestone(), Vector3.ZERO, true)
+	_add_box(green, "CrossShaft", Vector3(0.36, 3.4, 0.36), Vector3(0.0, 2.54, 0.0), _mat_limestone(), Vector3.ZERO, true)
+	# Crossbar thinner in Z than shaft so zero coplanar vertical faces
+	_add_box(green, "CrossArm", Vector3(1.35, 0.30, 0.28), Vector3(0.0, 3.55, 0.0), _mat_limestone_trim())
+
+	# Two flanking timber resting benches facing the green
+	for bx in [-4.2, 4.2]:
+		var by := _y(gx + bx, gz + 1.5)
+		var bench := Node3D.new()
+		bench.position = Vector3(gx + bx, by, gz + 1.5)
+		bench.rotation_degrees = Vector3(0.0, -90.0 if bx > 0.0 else 90.0, 0.0)
+		parent.add_child(bench)
+		_add_box(bench, "BenchSeat", Vector3(1.9, 0.12, 0.48), Vector3(0.0, 0.48, 0.0), _mat_timber(), Vector3.ZERO, true)
+		_add_box(bench, "BenchLegL", Vector3(0.16, 0.44, 0.40), Vector3(-0.72, 0.20, 0.0), _mat_timber_dark())
+		_add_box(bench, "BenchLegR", Vector3(0.16, 0.44, 0.40), Vector3(0.72, 0.20, 0.0), _mat_timber_dark())
+
+
 func _build_kerkplein_landmarks(parent: Node3D) -> void:
-	# 1. St. Martin Parish Church & 27m Belfry Spire on elevated Kerkplein (+1.35m)
+	# St. Martin Parish Church & 29m Belfry Spire atop elevated Church Hill (Kerkberg, y=+6.50m)
+	var cx := -16.0
+	var cz := -117.0
+	var cy := _y(cx, cz)
 	var church := Node3D.new()
 	church.name = "Placeholder_ParishChurch"
-	var cy := _y(-2.0, -50.0)
-	church.position = Vector3(-2.0, cy, -50.0)
+	church.position = Vector3(cx, cy, cz)
 	parent.add_child(church)
 
-	_add_box(church, "ChurchPlinth", Vector3(16.6, 1.9, 10.8), Vector3(0.0, -0.5, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
+	_add_box(church, "ChurchPlinth", Vector3(23.6, 2.8, 11.4), Vector3(2.1, -0.95, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
 	# Nave + steeper roof
 	_add_box(church, "Nave", Vector3(14.8, 7.6, 9.6), Vector3(1.0, 4.25, 0.0), _mat_limestone(), Vector3.ZERO, true)
 	_add_pitched_roof(church, 14.8, 9.6, 8.05, 5.2, _mat_slate(), 0.55, _mat_limestone())
+	# East Chancel Apse (distinct narrower width/height & bottom offset so zero coplanar faces with Nave)
+	_add_box(church, "Apse", Vector3(4.8, 5.96, 6.8), Vector3(10.6, 3.27, 0.0), _mat_limestone(), Vector3.ZERO, true)
+	_add_pitched_roof(church, 4.8, 6.8, 6.25, 2.9, _mat_slate(), 0.35, _mat_limestone())
 	# West Belfry Tower (slightly deeper base & proud width so zero coplanar faces with Nave)
-	_add_box(church, "TowerBase", Vector3(5.6, 14.32, 5.6), Vector3(-6.2, 7.51, 0.0), _mat_limestone(), Vector3.ZERO, true)
-	_add_box(church, "TowerBelt", Vector3(6.1, 0.48, 6.1), Vector3(-6.2, 14.88, 0.0), _mat_limestone_trim())
-	_add_box(church, "TowerBelfry", Vector3(4.8, 3.6, 4.8), Vector3(-6.2, 16.92, 0.0), _mat_limestone())
-	_add_cyl(church, "Spire", 0.14, 3.15, 11.2, 8, Vector3(-6.2, 24.3, 0.0), _mat_slate())
-	# Arched nave door & rose window hint facing South into Kerkplein (proud & lifted above nave floor)
+	_add_box(church, "TowerBase", Vector3(5.6, 15.36, 5.6), Vector3(-6.2, 7.97, 0.0), _mat_limestone(), Vector3.ZERO, true)
+	_add_box(church, "TowerBelt", Vector3(6.1, 0.48, 6.1), Vector3(-6.2, 15.88, 0.0), _mat_limestone_trim())
+	_add_box(church, "TowerBelfry", Vector3(4.8, 3.8, 4.8), Vector3(-6.2, 18.02, 0.0), _mat_limestone())
+	_add_cyl(church, "Spire", 0.14, 3.15, 11.8, 8, Vector3(-6.2, 25.8, 0.0), _mat_slate())
+	# Arched nave door & belfry louvers facing South down Church Hill
 	_add_box(church, "ChurchDoor", Vector3(2.2, 3.24, 0.14), Vector3(-6.2, 2.25, 2.90), _mat_door())
-	_add_box(church, "BelfryLouver", Vector3(1.6, 1.8, 0.12), Vector3(-6.2, 16.92, 2.48), _mat_timber_dark())
-	_add_box(church, "BelfryLouverE", Vector3(0.12, 1.8, 1.6), Vector3(-3.72, 16.92, 0.0), _mat_timber_dark())
+	_add_box(church, "BelfryLouver", Vector3(1.6, 1.9, 0.12), Vector3(-6.2, 18.02, 2.48), _mat_timber_dark())
+	_add_box(church, "BelfryLouverE", Vector3(0.12, 1.9, 1.6), Vector3(-3.72, 18.02, 0.0), _mat_timber_dark())
 	for wx in [-2.8, 1.0, 4.8]:
 		_add_box(church, "NaveWin", Vector3(1.15, 3.6, 0.10), Vector3(wx, 4.4, 4.88), _mat_window())
 		_add_box(church, "NaveButtress", Vector3(0.65, 6.2, 0.72), Vector3(wx + 1.9, 3.55, 5.18), _mat_limestone_trim())
 
-	# Broad stone church steps ascending from Kerkstraat (Z=-29, y=0) to Kerkplein (Z=-35.5, y=1.35)
-	for i in range(6):
-		var frac := float(i + 1) / 6.0
-		var sz := -29.2 - i * 1.05
-		var sh := 1.35 * frac
-		_add_box(parent, "ChurchStep_%d" % i, Vector3(6.4, sh + 0.4, 1.02), Vector3(-2.0, sh * 0.5 - 0.2, sz), _mat_limestone_trim(), Vector3.ZERO, true)
+	# Walled Hilltop Graveyard perimeter (X in [-33..+1], Z in [-126..-97], south gate opening at X=-16)
+	var wall_y_n := _y(-16.0, -126.0)
+	_add_box(parent, "GraveWallN", Vector3(33.1, 2.2, 0.58), Vector3(-16.0, wall_y_n + 0.25, -126.0), _mat_limestone_trim(), Vector3.ZERO, true)
+	var wall_y_w := _y(-33.0, -111.5)
+	_add_box(parent, "GraveWallW", Vector3(0.58, 2.2, 28.1), Vector3(-33.0, wall_y_w + 0.25, -111.5), _mat_limestone_trim(), Vector3.ZERO, true)
+	var wall_y_e := _y(1.0, -111.5)
+	_add_box(parent, "GraveWallE", Vector3(0.58, 2.2, 28.1), Vector3(1.0, wall_y_e + 0.25, -111.5), _mat_limestone_trim(), Vector3.ZERO, true)
+	# South wall segments flanking 4.2m lychgate opening (X in [-18.1 .. -13.9])
+	_add_box(parent, "GraveWallSW", Vector3(14.0, 2.2, 0.58), Vector3(-25.55, _y(-25.55, -97.0) + 0.25, -97.0), _mat_limestone_trim(), Vector3.ZERO, true)
+	_add_box(parent, "GraveWallSE", Vector3(14.0, 2.2, 0.58), Vector3(-6.45, _y(-6.45, -97.0) + 0.25, -97.0), _mat_limestone_trim(), Vector3.ZERO, true)
+	# Corner & gate stone piers (thicker & taller than walls so ZERO coplanar faces!)
+	for pier in [Vector2(-33.0, -126.0), Vector2(1.0, -126.0), Vector2(-33.0, -97.0), Vector2(1.0, -97.0), Vector2(-18.2, -97.0), Vector2(-13.8, -97.0)]:
+		_add_box(parent, "GravePier", Vector3(0.90, 2.55, 0.90), Vector3(pier.x, _y(pier.x, pier.y) + 0.42, pier.y), _mat_limestone(), Vector3.ZERO, true)
 
-	# Low stone churchyard perimeter wall + lychgate pillars
-	_add_box(parent, "ChurchWallW", Vector3(0.6, 1.35, 22.0), Vector3(-13.8, _y(-13.8, -48.0) + 0.45, -48.0), _mat_limestone_trim(), Vector3.ZERO, true)
-	_add_box(parent, "ChurchWallS_W", Vector3(7.4, 1.35, 0.6), Vector3(-9.8, _y(-9.8, -37.2) + 0.45, -37.2), _mat_limestone_trim(), Vector3.ZERO, true)
-	_add_box(parent, "ChurchWallS_E", Vector3(7.6, 1.35, 0.6), Vector3(5.6, _y(5.6, -37.2) + 0.45, -37.2), _mat_limestone_trim(), Vector3.ZERO, true)
+	# Timber-and-Slate Lychgate arch at south graveyard entrance
+	var lg := Node3D.new()
+	lg.name = "ChurchyardLychgate"
+	lg.position = Vector3(-16.0, _y(-16.0, -97.0), -97.0)
+	parent.add_child(lg)
+	for lx in [-2.15, 2.15]:
+		_add_box(lg, "LychPost", Vector3(0.32, 3.2, 0.32), Vector3(lx, 1.55, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
+	_add_box(lg, "LychLintel", Vector3(4.9, 0.34, 0.38), Vector3(0.0, 3.05, 0.0), _mat_timber())
+	_add_pitched_roof(lg, 5.1, 2.2, 3.22, 1.35, _mat_slate(), 0.30)
+
+	# Weathered limestone gravestones & stone crosses in staggered rows
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77131
+	var stone_spots: Array[Vector2] = []
+	for gz_row in [-109.2, -106.2, -103.2, -100.4]:
+		for gx_col in [-28.5, -25.4, -22.4, -19.6]:
+			stone_spots.append(Vector2(gx_col + rng.randf_range(-0.35, 0.35), gz_row + rng.randf_range(-0.25, 0.25)))
+		for gx_col in [-12.4, -9.4, -6.2, -3.2]:
+			stone_spots.append(Vector2(gx_col + rng.randf_range(-0.35, 0.35), gz_row + rng.randf_range(-0.25, 0.25)))
+	# Additional quiet markers east of the chancel apse
+	for ep in [Vector2(-1.8, -114.5), Vector2(-1.8, -117.5), Vector2(-1.8, -120.5), Vector2(-4.5, -122.0)]:
+		stone_spots.append(ep)
+
+	for idx in range(stone_spots.size()):
+		var sp := stone_spots[idx]
+		var gy := _y(sp.x, sp.y)
+		var gnode := Node3D.new()
+		gnode.position = Vector3(sp.x, gy, sp.y)
+		gnode.rotation_degrees = Vector3(rng.randf_range(-4.0, 4.0), rng.randf_range(-8.0, 8.0), rng.randf_range(-4.5, 4.5))
+		parent.add_child(gnode)
+		var mat_g := _mat_limestone() if idx % 2 == 0 else _mat_limestone_trim()
+		if idx % 3 == 0:
+			# Stone cross (shaft deeper in Z than crossbar -> zero coplanar faces)
+			_add_box(gnode, "GraveBase", Vector3(0.62, 0.50, 0.42), Vector3(0.0, -0.08, 0.0), _mat_limestone_trim())
+			_add_box(gnode, "CrossVert", Vector3(0.20, 1.15, 0.20), Vector3(0.0, 0.72, 0.0), mat_g)
+			_add_box(gnode, "CrossHorz", Vector3(0.68, 0.18, 0.15), Vector3(0.0, 0.96, 0.0), mat_g)
+		else:
+			# Beveled upright headstone slab
+			var h_slab := rng.randf_range(0.78, 1.18)
+			_add_box(gnode, "HeadBase", Vector3(0.68, 0.48, 0.34), Vector3(0.0, -0.10, 0.0), _mat_limestone_trim())
+			_add_box(gnode, "HeadSlab", Vector3(0.56, h_slab, 0.18), Vector3(0.0, 0.14 + h_slab * 0.5, 0.0), mat_g)
+
+	# Weathered stone chest tomb in the west churchyard
+	var tomb_y := _y(-27.0, -110.5)
+	_add_box(parent, "ChestTombBase", Vector3(2.4, 0.95, 1.3), Vector3(-27.0, tomb_y + 0.12, -110.5), _mat_limestone_trim(), Vector3.ZERO, true)
+	_add_box(parent, "ChestTombLid", Vector3(2.65, 0.22, 1.52), Vector3(-27.0, tomb_y + 0.70, -110.5), _mat_limestone(), Vector3.ZERO, true)
 
 
 func _build_market_landmarks(parent: Node3D) -> void:
@@ -564,6 +651,31 @@ func _build_canal_quay_and_watermill(parent: Node3D) -> void:
 		_add_box(watermill_wheel_pivot, "Bucket_%d" % i, Vector3(0.45, 0.14, 0.64), bpos, _mat_timber_dark(), Vector3(0.0, 0.0, ang_deg))
 
 
+func _build_south_canal_lock(parent: Node3D) -> void:
+	# South Canal Lock Gate & Footbridge at Z = +90.0
+	var lock := Node3D.new()
+	lock.name = "Placeholder_SouthCanalLock"
+	lock.position = Vector3(16.0, 0.0, 90.0)
+	parent.add_child(lock)
+
+	# Walkable timber lock bridge deck
+	_add_box(lock, "LockDeck", Vector3(7.9, 0.24, 2.8), Vector3(0.0, 0.28, 0.0), _mat_timber(), Vector3.ZERO, true)
+	for sz in [-1.30, 1.30]:
+		_add_box(lock, "LockRailTop", Vector3(7.9, 0.12, 0.14), Vector3(0.0, 1.24, sz), _mat_timber_dark(), Vector3.ZERO, true)
+		for px in [-3.4, -1.7, 0.0, 1.7, 3.4]:
+			_add_box(lock, "LockPost", Vector3(0.14, 0.92, 0.14), Vector3(px, 0.74, sz), _mat_timber_dark())
+
+	# Mitered twin oak lock gates underneath south edge (distinct Y/height per leaf so zero coplanar tops!)
+	for side in [-1.0, 1.0]:
+		var gx: float = float(side) * 1.65
+		var gy_off: float = 0.04 if side > 0.0 else 0.0
+		_add_box(lock, "LockGateLeaf", Vector3(3.45, 1.6, 0.22), Vector3(gx, -0.58 + gy_off, 1.95), _mat_timber_dark(), Vector3(0.0, float(side) * -18.0, 0.0), true)
+		_add_box(lock, "LockBeam", Vector3(3.55, 0.22, 0.30), Vector3(gx, 0.16 + gy_off, 1.95), _mat_timber(), Vector3(0.0, float(side) * -18.0, 0.0))
+
+	# 3rd bobbing rowboat/barge moored just south of the lock
+	moored_boat_south = world_builder._place_static("wooden_rowboat", Vector3(14.4, -0.50, 99.5), 16.0, 1.12)
+
+
 func _build_garden_plots(parent: Node3D) -> void:
 	# Fenced kitchen garden tilled plots in East Hamlet (fences come from village_poc_layout.json!)
 	_add_box(parent, "GardenPlotE1", Vector3(6.2, 0.14, 4.4), Vector3(34.5, _y(34.5, -14.0) + 0.05, -14.0), _mat_soil())
@@ -571,16 +683,17 @@ func _build_garden_plots(parent: Node3D) -> void:
 
 
 func _build_windmill_landmark(parent: Node3D) -> void:
-	# 12. Iconic Hilltop Flemish Post-Windmill (Standaardmolen) atop +4.8m Molenberg!
+	# Iconic Hilltop Flemish Post-Windmill (Standaardmolen) atop +8.5m eastern Molenberg ridge!
+	var wx := 112.0
+	var wz := -24.0
 	var mill := Node3D.new()
 	mill.name = "Placeholder_PostWindmill"
-	var my := _y(52.0, -6.0)
-	mill.position = Vector3(52.0, my, -6.0)
-	mill.rotation_degrees = Vector3(0.0, -72.0, 0.0)
+	mill.position = Vector3(wx, _y(wx, wz), wz)
+	mill.rotation_degrees = Vector3(0.0, -68.0, 0.0)
 	parent.add_child(mill)
 
-	# Stone pier foundation mound + central oak trestle post + elevated wooden mill house
-	_add_box(mill, "MillBasePlinth", Vector3(6.2, 1.8, 6.2), Vector3(0.0, -0.4, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
+	# Deep stone pier foundation mound + central oak trestle post + elevated wooden mill house
+	_add_box(mill, "MillBasePlinth", Vector3(6.6, 2.8, 6.6), Vector3(0.0, -0.9, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
 	_add_cyl(mill, "TrestlePost", 0.55, 0.85, 4.6, 8, Vector3(0.0, 2.2, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
 	for idx in range(4):
 		var ang: float = idx * 90.0
@@ -605,92 +718,41 @@ func _build_windmill_landmark(parent: Node3D) -> void:
 
 
 func _build_farm_and_gate_landmarks(parent: Node3D) -> void:
-	for hp in [Vector2(-40.5, -24.0), Vector2(-44.0, -25.2), Vector2(-52.5, 5.0)]:
-		_add_cyl(parent, "Haystack", 0.35, 1.9, 2.5, 10, Vector3(hp.x, _y(hp.x, hp.y) + 1.0, hp.y), _mat_thatch())
+	# West Valley Farmstead haystacks, stone watering trough & horse cart
+	for hp in [Vector2(-108.0, 8.0), Vector2(-112.0, 11.0), Vector2(-89.0, 10.0), Vector2(-105.0, 42.0), Vector2(-118.0, 22.0)]:
+		_add_cyl(parent, "Haystack", 0.35, 1.95, 2.6, 10, Vector3(hp.x, _y(hp.x, hp.y) + 1.0, hp.y), _mat_thatch())
+	_add_box(parent, "FarmTrough", Vector3(2.4, 0.85, 0.92), Vector3(-98.0, _y(-98.0, 26.5) + 0.25, 26.5), _mat_limestone_trim(), Vector3.ZERO, true)
+	world_builder._place_static("wooden_horse_cart", Vector3(-91.5, _y(-91.5, 22.0), 22.0), 64.0, 1.0, Vector3(1.8, 1.6, 3.0))
 
-	# 14. North-West Timber Toll-Gate & Stone Wayside Shrine on Steenweg approach
+	# Outer North-West Timber Toll-Gate & Stone Wayside Shrine on Steenweg approach
+	var gx := -82.0
+	var gz := -88.0
 	var gate := Node3D.new()
 	gate.name = "Placeholder_NWTollGate"
-	gate.position = Vector3(-32.5, _y(-32.5, -44.5), -44.5)
-	gate.rotation_degrees = Vector3(0.0, 38.0, 0.0)
+	gate.position = Vector3(gx, _y(gx, gz), gz)
+	gate.rotation_degrees = Vector3(0.0, 42.0, 0.0)
 	parent.add_child(gate)
-	_add_box(gate, "GatePostL", Vector3(0.45, 4.4, 0.45), Vector3(-2.6, 2.0, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
-	_add_box(gate, "GatePostR", Vector3(0.45, 4.4, 0.45), Vector3(2.6, 2.0, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
-	_add_box(gate, "GateLintel", Vector3(6.2, 0.48, 0.48), Vector3(0.0, 4.05, 0.0), _mat_timber())
-	_add_pitched_roof(gate, 6.2, 1.1, 4.3, 0.9, _mat_slate(), 0.25)
+	_add_box(gate, "GatePostL", Vector3(0.45, 4.6, 0.45), Vector3(-2.7, 1.9, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
+	_add_box(gate, "GatePostR", Vector3(0.45, 4.6, 0.45), Vector3(2.7, 1.9, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
+	_add_box(gate, "GateLintel", Vector3(6.4, 0.48, 0.48), Vector3(0.0, 4.05, 0.0), _mat_timber())
+	_add_pitched_roof(gate, 6.4, 1.1, 4.3, 0.9, _mat_slate(), 0.25)
 
-	# Stone Wayside Shrine just south of toll-gate
-	var sx := -28.0
-	var sz := -39.5
-	_add_box(parent, "ShrineBase", Vector3(1.1, 1.2, 1.1), Vector3(sx, _y(sx, sz) + 0.35, sz), _mat_limestone_trim(), Vector3.ZERO, true)
+	# Stone Wayside Shrine just south-east of the outer toll-gate
+	var sx := -75.0
+	var sz := -81.0
+	_add_box(parent, "ShrineBase", Vector3(1.1, 1.4, 1.1), Vector3(sx, _y(sx, sz) + 0.25, sz), _mat_limestone_trim(), Vector3.ZERO, true)
 	_add_box(parent, "ShrineCap", Vector3(0.75, 1.4, 0.75), Vector3(sx, _y(sx, sz) + 1.65, sz), _mat_limestone())
 	_add_box(parent, "ShrineRoof", Vector3(1.05, 0.28, 1.05), Vector3(sx, _y(sx, sz) + 2.49, sz), _mat_slate())
 
-
-func _place_trees_bushes_and_lanterns() -> void:
-	# Lantern Posts lining Marktplein, Kerkstraat, Quay & Footbridge
-	var lanterns := [
-		[Vector3(-5.8, 0.0, -5.8), -135.0],
-		[Vector3(3.6, 0.0, -2.5), 40.0],
-		[Vector3(-5.8, 0.0, 5.4), -45.0],
-		[Vector3(11.4, 0.0, -2.4), 90.0],
-		[Vector3(20.6, 0.0, 2.4), -90.0],
-		[Vector3(-13.4, 0.0, 3.8), 0.0],
-		[Vector3(-5.6, _y(-5.6, -24.0), -24.0), 90.0],
-		[Vector3(1.8, _y(1.8, -36.5), -36.5), -90.0],
-		[Vector3(11.4, 0.0, 15.8), 90.0],
-		[Vector3(20.6, 0.0, 25.8), -90.0],
-	]
-	for lt in lanterns:
-		world_builder._place_lantern(lt[0], lt[1])
-
-	# Oak trees framing streets, churchyard, orchard & farmstead
-	var trees := [
-		[Vector2(-22.0, -19.5), 18.0, 1.12],
-		[Vector2(-19.0, 16.5), 75.0, 1.06],
-		[Vector2(-16.0, -34.0), 130.0, 1.24],
-		[Vector2(9.8, -18.2), 45.0, 1.02],
-		[Vector2(9.5, 13.5), -60.0, 1.10],
-		[Vector2(-32.5, 6.5), 110.0, 1.18],
-		[Vector2(-34.0, -28.0), 22.0, 1.26],
-		[Vector2(24.5, 7.5), -25.0, 1.02],
-		[Vector2(34.0, 17.5), 85.0, 1.18],
-		[Vector2(35.5, -24.0), -110.0, 1.05],
-		[Vector2(42.0, -19.0), 32.0, 0.98],
-		[Vector2(44.5, -14.0), 160.0, 0.92],
-		[Vector2(10.5, -39.0), 15.0, 1.20],
-		[Vector2(-11.0, -56.0), 95.0, 1.32],
-		[Vector2(14.0, -59.0), 210.0, 1.25],
-		[Vector2(-59.0, -25.0), 42.0, 1.30],
-		[Vector2(-58.0, 22.0), 140.0, 1.22],
-		[Vector2(-6.0, 42.0), 80.0, 1.18],
-		[Vector2(8.0, 41.0), 195.0, 1.14],
-		[Vector2(34.0, 34.0), 55.0, 1.26],
-	]
-	for tr in trees:
-		var p: Vector2 = tr[0]
-		world_builder._place_static("stylized_oak_tree", Vector3(p.x, _y(p.x, p.y), p.y), tr[1], tr[2], Vector3(1.1, 3.2, 1.1))
-
-	# Lush Bushes tucked along walls, churchyard & banks
-	var bushes := [
-		[Vector2(-16.2, -9.8), 20.0, 0.85],
-		[Vector2(-15.5, 13.5), 45.0, 0.92],
-		[Vector2(-6.2, -15.6), 80.0, 0.88],
-		[Vector2(10.6, -13.2), 140.0, 0.76],
-		[Vector2(10.8, 8.8), 65.0, 0.80],
-		[Vector2(21.2, -9.5), 35.0, 0.86],
-		[Vector2(21.4, 4.8), 125.0, 0.78],
-		[Vector2(-12.8, -36.5), 55.0, 0.90],
-		[Vector2(6.5, -36.5), 115.0, 0.86],
-		[Vector2(45.5, -3.0), 210.0, 0.92],
-		[Vector2(49.0, 3.5), 18.0, 0.84],
-		[Vector2(-38.0, -18.0), 90.0, 0.94],
-		[Vector2(-21.0, 29.5), 165.0, 0.88],
-		[Vector2(26.0, 25.5), 30.0, 0.82],
-	]
-	for bs in bushes:
-		var p: Vector2 = bs[0]
-		world_builder._place_static("stylized_bush", Vector3(p.x, _y(p.x, p.y), p.y), bs[1], bs[2])
+	# SE Woodcutter's Camp stacked firewood logs & chopping stump
+	var wy := _y(80.5, 80.5)
+	_add_cyl(parent, "ChopStump", 0.42, 0.50, 0.85, 9, Vector3(80.5, wy + 0.32, 80.5), _mat_timber_dark(), Vector3.ZERO, true)
+	for li in range(3):
+		var lx_off := float(li) * 0.46
+		_add_cyl(parent, "LogPile", 0.20, 0.21, 2.2, 8, Vector3(79.0 + lx_off, _y(79.0 + lx_off, 83.2) + 0.16, 83.2), _mat_timber(), Vector3(90.0, 18.0, 0.0))
+	for li in range(2):
+		var lx_off := 0.23 + float(li) * 0.46
+		_add_cyl(parent, "LogPileTop", 0.19, 0.20, 2.0, 8, Vector3(79.0 + lx_off, _y(79.0 + lx_off, 83.2) + 0.52, 83.2), _mat_timber_dark(), Vector3(90.0, 18.0, 0.0))
 
 
 func _scatter_ground_dressing() -> void:
@@ -703,17 +765,17 @@ func _scatter_ground_dressing() -> void:
 
 	var tuft_positions: Array[Transform3D] = []
 	var tuft_colors: Array[Color] = []
-	for _i in range(1350):
-		var x := rng.randf_range(-68.0, 68.0)
-		var z := rng.randf_range(-68.0, 68.0)
+	for _i in range(2400):
+		var x := rng.randf_range(-148.0, 148.0)
+		var z := rng.randf_range(-148.0, 148.0)
 		if x > 11.2 and x < 20.8:
 			continue
 		var in_sq := absf(x + 1.8) < 12.6 and absf(z) < 11.8
-		var in_kerk := absf(x + 2.0) < 4.5 and z > -42.0 and z < -10.0
+		var in_kerk := absf(x + 2.0) < 4.5 and z > -46.0 and z < -10.0
 		var in_road := absf(z) < 3.0 and (x > -24.0 and x < 34.0)
 		if in_sq or in_kerk or in_road:
 			continue
-		var s := rng.randf_range(0.85, 1.65)
+		var s := rng.randf_range(0.90, 1.85)
 		var yaw := rng.randf_range(0.0, TAU)
 		var y := _y(x, z) - 0.01
 		tuft_positions.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * rng.randf_range(0.85, 1.25), s)), Vector3(x, y, z)))
@@ -754,7 +816,7 @@ void fragment() {
 	mmi_grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	dressing.add_child(mmi_grass)
 
-	# Canal water lily pads extending across the longer canal
+	# Canal water lily pads extending across the 324m canal
 	var mm_lily := MultiMesh.new()
 	mm_lily.transform_format = MultiMesh.TRANSFORM_3D
 	var lily_mesh := CylinderMesh.new()
@@ -768,9 +830,9 @@ void fragment() {
 	lily_mesh.material = lily_mat
 	mm_lily.mesh = lily_mesh
 	var lily_tfs: Array[Transform3D] = []
-	for _l in range(72):
-		var lz := rng.randf_range(-56.0, 56.0)
-		if absf(lz) < 3.8 or absf(lz - 23.5) < 2.6:
+	for _l in range(120):
+		var lz := rng.randf_range(-135.0, 135.0)
+		if absf(lz) < 4.0 or absf(lz - 23.5) < 2.8 or absf(lz - 90.0) < 4.2:
 			continue
 		var lx := rng.randf_range(12.85, 13.75) if rng.randf() < 0.5 else rng.randf_range(18.25, 19.15)
 		var ls := rng.randf_range(0.65, 1.35)

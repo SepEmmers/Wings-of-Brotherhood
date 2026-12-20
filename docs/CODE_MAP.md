@@ -217,12 +217,12 @@
 ## `scripts/village3d/` (9)
 - `Village3DAssetLoader.gd` (160L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
 - `Village3DDragon.gd` (434L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
-- `Village3DDroneCamera.gd` (184L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
+- `Village3DDroneCamera.gd` (186L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
 - `Village3DNpcAI.gd` (360L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
 - `Village3DPlayer.gd` (496L) — `Village3DPlayer` — GTA / RDR2-style over-the-shoulder 3rd-person protagonist controller for
-- `Village3DPoCMain.gd` (611L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
-- `Village3DSettlementLayout.gd` (785L) — `Village3DSettlementLayout` — Builds the expanded 156m x 156m Medieval Flanders small village settleme
-- `Village3DWorldBuilder.gd` (781L) — `Village3DWorldBuilder` — Builds the expanded 156m x 156m Medieval Flanders settlement ("Heverlee-
+- `Village3DPoCMain.gd` (624L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
+- `Village3DSettlementLayout.gd` (847L) — `Village3DSettlementLayout` — Builds the expanded 304m x 304m Medieval Flanders countryside valley
+- `Village3DWorldBuilder.gd` (851L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
 - `Village3DZFightAudit.gd` (383L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
 
 ## `scripts/world/` (5)
