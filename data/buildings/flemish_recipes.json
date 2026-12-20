@@ -1,0 +1,46 @@
+{
+  "recipes": [
+    {
+      "id": "rowhouse_step_a",
+      "description": "Narrow Kerkstraat stepped-gable Flemish row house with brick base, jettied plaster 2nd floor, green shutters, flowerboxes, and chimney.",
+      "footprint": [7.8, 5.2],
+      "plinth_h": 0.62,
+      "floors": [
+        { "height": 2.60, "wall_mat": "brick", "quoins": true, "half_timber": false },
+        { "height": 2.25, "wall_mat": "plaster", "jettied": 0.24, "corbels": 4, "half_timber": true, "bays_x": 3 }
+      ],
+      "roof": { "mat": "terra", "ridge_h": 3.05, "ridge_axis": "Y", "stepped_gable": true, "steps": 5, "dormer": false },
+      "door": { "x": 0.0, "w": 1.15, "h": 2.10, "steps": 3 },
+      "windows": { "front_ground": [-2.25, 2.25], "front_upper": [-2.15, 0.0, 2.15], "shutters": true, "flowerboxes": true },
+      "extras": ["chimney", "ivy"]
+    },
+    {
+      "id": "guildhall_bailiff",
+      "description": "Civic Flemish Schepenhuis with dressed limestone base, brick upper hall, slate stepped gables, dormer, and belfry cupola turret.",
+      "footprint": [9.8, 6.4],
+      "plinth_h": 0.72,
+      "floors": [
+        { "height": 3.10, "wall_mat": "stone", "quoins": true, "half_timber": false },
+        { "height": 2.75, "wall_mat": "brick", "jettied": 0.18, "corbels": 5, "half_timber": true, "bays_x": 4 }
+      ],
+      "roof": { "mat": "slate", "ridge_h": 3.90, "ridge_axis": "X", "stepped_gable": true, "steps": 5, "dormer": true },
+      "door": { "x": 0.0, "w": 1.55, "h": 2.35, "steps": 3 },
+      "windows": { "front_ground": [-3.0, 3.0], "front_upper": [-3.3, -1.1, 1.1, 3.3], "shutters": false, "flowerboxes": false },
+      "extras": ["cupola", "chimney"]
+    },
+    {
+      "id": "quay_warehouse_crane",
+      "description": "Brick canal storehouse with heavy stone plinth, twin timber-framed stories, slate stepped gables, and overhanging hoist jib crane.",
+      "footprint": [9.6, 6.2],
+      "plinth_h": 0.68,
+      "floors": [
+        { "height": 2.95, "wall_mat": "brick", "quoins": true, "half_timber": false },
+        { "height": 2.70, "wall_mat": "brick", "jettied": 0.10, "corbels": 0, "half_timber": true, "bays_x": 4 }
+      ],
+      "roof": { "mat": "slate", "ridge_h": 3.65, "ridge_axis": "X", "stepped_gable": true, "steps": 5, "dormer": false },
+      "door": { "x": -1.4, "w": 1.65, "h": 2.30, "steps": 2 },
+      "windows": { "front_ground": [2.2], "front_upper": [-2.8, 0.0, 2.8], "shutters": true, "flowerboxes": false },
+      "extras": ["hoist_crane"]
+    }
+  ]
+}

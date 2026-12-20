@@ -6,11 +6,16 @@ extends RefCounted
 ## clean, readable, Z-fighting-free architectural blockout placeholders for all
 ## new landmarks and neighborhood buildings.
 
+const LAYOUT_JSON_PATH := "res://data/village_poc_layout.json"
+
 var world_builder
 var world_root: Node3D
 var loader
 
 var _mat_cache: Dictionary = {}
+var _layout_root: Node3D = null
+var _static_landmarks_root: Node3D = null
+var _json_lanterns: Array[Node3D] = []
 var windmill_sails_pivot: Node3D = null
 var watermill_wheel_pivot: Node3D = null
 var moored_boat_north: Node3D = null
@@ -21,19 +26,158 @@ func build_settlement(wb, root: Node3D, asset_loader) -> void:
 	world_root = root
 	loader = asset_loader
 
-	var placeholders_root := Node3D.new()
-	placeholders_root.name = "SettlementPlaceholders"
-	world_root.add_child(placeholders_root)
+	_static_landmarks_root = Node3D.new()
+	_static_landmarks_root.name = "SettlementPlaceholders"
+	world_root.add_child(_static_landmarks_root)
 
 	_place_core_polished_assets()
-	_build_kerkplein_district(placeholders_root)
-	_build_market_and_artisan_districts(placeholders_root)
-	_build_canal_quay_and_watermill(placeholders_root)
-	_build_south_and_east_neighborhoods(placeholders_root)
-	_build_windmill_knoll(placeholders_root)
-	_build_west_farmstead_and_approach(placeholders_root)
-	_place_trees_bushes_and_lanterns()
+	_build_kerkplein_landmarks(_static_landmarks_root)
+	_build_market_landmarks(_static_landmarks_root)
+	_build_canal_quay_and_watermill(_static_landmarks_root)
+	_build_garden_plots(_static_landmarks_root)
+	_build_windmill_landmark(_static_landmarks_root)
+	_build_farm_and_gate_landmarks(_static_landmarks_root)
 	_scatter_ground_dressing()
+
+	reload_from_json()
+
+
+func _mat_by_name(mname: String) -> Material:
+	match mname:
+		"limestone": return _mat_limestone()
+		"limestone_trim": return _mat_limestone_trim()
+		"brick": return _mat_brick()
+		"plaster": return _mat_plaster()
+		"slate": return _mat_slate()
+		"terra": return _mat_terra()
+		"thatch": return _mat_thatch()
+		"timber": return _mat_timber()
+		"timber_dark": return _mat_timber_dark()
+		_: return _mat_plaster()
+
+
+func reload_from_json() -> int:
+	if _layout_root != null and is_instance_valid(_layout_root):
+		for ln in _json_lanterns:
+			if is_instance_valid(ln):
+				for ch in ln.get_children():
+					if ch is OmniLight3D:
+						world_builder.lantern_lights.erase(ch)
+		_json_lanterns.clear()
+		_layout_root.queue_free()
+		_layout_root = null
+
+	_layout_root = Node3D.new()
+	_layout_root.name = "LayoutRoot"
+	world_root.add_child(_layout_root)
+
+	if not FileAccess.file_exists(LAYOUT_JSON_PATH):
+		push_warning("Village3DSettlementLayout: Missing %s" % LAYOUT_JSON_PATH)
+		return 0
+
+	var txt := FileAccess.get_file_as_string(LAYOUT_JSON_PATH)
+	var parsed = JSON.parse_string(txt)
+	if not (parsed is Dictionary):
+		push_error("Village3DSettlementLayout: Invalid JSON in %s" % LAYOUT_JSON_PATH)
+		return 0
+	var data: Dictionary = parsed
+	var count := 0
+
+	# Buildings: 1-line "glb" field swaps any placeholder with a polished Blender GLB!
+	for b in data.get("buildings", []):
+		var bid := str(b.get("id", "Building"))
+		var glb := str(b.get("glb", ""))
+		var p_arr: Array = b.get("pos", [0.0, 0.0])
+		var px := float(p_arr[0])
+		var pz := float(p_arr[1])
+		var yaw := float(b.get("yaw", 0.0))
+		var py := _y(px, pz)
+		if not glb.is_empty():
+			var node: Node3D = loader.instantiate_glb(glb)
+			node.name = bid
+			node.position = Vector3(px, py, pz)
+			node.rotation_degrees = Vector3(0.0, yaw, 0.0)
+			var sc := float(b.get("scale", 1.0))
+			node.scale = Vector3.ONE * sc
+			var cs_arr: Array = b.get("col_size", [])
+			if cs_arr.size() == 3:
+				var col_sz := Vector3(float(cs_arr[0]), float(cs_arr[1]), float(cs_arr[2]))
+				loader.ensure_static_collider(node, col_sz, Vector3(0.0, col_sz.y * 0.5, 0.0))
+			_layout_root.add_child(node)
+			if bool(b.get("smoke", false)):
+				world_builder._add_chimney_smoke(node, Vector3(1.4, 6.2, -0.4))
+		else:
+			var sz_arr: Array = b.get("size", [6.0, 4.0, 5.0])
+			_add_placeholder_building(
+				_layout_root,
+				bid,
+				Vector2(px, pz),
+				yaw,
+				Vector3(float(sz_arr[0]), float(sz_arr[1]), float(sz_arr[2])),
+				_mat_by_name(str(b.get("wall_mat", "plaster"))),
+				_mat_by_name(str(b.get("roof_mat", "terra"))),
+				float(b.get("ridge_h", 3.0)),
+				float(b.get("plinth_embed", 1.0)),
+				bool(b.get("door_front", true)),
+				bool(b.get("stepped_gable", false)),
+				bool(b.get("smoke", false)),
+			)
+		count += 1
+
+	for fc in data.get("fences", []):
+		var p0: Array = fc["p0"]
+		var p1: Array = fc["p1"]
+		_add_fence_run(
+			_layout_root,
+			Vector2(float(p0[0]), float(p0[1])),
+			Vector2(float(p1[0]), float(p1[1])),
+			int(fc.get("posts", 4)),
+			bool(fc.get("skip_start", false)),
+			bool(fc.get("skip_end", false)),
+		)
+
+	for tr in data.get("trees", []):
+		var tx := float(tr[0])
+		var tz := float(tr[1])
+		var tn: Node3D = loader.instantiate_glb("stylized_oak_tree")
+		tn.position = Vector3(tx, _y(tx, tz), tz)
+		tn.rotation_degrees = Vector3(0.0, float(tr[2]), 0.0)
+		tn.scale = Vector3.ONE * float(tr[3])
+		loader.ensure_static_collider(tn, Vector3(1.1, 3.2, 1.1), Vector3(0.0, 1.6, 0.0))
+		_layout_root.add_child(tn)
+
+	for bs in data.get("bushes", []):
+		var bx := float(bs[0])
+		var bz := float(bs[1])
+		var bn: Node3D = loader.instantiate_glb("stylized_bush")
+		bn.position = Vector3(bx, _y(bx, bz), bz)
+		bn.rotation_degrees = Vector3(0.0, float(bs[2]), 0.0)
+		bn.scale = Vector3.ONE * float(bs[3])
+		_layout_root.add_child(bn)
+
+	for lt in data.get("lanterns", []):
+		var lx := float(lt[0])
+		var lz := float(lt[1])
+		var lyaw := float(lt[2])
+		var post: Node3D = loader.instantiate_glb("lantern_post")
+		post.position = Vector3(lx, _y(lx, lz), lz)
+		post.rotation_degrees = Vector3(0.0, lyaw, 0.0)
+		loader.ensure_static_collider(post, Vector3(0.45, 3.2, 0.45), Vector3(0.0, 1.6, 0.0))
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.72, 0.36)
+		light.light_energy = 1.25
+		light.omni_range = 10.5
+		light.omni_attenuation = 1.4
+		light.shadow_enabled = false
+		light.position = Vector3(0.0, 2.90, -0.72)
+		post.add_child(light)
+		_layout_root.add_child(post)
+		world_builder.lantern_lights.append(light)
+		_json_lanterns.append(post)
+
+	if world_builder.world_env != null:
+		world_builder.set_time_mood(world_builder.current_mood)
+	return count
 
 
 func _y(x: float, z: float) -> float:
@@ -333,7 +477,7 @@ func _place_core_polished_assets() -> void:
 	world_builder._place_static("bunting_garland", Vector3(-16.2, 4.45, -7.2), -56.0, 0.95)
 
 
-func _build_kerkplein_district(parent: Node3D) -> void:
+func _build_kerkplein_landmarks(parent: Node3D) -> void:
 	# 1. St. Martin Parish Church & 27m Belfry Spire on elevated Kerkplein (+1.35m)
 	var church := Node3D.new()
 	church.name = "Placeholder_ParishChurch"
@@ -370,16 +514,8 @@ func _build_kerkplein_district(parent: Node3D) -> void:
 	_add_box(parent, "ChurchWallS_W", Vector3(7.4, 1.35, 0.6), Vector3(-9.8, _y(-9.8, -37.2) + 0.45, -37.2), _mat_limestone_trim(), Vector3.ZERO, true)
 	_add_box(parent, "ChurchWallS_E", Vector3(7.6, 1.35, 0.6), Vector3(5.6, _y(5.6, -37.2) + 0.45, -37.2), _mat_limestone_trim(), Vector3.ZERO, true)
 
-	# 3. Parsonage & 4. Stone Tithe Barn flanking the Churchyard
-	_add_placeholder_building(parent, "Placeholder_Parsonage", Vector2(-19.5, -45.0), 82.0, Vector3(7.6, 4.6, 5.6), _mat_plaster(), _mat_terra(), 3.0, 1.2, true, false, true)
-	_add_placeholder_building(parent, "Placeholder_TitheBarn", Vector2(9.2, -46.5), -90.0, Vector3(9.4, 4.4, 6.2), _mat_limestone(), _mat_thatch(), 3.8, 1.3, true, false, false)
 
-	# 9. Kerkstraat Row Houses framing the sightline from Market Square up to the spire
-	_add_placeholder_building(parent, "Placeholder_KerkRowW", Vector2(-9.5, -23.5), 90.0, Vector3(8.2, 5.2, 5.2), _mat_plaster(), _mat_terra(), 3.2, 1.0, true, true, true)
-	_add_placeholder_building(parent, "Placeholder_KerkRowE", Vector2(5.5, -23.5), -90.0, Vector3(7.8, 5.0, 5.0), _mat_brick(), _mat_slate(), 3.1, 1.0, true, true, false)
-
-
-func _build_market_and_artisan_districts(parent: Node3D) -> void:
+func _build_market_landmarks(parent: Node3D) -> void:
 	# 2. Guildhall / Bailiff's House (Schepenhuis) facing east across Marktplein
 	var gh := _add_placeholder_building(parent, "Placeholder_Guildhall", Vector2(-18.0, 1.5), 90.0, Vector3(9.8, 6.4, 6.4), _mat_limestone(), _mat_slate(), 4.2, 0.8, true, true, false)
 	# Small timber belfry cupola turret atop the Guildhall
@@ -390,13 +526,6 @@ func _build_market_and_artisan_districts(parent: Node3D) -> void:
 	_add_box(parent, "Placeholder_PilloryBase", Vector3(2.2, 0.35, 2.2), Vector3(-12.2, 0.175, 1.4), _mat_limestone_trim(), Vector3.ZERO, true)
 	_add_box(parent, "Placeholder_PilloryPost", Vector3(0.24, 1.8, 0.24), Vector3(-12.2, 1.25, 1.4), _mat_timber_dark(), Vector3.ZERO, true)
 	_add_box(parent, "Placeholder_PilloryBoard", Vector3(0.16, 0.42, 1.3), Vector3(-12.2, 1.62, 1.4), _mat_timber())
-
-	# 6. Village Bakery & Brewhouse (Artisan Lane)
-	_add_placeholder_building(parent, "Placeholder_Bakery", Vector2(-26.5, 11.5), 92.0, Vector3(8.4, 4.8, 5.8), _mat_brick(), _mat_terra(), 3.2, 1.0, true, false, true)
-	# 7. Cooper & Wheelwright Shed
-	_add_placeholder_building(parent, "Placeholder_Cooperage", Vector2(-26.0, 23.5), 88.0, Vector3(8.8, 3.8, 5.4), _mat_timber(), _mat_thatch(), 2.8, 1.0, true, false, false)
-	# 8. Tavern Courtyard Stables
-	_add_placeholder_building(parent, "Placeholder_TavernStables", Vector2(-23.5, -13.5), 42.0, Vector3(9.6, 3.4, 4.8), _mat_timber(), _mat_thatch(), 2.6, 1.0, true, false, false)
 
 
 func _build_canal_quay_and_watermill(parent: Node3D) -> void:
@@ -435,26 +564,13 @@ func _build_canal_quay_and_watermill(parent: Node3D) -> void:
 		_add_box(watermill_wheel_pivot, "Bucket_%d" % i, Vector3(0.45, 0.14, 0.64), bpos, _mat_timber_dark(), Vector3(0.0, 0.0, ang_deg))
 
 
-func _build_south_and_east_neighborhoods(parent: Node3D) -> void:
-	# 10. South Lane Row Cottages creating cozy 4m medieval alleys
-	_add_placeholder_building(parent, "Placeholder_SouthRowA", Vector2(-9.5, 25.5), 14.0, Vector3(7.2, 4.4, 4.8), _mat_plaster(), _mat_terra(), 2.9, 1.0, true, false, true)
-	_add_placeholder_building(parent, "Placeholder_SouthRowB", Vector2(2.2, 30.0), -18.0, Vector3(6.8, 4.5, 4.8), _mat_brick(), _mat_slate(), 3.0, 1.0, true, true, false)
-	_add_placeholder_building(parent, "Placeholder_SouthLaneC", Vector2(-17.5, 35.0), 40.0, Vector3(7.4, 4.2, 5.0), _mat_plaster(), _mat_thatch(), 3.1, 1.0, true, false, true)
-
-	# 11. East Canal Hamlet (reusing polished Flemish cottages + Weaver's Cottage placeholder + fenced kitchen gardens)
-	world_builder._place_static("flemish_cottage_a", Vector3(25.8, _y(25.8, -6.8), -6.8), -76.0, 1.02, Vector3(6.2, 5.4, 5.2))
-	world_builder._place_static("flemish_cottage_b", Vector3(28.5, _y(28.5, 11.8), 11.8), -110.0, 0.98, Vector3(6.5, 5.6, 5.2))
-	_add_placeholder_building(parent, "Placeholder_WeaversCottage", Vector2(27.0, -18.5), -65.0, Vector3(6.8, 4.4, 4.8), _mat_plaster(), _mat_terra(), 2.8, 1.1, true, false, true)
-
-	# Fenced kitchen garden tilled plots in East Hamlet
+func _build_garden_plots(parent: Node3D) -> void:
+	# Fenced kitchen garden tilled plots in East Hamlet (fences come from village_poc_layout.json!)
 	_add_box(parent, "GardenPlotE1", Vector3(6.2, 0.14, 4.4), Vector3(34.5, _y(34.5, -14.0) + 0.05, -14.0), _mat_soil())
 	_add_box(parent, "GardenPlotE2", Vector3(5.8, 0.14, 4.2), Vector3(35.0, _y(35.0, -7.8) + 0.05, -7.8), _mat_soil())
-	_add_fence_run(parent, Vector2(31.0, -17.0), Vector2(38.5, -17.0), 3)
-	_add_fence_run(parent, Vector2(38.5, -17.0), Vector2(38.5, -4.5), 4, true, false)
-	_add_fence_run(parent, Vector2(31.0, -4.5), Vector2(38.5, -4.5), 3, false, true)
 
 
-func _build_windmill_knoll(parent: Node3D) -> void:
+func _build_windmill_landmark(parent: Node3D) -> void:
 	# 12. Iconic Hilltop Flemish Post-Windmill (Standaardmolen) atop +4.8m Molenberg!
 	var mill := Node3D.new()
 	mill.name = "Placeholder_PostWindmill"
@@ -487,20 +603,8 @@ func _build_windmill_knoll(parent: Node3D) -> void:
 		_add_box(arm, "Spar", Vector3(0.18, 7.6, 0.16), Vector3(0.0, 3.8, z_off), _mat_timber_dark())
 		_add_box(arm, "SailCloth", Vector3(1.18, 5.8, 0.06), Vector3(0.68, 4.1, z_off + 0.11), _mat_sail())
 
-	# Miller's Cottage partway up the knoll slope
-	_add_placeholder_building(parent, "Placeholder_MillersCottage", Vector2(40.5, 5.5), -115.0, Vector3(6.6, 4.2, 4.8), _mat_plaster(), _mat_thatch(), 2.9, 1.8, true, false, true)
 
-
-func _build_west_farmstead_and_approach(parent: Node3D) -> void:
-	# 13. West Farmstead & Long Flemish Barn (Langgevelboerderij)
-	_add_placeholder_building(parent, "Placeholder_LongBarn", Vector2(-47.0, -16.0), 8.0, Vector3(15.2, 4.6, 6.8), _mat_brick(), _mat_thatch(), 4.1, 1.4, true, false, true)
-	_add_placeholder_building(parent, "Placeholder_FarmShed", Vector2(-48.5, 2.0), 102.0, Vector3(8.2, 3.6, 5.0), _mat_timber(), _mat_thatch(), 2.8, 1.3, true, false, false)
-
-	# Livestock paddock fences & haystacks
-	_add_fence_run(parent, Vector2(-56.0, -6.0), Vector2(-36.0, -6.0), 5)
-	_add_fence_run(parent, Vector2(-56.0, -6.0), Vector2(-56.0, 12.0), 5, true, false)
-	_add_fence_run(parent, Vector2(-56.0, 12.0), Vector2(-36.0, 12.0), 5, true, false)
-	_add_fence_run(parent, Vector2(-36.0, -6.0), Vector2(-36.0, 12.0), 5, true, true)
+func _build_farm_and_gate_landmarks(parent: Node3D) -> void:
 	for hp in [Vector2(-40.5, -24.0), Vector2(-44.0, -25.2), Vector2(-52.5, 5.0)]:
 		_add_cyl(parent, "Haystack", 0.35, 1.9, 2.5, 10, Vector3(hp.x, _y(hp.x, hp.y) + 1.0, hp.y), _mat_thatch())
 

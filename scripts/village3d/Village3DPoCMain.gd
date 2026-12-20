@@ -231,7 +231,7 @@ func _build_hud() -> void:
 	ctrl_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ctrl_lbl.add_theme_font_size_override("font_size", 13)
 	ctrl_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.78))
-	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump • C Roll • E Grab/Throw • F Rope • R Flame • X Size • V Soar • G/H Social • T Mood • Tab Drone Cam • F3 Bar • F4 HUD • ESC Menu"
+	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump • C Roll • E Grab • F Rope • R Flame • X Size • V Soar • T Mood • Tab Drone Cam • F6 Reload JSON • F4 HUD • ESC Menu"
 	_controls_bar.add_child(ctrl_lbl)
 
 	# Pause Overlay
@@ -273,6 +273,14 @@ func _build_hud() -> void:
 	btn_mood.text = "Cycle Time of Day [T]"
 	btn_mood.pressed.connect(_cycle_lighting_mood)
 	pv.add_child(btn_mood)
+
+	var btn_reload := Button.new()
+	btn_reload.text = "Reload Layout JSON [F6]"
+	btn_reload.pressed.connect(func():
+		var cnt: int = world_builder.reload_settlement_layout()
+		_status_label.text = "Reloaded %d buildings from village_poc_layout.json" % cnt
+	)
+	pv.add_child(btn_reload)
 
 	var btn_reset := Button.new()
 	btn_reset.text = "Reset Village Props & NPCs [F5]"
@@ -344,6 +352,9 @@ func _input(event: InputEvent) -> void:
 				_controls_bar.visible = not _controls_bar.visible
 			elif ke.physical_keycode == KEY_F5:
 				_reset_sandbox()
+			elif ke.physical_keycode == KEY_F6:
+				var cnt: int = world_builder.reload_settlement_layout()
+				_status_label.text = "Reloaded %d buildings from village_poc_layout.json" % cnt
 	if not _pause_panel.visible:
 		if drone_cam != null and drone_cam.active:
 			drone_cam.handle_input_event(event)

@@ -603,8 +603,264 @@ def setup_temp_studio_and_render(
     bpy.data.collections.remove(studio)
 
 
-def export_collection_glb(col: bpy.types.Collection, filepath: str) -> dict[str, object]:
-    """Verify clean transforms, apply modifiers on export, include Vertex Colors (AO), and write Godot 4 GLB."""
+def _poly_signed_area_2d(pts: list[tuple[float, float]]) -> float:
+    n = len(pts)
+    if n < 3:
+        return 0.0
+    s = 0.0
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        s += x1 * y2 - x2 * y1
+    return s * 0.5
+
+
+def _clip_poly_2d(subject: list[tuple[float, float]], clip: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    output = list(subject)
+    cn = len(clip)
+    for ci in range(cn):
+        if not output:
+            return []
+        cx1, cy1 = clip[ci]
+        cx2, cy2 = clip[(ci + 1) % cn]
+        ex, ey = cx2 - cx1, cy2 - cy1
+        inp = output
+        output = []
+        sx, sy = inp[-1]
+        s_in = (ex * (sy - cy1) - ey * (sx - cx1)) >= -1e-6
+        for px, py in inp:
+            p_in = (ex * (py - cy1) - ey * (px - cx1)) >= -1e-6
+            if p_in:
+                if not s_in:
+                    denom = (cx1 - cx2) * (sy - py) - (cy1 - cy2) * (sx - px)
+                    if abs(denom) > 1e-8:
+                        n1 = cx1 * cy2 - cy1 * cx2
+                        n2 = sx * py - sy * px
+                        output.append(((n1 * (sx - px) - n2 * (cx1 - cx2)) / denom, (n1 * (sy - py) - n2 * (cy1 - cy2)) / denom))
+                output.append((px, py))
+            elif s_in:
+                denom = (cx1 - cx2) * (sy - py) - (cy1 - cy2) * (sx - px)
+                if abs(denom) > 1e-8:
+                    n1 = cx1 * cy2 - cy1 * cx2
+                    n2 = sx * py - sy * px
+                    output.append(((n1 * (sx - px) - n2 * (cx1 - cx2)) / denom, (n1 * (sy - py) - n2 * (cy1 - cy2)) / denom))
+            sx, sy, s_in = px, py, p_in
+    return output
+
+
+def _tri_overlap_area_3d(ta: dict, tb: dict) -> float:
+    n: Vector = ta["n"]
+    origin: Vector = ta["c"]
+    ref = Vector((1.0, 0.0, 0.0)) if abs(n.x) < 0.9 else Vector((0.0, 1.0, 0.0))
+    u = n.cross(ref).normalized()
+    v = n.cross(u).normalized()
+    pa = [((p - origin).dot(u), (p - origin).dot(v)) for p in ta["verts"]]
+    pb = [((p - origin).dot(u), (p - origin).dot(v)) for p in tb["verts"]]
+    if _poly_signed_area_2d(pa) < 0.0:
+        pa = [pa[0], pa[2], pa[1]]
+    if _poly_signed_area_2d(pb) < 0.0:
+        pb = [pb[0], pb[2], pb[1]]
+    clipped = _clip_poly_2d(pa, pb)
+    return abs(_poly_signed_area_2d(clipped)) if len(clipped) >= 3 else 0.0
+
+
+def auto_resolve_zfighting(
+    col: bpy.types.Collection,
+    sep_tol: float = 0.012,
+    nudge: float = 0.018,
+    max_passes: int = 3,
+    min_area: float = 0.0025,
+) -> int:
+    """Automatically detect & resolve coplanar overlapping faces (horizontal & vertical) across
+    disconnected geometric islands inside a Blender collection before glTF export.
+    Skips -colonly proxies, rigged/armature objects, and alpha-card foliage/hair/bunting.
+    """
+    skip_mats = ("haircard", "hair_card", "foliage", "leaf", "ivy", "bunting")
+    qual_objs: list[bpy.types.Object] = []
+    for obj in col.objects:
+        if obj.type != "MESH" or obj.name.endswith("-colonly"):
+            continue
+        if obj.vertex_groups or any(m.type == "ARMATURE" for m in obj.modifiers):
+            continue
+        mat_names = " ".join((m.name.lower() for m in obj.data.materials if m))
+        if any(s in mat_names for s in skip_mats):
+            continue
+        qual_objs.append(obj)
+
+    if not qual_objs:
+        return 0
+
+    bms: list[bmesh.types.BMesh] = []
+    xforms: list[Matrix] = []
+    inv_nrm_xforms: list[Matrix] = []
+    face_island: list[dict[int, int]] = []
+    island_area: list[dict[int, float]] = []
+    dirty: list[bool] = []
+    total_vert_shift: list[dict[int, Vector]] = []
+
+    for obj in qual_objs:
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bm.faces.ensure_lookup_table()
+        bm.verts.ensure_lookup_table()
+        M = obj.matrix_world.copy()
+        nM = M.to_3x3()
+        inv_M3 = nM.inverted() if abs(nM.determinant()) > 1e-8 else Matrix.Identity(3)
+
+        # Partition faces into connected islands via BFS over shared vertices
+        f_isl: dict[int, int] = {}
+        isl_a: dict[int, float] = {}
+        next_isl = 0
+        for f in bm.faces:
+            if f.index in f_isl:
+                continue
+            stack = [f]
+            f_isl[f.index] = next_isl
+            area_sum = 0.0
+            while stack:
+                cf = stack.pop()
+                area_sum += cf.calc_area()
+                for v in cf.verts:
+                    for lf in v.link_faces:
+                        if lf.index not in f_isl:
+                            f_isl[lf.index] = next_isl
+                            stack.append(lf)
+            isl_a[next_isl] = area_sum
+            next_isl += 1
+
+        bms.append(bm)
+        xforms.append(M)
+        inv_nrm_xforms.append(inv_M3)
+        face_island.append(f_isl)
+        island_area.append(isl_a)
+        dirty.append(False)
+        total_vert_shift.append({})
+
+    def _canon(n: Vector) -> Vector:
+        if abs(n.x) > 0.001:
+            return -n if n.x < 0.0 else n
+        if abs(n.y) > 0.001:
+            return -n if n.y < 0.0 else n
+        return -n if n.z < 0.0 else n
+
+    resolved_clusters = 0
+    for _pass in range(max_passes):
+        tris: list[dict] = []
+        for oi, bm in enumerate(bms):
+            M = xforms[oi]
+            f_isl = face_island[oi]
+            for f in bm.faces:
+                if len(f.verts) < 3:
+                    continue
+                wv = [M @ v.co for v in f.verts]
+                v_indices = [v.index for v in f.verts]
+                isl = f_isl[f.index]
+                # Fan-triangulate polygons in memory for detection
+                for ti in range(1, len(wv) - 1):
+                    p0, p1, p2 = wv[0], wv[ti], wv[ti + 1]
+                    cr = (p1 - p0).cross(p2 - p0)
+                    ln = cr.length
+                    if ln < 0.0010:
+                        continue
+                    n = cr / ln
+                    cn = _canon(n)
+                    c = (p0 + p1 + p2) * (1.0 / 3.0)
+                    tris.append({
+                        "oi": oi, "isl": isl, "fi": f.index,
+                        "vidxs": v_indices,
+                        "verts": (p0, p1, p2),
+                        "n": n, "cn": cn, "c": c,
+                        "bmin": (min(p0.x, p1.x, p2.x), min(p0.y, p1.y, p2.y), min(p0.z, p1.z, p2.z)),
+                        "bmax": (max(p0.x, p1.x, p2.x), max(p0.y, p1.y, p2.y), max(p0.z, p1.z, p2.z)),
+                    })
+
+        buckets: dict[tuple[int, int, int, int], list[int]] = {}
+        for idx, t in enumerate(tris):
+            cn = t["cn"]
+            key = (int(round(cn.x * 8.0)), int(round(cn.y * 8.0)), int(round(cn.z * 8.0)), int(math.floor(cn.dot(t["c"]) / 0.015)))
+            buckets.setdefault(key, []).append(idx)
+
+        nudges_this_pass: dict[tuple[int, int], Vector] = {}
+        hit_pairs: set[tuple[tuple[int, int], tuple[int, int]]] = set()
+
+        def _test_pair(ia: int, ib: int) -> None:
+            ta, tb = tris[ia], tris[ib]
+            if ta["oi"] == tb["oi"] and ta["isl"] == tb["isl"]:
+                return
+            pad = 0.012
+            amin, amax = ta["bmin"], ta["bmax"]
+            bmin, bmax = tb["bmin"], tb["bmax"]
+            if amax[0] + pad < bmin[0] or bmax[0] + pad < amin[0]:
+                return
+            if amax[1] + pad < bmin[1] or bmax[1] + pad < amin[1]:
+                return
+            if amax[2] + pad < bmin[2] or bmax[2] + pad < amin[2]:
+                return
+            na, nb = ta["n"], tb["n"]
+            if na.dot(nb) <= 0.992:
+                return
+            if abs(na.dot(tb["c"] - ta["c"])) > sep_tol:
+                return
+            da = na.dot(ta["verts"][0])
+            if any(abs(na.dot(p) - da) > sep_tol + 0.004 for p in tb["verts"]):
+                return
+            if _tri_overlap_area_3d(ta, tb) <= min_area:
+                return
+
+            pair_key = tuple(sorted(((ta["oi"], ta["isl"]), (tb["oi"], tb["isl"]))))
+            hit_pairs.add(pair_key)
+
+            area_a = island_area[ta["oi"]].get(ta["isl"], 0.0)
+            area_b = island_area[tb["oi"]].get(tb["isl"], 0.0)
+            # Nudge the smaller island along +normal so walls/floors stay anchored
+            if area_a < area_b or (abs(area_a - area_b) < 1e-4 and (ta["oi"], ta["isl"]) > (tb["oi"], tb["isl"])):
+                victim = ta
+            else:
+                victim = tb
+            local_n = inv_nrm_xforms[victim["oi"]] @ victim["n"]
+            disp = local_n.normalized() * nudge
+            for vi in victim["vidxs"]:
+                vkey = (victim["oi"], vi)
+                if vkey not in nudges_this_pass:
+                    nudges_this_pass[vkey] = disp
+
+        for key, idxs in buckets.items():
+            for a_i in range(len(idxs)):
+                for b_i in range(a_i + 1, len(idxs)):
+                    _test_pair(idxs[a_i], idxs[b_i])
+            next_key = (key[0], key[1], key[2], key[3] + 1)
+            if next_key in buckets:
+                for ia in idxs:
+                    for ib in buckets[next_key]:
+                        _test_pair(ia, ib)
+
+        if not hit_pairs or not nudges_this_pass:
+            break
+
+        resolved_clusters += len(hit_pairs)
+        for (oi, vi), disp in nudges_this_pass.items():
+            prev = total_vert_shift[oi].get(vi, Vector((0.0, 0.0, 0.0)))
+            cand = prev + disp
+            if cand.length <= 0.036:
+                bms[oi].verts[vi].co += disp
+                total_vert_shift[oi][vi] = cand
+                dirty[oi] = True
+
+    for oi, bm in enumerate(bms):
+        if dirty[oi]:
+            bm.normal_update()
+            bm.to_mesh(qual_objs[oi].data)
+            qual_objs[oi].data.update()
+        bm.free()
+
+    if resolved_clusters > 0:
+        print(f"[AUTO_ZFIGHT] Resolved {resolved_clusters} coplanar face clusters in {col.name}")
+    return resolved_clusters
+
+
+def export_collection_glb(col: bpy.types.Collection, filepath: str, auto_fix_zfight: bool = True) -> dict[str, object]:
+    """Verify clean transforms, auto-resolve coplanar Z-fighting, apply modifiers on export, include Vertex Colors (AO), and write Godot 4 GLB."""
+    zfight_fixed = auto_resolve_zfighting(col) if auto_fix_zfight else 0
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     bpy.ops.object.select_all(action="DESELECT")
 
@@ -646,4 +902,5 @@ def export_collection_glb(col: bpy.types.Collection, filepath: str) -> dict[str,
         "tris": tri_count,
         "materials": len(mats),
         "dims": (round(dims.x, 2), round(dims.y, 2), round(dims.z, 2)),
+        "zfight_fixed": zfight_fixed,
     }

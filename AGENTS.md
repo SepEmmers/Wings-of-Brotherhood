@@ -25,7 +25,13 @@ Original dark-medieval HD-2D Action-Adventure Sandbox RPG set across **Medieval 
 - **Targeted Visual Audits Last:** Batch code edits before taking screenshots. Run `tools\capture_audit.ps1 -Filter <1–3 relevant HD-2D shot_ids>` at the end and inspect **only** the newly written `CAPTURED:` PNGs with `read_file`. Reserve unfiltered full audits for milestone checkpoints.
 - **Right-Sized Bookkeeping:** Update `docs/WORLD_TOPOLOGY.md` + `ForestMapPanel.gd` when portals/regions change, and run `python tools/gen_code_map.py` when adding/moving scripts. Sync `bruges_map_builder.html` only when explicitly working on the map builder.
 
-## 5. Engineering, Verification, Git & Playtesting
+## 5. Automation-First ("Lazy Engineer") Leverage
+- **Think Long-Term Leverage First:** Before doing any manual or repetitive task (tweaking coordinates, hand-fixing Z-fighting, writing one-off building scripts, manually flushing Godot caches), ask whether an automated pipeline hook, parametric generator, or data-driven JSON config will eliminate the whole class of work permanently.
+- **Fix Classes, Not Instances:** Put geometry hygiene (Z-fighting auto-resolution, bevels, AO, `-colonly` proxies, Godot re-import) inside shared pipeline hooks (`tools/blender/blender_kit_utils.py`, `tools/blender_build_and_sync.ps1`) instead of ad-hoc manual edits.
+- **Data-Driven Over Hardcoded:** Author new 3D buildings via JSON recipes (`data/buildings/flemish_recipes.json` → `tools/blender/build_house_from_recipe.py`) and 3D settlement placements via `data/village_poc_layout.json` (1-line `"glb"` placeholder swaps + `[F6]` live reload in Drone Mode).
+- **One-Command Sync:** Always rebuild/sync 3D GLBs with `powershell -ExecutionPolicy Bypass -File tools\blender_build_and_sync.ps1` instead of manually chaining Blender export, `.godot/imported` cleanup, and Godot import.
+
+## 6. Engineering, Verification, Git & Playtesting
 - **Single Source of Truth:** Wire state/flags in `scripts/GameState.gd`, load textures via `PixelAssets`, audio via `SoundManager`, and register every new scene/act/major beat in `[F1]` Playtest Menu (`scripts/data/PlaytestPresets.gd`). See `.agents/rules/architecture-and-maintainability.md` for file lanes and size guardrails.
 - **Verification (`game-verifier` skill & `docs/DEBUGGING.md`):** After `.gd`/`.tscn` edits, run `powershell -ExecutionPolicy Bypass -File tools\smoke_test.ps1` (`ERRORS=0`), plus filtered `tools\capture_audit.ps1` (supports `-Aerial` / `-NoFog`) for visual/region/UI changes. See `docs/DEBUGGING.md` for gameplay/world audits (`tools\audit_world.ps1`, `tools\audit_canals.ps1`).
 - **Git Hygiene:** After verification passes, inspect `git status -s` / `git diff --stat`, stage only your feature's files (`git add <paths>`), create one descriptive atomic local commit, and report the commit hash. Never push or rewrite history unless asked.

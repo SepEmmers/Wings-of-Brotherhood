@@ -42,6 +42,12 @@ func build(parent_root: Node3D, asset_loader) -> void:
 	set_time_mood("afternoon")
 
 
+func reload_settlement_layout() -> int:
+	if settlement_layout == null:
+		return 0
+	return settlement_layout.reload_from_json()
+
+
 func sample_ground_y(x: float, z: float) -> float:
 	# Core flat Market Square, Tavern, Smithy & Stone Bridge basin (r < 24m)
 	var dist_core := sqrt(x * x + z * z)
