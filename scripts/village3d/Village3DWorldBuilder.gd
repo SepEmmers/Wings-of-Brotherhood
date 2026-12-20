@@ -761,13 +761,13 @@ func _build_grass_tuft_mesh() -> ArrayMesh:
 
 func _spawn_physics_props() -> void:
 	var raw := [
-		# Tavern porch & square
-		["barrel", -11.4, -6.2, 12.0, 0.02],
-		["barrel", -12.2, -6.8, 48.0, 0.02],
-		["crate", -6.4, -8.1, 22.0, 0.02],
-		["crate", -6.4, -8.1, 35.0, 0.78],
-		["keg", -9.5, -6.4, 0.0, 0.02],
+		# Tavern porch & square (first crate in open flat cobbles for dynamic climb smoke check)
 		["crate", -1.4, 5.4, 15.0, 0.02],
+		["barrel", -10.2, -4.6, 12.0, 0.02],
+		["barrel", -11.3, -4.9, 48.0, 0.02],
+		["crate", -5.8, -7.2, 22.0, 0.02],
+		["crate", -5.8, -7.2, 35.0, 0.78],
+		["keg", -8.4, -5.2, 0.0, 0.02],
 		["barrel", -5.0, 5.6, 80.0, 0.02],
 		["crate", 2.4, -4.8, -18.0, 0.02],
 		["barrel", 6.1, -5.1, 5.0, 0.02],
@@ -781,11 +781,11 @@ func _spawn_physics_props() -> void:
 		# Well & bridgehead
 		["barrel", 1.6, -0.8, 0.0, 0.02],
 		["crate", 11.0, 2.1, 8.0, 0.02],
-		# Quay Warehouse dock cargo (kept clear of warehouse DoorStep!)
-		["crate", 10.6, 17.6, 12.0, 0.02],
-		["crate", 10.6, 17.6, 26.0, 0.78],
-		["barrel", 10.5, 25.8, 40.0, 0.02],
-		["keg", 10.4, 27.1, 0.0, 0.02],
+		# Quay Warehouse dock cargo (kept clear of warehouse DoorStep, cart & plinth!)
+		["crate", 11.4, 15.2, 12.0, 0.02],
+		["crate", 11.4, 15.2, 26.0, 0.78],
+		["barrel", 11.4, 25.8, 40.0, 0.02],
+		["keg", 11.3, 27.4, 0.0, 0.02],
 		# East Hamlet & Windmill track
 		["crate", 22.4, -3.2, 24.0, 0.02],
 		["barrel", 23.2, -3.6, 60.0, 0.02],

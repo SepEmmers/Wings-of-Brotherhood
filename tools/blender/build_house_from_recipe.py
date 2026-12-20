@@ -1,10 +1,9 @@
-"""Declarative JSON-driven Medieval Flanders building generator for Blender 4.5.
+"""Declarative JSON-driven Real-Construction Flemish building generator (Blender 4.5).
 
-Reuses all craft helpers from `build_village_architecture.py` (quoins, corbels,
-half-timber frames, gable prisms, stepped gables, recessed windows, arched doors,
-stone staircases, chimneys, ivy) and automatically runs bevels, UV projection,
-BVH Vertex Color AO, `-colonly` physics proxy generation, and export-time
-Z-fighting auto-resolution via `export_collection_glb()`.
+Built strictly on top of our modular Lego kit (`kit_architecture_parts.py`) locked to
+the 1.84m protagonist scale. Every house has real 0.32m wall thickness with analytical
+punched openings, non-overlapping corners, foundation plinth skirts extending below Z=0,
+stone entrance stairs flush to thresholds, and hollow interior-ready `-colonly` colliders.
 
 Usage:
   blender --background --python tools/blender/build_house_from_recipe.py -- \
@@ -30,7 +29,6 @@ from blender_kit_utils import (
     apply_bevel_and_normals,
     bake_collection_vertex_ao,
     bm_add_box,
-    bm_add_cylinder,
     clear_scene,
     export_collection_glb,
     get_or_create_collection,
@@ -38,193 +36,201 @@ from blender_kit_utils import (
     setup_temp_studio_and_render,
     uv_box_project,
 )
-from build_village_architecture import (
-    _add_arched_door_unit,
-    _add_chimney_with_pots,
-    _add_corbel_bracket,
-    _add_corner_quoins,
-    _add_gable_prism,
-    _add_half_timber_grid,
-    _add_stepped_gable,
-    _add_stone_staircase,
-    _add_wall_ivy_object,
-    _add_window_unit,
-    _create_material_palette,
+from kit_architecture_parts import (
+    DOOR_SINGLE,
+    MAT_IDX,
+    PLINTH_EMBED_FLAT,
+    WALL_THICK,
+    WIN_SILL_Z,
+    add_player_scale_dummy,
+    build_building_colliders,
+    create_arch_materials,
+    get_mat_list,
+    part_beam,
+    part_chimney,
+    part_corbel_row,
+    part_corner_quoins,
+    part_cupola,
+    part_door_assembly,
+    part_dormer,
+    part_entrance_stairs,
+    part_foundation_plinth,
+    part_ivy_cards,
+    part_muurankers,
+    part_pitched_roof,
+    part_porch,
+    part_story_shell,
+    part_timber_frame_story,
+    part_wall_panel,
+    part_window_assembly,
+    remove_player_scale_dummy,
 )
 
 
-def _add_cupola_turret(bm: bmesh.types.BMesh, peak_z: float, mat_timber: int, mat_slate: int) -> None:
-    """Small civic Flemish belfry cupola turret sitting on the roof ridge."""
-    bm_add_box(bm, (1.65, 1.65, 1.95), center=(0.0, 0.0, peak_z + 0.55), mat_idx=mat_timber)
-    bm_add_box(bm, (1.88, 1.88, 0.22), center=(0.0, 0.0, peak_z + 1.56), mat_idx=mat_timber)
-    bm_add_cylinder(bm, 1.24, 0.08, 2.65, segments=8, center=(0.0, 0.0, peak_z + 2.98), mat_idx=mat_slate)
-
-
-def _add_hoist_crane(bm: bmesh.types.BMesh, front_y: float, eave_z: float, mat_timber: int, mat_rope: int, mat_iron: int) -> None:
-    """Overhanging medieval canal warehouse timber hoist jib beam & hanging rope."""
-    bm_add_box(bm, (0.28, 2.55, 0.28), center=(0.0, front_y - 1.15, eave_z + 0.85), mat_idx=mat_timber)
-    bm_add_box(bm, (0.18, 0.18, 1.25), center=(0.0, front_y - 0.55, eave_z + 0.35), rot_euler=(-0.72, 0.0, 0.0), mat_idx=mat_timber)
-    bm_add_cylinder(bm, 0.035, 0.035, 4.10, segments=6, center=(0.0, front_y - 2.15, eave_z - 1.25), mat_idx=mat_rope)
-    bm_add_box(bm, (0.18, 0.18, 0.24), center=(0.0, front_y - 2.15, eave_z - 3.35), mat_idx=mat_iron)
-
-
-def build_recipe(recipe: dict, mats: dict) -> tuple[object, set[str]]:
+def build_recipe(recipe: dict, mats: dict) -> tuple[object, set[str], tuple[float, float]]:
     rid = recipe["id"]
     col = get_or_create_collection(f"col_{rid}")
     bm = bmesh.new()
 
-    # Fixed palette slot map so recipes stay dead simple and consistent
-    mat_list = [
-        mats["plaster"],      # 0
-        mats["timber"],       # 1
-        mats["brick"],        # 2
-        mats["terra"],        # 3
-        mats["stone"],        # 4
-        mats["iron"],         # 5
-        mats["window_warm"],  # 6
-        mats["slate"],        # 7
-        mats["shutter"],      # 8
-        mats["flower_red"],   # 9
-        mats["brass"],        # 10
-        mats["rope"],         # 11
-    ]
-    mat_idx_map = {
-        "plaster": 0, "timber": 1, "brick": 2, "terra": 3,
-        "stone": 4, "iron": 5, "window_warm": 6, "slate": 7,
-        "shutter": 8, "flower_red": 9, "brass": 10, "rope": 11,
-    }
-
     base_w, base_d = float(recipe["footprint"][0]), float(recipe["footprint"][1])
-    plinth_h = float(recipe.get("plinth_h", 0.62))
+    z_fl = float(recipe.get("plinth_h", 0.50))
+    embed = float(recipe.get("plinth_embed", PLINTH_EMBED_FLAT))
+    roof_cfg = recipe["roof"]
+    roof_style = str(roof_cfg.get("style", "stepped_gable" if roof_cfg.get("stepped_gable", False) else "gable"))
+    is_leanto = (roof_style == "lean_to")
 
-    # Foundation plinth
-    bm_add_box(bm, (base_w + 0.24, base_d + 0.24, plinth_h), center=(0.0, 0.0, plinth_h * 0.5), mat_idx=4)
+    part_foundation_plinth(bm, base_w, base_d, z_fl, embed_depth=embed)
 
-    cur_z = plinth_h
+    if is_leanto:
+        # Open-front timber log-drying lean-to shelter
+        h = float(recipe["floors"][0]["height"]) if recipe.get("floors") else 2.65
+        ridge_h = float(roof_cfg.get("ridge_h", 1.15))
+        m_roof = MAT_IDX.get(str(roof_cfg.get("mat", "thatch")), MAT_IDX["thatch"])
+        # Rear timber plank wall + two partial side walls
+        part_wall_panel(bm, (base_w * 0.5, base_d * 0.5 - 0.14), (-base_w * 0.5, base_d * 0.5 - 0.14), z_fl, z_fl + h + ridge_h, 0.24, MAT_IDX["wood_planks"], MAT_IDX["wood_planks"])
+        part_wall_panel(bm, (-base_w * 0.5 + 0.14, base_d * 0.5 - 0.28), (-base_w * 0.5 + 0.14, -base_d * 0.5 + 0.30), z_fl, z_fl + h + ridge_h * 0.18, 0.22, MAT_IDX["wood_planks"], MAT_IDX["wood_planks"])
+        part_wall_panel(bm, (base_w * 0.5 - 0.14, -base_d * 0.5 + 0.30), (base_w * 0.5 - 0.14, base_d * 0.5 - 0.28), z_fl, z_fl + h + ridge_h * 0.18, 0.22, MAT_IDX["wood_planks"], MAT_IDX["wood_planks"])
+        # Front supporting oak posts & diagonal braces
+        for px in (-base_w * 0.5 + 0.20, 0.0, base_w * 0.5 - 0.20):
+            part_beam(bm, (px, -base_d * 0.5 + 0.20, z_fl), (px, -base_d * 0.5 + 0.20, z_fl + h), 0.18, 0.18, MAT_IDX["timber_dark"])
+        part_beam(bm, (-base_w * 0.5 + 0.10, -base_d * 0.5 + 0.20, z_fl + h), (base_w * 0.5 - 0.10, -base_d * 0.5 + 0.20, z_fl + h), 0.20, 0.20, MAT_IDX["timber_dark"])
+        part_pitched_roof(bm, base_w, base_d, z_fl + h, ridge_h, "X", m_roof, MAT_IDX["wood_planks"], MAT_IDX["timber_dark"], style="lean_to", overhang_eave=0.45, overhang_gable=0.35)
+        obj = make_mesh_object(f"{rid}_body", bm, col, mat=get_mat_list(mats))
+        uv_box_project(obj, 0.44)
+        apply_bevel_and_normals(obj, width=0.015, segments=2)
+        build_building_colliders(col, rid, base_w, base_d, z_fl, z_fl + h, ridge_h, 0.24, interior_ready=False, embed_depth=embed)
+        return col, set(), (0.0, -base_d * 0.5 - 1.8)
+
+    door_cfg = recipe.get("door", {})
+    dx = float(door_cfg.get("x", 0.0))
+    dw = float(door_cfg.get("w", DOOR_SINGLE[0]))
+    dh = float(door_cfg.get("h", DOOR_SINGLE[1]))
+    dstyle = str(door_cfg.get("style", "single"))
+    dsteps = int(door_cfg.get("steps", 3))
+    win_cfg = recipe.get("windows", {})
+    shutter_idx = MAT_IDX["shutter"] if win_cfg.get("shutters", False) else None
+    flower_on = bool(win_cfg.get("flowerboxes", False))
+    win_w = float(win_cfg.get("w", 0.94))
+    win_h = float(win_cfg.get("h", 1.12))
+
+    cur_z = z_fl
     prev_w, prev_d = base_w, base_d
     ground_w, ground_d = base_w, base_d
     upper_w, upper_d = base_w, base_d
-    ground_mid_z = plinth_h + 1.3
-    upper_mid_z = plinth_h + 3.8
+    ground_z = z_fl
+    upper_z = z_fl + 3.0
+    floor_infos: list[tuple[float, float, float, float, int]] = []
 
     for fi, fl in enumerate(recipe["floors"]):
         fh = float(fl["height"])
         jetty = float(fl.get("jettied", 0.0))
         fw = prev_w + jetty * 2.0
         fd = prev_d + jetty * 2.0
-        m_wall = mat_idx_map.get(fl.get("wall_mat", "brick"), 2)
+        w_key = str(fl.get("wall_mat", "brick"))
+        m_wall = MAT_IDX.get(w_key, MAT_IDX["brick"])
+        m_int = MAT_IDX["wood_planks"] if w_key in ("wood_planks", "timber") else MAT_IDX["plaster"]
 
-        bm_add_box(bm, (fw, fd, fh), center=(0.0, 0.0, cur_z + fh * 0.5), mat_idx=m_wall)
-        if fl.get("quoins", False):
-            _add_corner_quoins(bm, fw + 0.06, fd + 0.06, cur_z, cur_z + fh - 0.04, mat_stone=4)
-        if fl.get("corbels", 0) > 0 and jetty > 0.01:
-            nc = int(fl["corbels"])
-            for ci in range(nc):
-                t = -1.0 + 2.0 * (ci / max(1, nc - 1)) if nc > 1 else 0.0
-                kx = t * (prev_w * 0.44)
-                _add_corbel_bracket(bm, (kx, -prev_d * 0.5 - 0.02, cur_z - 0.10), 0.0, mat_timber=1)
-                _add_corbel_bracket(bm, (kx, prev_d * 0.5 + 0.02, cur_z - 0.10), math.pi, mat_timber=1)
-        if fl.get("half_timber", False):
-            _add_half_timber_grid(
-                bm, fw + 0.04, fd + 0.04, cur_z, cur_z + fh,
-                mat_timber=1, beam=0.15, bays_x=int(fl.get("bays_x", 3)), with_braces=True,
-            )
-
+        ops: dict[str, list[dict]] = {"front": [], "back": [], "left": [], "right": []}
         if fi == 0:
-            ground_w, ground_d = fw, fd
-            ground_mid_z = cur_z + fh * 0.50
+            if dstyle != "none":
+                ops["front"].append({"u": dx, "w": dw, "z_bot": cur_z, "z_top": cur_z + min(dh, fh - 0.16)})
+            wz0 = cur_z + WIN_SILL_Z
+            wz1 = min(cur_z + fh - 0.25, wz0 + win_h)
+            for wx in win_cfg.get("front_ground", []):
+                ops["front"].append({"u": float(wx), "w": win_w, "z_bot": wz0, "z_top": wz1})
+            for wx in win_cfg.get("back_ground", []):
+                ops["back"].append({"u": float(wx), "w": win_w, "z_bot": wz0, "z_top": wz1})
+            ops["left"].append({"u": 0.0, "w": win_w * 0.92, "z_bot": wz0, "z_top": wz1})
+            ops["right"].append({"u": 0.0, "w": win_w * 0.92, "z_bot": wz0, "z_top": wz1})
+            ground_w, ground_d, ground_z = fw, fd, cur_z
         else:
-            upper_w, upper_d = fw, fd
-            upper_mid_z = cur_z + fh * 0.50
+            wz0 = cur_z + 0.85
+            wz1 = min(cur_z + fh - 0.22, wz0 + win_h * 0.96)
+            for wx in win_cfg.get("front_upper", []):
+                ops["front"].append({"u": float(wx), "w": win_w * 0.94, "z_bot": wz0, "z_top": wz1})
+            ops["back"].append({"u": 0.0, "w": win_w * 0.94, "z_bot": wz0, "z_top": wz1})
+            ops["left"].append({"u": 0.0, "w": win_w * 0.90, "z_bot": wz0, "z_top": wz1})
+            ops["right"].append({"u": 0.0, "w": win_w * 0.90, "z_bot": wz0, "z_top": wz1})
+            upper_w, upper_d, upper_z = fw, fd, cur_z
+
+        part_story_shell(bm, fw, fd, cur_z, fh, WALL_THICK, m_wall, m_int, ops, with_floor_slab=(fi > 0))
+        if fl.get("quoins", False):
+            part_corner_quoins(bm, fw + 0.06, fd + 0.06, cur_z, cur_z + fh - 0.04)
+        if fl.get("muurankers", False) or (w_key == "brick" and not fl.get("half_timber", False)):
+            part_muurankers(bm, [-fw * 0.38, -fw * 0.16, fw * 0.16, fw * 0.38], -fd * 0.5, cur_z + fh - 0.38, -1.0)
+        if fl.get("corbels", 0) > 0 and jetty > 0.01:
+            part_corbel_row(bm, prev_w, -prev_d * 0.5 - 0.02, cur_z - 0.02, count=int(fl["corbels"]), outward_sign=-1.0)
+            part_corbel_row(bm, prev_w, prev_d * 0.5 + 0.02, cur_z - 0.02, count=int(fl["corbels"]), outward_sign=1.0)
+        if fl.get("half_timber", False):
+            part_timber_frame_story(bm, fw, fd, cur_z, cur_z + fh, bays_x=int(fl.get("bays_x", 3)), bays_y=2, beam=0.16, mat_timber=MAT_IDX["timber_dark"], with_braces=True)
+
+        floor_infos.append((fw, fd, cur_z, fh, m_wall))
         cur_z += fh
         prev_w, prev_d = fw, fd
 
     eave_z = cur_z
-    roof_cfg = recipe["roof"]
-    ridge_h = float(roof_cfg.get("ridge_h", 3.2))
-    peak_z = eave_z + ridge_h
-    m_roof = mat_idx_map.get(roof_cfg.get("mat", "terra"), 3)
-    ridge_axis = str(roof_cfg.get("ridge_axis", "Y"))
-    top_wall_mat = mat_idx_map.get(recipe["floors"][-1].get("wall_mat", "brick"), 2)
-
-    _add_gable_prism(
-        bm, prev_w, prev_d, eave_z, peak_z,
-        mat_idx_wall=top_wall_mat, mat_idx_roof=m_roof, mat_idx_timber=1,
-        overhang_x=0.38 if ridge_axis == "X" else 0.34,
-        overhang_y=0.36 if ridge_axis == "X" else 0.08,
-        ridge_axis=ridge_axis, with_rafters=True,
+    ridge_h = float(roof_cfg.get("ridge_h", 3.1))
+    m_roof = MAT_IDX.get(str(roof_cfg.get("mat", "terra")), MAT_IDX["terra"])
+    ridge_axis = str(roof_cfg.get("ridge_axis", "X"))
+    top_wall_mat = floor_infos[-1][4]
+    part_pitched_roof(
+        bm, prev_w, prev_d, eave_z, ridge_h, ridge_axis,
+        mat_roof=m_roof, mat_gable=top_wall_mat, mat_timber=MAT_IDX["timber_dark"],
+        style=roof_style, steps=int(roof_cfg.get("steps", 5)),
+        roof_thick=0.28 if roof_cfg.get("mat") == "thatch" else 0.20,
     )
 
-    if roof_cfg.get("stepped_gable", False):
-        steps = int(roof_cfg.get("steps", 5))
-        if ridge_axis == "Y":
-            _add_stepped_gable(bm, 0.0, -prev_d * 0.5 - 0.12, prev_w + 0.18, eave_z, peak_z + 0.12, steps=steps, thick=0.32, mat_brick=top_wall_mat, mat_stone=4)
-            _add_stepped_gable(bm, 0.0, prev_d * 0.5 + 0.12, prev_w + 0.18, eave_z, peak_z + 0.12, steps=steps, thick=0.32, mat_brick=top_wall_mat, mat_stone=4)
-        else:
-            # Stepped gable shoulders on front center if X-ridge
-            _add_stepped_gable(bm, 0.0, -prev_d * 0.5 - 0.12, prev_w * 0.42, eave_z, peak_z + 0.08, steps=4, thick=0.30, mat_brick=top_wall_mat, mat_stone=4)
-
     if roof_cfg.get("dormer", False):
-        bm_add_box(bm, (1.65, 1.55, 1.25), center=(0.0, -prev_d * 0.30, eave_z + 1.15), mat_idx=0)
-        _add_gable_prism(
-            bm, 1.72, 1.65, eave_z + 1.76, eave_z + 2.55,
-            mat_idx_wall=0, mat_idx_roof=m_roof, mat_idx_timber=1,
-            overhang_x=0.16, overhang_y=0.20, center_xy=(0.0, -prev_d * 0.30),
-            ridge_axis="Y", with_rafters=False,
-        )
-        _add_window_unit(bm, (0.0, -prev_d * 0.30 - 0.85, eave_z + 1.15), 0.0, 0.72, 0.78, mat_timber=1, mat_glass=6, mat_stone=4)
-
-    # Door + stepped stone entrance staircase
-    door_cfg = recipe.get("door", {})
-    dx = float(door_cfg.get("x", 0.0))
-    dw = float(door_cfg.get("w", 1.15))
-    dh = float(door_cfg.get("h", 2.10))
-    dsteps = int(door_cfg.get("steps", 3))
-    _add_arched_door_unit(bm, (dx, -ground_d * 0.5 - 0.02, plinth_h + dh * 0.5 + 0.02), 0.0, dw, dh, mat_timber=1, mat_iron=5, mat_stone=4, mat_brass=10)
-    if dsteps > 0:
-        _add_stone_staircase(bm, cx=dx, wall_y=-ground_d * 0.5 - 0.06, top_z=plinth_h, width=dw + 0.42, steps=dsteps, tread_depth=0.32, mat_stone=4)
-
-    # Front & upper windows
-    win_cfg = recipe.get("windows", {})
-    shutter_idx = 8 if win_cfg.get("shutters", False) else None
-    flower_on = bool(win_cfg.get("flowerboxes", False))
-    for wx in win_cfg.get("front_ground", []):
-        _add_window_unit(bm, (float(wx), -ground_d * 0.5 - 0.01, ground_mid_z), 0.0, 0.92, 0.98, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=shutter_idx, with_flowerbox=flower_on, mat_flower=9)
-    if len(recipe["floors"]) > 1:
-        for wx in win_cfg.get("front_upper", []):
-            _add_window_unit(bm, (float(wx), -upper_d * 0.5 - 0.01, upper_mid_z), 0.0, 0.88, 0.96, mat_timber=1, mat_glass=6, mat_stone=4, mat_shutter=shutter_idx)
-        # Rear & side accents
-        _add_window_unit(bm, (0.0, upper_d * 0.5 + 0.01, upper_mid_z), math.pi, 0.88, 0.96, mat_timber=1, mat_glass=6, mat_stone=4)
-        _add_window_unit(bm, (-upper_w * 0.5 - 0.01, 0.0, upper_mid_z), -math.pi * 0.5, 0.85, 0.94, mat_timber=1, mat_glass=6, mat_stone=4)
+        part_dormer(bm, 0.0, -prev_d * 0.30, eave_z + 0.72, w=1.62, d=1.52, h=1.28, mat_wall=top_wall_mat, mat_roof=m_roof)
 
     extras = set(recipe.get("extras", []))
-    if "chimney" in extras:
-        _add_chimney_with_pots(bm, (prev_w * 0.28, prev_d * 0.20), eave_z + 0.85, peak_z + 0.72, mat_brick=2, mat_stone=4, mat_terra=3, w=0.80)
-    if "cupola" in extras:
-        _add_cupola_turret(bm, peak_z, mat_timber=1, mat_slate=7)
-    if "hoist_crane" in extras:
-        _add_hoist_crane(bm, -prev_d * 0.5, eave_z, mat_timber=1, mat_rope=11, mat_iron=5)
+    if dstyle != "none":
+        part_door_assembly(bm, (dx, -ground_d * 0.5), 0.0, ground_z, dw, min(dh, floor_infos[0][3] - 0.16), style=dstyle)
+        if "porch" in extras:
+            part_porch(bm, (dx, -ground_d * 0.5), 0.0, ground_z, w=dw + 1.15, depth=1.35, h=min(dh + 0.25, floor_infos[0][3] - 0.30), mat_roof=m_roof)
+        if dsteps > 0:
+            part_entrance_stairs(bm, (dx, -ground_d * 0.5 - 0.04), 0.0, ground_z, width=dw + 0.56, steps=dsteps, embed_depth=max(0.65, embed * 0.5))
 
-    obj = make_mesh_object(f"{rid}_body", bm, col, mat=mat_list)
-    uv_box_project(obj, 0.46)
-    apply_bevel_and_normals(obj, width=0.016, segments=2)
+    wz0 = ground_z + WIN_SILL_Z
+    wh0 = min(win_h, floor_infos[0][3] - WIN_SILL_Z - 0.25)
+    for wx in win_cfg.get("front_ground", []):
+        part_window_assembly(bm, (float(wx), -ground_d * 0.5), 0.0, wz0, win_w, wh0, mat_shutter=shutter_idx, with_flowerbox=flower_on)
+    for wx in win_cfg.get("back_ground", []):
+        part_window_assembly(bm, (float(wx), ground_d * 0.5), math.pi, wz0, win_w, wh0)
+    part_window_assembly(bm, (-ground_w * 0.5, 0.0), -math.pi * 0.5, wz0, win_w * 0.92, wh0)
+    part_window_assembly(bm, (ground_w * 0.5, 0.0), math.pi * 0.5, wz0, win_w * 0.92, wh0)
+
+    if len(recipe["floors"]) > 1:
+        uwz0 = upper_z + 0.85
+        uwh0 = min(win_h * 0.96, floor_infos[1][3] - 1.07)
+        for wx in win_cfg.get("front_upper", []):
+            part_window_assembly(bm, (float(wx), -upper_d * 0.5), 0.0, uwz0, win_w * 0.94, uwh0, mat_shutter=shutter_idx)
+        part_window_assembly(bm, (0.0, upper_d * 0.5), math.pi, uwz0, win_w * 0.94, uwh0)
+        part_window_assembly(bm, (-upper_w * 0.5, 0.0), -math.pi * 0.5, uwz0, win_w * 0.90, uwh0)
+        part_window_assembly(bm, (upper_w * 0.5, 0.0), math.pi * 0.5, uwz0, win_w * 0.90, uwh0)
+
+    if "chimney" in extras:
+        part_chimney(bm, (prev_w * 0.28, prev_d * 0.18), eave_z + 0.85, eave_z + ridge_h + 0.88, w=0.84)
+    if "cupola" in extras:
+        part_cupola(bm, eave_z + ridge_h)
+
+    obj = make_mesh_object(f"{rid}_body", bm, col, mat=get_mat_list(mats))
+    uv_box_project(obj, 0.44)
+    apply_bevel_and_normals(obj, width=0.015, segments=2)
 
     ivy_names: set[str] = set()
     if "ivy" in extras:
-        hx = ground_w * 0.5 + 0.04
+        hx = ground_w * 0.5 + 0.05
         ivy_spots = [
-            ((hx, -ground_d * 0.34, plinth_h + 0.55), (0.0, -math.pi * 0.5, 0.25), 1.05),
-            ((hx, -ground_d * 0.40, plinth_h + 1.55), (0.0, -math.pi * 0.5, -0.35), 0.98),
-            ((hx - 0.35, -ground_d * 0.5 - 0.06, plinth_h + 0.70), (math.pi * 0.5, 0.0, 0.40), 0.95),
+            ((hx, -ground_d * 0.34, z_fl + 0.65), (0.0, -math.pi * 0.5, 0.25), 1.05),
+            ((hx, -ground_d * 0.40, z_fl + 1.65), (0.0, -math.pi * 0.5, -0.35), 0.98),
+            ((hx - 0.38, -ground_d * 0.5 - 0.07, z_fl + 0.72), (math.pi * 0.5, 0.0, 0.40), 0.95),
         ]
-        _add_wall_ivy_object(col, f"{rid}_ivy", mats["ivy"], ivy_spots)
+        part_ivy_cards(col, f"{rid}_ivy", mats["ivy"], ivy_spots)
         ivy_names.add(f"{rid}_ivy")
 
-    # Automatic physics collision proxy
-    bm_col = bmesh.new()
-    bm_add_box(bm_col, (prev_w + 0.1, prev_d + 0.1, eave_z), center=(0.0, 0.0, eave_z * 0.5))
-    make_mesh_object(f"{rid}_proxy-colonly", bm_col, col)
-    return col, ivy_names
+    build_building_colliders(col, rid, base_w, base_d, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=bool(recipe.get("interior_ready", False)), embed_depth=embed)
+    return col, ivy_names, (dx, -ground_d * 0.5 - 2.35)
 
 
 def main() -> None:
@@ -258,8 +264,8 @@ def main() -> None:
         if only_set and rid not in only_set:
             continue
         clear_scene()
-        mats = _create_material_palette(tex_paths)
-        col, ivy_names = build_recipe(rec, mats)
+        mats = create_arch_materials(tex_paths)
+        col, ivy_names, dummy_xy = build_recipe(rec, mats)
         bake_collection_vertex_ao(
             col,
             samples=16,
@@ -271,7 +277,9 @@ def main() -> None:
             exclude_names=ivy_names,
         )
         if args.qa_render:
+            add_player_scale_dummy(col, dummy_xy, z_ground=0.0)
             setup_temp_studio_and_render(col, render_dir, f"{rid}_qa", views=["front", "iso_34"])
+            remove_player_scale_dummy(col)
         metrics = export_collection_glb(col, os.path.join(out_dir, f"{rid}.glb"))
         print(f"[RECIPE_EXPORTED] {metrics}")
         built += 1

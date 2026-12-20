@@ -404,6 +404,7 @@ def generate_all_textures(
         "plaster_warm", "oak_timber", "oak_bark", "brick_flemish", "stone_masonry",
         "slate_roof", "terracotta_roof", "cobble_stone", "dirt_path", "grass_meadow",
         "iron_dark", "awning_striped", "window_leaded", "shutter_green",
+        "thatch_roof", "timber_dark", "wood_planks", "limestone_dressed", "stained_glass_church",
         "dragon_obsidian", "dragon_wing_leather", "dragon_royal_gold",
         "cloth_sage_wool", "cloth_burgundy_wool", "cloth_crimson_wool", "cloth_slate_wool",
         "cloth_linen_cream", "leather_saddle", "leather_boot_dark", "steel_forged",
@@ -645,6 +646,83 @@ def generate_all_textures(
     sh_alb = _lerp_color((0.10, 0.20, 0.11), (0.22, 0.36, 0.19), sh_t)
     sh_rgh = np.clip((0.72 + (1.0 - sh_t) * 0.20) * 255.0, 0, 255).astype(np.uint8)
     specs["shutter_green"] = (sh_alb, sh_rgh, _height_to_normal(sh_t, 2.4))
+
+    # 13c. thatch_roof: Layered golden-ochre reed/straw thatch courses with horizontal drip seams
+    th_fibers = _tileable_fbm(size, 971, [(12, 0.30), (36, 0.40), (96, 0.30)], stretch_x=5.2, stretch_y=0.55)
+    th_weath = _tileable_fbm(size, 977, [(4, 0.55), (12, 0.45)])
+    th_course = (yy * 7.0 + th_weath * 0.18) % 1.0
+    th_drip = np.clip((th_course - 0.08) * 3.8, 0.0, 1.0)
+    th_shadow = np.where(th_course < 0.14, 0.48 + th_course * 3.2, 0.86 + 0.14 * (1.0 - th_course))
+    th_h = np.clip((th_fibers * 0.62 + th_drip * 0.26 + th_weath * 0.12) * th_shadow, 0.0, 1.0)
+    th_alb = _lerp_color((0.30, 0.23, 0.11), (0.72, 0.58, 0.28), th_h)
+    # Subtle mossy weathering on lower edges of thatch courses
+    th_moss = np.clip((1.0 - th_course * 4.5) * (th_weath - 0.42) * 2.2, 0.0, 0.42)
+    th_alb = _blend_rgb(th_alb, _lerp_color((0.20, 0.26, 0.12), (0.34, 0.40, 0.18), th_weath), th_moss)
+    th_rgh = np.clip((0.86 + (1.0 - th_h) * 0.12) * 255.0, 0, 255).astype(np.uint8)
+    specs["thatch_roof"] = (th_alb, th_rgh, _height_to_normal(th_h, 3.6))
+
+    # 13d. timber_dark: Aged tarred/smoked dark oak structural beam wood
+    td_grain = _tileable_fbm(size, 983, [(6, 0.35), (20, 0.40), (64, 0.25)], stretch_x=0.75, stretch_y=4.8)
+    td_knot = _tileable_fbm(size, 991, [(5, 0.6), (16, 0.4)])
+    td_check = np.exp(-((np.abs(td_grain - 0.48) * 24.0) ** 2)) * 0.28
+    td_h = np.clip(td_grain * 0.72 + td_knot * 0.28 - td_check, 0.0, 1.0)
+    td_alb = _lerp_color((0.085, 0.058, 0.038), (0.24, 0.165, 0.105), td_h)
+    td_rgh = np.clip((0.72 + (1.0 - td_h) * 0.22) * 255.0, 0, 255).astype(np.uint8)
+    specs["timber_dark"] = (td_alb, td_rgh, _height_to_normal(td_h, 2.8))
+
+    # 13e. wood_planks: Weathered medieval oak weatherboarding & floorboards with beveled seams & nail heads
+    wp_rows = 8.0
+    wp_ri = np.floor(yy * wp_rows).astype(np.int32)
+    wp_v = (yy * wp_rows) % 1.0
+    wp_seam_y = np.clip(np.minimum(wp_v, 1.0 - wp_v) * 28.0, 0.0, 1.0)
+    wp_u = (xx * 2.0 + (wp_ri % 3) * 0.37) % 1.0
+    wp_seam_x = np.clip(np.minimum(wp_u, 1.0 - wp_u) * 38.0, 0.0, 1.0)
+    wp_grain = _tileable_fbm(size, 997, [(8, 0.35), (24, 0.40), (72, 0.25)], stretch_x=0.65, stretch_y=5.2)
+    wp_board_tone = ((np.sin(wp_ri * 2.71 + 0.4) * 0.5 + 0.5) * 0.26 - 0.13)
+    # Small wrought iron nail heads near plank ends
+    nail_d = np.minimum(
+        np.hypot((wp_u - 0.035) * 2.0, (wp_v - 0.26)),
+        np.hypot((wp_u - 0.035) * 2.0, (wp_v - 0.74)),
+    )
+    nail_mask = (nail_d < 0.022).astype(np.float32)
+    wp_h = np.clip((wp_grain * 0.78 + 0.22 + wp_board_tone) * wp_seam_y * (0.45 + 0.55 * wp_seam_x), 0.0, 1.0)
+    wp_alb = _lerp_color((0.20, 0.135, 0.082), (0.46, 0.32, 0.20), wp_h)
+    wp_alb = _blend_rgb(wp_alb, _lerp_color((0.08, 0.08, 0.09), (0.16, 0.16, 0.17), wp_grain), nail_mask * 0.9)
+    wp_rgh = np.clip((0.70 + (1.0 - wp_h) * 0.22) * 255.0, 0, 255).astype(np.uint8)
+    specs["wood_planks"] = (wp_alb, wp_rgh, _height_to_normal(wp_h, 3.0))
+
+    # 13f. limestone_dressed: Pale warm-buff Brabant/Tournai dressed ashlar limestone blocks
+    ls_rows = 6.0
+    ls_cols = 4.0
+    ls_ri = np.floor(yy * ls_rows).astype(np.int32)
+    ls_v = (yy * ls_rows) % 1.0
+    ls_u = (xx * ls_cols + (ls_ri % 2) * 0.5) % 1.0
+    ls_bi = np.floor(xx * ls_cols + (ls_ri % 2) * 0.5).astype(np.int32)
+    ls_mortar = np.clip(np.minimum(np.minimum(ls_u, 1.0 - ls_u) * 26.0, np.minimum(ls_v, 1.0 - ls_v) * 22.0), 0.0, 1.0)
+    ls_n = _tileable_fbm(size, 1013, [(6, 0.45), (20, 0.35), (64, 0.20)])
+    ls_block_var = (np.sin(ls_ri * 3.17 + ls_bi * 5.41) * 0.5 + 0.5) * 0.18 - 0.09
+    ls_h = np.clip((0.68 + ls_n * 0.28 + ls_block_var) * (0.28 + 0.72 * ls_mortar), 0.0, 1.0)
+    ls_alb = _lerp_color((0.52, 0.49, 0.42), (0.82, 0.78, 0.69), ls_h)
+    ls_rgh = np.clip((0.78 + (1.0 - ls_h) * 0.16) * 255.0, 0, 255).astype(np.uint8)
+    specs["limestone_dressed"] = (ls_alb, ls_rgh, _height_to_normal(ls_h, 2.5))
+
+    # 13g. stained_glass_church: Gothic diamond-leaded amber/cobalt/ruby cathedral glass
+    sg_d1 = np.abs(((xx + yy) * 8.0) % 1.0 - 0.5)
+    sg_d2 = np.abs(((xx - yy + 2.0) * 8.0) % 1.0 - 0.5)
+    sg_lead = (sg_d1 < 0.042) | (sg_d2 < 0.042) | (np.abs(xx - 0.5) < 0.032) | (xx < 0.04) | (xx > 0.96)
+    sg_cell_a = np.floor((xx + yy) * 8.0).astype(np.int32)
+    sg_cell_b = np.floor((xx - yy + 2.0) * 8.0).astype(np.int32)
+    sg_idx = (sg_cell_a * 3 + sg_cell_b * 5) % 5
+    sg_n = _tileable_fbm(size, 1021, [(8, 0.55), (24, 0.45)])
+    sg_amber = _lerp_color((0.46, 0.28, 0.06), (0.94, 0.68, 0.22), sg_n)
+    sg_cobalt = _lerp_color((0.08, 0.18, 0.48), (0.24, 0.46, 0.86), sg_n)
+    sg_ruby = _lerp_color((0.42, 0.08, 0.09), (0.82, 0.20, 0.18), sg_n)
+    sg_glass = np.where((sg_idx == 0)[..., None], sg_cobalt, np.where((sg_idx == 1)[..., None], sg_ruby, sg_amber))
+    sg_lead_col = _lerp_color((0.07, 0.07, 0.08), (0.14, 0.13, 0.12), sg_n)
+    sg_alb = np.where(sg_lead[..., None], sg_lead_col, sg_glass)
+    sg_rgh = np.where(sg_lead, 175, np.clip((0.14 + sg_n * 0.12) * 255.0, 0, 255).astype(np.uint8))
+    sg_h = np.where(sg_lead, 0.88, 0.26 + sg_n * 0.12)
+    specs["stained_glass_church"] = (sg_alb, sg_rgh, _height_to_normal(sg_h, 2.4))
 
     # 14. dragon_obsidian: Upgraded high-contrast overlapping armored obsidian dragon scales
     sc_r, sc_c = 34.0, 30.0

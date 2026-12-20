@@ -108,7 +108,8 @@ func reload_from_json() -> int:
 				loader.ensure_static_collider(node, col_sz, Vector3(0.0, col_sz.y * 0.5, 0.0))
 			_layout_root.add_child(node)
 			if bool(b.get("smoke", false)):
-				world_builder._add_chimney_smoke(node, Vector3(1.4, 6.2, -0.4))
+				var sp_arr: Array = b.get("smoke_pos", [1.4, 6.2, -0.4])
+				world_builder._add_chimney_smoke(node, Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2])))
 		else:
 			var sz_arr: Array = b.get("size", [6.0, 4.0, 5.0])
 			_add_placeholder_building(
@@ -505,7 +506,7 @@ func _place_core_polished_assets() -> void:
 	world_builder._place_static("market_stall", Vector3(4.2, 0.0, -5.8), -32.0, 1.0, Vector3(3.2, 2.5, 1.2))
 	world_builder._place_static("market_stall", Vector3(-6.2, 0.0, 0.8), 86.0, 1.0, Vector3(3.2, 2.5, 1.2))
 	world_builder._place_static("wooden_horse_cart", Vector3(6.2, 0.0, 3.6), 52.0, 1.0, Vector3(1.8, 1.6, 3.0))
-	world_builder._place_static("wooden_horse_cart", Vector3(9.4, 0.0, 18.8), 10.0, 1.0, Vector3(1.8, 1.6, 3.0))
+	world_builder._place_static("wooden_horse_cart", Vector3(11.3, 0.0, 18.4), 10.0, 1.0, Vector3(1.8, 1.6, 3.0))
 	world_builder._place_static("bunting_garland", Vector3(-2.6, 4.65, -10.8), 4.0, 1.05)
 	world_builder._place_static("bunting_garland", Vector3(-16.2, 4.45, -7.2), -56.0, 0.95)
 
@@ -545,30 +546,11 @@ func _build_kerkplein_landmarks(parent: Node3D) -> void:
 	var cx := -16.0
 	var cz := -117.0
 	var cy := _y(cx, cz)
-	var church := Node3D.new()
-	church.name = "Placeholder_ParishChurch"
+	var church: Node3D = loader.instantiate_glb("parish_church")
+	church.name = "Hero_ParishChurch"
 	church.position = Vector3(cx, cy, cz)
+	loader.ensure_static_collider(church, Vector3(23.6, 12.0, 11.4), Vector3(2.1, 6.0, 0.0))
 	parent.add_child(church)
-
-	_add_box(church, "ChurchPlinth", Vector3(23.6, 2.8, 11.4), Vector3(2.1, -0.95, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
-	# Nave + steeper roof
-	_add_box(church, "Nave", Vector3(14.8, 7.6, 9.6), Vector3(1.0, 4.25, 0.0), _mat_limestone(), Vector3.ZERO, true)
-	_add_pitched_roof(church, 14.8, 9.6, 8.05, 5.2, _mat_slate(), 0.55, _mat_limestone())
-	# East Chancel Apse (distinct narrower width/height & bottom offset so zero coplanar faces with Nave)
-	_add_box(church, "Apse", Vector3(4.8, 5.96, 6.8), Vector3(10.6, 3.27, 0.0), _mat_limestone(), Vector3.ZERO, true)
-	_add_pitched_roof(church, 4.8, 6.8, 6.25, 2.9, _mat_slate(), 0.35, _mat_limestone())
-	# West Belfry Tower (slightly deeper base & proud width so zero coplanar faces with Nave)
-	_add_box(church, "TowerBase", Vector3(5.6, 15.36, 5.6), Vector3(-6.2, 7.97, 0.0), _mat_limestone(), Vector3.ZERO, true)
-	_add_box(church, "TowerBelt", Vector3(6.1, 0.48, 6.1), Vector3(-6.2, 15.88, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
-	_add_box(church, "TowerBelfry", Vector3(4.8, 3.8, 4.8), Vector3(-6.2, 18.02, 0.0), _mat_limestone(), Vector3.ZERO, true)
-	_add_cyl(church, "Spire", 0.14, 3.15, 11.8, 8, Vector3(-6.2, 25.8, 0.0), _mat_slate(), Vector3.ZERO, true)
-	# Arched nave door & belfry louvers facing South down Church Hill
-	_add_box(church, "ChurchDoor", Vector3(2.2, 3.24, 0.14), Vector3(-6.2, 2.25, 2.90), _mat_door())
-	_add_box(church, "BelfryLouver", Vector3(1.6, 1.9, 0.12), Vector3(-6.2, 18.02, 2.48), _mat_timber_dark())
-	_add_box(church, "BelfryLouverE", Vector3(0.12, 1.9, 1.6), Vector3(-3.72, 18.02, 0.0), _mat_timber_dark())
-	for wx in [-2.8, 1.0, 4.8]:
-		_add_box(church, "NaveWin", Vector3(1.15, 3.6, 0.10), Vector3(wx, 4.4, 4.88), _mat_window())
-		_add_box(church, "NaveButtress", Vector3(0.65, 6.2, 0.72), Vector3(wx + 1.9, 3.55, 5.18), _mat_limestone_trim(), Vector3.ZERO, true)
 
 	# Walled Hilltop Graveyard perimeter (X in [-33..+1], Z in [-126..-97], south gate opening at X=-16)
 	var wall_y_n := _y(-16.0, -126.0)
@@ -585,14 +567,10 @@ func _build_kerkplein_landmarks(parent: Node3D) -> void:
 		_add_box(parent, "GravePier", Vector3(0.90, 2.55, 0.90), Vector3(pier.x, _y(pier.x, pier.y) + 0.42, pier.y), _mat_limestone(), Vector3.ZERO, true)
 
 	# Timber-and-Slate Lychgate arch at south graveyard entrance
-	var lg := Node3D.new()
+	var lg: Node3D = loader.instantiate_glb("church_lychgate")
 	lg.name = "ChurchyardLychgate"
 	lg.position = Vector3(-16.0, _y(-16.0, -97.0), -97.0)
 	parent.add_child(lg)
-	for lx in [-2.15, 2.15]:
-		_add_box(lg, "LychPost", Vector3(0.32, 3.2, 0.32), Vector3(lx, 1.55, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
-	_add_box(lg, "LychLintel", Vector3(4.9, 0.34, 0.38), Vector3(0.0, 3.05, 0.0), _mat_timber(), Vector3.ZERO, true)
-	_add_pitched_roof(lg, 5.1, 2.2, 3.22, 1.35, _mat_slate(), 0.30)
 
 	# Weathered limestone gravestones & stone crosses in staggered rows
 	var rng := RandomNumberGenerator.new()
@@ -634,10 +612,12 @@ func _build_kerkplein_landmarks(parent: Node3D) -> void:
 
 func _build_market_landmarks(parent: Node3D) -> void:
 	# 2. Guildhall / Bailiff's House (Schepenhuis) facing east across Marktplein
-	var gh := _add_placeholder_building(parent, "Placeholder_Guildhall", Vector2(-18.0, 1.5), 90.0, Vector3(9.8, 6.4, 6.4), _mat_limestone(), _mat_slate(), 4.2, 0.8, true, true, false)
-	# Small timber belfry cupola turret atop the Guildhall
-	_add_box(gh, "CupolaBase", Vector3(1.8, 2.2, 1.8), Vector3(0.0, 11.4, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
-	_add_cyl(gh, "CupolaSpire", 0.10, 1.25, 2.8, 8, Vector3(0.0, 13.9, 0.0), _mat_slate(), Vector3.ZERO, true)
+	var gh: Node3D = loader.instantiate_glb("guildhall_bailiff")
+	gh.name = "Hero_Guildhall"
+	gh.position = Vector3(-18.0, _y(-18.0, 1.5), 1.5)
+	gh.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	loader.ensure_static_collider(gh, Vector3(9.8, 6.4, 6.4), Vector3(0.0, 3.2, 0.0))
+	parent.add_child(gh)
 
 	# Town Pillory on the Guildhall cobble apron
 	_add_box(parent, "Placeholder_PilloryBase", Vector3(2.2, 0.35, 2.2), Vector3(-12.2, 0.175, 1.4), _mat_limestone_trim(), Vector3.ZERO, true)
@@ -647,10 +627,12 @@ func _build_market_landmarks(parent: Node3D) -> void:
 
 func _build_canal_quay_and_watermill(parent: Node3D) -> void:
 	# 4. Quay Warehouse & Timber Hoist Crane (West Quay facing canal)
-	var wh := _add_placeholder_building(parent, "Placeholder_QuayWarehouse", Vector2(7.2, 22.5), 90.0, Vector3(9.6, 6.2, 6.2), _mat_brick(), _mat_slate(), 3.9, 0.9, true, true, false)
-	# Projecting timber hoist jib crane reaching over the towpath
-	_add_box(wh, "HoistBeam", Vector3(0.28, 0.28, 2.8), Vector3(0.0, 6.9, 4.1), _mat_timber_dark(), Vector3.ZERO, true)
-	_add_box(wh, "HoistRope", Vector3(0.08, 4.2, 0.08), Vector3(0.0, 4.66, 5.2), _mat_thatch())
+	var wh: Node3D = loader.instantiate_glb("quay_warehouse_crane")
+	wh.name = "Hero_QuayWarehouse"
+	wh.position = Vector3(7.2, _y(7.2, 22.5), 22.5)
+	wh.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	loader.ensure_static_collider(wh, Vector3(9.6, 6.4, 6.2), Vector3(0.0, 3.2, 0.0))
+	parent.add_child(wh)
 
 	# 15. Timber Canal Footbridge at Z = +23.5 raised with clear +0.91m swim headroom underneath & bank ramps!
 	var fbridge := Node3D.new()
@@ -668,7 +650,13 @@ func _build_canal_quay_and_watermill(parent: Node3D) -> void:
 			_add_box(fbridge, "RailPost", Vector3(0.14, 0.92, 0.14), Vector3(px, 1.04, sz), _mat_timber_dark(), Vector3.ZERO, true)
 
 	# 5. Canal Watermill (East Canal Bank at (+22.6, y, +33.5)) with rotating COLLIDING wooden wheel!
-	var wm := _add_placeholder_building(parent, "Placeholder_Watermill", Vector2(22.6, 33.5), -90.0, Vector3(8.6, 5.2, 5.8), _mat_brick(), _mat_slate(), 3.6, 1.4, true, false, false)
+	var wm: Node3D = loader.instantiate_glb("canal_watermill")
+	wm.name = "Hero_Watermill"
+	wm.position = Vector3(22.6, _y(22.6, 33.5), 33.5)
+	wm.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	loader.ensure_static_collider(wm, Vector3(8.6, 5.6, 5.8), Vector3(0.0, 2.8, 0.0))
+	parent.add_child(wm)
+	world_builder._add_chimney_smoke(wm, Vector3(2.8, 10.6, 0.35))
 	watermill_wheel_pivot = AnimatableBody3D.new()
 	watermill_wheel_pivot.name = "WatermillWheelPivot"
 	watermill_wheel_pivot.sync_to_physics = true
@@ -689,6 +677,21 @@ func _build_canal_quay_and_watermill(parent: Node3D) -> void:
 		var b_size := Vector3(0.45, 0.14, 0.64)
 		_add_box(watermill_wheel_pivot, "Bucket_%d" % i, b_size, bpos, _mat_timber_dark(), Vector3(0.0, 0.0, ang_deg))
 		_add_box_col_to_body(watermill_wheel_pivot, b_size, bpos, Vector3(0.0, 0.0, ang_deg))
+	# Twin circular dark-oak outer wheel rims framing the buckets
+	for rz_idx in range(2):
+		var rz: float = -0.24 if rz_idx == 0 else 0.24
+		var rim_mi := MeshInstance3D.new()
+		rim_mi.name = "WheelRim_%d" % rz_idx
+		var torus := TorusMesh.new()
+		torus.inner_radius = 1.62
+		torus.outer_radius = 1.84
+		torus.rings = 24
+		torus.ring_segments = 10
+		rim_mi.mesh = torus
+		rim_mi.material_override = _mat_timber_dark()
+		rim_mi.position = Vector3(0.0, 0.0, rz)
+		rim_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		watermill_wheel_pivot.add_child(rim_mi)
 
 
 func _build_south_canal_lock(parent: Node3D) -> void:
@@ -726,22 +729,12 @@ func _build_windmill_landmark(parent: Node3D) -> void:
 	# Iconic Hilltop Flemish Post-Windmill (Standaardmolen) atop +8.5m eastern Molenberg ridge!
 	var wx := 112.0
 	var wz := -24.0
-	var mill := Node3D.new()
-	mill.name = "Placeholder_PostWindmill"
+	var mill: Node3D = loader.instantiate_glb("post_windmill")
+	mill.name = "Hero_PostWindmill"
 	mill.position = Vector3(wx, _y(wx, wz), wz)
 	mill.rotation_degrees = Vector3(0.0, -68.0, 0.0)
+	loader.ensure_static_collider(mill, Vector3(5.2, 10.8, 6.0), Vector3(0.0, 5.4, 0.0))
 	parent.add_child(mill)
-
-	# Deep stone pier foundation mound + central oak trestle post + elevated wooden mill house
-	_add_box(mill, "MillBasePlinth", Vector3(6.6, 2.8, 6.6), Vector3(0.0, -0.9, 0.0), _mat_limestone_trim(), Vector3.ZERO, true)
-	_add_cyl(mill, "TrestlePost", 0.55, 0.85, 4.6, 8, Vector3(0.0, 2.2, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
-	for idx in range(4):
-		var ang: float = idx * 90.0
-		var thick_s: float = 0.28 + idx * 0.025
-		_add_box(mill, "TrestleStrut", Vector3(thick_s, 3.6, thick_s), Vector3(0.0, 1.5, 0.0), _mat_timber(), Vector3(28.0, ang, 0.0), true)
-	_add_box(mill, "MillBody", Vector3(4.8, 7.2, 5.8), Vector3(0.0, 7.2, 0.0), _mat_timber(), Vector3.ZERO, true)
-	_add_pitched_roof(mill, 4.8, 5.8, 10.8, 2.1, _mat_slate(), 0.35, _mat_timber())
-	_add_box(mill, "TailPole", Vector3(0.28, 0.28, 6.4), Vector3(0.0, 4.4, -5.8), _mat_timber_dark(), Vector3(-16.0, 0.0, 0.0), true)
 
 	windmill_sails_pivot = AnimatableBody3D.new()
 	windmill_sails_pivot.name = "WindmillSailsPivot"
@@ -761,6 +754,11 @@ func _build_windmill_landmark(parent: Node3D) -> void:
 		var cloth_local := Vector3(0.68, 4.1, z_off + 0.11)
 		_add_box(arm, "Spar", Vector3(0.18, 7.6, 0.16), spar_local, _mat_timber_dark())
 		_add_box(arm, "SailCloth", Vector3(1.18, 5.8, 0.06), cloth_local, _mat_sail())
+		# Authentic Flemish wooden sail lattice (outer rail + 8 cross-bars heklatten, offset cleanly forward of cloth!)
+		_add_box(arm, "SailRailOuter", Vector3(0.08, 5.9, 0.08), Vector3(1.26, 4.1, z_off + 0.16), _mat_timber_dark())
+		for li in range(8):
+			var ly: float = 1.45 + float(li) * 0.76
+			_add_box(arm, "SailLat_%d" % li, Vector3(1.24, 0.065, 0.055), Vector3(0.64, ly, z_off + 0.18), _mat_timber())
 		# Direct CollisionShape3D children on AnimatableBody3D so rotating sails strike player/props cleanly!
 		var basis_z := Basis(Vector3.BACK, arm_rad)
 		_add_box_col_to_body(windmill_sails_pivot, Vector3(0.24, 7.6, 0.22), basis_z * spar_local, Vector3(0.0, 0.0, arm_deg))
@@ -777,22 +775,20 @@ func _build_farm_and_gate_landmarks(parent: Node3D) -> void:
 	# Outer North-West Timber Toll-Gate & Stone Wayside Shrine on Steenweg approach
 	var gx := -82.0
 	var gz := -88.0
-	var gate := Node3D.new()
-	gate.name = "Placeholder_NWTollGate"
+	var gate: Node3D = loader.instantiate_glb("nw_toll_gate")
+	gate.name = "Hero_NWTollGate"
 	gate.position = Vector3(gx, _y(gx, gz), gz)
 	gate.rotation_degrees = Vector3(0.0, 42.0, 0.0)
 	parent.add_child(gate)
-	_add_box(gate, "GatePostL", Vector3(0.45, 4.6, 0.45), Vector3(-2.7, 1.9, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
-	_add_box(gate, "GatePostR", Vector3(0.45, 4.6, 0.45), Vector3(2.7, 1.9, 0.0), _mat_timber_dark(), Vector3.ZERO, true)
-	_add_box(gate, "GateLintel", Vector3(6.4, 0.48, 0.48), Vector3(0.0, 4.05, 0.0), _mat_timber(), Vector3.ZERO, true)
-	_add_pitched_roof(gate, 6.4, 1.1, 4.3, 0.9, _mat_slate(), 0.25)
 
 	# Stone Wayside Shrine just south-east of the outer toll-gate
 	var sx := -75.0
 	var sz := -81.0
-	_add_box(parent, "ShrineBase", Vector3(1.1, 1.4, 1.1), Vector3(sx, _y(sx, sz) + 0.25, sz), _mat_limestone_trim(), Vector3.ZERO, true)
-	_add_box(parent, "ShrineCap", Vector3(0.75, 1.4, 0.75), Vector3(sx, _y(sx, sz) + 1.65, sz), _mat_limestone(), Vector3.ZERO, true)
-	_add_box(parent, "ShrineRoof", Vector3(1.05, 0.28, 1.05), Vector3(sx, _y(sx, sz) + 2.49, sz), _mat_slate(), Vector3.ZERO, true)
+	var shrine: Node3D = loader.instantiate_glb("wayside_shrine")
+	shrine.name = "Hero_WaysideShrine"
+	shrine.position = Vector3(sx, _y(sx, sz), sz)
+	shrine.rotation_degrees = Vector3(0.0, 32.0, 0.0)
+	parent.add_child(shrine)
 
 	# SE Woodcutter's Camp stacked firewood logs & chopping stump
 	var wy := _y(80.5, 80.5)

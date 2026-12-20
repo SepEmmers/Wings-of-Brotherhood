@@ -781,6 +781,49 @@ func _setup_capture_shots() -> void:
 			"pos": Vector3(-0.2, 2.05, 7.6),
 			"target": Vector3(-4.2, 1.35, 3.2),
 		},
+		{
+			"name": "village_poc_player_house.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(19.8, 3.6, -11.5),
+			"target": Vector3(26.5, 3.2, -18.5),
+			"player_pos": Vector3(22.2, 0.25, -16.2),
+		},
+		{
+			"name": "village_poc_tavern_guildhall.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-1.5, 4.4, 2.8),
+			"target": Vector3(-13.8, 4.0, -5.2),
+		},
+		{
+			"name": "village_poc_watermill_quay.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(15.6, 5.2, 14.5),
+			"target": Vector3(15.5, 3.2, 29.0),
+		},
+		{
+			"name": "village_poc_church_closeup.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-24.5, 11.2, -91.5),
+			"target": Vector3(-16.0, 12.0, -116.5),
+		},
+		{
+			"name": "village_poc_windmill_closeup.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(95.5, 14.5, -12.5),
+			"target": Vector3(112.0, 14.8, -24.0),
+		},
+		{
+			"name": "village_poc_farm_closeup.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-88.0, 5.8, 30.5),
+			"target": Vector3(-98.0, 3.6, 16.5),
+		},
 	]
 	_test_frame = 0
 
@@ -798,6 +841,9 @@ func _step_capture_mode() -> void:
 		dragon.scale = Vector3.ONE * dragon._cur_scale
 		_capture_cam.global_position = shot["pos"]
 		_capture_cam.look_at(shot["target"], Vector3.UP)
+		if shot.has("player_pos"):
+			player.global_position = shot["player_pos"]
+			player.force_update_transform()
 	elif _test_frame == 6:
 		var out_dir := ProjectSettings.globalize_path("res://tools/audit_shots")
 		DirAccess.make_dir_recursive_absolute(out_dir)

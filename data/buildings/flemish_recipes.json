@@ -4,43 +4,215 @@
       "id": "rowhouse_step_a",
       "description": "Narrow Kerkstraat stepped-gable Flemish row house with brick base, jettied plaster 2nd floor, green shutters, flowerboxes, and chimney.",
       "footprint": [7.8, 5.2],
-      "plinth_h": 0.62,
+      "plinth_h": 0.56,
+      "plinth_embed": 1.25,
       "floors": [
-        { "height": 2.60, "wall_mat": "brick", "quoins": true, "half_timber": false },
-        { "height": 2.25, "wall_mat": "plaster", "jettied": 0.24, "corbels": 4, "half_timber": true, "bays_x": 3 }
+        { "height": 2.95, "wall_mat": "brick", "quoins": true, "half_timber": false },
+        { "height": 2.55, "wall_mat": "plaster", "jettied": 0.24, "corbels": 4, "half_timber": true, "bays_x": 3 }
       ],
-      "roof": { "mat": "terra", "ridge_h": 3.05, "ridge_axis": "Y", "stepped_gable": true, "steps": 5, "dormer": false },
-      "door": { "x": 0.0, "w": 1.15, "h": 2.10, "steps": 3 },
-      "windows": { "front_ground": [-2.25, 2.25], "front_upper": [-2.15, 0.0, 2.15], "shutters": true, "flowerboxes": true },
+      "roof": { "mat": "terra", "ridge_h": 3.15, "ridge_axis": "Y", "style": "stepped_gable", "steps": 5, "dormer": false },
+      "door": { "x": 0.0, "w": 1.24, "h": 2.28, "style": "arched", "steps": 3 },
+      "windows": { "front_ground": [-2.30, 2.30], "front_upper": [-2.20, 0.0, 2.20], "shutters": true, "flowerboxes": true },
       "extras": ["chimney", "ivy"]
     },
     {
-      "id": "guildhall_bailiff",
-      "description": "Civic Flemish Schepenhuis with dressed limestone base, brick upper hall, slate stepped gables, dormer, and belfry cupola turret.",
-      "footprint": [9.8, 6.4],
-      "plinth_h": 0.72,
+      "id": "rowhouse_step_b",
+      "description": "Two-story Flemish brick townhouse with slate stepped gables, stone quoins, muurankers, and green shutters.",
+      "footprint": [7.8, 5.0],
+      "plinth_h": 0.56,
+      "plinth_embed": 1.25,
       "floors": [
-        { "height": 3.10, "wall_mat": "stone", "quoins": true, "half_timber": false },
-        { "height": 2.75, "wall_mat": "brick", "jettied": 0.18, "corbels": 5, "half_timber": true, "bays_x": 4 }
+        { "height": 2.95, "wall_mat": "brick", "quoins": true, "muurankers": true },
+        { "height": 2.55, "wall_mat": "brick", "quoins": true, "muurankers": true }
       ],
-      "roof": { "mat": "slate", "ridge_h": 3.90, "ridge_axis": "X", "stepped_gable": true, "steps": 5, "dormer": true },
-      "door": { "x": 0.0, "w": 1.55, "h": 2.35, "steps": 3 },
-      "windows": { "front_ground": [-3.0, 3.0], "front_upper": [-3.3, -1.1, 1.1, 3.3], "shutters": false, "flowerboxes": false },
-      "extras": ["cupola", "chimney"]
+      "roof": { "mat": "slate", "ridge_h": 3.25, "ridge_axis": "X", "style": "stepped_gable", "steps": 5, "dormer": true },
+      "door": { "x": 0.0, "w": 1.24, "h": 2.28, "style": "arched", "steps": 3 },
+      "windows": { "front_ground": [-2.35, 2.35], "front_upper": [-2.35, 0.0, 2.35], "shutters": true, "flowerboxes": false },
+      "extras": ["chimney"]
     },
     {
-      "id": "quay_warehouse_crane",
-      "description": "Brick canal storehouse with heavy stone plinth, twin timber-framed stories, slate stepped gables, and overhanging hoist jib crane.",
-      "footprint": [9.6, 6.2],
-      "plinth_h": 0.68,
+      "id": "cottage_plaster_terra",
+      "description": "Cozy limewash plaster & dark-oak half-timber village cottage with terracotta roof, green shutters, and flowerboxes.",
+      "footprint": [7.2, 4.8],
+      "plinth_h": 0.52,
+      "plinth_embed": 1.35,
       "floors": [
-        { "height": 2.95, "wall_mat": "brick", "quoins": true, "half_timber": false },
-        { "height": 2.70, "wall_mat": "brick", "jettied": 0.10, "corbels": 0, "half_timber": true, "bays_x": 4 }
+        { "height": 2.95, "wall_mat": "plaster", "half_timber": true, "bays_x": 3 }
       ],
-      "roof": { "mat": "slate", "ridge_h": 3.65, "ridge_axis": "X", "stepped_gable": true, "steps": 5, "dormer": false },
-      "door": { "x": -1.4, "w": 1.65, "h": 2.30, "steps": 2 },
-      "windows": { "front_ground": [2.2], "front_upper": [-2.8, 0.0, 2.8], "shutters": true, "flowerboxes": false },
-      "extras": ["hoist_crane"]
+      "roof": { "mat": "terra", "ridge_h": 2.95, "ridge_axis": "X", "style": "gable", "dormer": true },
+      "door": { "x": 0.0, "w": 1.24, "h": 2.26, "style": "dutch", "steps": 3 },
+      "windows": { "front_ground": [-2.20, 2.20], "back_ground": [-1.80, 1.80], "shutters": true, "flowerboxes": true },
+      "extras": ["chimney", "ivy"]
+    },
+    {
+      "id": "cottage_plaster_thatch",
+      "description": "Rustic thatched plaster-and-timber countryside cottage with deep hill plinth skirt.",
+      "footprint": [7.4, 5.0],
+      "plinth_h": 0.50,
+      "plinth_embed": 2.25,
+      "floors": [
+        { "height": 2.90, "wall_mat": "plaster", "half_timber": true, "bays_x": 3 }
+      ],
+      "roof": { "mat": "thatch", "ridge_h": 3.25, "ridge_axis": "X", "style": "gable", "dormer": false },
+      "door": { "x": 0.0, "w": 1.24, "h": 2.24, "style": "dutch", "steps": 3 },
+      "windows": { "front_ground": [-2.25, 2.25], "back_ground": [-1.85, 1.85], "shutters": true, "flowerboxes": true },
+      "extras": ["chimney"]
+    },
+    {
+      "id": "cottage_brick_terra",
+      "description": "Sturdy brick canal lock-keeper cottage with limestone quoins, terracotta roof, and shuttered windows.",
+      "footprint": [7.4, 5.0],
+      "plinth_h": 0.54,
+      "plinth_embed": 1.85,
+      "floors": [
+        { "height": 2.95, "wall_mat": "brick", "quoins": true, "muurankers": true }
+      ],
+      "roof": { "mat": "terra", "ridge_h": 3.05, "ridge_axis": "X", "style": "gable", "dormer": true },
+      "door": { "x": 0.0, "w": 1.24, "h": 2.26, "style": "arched", "steps": 3 },
+      "windows": { "front_ground": [-2.25, 2.25], "back_ground": [-1.85, 1.85], "shutters": true, "flowerboxes": true },
+      "extras": ["chimney", "ivy"]
+    },
+    {
+      "id": "village_bakery",
+      "description": "Brick Flemish bakery with wide shopfront windows, terracotta gable roof, oven hearth chimney, and jettied loft.",
+      "footprint": [8.4, 5.8],
+      "plinth_h": 0.54,
+      "plinth_embed": 1.25,
+      "floors": [
+        { "height": 3.00, "wall_mat": "brick", "quoins": true, "muurankers": true },
+        { "height": 2.50, "wall_mat": "plaster", "jettied": 0.20, "corbels": 4, "half_timber": true, "bays_x": 4 }
+      ],
+      "roof": { "mat": "terra", "ridge_h": 3.30, "ridge_axis": "X", "style": "gable", "dormer": true },
+      "door": { "x": 0.0, "w": 1.26, "h": 2.28, "style": "dutch", "steps": 3 },
+      "windows": { "front_ground": [-2.60, 2.60], "front_upper": [-2.55, 0.0, 2.55], "shutters": true, "flowerboxes": true },
+      "extras": ["chimney"]
+    },
+    {
+      "id": "village_cooperage",
+      "description": "Half-timber & weathered oak-plank barrel-maker workshop with wide double doors and golden thatch roof.",
+      "footprint": [8.8, 5.4],
+      "plinth_h": 0.44,
+      "plinth_embed": 1.25,
+      "floors": [
+        { "height": 3.20, "wall_mat": "wood_planks", "half_timber": true, "bays_x": 4 }
+      ],
+      "roof": { "mat": "thatch", "ridge_h": 3.10, "ridge_axis": "X", "style": "gable", "dormer": false },
+      "door": { "x": 0.0, "w": 2.10, "h": 2.55, "style": "barn", "steps": 2 },
+      "windows": { "front_ground": [-2.85, 2.85], "shutters": false, "flowerboxes": false },
+      "extras": []
+    },
+    {
+      "id": "tavern_stables",
+      "description": "Low oak-plank tavern stables wing with twin stall bays and thatched roof.",
+      "footprint": [9.6, 4.8],
+      "plinth_h": 0.40,
+      "plinth_embed": 1.25,
+      "floors": [
+        { "height": 3.05, "wall_mat": "wood_planks", "half_timber": true, "bays_x": 4 }
+      ],
+      "roof": { "mat": "thatch", "ridge_h": 2.75, "ridge_axis": "X", "style": "gable", "dormer": false },
+      "door": { "x": -1.6, "w": 2.20, "h": 2.50, "style": "barn", "steps": 2 },
+      "windows": { "front_ground": [2.4], "shutters": false, "flowerboxes": false },
+      "extras": []
+    },
+    {
+      "id": "village_parsonage",
+      "description": "Refined two-story parish parsonage on Church Hill with limestone ground floor, plaster upper, and terracotta roof.",
+      "footprint": [8.2, 5.8],
+      "plinth_h": 0.58,
+      "plinth_embed": 2.35,
+      "floors": [
+        { "height": 3.00, "wall_mat": "limestone", "quoins": true },
+        { "height": 2.60, "wall_mat": "plaster", "half_timber": true, "bays_x": 4 }
+      ],
+      "roof": { "mat": "terra", "ridge_h": 3.35, "ridge_axis": "X", "style": "gable", "dormer": true },
+      "door": { "x": 0.0, "w": 1.28, "h": 2.32, "style": "arched", "steps": 3 },
+      "windows": { "front_ground": [-2.45, 2.45], "front_upper": [-2.45, 0.0, 2.45], "shutters": true, "flowerboxes": true },
+      "extras": ["chimney", "ivy"]
+    },
+    {
+      "id": "tithe_barn",
+      "description": "Monumental dressed-limestone parish tithe barn with wide cart doors and sweeping golden-thatch roof.",
+      "footprint": [10.4, 6.4],
+      "plinth_h": 0.48,
+      "plinth_embed": 2.35,
+      "floors": [
+        { "height": 3.85, "wall_mat": "limestone", "quoins": true }
+      ],
+      "roof": { "mat": "thatch", "ridge_h": 4.10, "ridge_axis": "X", "style": "gable", "dormer": false },
+      "door": { "x": 0.0, "w": 2.50, "h": 2.85, "style": "barn", "steps": 2 },
+      "windows": { "front_ground": [-3.4, 3.4], "shutters": false, "flowerboxes": false },
+      "extras": []
+    },
+    {
+      "id": "timber_shed_slate",
+      "description": "Compact plank-sided windmill sack storehouse with slate gable roof.",
+      "footprint": [5.8, 4.2],
+      "plinth_h": 0.40,
+      "plinth_embed": 2.35,
+      "floors": [
+        { "height": 2.95, "wall_mat": "wood_planks", "half_timber": true, "bays_x": 2 }
+      ],
+      "roof": { "mat": "slate", "ridge_h": 2.35, "ridge_axis": "X", "style": "gable", "dormer": false },
+      "door": { "x": 0.0, "w": 1.38, "h": 2.24, "style": "double", "steps": 2 },
+      "windows": { "front_ground": [-1.85, 1.85], "shutters": false, "flowerboxes": false },
+      "extras": []
+    },
+    {
+      "id": "boatbuilder_shed",
+      "description": "Canal-side oak boatbuilder workshop with wide double boat-bay doors and thatch roof.",
+      "footprint": [8.6, 5.2],
+      "plinth_h": 0.42,
+      "plinth_embed": 1.85,
+      "floors": [
+        { "height": 3.25, "wall_mat": "wood_planks", "half_timber": true, "bays_x": 3 }
+      ],
+      "roof": { "mat": "thatch", "ridge_h": 2.85, "ridge_axis": "X", "style": "gable", "dormer": false },
+      "door": { "x": 0.0, "w": 2.40, "h": 2.65, "style": "barn", "steps": 2 },
+      "windows": { "front_ground": [-2.8, 2.8], "shutters": false, "flowerboxes": false },
+      "extras": []
+    },
+    {
+      "id": "toll_watch_hut",
+      "description": "Compact limestone & slate watchman's toll hut on the NW Steenweg rise.",
+      "footprint": [5.4, 4.2],
+      "plinth_h": 0.48,
+      "plinth_embed": 2.25,
+      "floors": [
+        { "height": 2.95, "wall_mat": "limestone", "quoins": true }
+      ],
+      "roof": { "mat": "slate", "ridge_h": 2.60, "ridge_axis": "X", "style": "gable", "dormer": false },
+      "door": { "x": 0.0, "w": 1.24, "h": 2.26, "style": "arched", "steps": 3 },
+      "windows": { "front_ground": [-1.75, 1.75], "shutters": true, "flowerboxes": false },
+      "extras": ["chimney"]
+    },
+    {
+      "id": "woodcutter_cabin",
+      "description": "Dark-oak plank forester's cabin with covered timber porch and golden-thatch roof.",
+      "footprint": [6.8, 4.8],
+      "plinth_h": 0.46,
+      "plinth_embed": 2.35,
+      "floors": [
+        { "height": 2.95, "wall_mat": "wood_planks", "half_timber": true, "bays_x": 3 }
+      ],
+      "roof": { "mat": "thatch", "ridge_h": 2.85, "ridge_axis": "X", "style": "gable", "dormer": false },
+      "door": { "x": 0.0, "w": 1.24, "h": 2.24, "style": "single", "steps": 3 },
+      "windows": { "front_ground": [-2.10, 2.10], "shutters": true, "flowerboxes": false },
+      "extras": ["porch", "chimney"]
+    },
+    {
+      "id": "timber_leanto",
+      "description": "Open-front timber firewood drying shelter with sloped thatch lean-to roof.",
+      "footprint": [5.4, 3.8],
+      "plinth_h": 0.30,
+      "plinth_embed": 2.20,
+      "floors": [
+        { "height": 2.60, "wall_mat": "wood_planks" }
+      ],
+      "roof": { "mat": "thatch", "ridge_h": 1.25, "ridge_axis": "X", "style": "lean_to" },
+      "door": { "style": "none" },
+      "windows": {},
+      "extras": []
     }
   ]
 }
