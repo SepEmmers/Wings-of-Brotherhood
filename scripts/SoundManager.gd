@@ -660,3 +660,24 @@ func stop_cutscene_motif(fade_sec: float = 0.5) -> void:
 		return
 	_motif_fade_dur = fade_sec
 	_motif_fading = true
+
+
+## Plays any loaded .wav stream from sfx_streams at a 3D world position using an auto-freeing AudioStreamPlayer3D.
+func play_sfx_3d(key: String, world_pos: Vector3, parent: Node3D, volume_db: float = -4.0, max_distance: float = 28.0, pitch_scale: float = 1.0) -> void:
+	if _is_headless() or parent == null or not is_instance_valid(parent):
+		return
+	var fname := key if key.ends_with(".wav") else (key + ".wav")
+	var stream: AudioStreamWAV = sfx_streams.get(fname)
+	if stream == null:
+		return
+	var p3d := AudioStreamPlayer3D.new()
+	p3d.stream = stream
+	p3d.bus = "SFX"
+	p3d.volume_db = volume_db
+	p3d.max_distance = max_distance
+	p3d.unit_size = 6.0
+	p3d.pitch_scale = pitch_scale
+	parent.add_child(p3d)
+	p3d.global_position = world_pos
+	p3d.finished.connect(p3d.queue_free)
+	p3d.play()

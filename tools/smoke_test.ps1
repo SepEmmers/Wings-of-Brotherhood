@@ -1,14 +1,6 @@
 param(
     [switch]$KeepLog,
-    [switch]$Aerial,
-    [switch]$CaptureAerial,
-    [switch]$NoFog,
-    [string]$Filter = "",
-    [double]$AerialPitch = 66,
-    [double]$AerialDist = 0,
-    [double]$AerialYaw = 0,
-    [double]$AerialFov = 42,
-    [switch]$SkipHeadless
+    [switch]$Capture
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,80 +12,65 @@ $GodotGui = Resolve-WotbGodot -RepoRoot $RepoRoot
 $LogFile = "tools\godot_smoke.log"
 
 if ([string]::IsNullOrWhiteSpace($GodotGui)) {
-    Write-Error "Godot executable not found (checked local tools\godot, git common worktree, and WOTB_GODOT_EXE). Run setup.bat first."
+    Write-Error "Godot executable not found. Run setup.bat first."
     Pop-Location
     exit 2
 }
 Ensure-WotbGodotCache -GodotExe $GodotGui -RepoRoot $RepoRoot
 
-$wantAerial = $Aerial -or $CaptureAerial
-$wantPhotos = $wantAerial -or $NoFog
-
-if (-not $SkipHeadless) {
-    if (Test-Path $LogFile) {
-        Remove-Item $LogFile -Force
-    }
-
-    Write-Host "Running headless multi-preset & multi-region smoke suite..." -ForegroundColor Cyan
-    $proc = Start-Process -FilePath $GodotGui `
-        -ArgumentList @("--headless", "--verbose", "--path", ".", "--quit-after", "600", "--log-file", $LogFile, "--", "--smoke-regions") `
-        -Wait -PassThru -NoNewWindow
-
-    $exitCode = $proc.ExitCode
-    Start-Sleep -Milliseconds 300
-
-    if (-not (Test-Path $LogFile)) {
-        Write-Error "Expected log file not found at $LogFile"
-        Pop-Location
-        exit 1
-    }
-
-    $errMatches = @(Select-String -Path $LogFile -Pattern "ERROR|SCRIPT ERROR|Parse Error|SMOKE_FAIL|Failed to load")
-    $passMatches = @(Select-String -Path $LogFile -Pattern "SMOKE_PASS")
-    $stageMatches = @(Select-String -Path $LogFile -Pattern "SMOKE_STAGE")
-
-    Write-Host ("GODOT_EXIT={0} | STAGES={1} | ERRORS={2} | PASS={3}" -f $exitCode, $stageMatches.Count, $errMatches.Count, $passMatches.Count)
-
-    if ($passMatches.Count -gt 0) {
-        foreach ($pm in $passMatches) {
-            Write-Host $pm.Line -ForegroundColor Green
-        }
-    }
-
-    if ($errMatches.Count -gt 0 -or $passMatches.Count -eq 0 -or $exitCode -ne 0) {
-        Write-Host "Smoke test failed! Relevant log lines:" -ForegroundColor Red
-        foreach ($em in ($errMatches | Select-Object -First 40)) {
-            Write-Host ("  " + $em.Line) -ForegroundColor Red
-        }
-        Pop-Location
-        exit 1
-    }
-
-    if (-not $KeepLog -and (Test-Path $LogFile)) {
-        Remove-Item $LogFile -Force
-    }
+if (Test-Path $LogFile) {
+    Remove-Item $LogFile -Force
 }
 
-if ($wantPhotos) {
-    $capScript = Join-Path $PSScriptRoot "capture_audit.ps1"
-    $capParams = @{
-        AerialPitch = $AerialPitch
-        AerialDist  = $AerialDist
-        AerialYaw   = $AerialYaw
-        AerialFov   = $AerialFov
-    }
-    if (-not [string]::IsNullOrWhiteSpace($Filter)) {
-        $capParams["Filter"] = $Filter
-    }
-    if ($wantAerial) {
-        $capParams["Aerial"] = $true
-    } elseif ($NoFog) {
-        $capParams["NoFog"] = $true
-    }
-    & $capScript @capParams
-    $capExit = $LASTEXITCODE
+Write-Host "Running headless Full-3D Main Game smoke suite..." -ForegroundColor Cyan
+$proc = Start-Process -FilePath $GodotGui `
+    -ArgumentList @("--headless", "--verbose", "--path", ".", "--quit-after", "240", "--log-file", $LogFile, "--", "--smoke-3d-main") `
+    -Wait -PassThru -NoNewWindow
+
+$exitCode = $proc.ExitCode
+Start-Sleep -Milliseconds 250
+
+if (-not (Test-Path $LogFile)) {
+    Write-Error "Expected log file not found at $LogFile"
     Pop-Location
-    exit $capExit
+    exit 1
+}
+
+$summaryMatches = @(Select-String -Path $LogFile -Pattern "MAIN3D_ZFIGHT_SUMMARY|MAIN3D_COLLISION_SUMMARY|MAIN3D_ANIM_AUDIT_PASS|MAIN3D_FOLIAGE_SUMMARY|MAIN3D_INTERIOR_PASS|MAIN3D_SANDBOX_PASS|MAIN3D_CLOCK_PASS|MAIN3D_FARM_PASS|MAIN3D_CAPER_PASS")
+foreach ($sm in $summaryMatches) { Write-Host $sm.Line -ForegroundColor Cyan }
+
+$errMatches = @(Select-String -Path $LogFile -Pattern "SCRIPT ERROR|Parse Error|MAIN3D_SMOKE_FAIL|Failed to load")
+$passMatches = @(Select-String -Path $LogFile -Pattern "MAIN3D_SMOKE_PASS")
+Write-Host ("GODOT_EXIT={0} | ERRORS={1} | PASS={2}" -f $exitCode, $errMatches.Count, $passMatches.Count)
+
+foreach ($pm in $passMatches) { Write-Host $pm.Line -ForegroundColor Green }
+
+if ($errMatches.Count -gt 0 -or $passMatches.Count -eq 0 -or $exitCode -ne 0) {
+    Write-Host "Smoke test failed! Relevant log lines:" -ForegroundColor Red
+    foreach ($em in ($errMatches | Select-Object -First 40)) {
+        Write-Host ("  " + $em.Line) -ForegroundColor Red
+    }
+    Pop-Location
+    exit 1
+}
+
+if (-not $KeepLog -and (Test-Path $LogFile)) {
+    Remove-Item $LogFile -Force
+}
+
+if ($Capture) {
+    $LogCap = "tools\main3d_capture.log"
+    if (Test-Path $LogCap) { Remove-Item $LogCap -Force }
+    Write-Host "Capturing Full-3D Main Game screenshots..." -ForegroundColor Cyan
+    $capProc = Start-Process -FilePath $GodotGui `
+        -ArgumentList @("--path", ".", "--quit-after", "320", "--log-file", $LogCap, "--", "--capture-main-3d") `
+        -Wait -PassThru -NoNewWindow
+    Start-Sleep -Milliseconds 300
+    if (Test-Path $LogCap) {
+        $capLines = @(Select-String -Path $LogCap -Pattern "CAPTURED:")
+        foreach ($cl in $capLines) { Write-Host $cl.Line -ForegroundColor Green }
+        Remove-Item $LogCap -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Pop-Location

@@ -2,10 +2,10 @@ class_name WorldRealmChartDraw
 extends RefCounted
 
 const RealmData := preload("res://scripts/data/WorldRealmChartData.gd")
-const WorldAtlas := preload("res://scripts/world/WorldAtlasData.gd")
+const WorldAtlas := preload("res://scripts/world3d/WorldAtlas3D.gd")
 const WorldCaperDirectorScript := preload("res://scripts/systems/WorldCaperDirector.gd")
-const LouvainCatacombsMap := preload("res://scripts/regions/LouvainCatacombsMapData.gd")
-const GhentInteriorsMap := preload("res://scripts/regions/GhentInteriorsMapData.gd")
+const LouvainCatacombsMap = null
+const GhentInteriorsMap = null
 
 ## Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
 ## Multi-Floor Dungeon Map Renderer for [M] (`ForestMapPanel.gd`).
@@ -499,84 +499,12 @@ static func draw_dungeon_map(canvas, font: Font, w: float, h: float, state: Dict
 		return
 
 
-static func _draw_louvain_catacombs_floor_map(canvas, font: Font, w: float, h: float, state: Dictionary) -> void:
-	var fl := clampi(int(state.get("dungeon_floor", 0)), 0, 2)
-	var bounds := LouvainCatacombsMap.get_chamber_bounds()
-	var b: Rect2 = bounds[fl]
-	var pad := 46.0
-	var sc := minf((w - pad * 2.0) / b.size.x, (h - pad * 2.0 - 24.0) / b.size.y)
-	var origin := Vector2((w - b.size.x * sc) * 0.5, (h - b.size.y * sc) * 0.5 + 10.0)
-	var to_m := func(p: Vector2) -> Vector2:
-		return origin + (p - b.position) * sc
-
-	var room_r := Rect2(origin, b.size * sc)
-	canvas.draw_rect(room_r.grow(8.0), Color(0.14, 0.10, 0.08, 0.85))
-	canvas.draw_rect(room_r, Color(0.24, 0.20, 0.17, 0.92))
-	canvas.draw_rect(room_r, Color(0.86, 0.72, 0.40), false, 2.2)
-
-	var titles := ["1F — ABBEY CATHEDRAL NAVE", "B1 — VAULTED CATACOMBS CRYPT", "B2 — HIDDEN SCRIPTORIUM LIBRARY"]
-	canvas._draw_ink_text(font, Vector2(room_r.position.x, room_r.position.y - 12.0), titles[fl], 12, Color(0.20, 0.12, 0.06))
-
-	if fl == 0:
-		for pw: Rect2 in LouvainCatacombsMap.get_nave_pews():
-			canvas.draw_rect(Rect2(to_m.call(pw.position), pw.size * sc), Color(0.42, 0.28, 0.16))
-		for cp: Vector2 in LouvainCatacombsMap.get_nave_candles():
-			canvas.draw_circle(to_m.call(cp), 4.5, Color(0.96, 0.78, 0.28))
-		var alt_x := LouvainCatacombsMap.ALTAR_POS.x - (112.0 if GameState.louvain_brazier_lit else 48.0)
-		var alt_r := Rect2(to_m.call(Vector2(alt_x, LouvainCatacombsMap.ALTAR_POS.y - 20.0)), Vector2(96.0, 42.0) * sc)
-		canvas.draw_rect(alt_r, Color(0.68, 0.62, 0.54))
-		if GameState.louvain_brazier_lit:
-			canvas._draw_ink_badge(font, to_m.call(LouvainCatacombsMap.ALTAR_STAIRS_POS), "Crypt Stairs", Color(0.18, 0.52, 0.44), Color(0.08, 0.22, 0.18), Color(0.96, 0.96, 0.88))
-		canvas._draw_ink_badge(font, to_m.call(LouvainCatacombsMap.NAVE_EXIT_RECT.get_center()), "Exit", Color(0.56, 0.22, 0.14), Color(0.24, 0.08, 0.04), Color(0.98, 0.94, 0.84))
-	elif fl == 1:
-		for pp: Vector2 in LouvainCatacombsMap.get_crypt_pillars():
-			canvas.draw_rect(Rect2(to_m.call(pp) - Vector2(6, 6), Vector2(12, 12)), Color(0.54, 0.50, 0.44))
-		for g: Dictionary in LouvainCatacombsMap.get_graves_data():
-			var gp: Vector2 = to_m.call(Vector2(g["pos"]))
-			var sec := str(g.get("secret", ""))
-			var col := Color(0.48, 0.44, 0.38)
-			if sec == "library" and GameState.louvain_crypt_ladder_open:
-				col = Color(0.22, 0.68, 0.56)
-			elif sec == "treasure" and GameState.louvain_crypt_treasure_open:
-				col = Color(0.92, 0.74, 0.24)
-			canvas.draw_rect(Rect2(gp - Vector2(7, 8), Vector2(14, 16)), col)
-			canvas.draw_rect(Rect2(gp - Vector2(7, 8), Vector2(14, 16)), Color(0.12, 0.09, 0.07), false, 1.2)
-		canvas._draw_ink_badge(font, to_m.call(LouvainCatacombsMap.CRYPT_STAIRS_UP_POS), "Up 1F", Color(0.46, 0.36, 0.22), Color(0.20, 0.14, 0.08), Color(0.98, 0.94, 0.84))
-		if GameState.louvain_crypt_ladder_open:
-			canvas._draw_ink_badge(font, to_m.call(LouvainCatacombsMap.CRYPT_LADDER_DOWN_POS), "Down B2", Color(0.18, 0.52, 0.44), Color(0.08, 0.22, 0.18), Color(0.96, 0.96, 0.88))
-	else:
-		for sh: Dictionary in LouvainCatacombsMap.get_library_shelves():
-			var sr: Rect2 = sh["rect"]
-			var dec := str(sh.get("decree", ""))
-			var scol := Color(0.48, 0.32, 0.18)
-			if (dec == "old_heverlee" and GameState.louvain_found_1422) or (dec == "namur_clara" and GameState.louvain_found_1426):
-				scol = Color(0.86, 0.68, 0.22)
-			canvas.draw_rect(Rect2(to_m.call(sr.position), sr.size * sc), scol)
-		canvas._draw_ink_badge(font, to_m.call(LouvainCatacombsMap.LIBRARY_LADDER_UP_POS), "Up B1", Color(0.46, 0.36, 0.22), Color(0.20, 0.14, 0.08), Color(0.98, 0.94, 0.84))
-
-	if int(state.get("player_floor", 0)) == fl:
-		var ppos: Vector2 = to_m.call(Vector2(state.get("current_player_pos", b.get_center())))
-		_draw_zelda_player_arrow(canvas, ppos, Vector2(state.get("player_facing", Vector2.DOWN)), 0.0, 0.5)
+static func _draw_louvain_catacombs_floor_map(canvas, font: Font, w: float, h: float, _state: Dictionary) -> void:
+	canvas._draw_ink_text(font, Vector2(w * 0.5 - 120.0, h * 0.5), "Louvain Catacombs — Coming in 3D", 14, Color(0.24, 0.16, 0.08))
 
 
-static func _draw_ghent_interior_map(canvas, font: Font, w: float, h: float, state: Dictionary) -> void:
-	var wid := GhentInteriorsMap.normalize_wing_id(str(state.get("wing_id", "st_bavo")))
-	var b := GhentInteriorsMap.get_wing_bounds(wid)
-	var pad := 52.0
-	var sc := minf((w - pad * 2.0) / b.size.x, (h - pad * 2.0 - 20.0) / b.size.y)
-	var origin := Vector2((w - b.size.x * sc) * 0.5, (h - b.size.y * sc) * 0.5 + 10.0)
-	var to_m := func(p: Vector2) -> Vector2:
-		return origin + (p - b.position) * sc
-
-	var room_r := Rect2(origin, b.size * sc)
-	canvas.draw_rect(room_r.grow(8.0), Color(0.14, 0.10, 0.08, 0.85))
-	canvas.draw_rect(room_r, Color(0.24, 0.20, 0.17, 0.92))
-	canvas.draw_rect(room_r, Color(0.86, 0.72, 0.40), false, 2.2)
-	canvas._draw_ink_text(font, Vector2(room_r.position.x, room_r.position.y - 12.0), str(GhentInteriorsMap.WING_TITLES.get(wid, wid)).to_upper(), 12, Color(0.20, 0.12, 0.06))
-	var ex_p: Vector2 = to_m.call(GhentInteriorsMap.get_exit_rect(wid).get_center())
-	canvas._draw_ink_badge(font, ex_p, "Exit", Color(0.56, 0.22, 0.14), Color(0.24, 0.08, 0.04), Color(0.98, 0.94, 0.84))
-	var ppos: Vector2 = to_m.call(Vector2(state.get("current_player_pos", b.get_center())))
-	_draw_zelda_player_arrow(canvas, ppos, Vector2(state.get("player_facing", Vector2.DOWN)), 0.0, 0.5)
+static func _draw_ghent_interior_map(canvas, font: Font, w: float, h: float, _state: Dictionary) -> void:
+	canvas._draw_ink_text(font, Vector2(w * 0.5 - 110.0, h * 0.5), "Ghent Interiors — Coming in 3D", 14, Color(0.24, 0.16, 0.08))
 
 
 static func _region_biome_tint(rid: String, known: bool) -> Color:

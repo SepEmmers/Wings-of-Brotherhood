@@ -481,8 +481,8 @@ func _place_core_polished_assets() -> void:
 	world_builder._place_static("stone_canal_bridge", Vector3(16.0, 0.0, 0.0), 0.0, 1.0, Vector3(7.2, 1.2, 4.2))
 
 	# Two moored bobbing rowboats with solid hull colliders
-	world_builder.moored_boat = world_builder._place_static("wooden_rowboat", Vector3(14.3, -0.50, 7.6), 14.0, 1.08, Vector3(1.55, 0.58, 3.65))
-	moored_boat_north = world_builder._place_static("wooden_rowboat", Vector3(17.7, -0.50, -12.8), -168.0, 1.04, Vector3(1.55, 0.58, 3.65))
+	world_builder.moored_boat = world_builder._place_static("wooden_rowboat", Vector3(14.3, -0.455, 7.6), 14.0, 1.08, Vector3(1.55, 0.58, 3.65))
+	moored_boat_north = world_builder._place_static("wooden_rowboat", Vector3(17.7, -0.455, -12.8), -168.0, 1.04, Vector3(1.55, 0.58, 3.65))
 
 	# Market Stalls, Cart & Festival Bunting
 	world_builder._place_static("market_stall", Vector3(-3.2, 0.0, 6.2), 162.0, 1.0, Vector3(3.2, 2.5, 1.2))
@@ -699,7 +699,7 @@ func _build_south_canal_lock(parent: Node3D) -> void:
 		_add_box(lock, "LockBeam", Vector3(3.55, 0.22, 0.30), Vector3(gx, 0.16 + gy_off, 1.95), _mat_timber(), Vector3(0.0, float(side) * -18.0, 0.0), true)
 
 	# 3rd bobbing rowboat/barge moored just south of the lock with solid hull collider
-	moored_boat_south = world_builder._place_static("wooden_rowboat", Vector3(14.4, -0.50, 99.5), 16.0, 1.12, Vector3(1.55, 0.58, 3.65))
+	moored_boat_south = world_builder._place_static("wooden_rowboat", Vector3(14.4, -0.455, 99.5), 16.0, 1.12, Vector3(1.55, 0.58, 3.65))
 
 
 func _build_garden_plots(parent: Node3D) -> void:

@@ -2,7 +2,7 @@ extends PanelContainer
 
 const RealmChartData := preload("res://scripts/data/WorldRealmChartData.gd")
 const RealmChartDraw := preload("res://scripts/ui/WorldRealmChartDraw.gd")
-const WorldAtlas := preload("res://scripts/world/WorldAtlasData.gd")
+const WorldAtlas := preload("res://scripts/world3d/WorldAtlas3D.gd")
 const WorldCaperDirectorScript := preload("res://scripts/systems/WorldCaperDirector.gd")
 
 ## Zelda-Style Unified Open-World Topographic Map, Local/Dungeon Floor Chart &

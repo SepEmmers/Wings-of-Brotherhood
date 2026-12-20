@@ -49,6 +49,10 @@ var suppress_item_banner: bool = false
 var player_name: String = "Bram"
 var sister_name: String = "Clara"
 var uncle_name: String = "Uncle Willem"
+var current_region_id: String = "heverlee_valley"
+var dragon_stage: int = 2
+var dragon_max_stage: int = 3
+var dragon_hoard_value: int = 0
 
 var current_step: int = QuestStep.ON_THE_SHIP
 var inventory: Array[String] = []

@@ -1,0 +1,260 @@
+class_name HeverleeValleyRegion3D
+extends "res://scripts/world3d/WorldRegion3D.gd"
+
+## Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
+## Placed inside WorldAtlas3D at Vector3(1340, 0, 820) — Brabant Valley.
+## Hosts terrain, modular Lego buildings, procedural trees & grass, native C++20 RageEngine3D,
+## 3rd-person player, 4-stage canonical Obsidian-Gold dragon, living NPCs, push-open doors,
+## interiors, TOTK physics, day-night/weather clock, farm/hoard, and Tithe-Cart caper.
+
+const AssetLoaderScript := preload("res://scripts/village3d/Village3DAssetLoader.gd")
+const WorldBuilderScript := preload("res://scripts/village3d/Village3DWorldBuilder.gd")
+const PlayerScript := preload("res://scripts/village3d/Village3DPlayer.gd")
+const DragonScript := preload("res://scripts/village3d/Village3DDragon.gd")
+const NpcAIScript := preload("res://scripts/village3d/Village3DNpcAI.gd")
+const DroneCamScript := preload("res://scripts/village3d/Village3DDroneCamera.gd")
+const RageBridgeScript := preload("res://scripts/village3d/Village3DRageBridge.gd")
+const LedgeSystemScript := preload("res://scripts/village3d/Village3DLedgeSystem.gd")
+const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
+
+var asset_loader
+var world_builder
+var rage_bridge
+var ledge_system
+var npcs: Array = []
+var watchmen: Array = []
+
+# Milestone 2-5 plug-in subsystems (wired cleanly when added)
+var interior_mgr = null
+var sandbox_physics = null
+var farm_hoard = null
+var tithe_caper = null
+
+var _controls_enabled: bool = true
+var _last_status: String = ""
+
+
+func _init() -> void:
+	region_id = "heverlee_valley"
+	region_display_name = WorldAtlas3DScript.get_region_name(region_id)
+	var meta: Dictionary = WorldAtlas3DScript.get_region(region_id)
+	world_origin = meta.get("world_origin", Vector3(1340.0, 0.0, 820.0))
+	name = "HeverleeValleyRegion3D"
+
+
+func enter_region(main_director, _opts: Dictionary = {}) -> void:
+	super.enter_region(main_director, _opts)
+
+	asset_loader = AssetLoaderScript.new()
+	world_builder = WorldBuilderScript.new()
+	world_builder.build(self, asset_loader)
+
+	rage_bridge = RageBridgeScript.new()
+	ledge_system = LedgeSystemScript.new()
+	ledge_system.build_ledges(self, world_builder, rage_bridge)
+
+	player = PlayerScript.new()
+	player.rage_bridge = rage_bridge
+	player.setup(asset_loader, Vector3(-3.4, 0.15, 3.6))
+	add_child(player)
+	player.disturbance_created.connect(_on_disturbance_created)
+	player.prop_grab_changed.connect(_on_prop_grab_changed)
+
+	dragon = DragonScript.new()
+	dragon.setup(asset_loader, player)
+	add_child(dragon)
+	player.dragon_ref = dragon
+	dragon.stage_changed.connect(_on_dragon_stage_changed)
+	dragon.dragon_flame_fired.connect(_on_dragon_flame_fired)
+
+	drone_cam = DroneCamScript.new()
+	add_child(drone_cam)
+	drone_cam.teleport_player_requested.connect(_on_drone_teleport_player)
+
+	_spawn_npcs()
+
+	player.world_props_ref = world_builder.physics_props
+	player.npcs_ref = npcs
+	dragon.props_ref = world_builder.physics_props
+	dragon.npcs_ref = npcs
+
+	# Ensure default GameState values for the playable 3D world
+	GameState.current_region_id = region_id
+	if GameState.world_clock != null:
+		GameState.world_clock.enabled = true
+
+
+func set_controls_enabled(enabled: bool) -> void:
+	_controls_enabled = enabled
+	if player != null and is_instance_valid(player):
+		player.set_physics_process(enabled)
+		player.set_process_unhandled_input(enabled)
+		player.set_process_input(enabled)
+	if dragon != null and is_instance_valid(dragon):
+		dragon.set_physics_process(true)
+
+
+func _exit_tree() -> void:
+	if world_builder != null:
+		if world_builder.settlement_layout != null:
+			world_builder.settlement_layout.world_builder = null
+		world_builder.settlement_layout = null
+		world_builder.tree_generator = null
+		world_builder.foliage_system = null
+	world_builder = null
+	rage_bridge = null
+	ledge_system = null
+
+
+func step_region(delta: float) -> void:
+	var t_sec := Time.get_ticks_msec() * 0.001
+	if world_builder != null:
+		world_builder.update_physics_machinery(t_sec)
+		world_builder.update_ambient_motion(t_sec)
+		if player != null and is_instance_valid(player) and dragon != null and is_instance_valid(dragon):
+			world_builder.update_foliage_actors(player.global_position, dragon.global_position, dragon.scale.x)
+	if world_clock != null:
+		world_clock.step_clock(delta)
+	if sandbox_physics != null:
+		sandbox_physics.step_physics(delta)
+	if interior_mgr != null:
+		interior_mgr.step_interiors(delta, player)
+	if farm_hoard != null:
+		farm_hoard.step_farm(delta, player, dragon)
+	if tithe_caper != null:
+		tithe_caper.step_caper(delta, player, dragon)
+
+
+func get_spawn_transform(spawn_id: String = "default") -> Transform3D:
+	var pos := Vector3(-3.4, 0.15, 3.6)
+	var yaw := 0.0
+	match spawn_id:
+		"cottage":
+			pos = Vector3(22.2, world_builder.sample_ground_y(22.2, -16.2) + 0.18, -16.2)
+			yaw = deg_to_rad(-65.0)
+		"tavern":
+			pos = Vector3(-11.2, world_builder.sample_ground_y(-11.2, -2.5) + 0.18, -2.5)
+			yaw = deg_to_rad(90.0)
+		"farm":
+			pos = Vector3(-86.0, world_builder.sample_ground_y(-86.0, 14.0) + 0.20, 14.0)
+			yaw = deg_to_rad(90.0)
+		"tithe_camp":
+			pos = Vector3(16.0, world_builder.sample_ground_y(16.0, 48.0) + 0.20, 48.0)
+			yaw = PI
+		"windmill":
+			pos = Vector3(72.0, world_builder.sample_ground_y(72.0, -18.0) + 0.22, -18.0)
+			yaw = deg_to_rad(-90.0)
+		"kerkstraat":
+			pos = Vector3(-2.0, world_builder.sample_ground_y(-2.0, -14.0) + 0.18, -14.0)
+			yaw = 0.0
+		_:
+			pos = Vector3(-3.4, 0.15, 3.6)
+			yaw = 0.0
+	return Transform3D(Basis(Vector3.UP, yaw), pos)
+
+
+func teleport_player(spawn_id: String) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var xf := get_spawn_transform(spawn_id)
+	player.global_position = xf.origin
+	player.velocity = Vector3.ZERO
+	if dragon != null and is_instance_valid(dragon) and not dragon.is_mounted:
+		dragon.global_position = xf.origin + Vector3(-2.4, 0.0, 1.8)
+
+
+func get_camera_orbit_target() -> Vector3:
+	return Vector3(-1.5, 2.8, -2.0)
+
+
+func reload_layout_json() -> int:
+	if world_builder != null and world_builder.settlement_layout != null:
+		var count: int = world_builder.settlement_layout.reload_from_json()
+		_emit_status("Reloaded village_poc_layout.json (%d entries)" % count)
+		return count
+	return 0
+
+
+func _spawn_npcs() -> void:
+	var defs: Array[Dictionary] = [
+		{"name": "Baker Pieter", "role": "villager", "tint": Color(0.76, 0.44, 0.28), "speed": 1.48, "pts": [Vector3(-12, 0, 5), Vector3(-6, 0, 8), Vector3(-18, 0, 11)]},
+		{"name": "Smith Hendrik", "role": "villager", "tint": Color(0.42, 0.36, 0.34), "speed": 1.42, "pts": [Vector3(5, 0, -4), Vector3(1, 0, -10), Vector3(8, 0, -10)]},
+		{"name": "Innkeeper Mieke", "role": "villager", "tint": Color(0.58, 0.26, 0.32), "speed": 1.38, "pts": [Vector3(-13.5, 0, -2.0), Vector3(-9.5, 0, 2.5), Vector3(-13.5, 0, 1.5)]},
+		{"name": "Miller Jan", "role": "villager", "tint": Color(0.68, 0.62, 0.48), "speed": 1.45, "pts": [Vector3(68, 0, -16), Vector3(76, 0, -14), Vector3(72, 0, -22)]},
+		{"name": "Farmhand Lotte", "role": "villager", "tint": Color(0.36, 0.54, 0.38), "speed": 1.46, "pts": [Vector3(-92, 0, 16), Vector3(-86, 0, 22), Vector3(-98, 0, 24)]},
+		{"name": "Sexton Willem", "role": "villager", "tint": Color(0.30, 0.28, 0.36), "speed": 1.35, "pts": [Vector3(-16, 0, -96), Vector3(-12, 0, -106), Vector3(-22, 0, -104)]},
+		{"name": "Watchman Dirck", "role": "watchman", "tint": Color(0.28, 0.36, 0.54), "speed": 1.58, "pts": [Vector3(-4, 0, -14), Vector3(4, 0, -14), Vector3(4, 0, 8), Vector3(-4, 0, 8)]},
+		{"name": "Watchman Koen", "role": "watchman", "tint": Color(0.28, 0.36, 0.54), "speed": 1.55, "pts": [Vector3(14, 0, 2), Vector3(14, 0, 22), Vector3(24, 0, 18), Vector3(24, 0, 2)]},
+	]
+	for d in defs:
+		var npc = NpcAIScript.new()
+		var is_w: bool = str(d["role"]) == "watchman"
+		var route: Array[Vector3] = []
+		for pt in d["pts"]:
+			var pv: Vector3 = pt
+			var gy: float = world_builder.sample_ground_y(pv.x, pv.z)
+			route.append(Vector3(pv.x, gy + 0.08, pv.z))
+		npc.setup(asset_loader, str(d["name"]), is_w, route, d["tint"], player)
+		add_child(npc)
+		npcs.append(npc)
+		if is_w:
+			watchmen.append(npc)
+
+
+func _on_disturbance_created(world_pos: Vector3, kind: String, severity: float) -> void:
+	for npc in npcs:
+		if is_instance_valid(npc) and npc.has_method("notify_disturbance"):
+			npc.notify_disturbance(world_pos, kind, severity)
+	if kind == "flame" or kind == "blast":
+		_emit_status("Witnesses alerted!")
+
+
+func _on_prop_grab_changed(prop_name: String) -> void:
+	if prop_name.is_empty():
+		_emit_status("")
+	else:
+		_emit_status("Holding: %s" % prop_name)
+
+
+func _on_dragon_stage_changed(stage: int) -> void:
+	var sname: String = str(DragonScript.STAGE_NAMES.get(stage, "Stage %d" % stage))
+	_emit_status(sname)
+
+
+func _on_dragon_flame_fired(impact_pos: Vector3, exploded_kegs: int) -> void:
+	if sandbox_physics != null and sandbox_physics.has_method("ignite_sphere"):
+		sandbox_physics.ignite_sphere(impact_pos, 3.2)
+	if exploded_kegs > 0:
+		_emit_status("Powder keg chain blast!")
+
+
+func _on_drone_teleport_player(pos: Vector3) -> void:
+	if player != null and is_instance_valid(player):
+		player.global_position = pos + Vector3(0.0, 0.25, 0.0)
+		player.velocity = Vector3.ZERO
+		if drone_cam != null and drone_cam.active:
+			drone_cam.deactivate(player.camera)
+		if director != null and director.has_method("_sync_mouse_and_controls"):
+			director._sync_mouse_and_controls()
+
+
+func _emit_status(msg: String) -> void:
+	_last_status = msg
+	region_status_changed.emit(msg)
+
+
+func get_hud_summary() -> Dictionary:
+	var clk_txt := "14:30"
+	var weather := "clear"
+	if GameState.world_clock != null:
+		clk_txt = GameState.world_clock.format_clock_text()
+		weather = "rain" if GameState.world_clock.is_raining() else "clear"
+	var d_stage: int = dragon.stage if (dragon != null and is_instance_valid(dragon)) else 2
+	return {
+		"region_name": region_display_name,
+		"clock_text": clk_txt,
+		"weather": weather,
+		"dragon_name": "Golden Drake",
+		"dragon_stage": d_stage,
+		"status": _last_status,
+	}

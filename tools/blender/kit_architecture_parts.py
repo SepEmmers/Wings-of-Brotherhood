@@ -525,6 +525,7 @@ def part_door_assembly(
     mat_iron: int = MAT_IDX["iron"],
     mat_brass: int = MAT_IDX["brass"],
     recess: float = 0.12,
+    include_leaf: bool = True,
 ) -> None:
     """Recessed oak door assembly mounted inside a punched opening with stone threshold, jambs & hardware."""
     org, tx, out_n = _wall_frame(center_xy, outward_yaw)
@@ -542,41 +543,42 @@ def part_door_assembly(
     # Projecting stone threshold sill at floor level (bottom buried 45mm inside plinth -> zero coplanar bottom Z-fight!)
     _box(0.0, 0.02, z_floor + 0.015, w + 0.28, WALL_THICK + 0.14, 0.12, mat_stone)
 
-    # Recessed planked oak door leaf (single or double)
-    is_double = style in ("double", "barn", "church")
-    leaf_h = h - 0.06
-    leaf_n = -recess
-    if is_double:
-        half_w = w * 0.5 - 0.015
-        for su in (-1.0, 1.0):
-            _box(su * (half_w * 0.5 + 0.01), leaf_n, z_floor + 0.05 + leaf_h * 0.5, half_w, 0.09, leaf_h, mat_timber)
-            # Horizontal timber cross-ledges
-            for fz in (0.18, 0.52, 0.84):
-                _box(su * (half_w * 0.5 + 0.01), leaf_n + 0.055, z_floor + leaf_h * fz, half_w - 0.04, 0.04, 0.11, mat_timber_dark)
-            # Wrought iron strap hinges
-            for fz in (0.24, 0.76):
-                _box(su * (w * 0.30), leaf_n + 0.068, z_floor + leaf_h * fz, w * 0.34, 0.022, 0.055, mat_iron)
-        # Central dark meeting stile
-        _box(0.0, leaf_n + 0.05, z_floor + 0.05 + leaf_h * 0.5, 0.055, 0.04, leaf_h, mat_timber_dark)
-        # Twin brass/iron ring pulls
-        for su in (-0.12, 0.12):
-            pos = org + tx * su + out_n * (leaf_n + 0.09) + Vector((0.0, 0.0, z_floor + 1.06))
-            bm_add_sphere(bm, 0.042, center=(pos.x, pos.y, pos.z), subdivisions=1, mat_idx=mat_brass)
-    else:
-        _box(0.0, leaf_n, z_floor + 0.05 + leaf_h * 0.5, w - 0.04, 0.09, leaf_h, mat_timber)
-        if style == "dutch":
-            _box(0.0, leaf_n + 0.055, z_floor + leaf_h * 0.48, w - 0.08, 0.045, 0.09, mat_timber_dark)
-        for fz in (0.22, 0.74):
-            _box(-w * 0.22, leaf_n + 0.058, z_floor + leaf_h * fz, w * 0.46, 0.022, 0.055, mat_iron)
-        pos = org + tx * (w * 0.32) + out_n * (leaf_n + 0.085) + Vector((0.0, 0.0, z_floor + 1.04))
-        bm_add_sphere(bm, 0.040, center=(pos.x, pos.y, pos.z), subdivisions=1, mat_idx=mat_brass)
+    # Recessed planked oak door leaf (single or double) — omit when using dynamic PushDoor3D in Godot
+    if include_leaf:
+        is_double = style in ("double", "barn", "church")
+        leaf_h = h - 0.06
+        leaf_n = -recess
+        if is_double:
+            half_w = w * 0.5 - 0.015
+            for su in (-1.0, 1.0):
+                _box(su * (half_w * 0.5 + 0.01), leaf_n, z_floor + 0.05 + leaf_h * 0.5, half_w, 0.09, leaf_h, mat_timber)
+                # Horizontal timber cross-ledges
+                for fz in (0.18, 0.52, 0.84):
+                    _box(su * (half_w * 0.5 + 0.01), leaf_n + 0.055, z_floor + leaf_h * fz, half_w - 0.04, 0.04, 0.11, mat_timber_dark)
+                # Wrought iron strap hinges
+                for fz in (0.24, 0.76):
+                    _box(su * (w * 0.30), leaf_n + 0.068, z_floor + leaf_h * fz, w * 0.34, 0.022, 0.055, mat_iron)
+            # Central dark meeting stile
+            _box(0.0, leaf_n + 0.05, z_floor + 0.05 + leaf_h * 0.5, 0.055, 0.04, leaf_h, mat_timber_dark)
+            # Twin brass/iron ring pulls
+            for su in (-0.12, 0.12):
+                pos = org + tx * su + out_n * (leaf_n + 0.09) + Vector((0.0, 0.0, z_floor + 1.06))
+                bm_add_sphere(bm, 0.042, center=(pos.x, pos.y, pos.z), subdivisions=1, mat_idx=mat_brass)
+        else:
+            _box(0.0, leaf_n, z_floor + 0.05 + leaf_h * 0.5, w - 0.04, 0.09, leaf_h, mat_timber)
+            if style == "dutch":
+                _box(0.0, leaf_n + 0.055, z_floor + leaf_h * 0.48, w - 0.08, 0.045, 0.09, mat_timber_dark)
+            for fz in (0.22, 0.74):
+                _box(-w * 0.22, leaf_n + 0.058, z_floor + leaf_h * fz, w * 0.46, 0.022, 0.055, mat_iron)
+            pos = org + tx * (w * 0.32) + out_n * (leaf_n + 0.085) + Vector((0.0, 0.0, z_floor + 1.04))
+            bm_add_sphere(bm, 0.040, center=(pos.x, pos.y, pos.z), subdivisions=1, mat_idx=mat_brass)
 
-    # Diagonal X-bracing for barn doors
-    if style == "barn":
-        for su in (-1.0, 1.0):
-            uc = su * (w * 0.25)
-            _box(uc, leaf_n + 0.062, z_floor + leaf_h * 0.35, 0.09, 0.035, leaf_h * 0.52, mat_timber_dark, tilt_u=su * 0.55)
-            _box(uc, leaf_n + 0.062, z_floor + leaf_h * 0.68, 0.09, 0.035, leaf_h * 0.52, mat_timber_dark, tilt_u=-su * 0.55)
+        # Diagonal X-bracing for barn doors
+        if style == "barn":
+            for su in (-1.0, 1.0):
+                uc = su * (w * 0.25)
+                _box(uc, leaf_n + 0.062, z_floor + leaf_h * 0.35, 0.09, 0.035, leaf_h * 0.52, mat_timber_dark, tilt_u=su * 0.55)
+                _box(uc, leaf_n + 0.062, z_floor + leaf_h * 0.68, 0.09, 0.035, leaf_h * 0.52, mat_timber_dark, tilt_u=-su * 0.55)
 
     # Proud stone or oak side jambs flanking opening
     j_mat = mat_stone if style in ("arched", "church", "double") else mat_timber_dark
@@ -999,12 +1001,14 @@ def build_building_colliders(
     interior_ready: bool = True,
     embed_depth: float = 0.50,
     extra_boxes: list[tuple[tuple[float, float, float], tuple[float, float, float]]] | None = None,
+    door_openings: list[dict] | None = None,
 ) -> bpy.types.Object:
     """Create `-colonly` physics collision mesh.
 
     When interior_ready=True, generates 4 hollow perimeter wall slabs + interior floor slab +
-    roof cap so the structure is physically hollow for future walk-in interiors while registering
-    100% solid in Village3DCollisionAudit!
+    roof cap so the structure is physically hollow for walk-in interiors while registering
+    100% solid in Village3DCollisionAudit! Pass door_openings=[{"side":"front","u":0.0,"w":dw,"h":dh}]
+    to split the front wall cleanly around a real walkable doorway.
     """
     bm_col = bmesh.new()
     if interior_ready:
@@ -1015,8 +1019,24 @@ def build_building_colliders(
         # Solid floor slab down into ground
         fh = z_floor + embed_depth
         bm_add_box(bm_col, (w + 0.14, d + 0.14, fh), center=(0.0, 0.0, -embed_depth + fh * 0.5))
-        # 4 hollow perimeter walls
-        bm_add_box(bm_col, (w, wall_thick, wh), center=(0.0, -hd + ht, zc))
+        # Front wall (-Y): split cleanly around doorway opening when specified
+        front_ops = [op for op in (door_openings or []) if op.get("side", "front") == "front"]
+        if front_ops:
+            op = front_ops[0]
+            du = float(op.get("u", 0.0))
+            dw = float(op.get("w", DOOR_SINGLE[0]))
+            dh = float(op.get("h", DOOR_SINGLE[1]))
+            x0, x1 = du - dw * 0.5, du + dw * 0.5
+            left_w = max(0.05, x0 - (-hw))
+            right_w = max(0.05, hw - x1)
+            bm_add_box(bm_col, (left_w, wall_thick, wh), center=(-hw + left_w * 0.5, -hd + ht, zc))
+            bm_add_box(bm_col, (right_w, wall_thick, wh), center=(x1 + right_w * 0.5, -hd + ht, zc))
+            if wh > dh:
+                hdr_h = wh - dh
+                bm_add_box(bm_col, (dw, wall_thick, hdr_h), center=(du, -hd + ht, z_floor + dh + hdr_h * 0.5))
+        else:
+            bm_add_box(bm_col, (w, wall_thick, wh), center=(0.0, -hd + ht, zc))
+        # Remaining 3 hollow perimeter walls
         bm_add_box(bm_col, (w, wall_thick, wh), center=(0.0, hd - ht, zc))
         bm_add_box(bm_col, (wall_thick, d - wall_thick * 2.0, wh), center=(-hw + ht, 0.0, zc))
         bm_add_box(bm_col, (wall_thick, d - wall_thick * 2.0, wh), center=(hw - ht, 0.0, zc))

@@ -52,7 +52,7 @@ var _clock_lbl: Label
 
 var _full_heart_tex: Texture2D
 var _empty_heart_tex: Texture2D
-var _slot_style: StyleBoxTexture
+var _slot_style: StyleBox
 
 
 func setup(assets_ref) -> void:

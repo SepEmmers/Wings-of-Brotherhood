@@ -110,7 +110,7 @@ func update_ambient_motion(time_sec: float) -> void:
 	if forge_light != null and is_instance_valid(forge_light):
 		forge_light.light_energy = 2.15 + sin(time_sec * 12.5) * 0.42 + cos(time_sec * 7.3) * 0.18
 	if moored_boat != null and is_instance_valid(moored_boat):
-		moored_boat.position.y = -0.50 + sin(time_sec * 1.45) * 0.032
+		moored_boat.position.y = -0.42 + sin(time_sec * 1.45) * 0.025
 		moored_boat.rotation.z = sin(time_sec * 1.15) * 0.032
 		moored_boat.rotation.x = cos(time_sec * 0.92) * 0.016
 	if settlement_layout != null:

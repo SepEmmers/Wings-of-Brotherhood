@@ -32,9 +32,10 @@ var time_elapsed: float = 0.0
 var _pending_tex_files: Array[String] = []
 var _pending_tex_total: int = 0
 var _textures_loaded: bool = false
+var _missing_tex: Dictionary = {}
 
 
-func _init(defer_textures: bool = false) -> void:
+func _init(defer_textures: bool = true) -> void:
 	_init_ui_font()
 	if not defer_textures:
 		_load_pixel_textures()
@@ -130,10 +131,34 @@ func _load_pixel_textures() -> void:
 	_textures_loaded = true
 
 
+func _lazy_load_tex(fname: String) -> Texture2D:
+	if fname.is_empty():
+		return null
+	if tex.has(fname):
+		return tex[fname]
+	if _missing_tex.has(fname):
+		return null
+	var res_path := "res://assets/sprites/" + fname
+	var abs_path := ProjectSettings.globalize_path(res_path)
+	if FileAccess.file_exists(abs_path):
+		var img := Image.load_from_file(abs_path)
+		if img != null and not img.is_empty():
+			var itex := ImageTexture.create_from_image(img)
+			tex[fname] = itex
+			return itex
+	if ResourceLoader.exists(res_path):
+		var loaded := load(res_path) as Texture2D
+		if loaded != null:
+			tex[fname] = loaded
+			return loaded
+	_missing_tex[fname] = true
+	return null
+
+
 func get_tex(fname: String, fallback: String = "") -> Texture2D:
-	var t: Texture2D = tex.get(fname)
+	var t: Texture2D = _lazy_load_tex(fname)
 	if t == null and fallback != "":
-		t = tex.get(fallback)
+		t = _lazy_load_tex(fallback)
 	return t
 
 
@@ -185,7 +210,7 @@ func make_point_light(pos: Vector2, scale_val: float, col: Color, energy_val: fl
 
 
 func make_ui_9slice_style(tex_name: String, tex_margin: float, pad_h: float, pad_v: float) -> StyleBox:
-	var ui_tex: Texture2D = tex.get(tex_name)
+	var ui_tex: Texture2D = get_tex(tex_name)
 	if ui_tex != null:
 		var sbt := StyleBoxTexture.new()
 		sbt.texture = ui_tex
@@ -222,8 +247,8 @@ func style_parchment_panel(panel: PanelContainer, compact: bool = false) -> void
 
 func style_hslider(slider: HSlider) -> void:
 	slider.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	var grab: Texture2D = tex.get("ui_slider_grabber.png")
-	var grab_hi: Texture2D = tex.get("ui_slider_grabber_hi.png")
+	var grab: Texture2D = get_tex("ui_slider_grabber.png")
+	var grab_hi: Texture2D = get_tex("ui_slider_grabber_hi.png")
 	if grab != null:
 		slider.add_theme_icon_override("grabber", grab)
 		slider.add_theme_icon_override("grabber_disabled", grab)

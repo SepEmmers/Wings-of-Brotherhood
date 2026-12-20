@@ -1,0 +1,236 @@
+class_name WorldAtlas3D
+extends RefCounted
+
+## Canonical Full-3D Kingdom World Atlas for Medieval Flanders, Brabant & Meuse Borderlands.
+## Metric coordinate system: 1 unit = 1 meter. Total world span: 2400m x 1600m.
+## `heverlee_valley` (Heverlee Mill-Crossroads) is placed at its canonical Brabant/Heverlee
+## slot so future seamless 3D regions plug directly into this atlas without rebuilding coordinates.
+
+const WORLD_SIZE_M := Vector2(2400.0, 1600.0)
+const ACTIVE_REGION_ID := "heverlee_valley"
+
+const REGIONS: Dictionary = {
+	"heverlee_valley": {
+		"id": "heverlee_valley",
+		"name": "Heverlee Mill-Crossroads",
+		"subtitle": "Brabant Valley • Playable 3D Slice",
+		"world_origin": Vector3(1340.0, 0.0, 820.0),
+		"bounds_m": Vector2(304.0, 304.0),
+		"playable": true,
+		"biome": "brabant_valley",
+		"map_color": Color(0.76, 0.58, 0.24, 1.0),
+		"landmarks": [
+			{"id": "village_square", "name": "Market Square", "local": Vector2(0.0, 0.0), "icon": "square"},
+			{"id": "player_house", "name": "Boy's Cottage", "local": Vector2(27.0, -18.5), "icon": "house"},
+			{"id": "tavern", "name": "The Golden Goose", "local": Vector2(-15.5, -2.5), "icon": "tavern"},
+			{"id": "west_farmstead", "name": "West Farmstead", "local": Vector2(-98.0, 16.0), "icon": "farm"},
+			{"id": "windmill_ridge", "name": "Windmill Ridge", "local": Vector2(82.0, -18.0), "icon": "mill"},
+			{"id": "church_hill", "name": "Church Hill", "local": Vector2(-16.0, -110.0), "icon": "church"},
+			{"id": "canal_lock", "name": "South Canal Lock", "local": Vector2(16.0, 88.0), "icon": "lock"},
+			{"id": "tithe_camp", "name": "Tithe-Cart Camp", "local": Vector2(16.0, 62.0), "icon": "caper"},
+		],
+	},
+	"port_of_bruges": {
+		"id": "port_of_bruges",
+		"name": "Port of Bruges",
+		"subtitle": "Zwin Estuary & Hanseatic Quays",
+		"world_origin": Vector3(260.0, 0.0, 380.0),
+		"bounds_m": Vector2(320.0, 260.0),
+		"playable": false,
+		"biome": "coastal_harbor",
+		"map_color": Color(0.42, 0.52, 0.62, 0.72),
+		"landmarks": [],
+	},
+	"bruges_city": {
+		"id": "bruges_city",
+		"name": "Walled City of Bruges",
+		"subtitle": "Belfry & Canal Rings",
+		"world_origin": Vector3(460.0, 0.0, 560.0),
+		"bounds_m": Vector2(440.0, 380.0),
+		"playable": false,
+		"biome": "walled_city",
+		"map_color": Color(0.55, 0.44, 0.36, 0.72),
+		"landmarks": [],
+	},
+	"ghent_city": {
+		"id": "ghent_city",
+		"name": "Grand City of Ghent",
+		"subtitle": "Leie & Scheldt Confluence",
+		"world_origin": Vector3(920.0, 0.0, 610.0),
+		"bounds_m": Vector2(520.0, 420.0),
+		"playable": false,
+		"biome": "metropolis",
+		"map_color": Color(0.52, 0.42, 0.35, 0.72),
+		"landmarks": [],
+	},
+	"brabant_fens": {
+		"id": "brabant_fens",
+		"name": "Brabant Reed-Fens",
+		"subtitle": "Water-Mill Homestead Marshes",
+		"world_origin": Vector3(1140.0, 0.0, 910.0),
+		"bounds_m": Vector2(340.0, 280.0),
+		"playable": false,
+		"biome": "fens",
+		"map_color": Color(0.36, 0.48, 0.38, 0.72),
+		"landmarks": [],
+	},
+	"louvain_city": {
+		"id": "louvain_city",
+		"name": "Louvain",
+		"subtitle": "City of Bells & Abbey Catacombs",
+		"world_origin": Vector3(1480.0, 0.0, 640.0),
+		"bounds_m": Vector2(360.0, 340.0),
+		"playable": false,
+		"biome": "walled_city",
+		"map_color": Color(0.55, 0.44, 0.36, 0.72),
+		"landmarks": [],
+	},
+	"old_heverlee_woods": {
+		"id": "old_heverlee_woods",
+		"name": "Old Heverlee Woods",
+		"subtitle": "Zoet Water Creek & Golden Shrine",
+		"world_origin": Vector3(1540.0, 0.0, 960.0),
+		"bounds_m": Vector2(380.0, 320.0),
+		"playable": false,
+		"biome": "ancient_forest",
+		"map_color": Color(0.28, 0.42, 0.30, 0.72),
+		"landmarks": [],
+	},
+	"meuse_crossroads": {
+		"id": "meuse_crossroads",
+		"name": "Meuse Toll-Bridge",
+		"subtitle": "Noble Pastures & River Crossing",
+		"world_origin": Vector3(1860.0, 0.0, 1080.0),
+		"bounds_m": Vector2(360.0, 300.0),
+		"playable": false,
+		"biome": "river_gorge",
+		"map_color": Color(0.46, 0.48, 0.42, 0.72),
+		"landmarks": [],
+	},
+	"namur_citadel": {
+		"id": "namur_citadel",
+		"name": "Namur Cliff-Citadel",
+		"subtitle": "Inquisitor Fortress on the Meuse",
+		"world_origin": Vector3(2080.0, 0.0, 1260.0),
+		"bounds_m": Vector2(300.0, 260.0),
+		"playable": false,
+		"biome": "cliff_fortress",
+		"map_color": Color(0.48, 0.38, 0.34, 0.72),
+		"landmarks": [],
+	},
+	"sanctuary_cliffs": {
+		"id": "sanctuary_cliffs",
+		"name": "Brotherhood Sanctuary",
+		"subtitle": "Hidden Sea-Cliff Eyrie",
+		"world_origin": Vector3(320.0, 0.0, 1180.0),
+		"bounds_m": Vector2(280.0, 240.0),
+		"playable": false,
+		"biome": "sea_cliffs",
+		"map_color": Color(0.40, 0.44, 0.50, 0.72),
+		"landmarks": [],
+	},
+}
+
+const ROADS: Array = [
+	["port_of_bruges", "bruges_city"],
+	["bruges_city", "ghent_city"],
+	["ghent_city", "brabant_fens"],
+	["ghent_city", "louvain_city"],
+	["brabant_fens", "heverlee_valley"],
+	["heverlee_valley", "louvain_city"],
+	["heverlee_valley", "old_heverlee_woods"],
+	["old_heverlee_woods", "meuse_crossroads"],
+	["meuse_crossroads", "namur_citadel"],
+]
+
+
+static func get_region(region_id: String) -> Dictionary:
+	return REGIONS.get(region_id, REGIONS[ACTIVE_REGION_ID])
+
+
+static func get_all_regions() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for k in REGIONS.keys():
+		out.append(REGIONS[k])
+	return out
+
+
+static func get_region_name(region_id: String) -> String:
+	var r: Dictionary = get_region(region_id)
+	return str(r.get("name", region_id))
+
+
+static func local_to_kingdom_xz(region_id: String, local_xz: Vector2) -> Vector2:
+	var r: Dictionary = get_region(region_id)
+	var origin: Vector3 = r.get("world_origin", Vector3.ZERO)
+	return Vector2(origin.x + local_xz.x, origin.z + local_xz.y)
+
+
+static func kingdom_to_local_xz(region_id: String, kingdom_xz: Vector2) -> Vector2:
+	var r: Dictionary = get_region(region_id)
+	var origin: Vector3 = r.get("world_origin", Vector3.ZERO)
+	return Vector2(kingdom_xz.x - origin.x, kingdom_xz.y - origin.z)
+
+
+static func get_region_landmarks(region_id: String) -> Array:
+	var r: Dictionary = get_region(region_id)
+	return r.get("landmarks", [])
+
+
+static func is_playable(region_id: String) -> bool:
+	var r: Dictionary = get_region(region_id)
+	return bool(r.get("playable", false))
+
+
+# Compatibility surface for the medieval parchment [M] Realm Map UI
+const OVERWORLD_REGION_ORDER: Array[String] = [
+	"port_of_bruges", "bruges_city", "ghent_city", "brabant_fens",
+	"heverlee_valley", "louvain_city", "old_heverlee_woods", "meuse_crossroads",
+]
+const BORDERLAND_LANDMARKS: Array = [
+	{"id": "heverlee_square", "name": "Heverlee Square", "region": "heverlee_valley", "global": Vector2(1340.0, 820.0)},
+	{"id": "player_house", "name": "Boy's Cottage", "region": "heverlee_valley", "global": Vector2(1367.0, 801.5)},
+	{"id": "tavern", "name": "The Golden Goose", "region": "heverlee_valley", "global": Vector2(1324.5, 817.5)},
+	{"id": "west_farmstead", "name": "West Farmstead", "region": "heverlee_valley", "global": Vector2(1242.0, 836.0)},
+	{"id": "windmill_ridge", "name": "Windmill Ridge", "region": "heverlee_valley", "global": Vector2(1422.0, 802.0)},
+	{"id": "church_hill", "name": "Church Hill", "region": "heverlee_valley", "global": Vector2(1324.0, 710.0)},
+	{"id": "tithe_camp", "name": "Tithe-Cart Camp", "region": "heverlee_valley", "global": Vector2(1356.0, 882.0)},
+]
+
+
+static func is_interior_region(_region_id: String) -> bool:
+	return false
+
+
+static func is_overworld_region(region_id: String) -> bool:
+	return REGIONS.has(region_id)
+
+
+static func get_region_meta(region_id: String) -> Dictionary:
+	return get_region(region_id)
+
+
+static func get_region_rect(region_id: String) -> Rect2:
+	var r: Dictionary = get_region(region_id)
+	var origin: Vector3 = r.get("world_origin", Vector3.ZERO)
+	var b: Vector2 = r.get("bounds_m", Vector2(304.0, 304.0))
+	return Rect2(origin.x - b.x * 0.5, origin.z - b.y * 0.5, b.x, b.y)
+
+
+static func get_region_center_global(region_id: String) -> Vector2:
+	var r: Dictionary = get_region(region_id)
+	var origin: Vector3 = r.get("world_origin", Vector3.ZERO)
+	return Vector2(origin.x, origin.z)
+
+
+static func local_to_global(region_id: String, local_pos: Vector2) -> Vector2:
+	return local_to_kingdom_xz(region_id, local_pos)
+
+
+static func global_to_local(region_id: String, global_pos: Vector2) -> Vector2:
+	return kingdom_to_local_xz(region_id, global_pos)
+
+
+static func get_interior_anchor_global(region_id: String, _params: Dictionary = {}) -> Vector2:
+	return get_region_center_global(region_id)
+

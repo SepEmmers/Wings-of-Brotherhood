@@ -19,6 +19,7 @@ const EMBER_SEEDS := [
 	{"x": 97.0, "y": 111.0, "spd": 4.1, "ph": 0.8},
 ]
 
+var live_3d_backdrop: bool = true
 var _assets
 var _backdrop: Control
 var _title_block: VBoxContainer
@@ -291,7 +292,7 @@ func _build_name_charter() -> void:
 
 	_embark_btn = Button.new()
 	_embark_btn.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_embark_btn.text = "Set Sail on 'De Zwaan'"
+	_embark_btn.text = "Enter Heverlee Valley"
 	_embark_btn.custom_minimum_size = Vector2(226, 36)
 	_embark_btn.pressed.connect(func():
 		SoundManager.play_ui_click()
@@ -345,6 +346,29 @@ func _process(delta: float) -> void:
 func _draw_diorama(canvas: Control) -> void:
 	var sz: Vector2 = canvas.size
 	if sz.x <= 1.0 or sz.y <= 1.0:
+		return
+	if live_3d_backdrop:
+		# Subtle dark atmospheric vignette framing the live 3D Heverlee Valley camera
+		const T_STEPS := 10
+		for i in range(T_STEPS):
+			var t := float(i) / float(T_STEPS)
+			var band_h := sz.y * 0.24 / float(T_STEPS)
+			var a := pow(1.0 - t, 1.8) * 0.50
+			canvas.draw_rect(Rect2(0.0, float(i) * band_h, sz.x, band_h + 1.0), Color(0.02, 0.02, 0.04, a))
+		const B_STEPS := 16
+		var b_top := sz.y * 0.56
+		var b_h := (sz.y - b_top) / float(B_STEPS)
+		for i in range(B_STEPS):
+			var t := float(i) / float(B_STEPS)
+			var a := pow(t, 1.4) * 0.72
+			canvas.draw_rect(Rect2(0.0, b_top + float(i) * b_h, sz.x, b_h + 1.0), Color(0.02, 0.02, 0.03, a))
+		# Sparse rising golden ember motes
+		for em in EMBER_SEEDS:
+			var life: float = fmod(_anim_t * 0.18 + float(em["ph"]), 1.0)
+			var ex: float = (float(em["x"]) / 130.0) * sz.x * 0.6 + sz.x * 0.2 + sin(_anim_t * 1.4 + float(em["ph"]) * 4.0) * 18.0
+			var ey: float = sz.y * 0.92 - life * sz.y * 0.52
+			var ea: float = sin(life * PI) * 0.55
+			canvas.draw_rect(Rect2(ex, ey, 3.0, 3.0), Color(0.98, 0.84, 0.42, ea))
 		return
 	var sc: float = maxf(sz.x / SCENE_SIZE.x, sz.y / SCENE_SIZE.y)
 	var dest_sz: Vector2 = SCENE_SIZE * sc

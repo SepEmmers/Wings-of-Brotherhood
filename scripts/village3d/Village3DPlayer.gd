@@ -48,8 +48,10 @@ var camera_pivot: Node3D
 var spring_arm: SpringArm3D
 var camera: Camera3D
 
+const FootIKScript := preload("res://scripts/village3d/Village3DFootIK.gd")
+
 var rage_bridge = null
-var _foot_ik: Village3DFootIK = Village3DFootIK.new()
+var _foot_ik = FootIKScript.new()
 var dragon_ref = null
 
 var move_state: int = MoveState.GROUND
