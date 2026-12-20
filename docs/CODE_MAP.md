@@ -214,14 +214,16 @@
 - `TitleScreenPanel.gd` (505L) — fns: `setup_panel, apply_post_theme_fixes, show_main_menu`
 - `WorldRealmChartDraw.gd` (609L) — `WorldRealmChartDraw` — Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
 
-## `scripts/village3d/` (7)
-- `Village3DAssetLoader.gd` (156L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
-- `Village3DDragon.gd` (436L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
-- `Village3DNpcAI.gd` (362L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
-- `Village3DPlayer.gd` (502L) — `Village3DPlayer` — GTA / RDR2-style over-the-shoulder 3rd-person protagonist controller for
-- `Village3DPoCMain.gd` (444L) — Root director for the Full-3D Sint-Joris-Weert Proof of Concept (Real OS
-- `Village3DSJWBuilder.gd` (1109L) — `Village3DSJWBuilder` — Builds real-world current-day Sint-Joris-Weert (Oud-Heverlee, Belgium) f
-- `Village3DWorldBuilder.gd` (971L) — `Village3DWorldBuilder` — Builds the polished 64m x 64m Flemish Medieval Village diorama + rolling
+## `scripts/village3d/` (9)
+- `Village3DAssetLoader.gd` (160L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
+- `Village3DDragon.gd` (434L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
+- `Village3DDroneCamera.gd` (184L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
+- `Village3DNpcAI.gd` (360L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
+- `Village3DPlayer.gd` (496L) — `Village3DPlayer` — GTA / RDR2-style over-the-shoulder 3rd-person protagonist controller for
+- `Village3DPoCMain.gd` (600L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
+- `Village3DSettlementLayout.gd` (681L) — `Village3DSettlementLayout` — Builds the expanded 156m x 156m Medieval Flanders small village settleme
+- `Village3DWorldBuilder.gd` (775L) — `Village3DWorldBuilder` — Builds the expanded 156m x 156m Medieval Flanders settlement ("Heverlee-
+- `Village3DZFightAudit.gd` (383L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
 
 ## `scripts/world/` (5)
 - `BorderlandConnectorLayer.gd` (1852L) — `BorderlandConnectorLayer` — Octopath-Style Stepped 3D Open-World Terrace Mesh, Carved Stone Staircas

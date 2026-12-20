@@ -327,12 +327,12 @@ def build_wooden_rowboat(tex: dict[str, tuple[str, str, str]]) -> dict[str, obje
 
     # Interior ribs (strictly inside hull!), 3 bench thwarts, bottom floorboards, stem/stern posts & resting oars
     bm_det = bmesh.new()
-    # Keel timber, stempost & sternpost sealing both bow & stern cleanly
-    bm_add_box(bm_det, (0.10, 3.60, 0.08), (0.0, 0.0, 0.03), mat_idx=0)
+    # Keel timber, stempost & sternpost sealing both bow & stern cleanly (clear of inner hull floor!)
+    bm_add_box(bm_det, (0.10, 3.60, 0.05), (0.0, 0.0, 0.008), mat_idx=0)
     bm_add_box(bm_det, (0.11, 0.14, 0.46), (0.0, -1.86, 0.36), (-0.18, 0.0, 0.0), mat_idx=0)
     bm_add_box(bm_det, (0.16, 0.14, 0.46), (0.0, 1.85, 0.36), (0.14, 0.0, 0.0), mat_idx=0)
     for fx in (-0.24, -0.12, 0.0, 0.12, 0.24):
-        bm_add_box(bm_det, (0.10, 2.40, 0.035), (fx, 0.0, 0.085), mat_idx=0)
+        bm_add_box(bm_det, (0.10, 2.40, 0.035), (fx, 0.0, 0.105), mat_idx=0)
     # 3 Thwarts (benches tucked neatly inside gunwales)
     for by, bw in ((-0.98, 0.92), (0.0, 1.24), (0.98, 0.92)):
         bm_add_box(bm_det, (bw, 0.28, 0.055), (0.0, by, 0.33), mat_idx=0)

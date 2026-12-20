@@ -49,6 +49,10 @@ func _configure_meshes(root: Node) -> void:
 	for child in root.get_children():
 		if child is MeshInstance3D:
 			var mi := child as MeshInstance3D
+			# Hide collision-only proxies if GLTFDocument runtime fallback ever leaves them as MeshInstance3D
+			if str(mi.name).to_lower().ends_with("-colonly"):
+				mi.visible = false
+				continue
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			_configure_mesh_materials(mi)
 		_configure_meshes(child)

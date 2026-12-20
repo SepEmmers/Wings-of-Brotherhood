@@ -170,26 +170,26 @@ def _add_half_timber_grid(
     zc = (z0 + z1) * 0.5
     hw, hd = w * 0.5, d * 0.5
 
-    # Horizontal sill (breastsummer) & top wall plates
-    for zp, bh in ((z0 + beam * 0.55, beam * 1.25), (z1 - beam * 0.5, beam)):
-        bm_add_box(bm, (w + 0.10, beam * 1.15, bh), center=(cx, cy - hd, zp), mat_idx=mat_timber)
-        bm_add_box(bm, (w + 0.10, beam * 1.15, bh), center=(cx, cy + hd, zp), mat_idx=mat_timber)
-        bm_add_box(bm, (beam * 1.15, d + 0.10, bh), center=(cx - hw, cy, zp), mat_idx=mat_timber)
-        bm_add_box(bm, (beam * 1.15, d + 0.10, bh), center=(cx + hw, cy, zp), mat_idx=mat_timber)
+    # Horizontal sill (breastsummer) & top wall plates (clearly separated from plaster bottom/top by >=25mm!)
+    for zp, bh in ((z0 + beam * 0.55 + 0.036, beam * 1.18), (z1 - beam * 0.5 - 0.038, beam * 0.94)):
+        bm_add_box(bm, (w + 0.12, beam * 1.10, bh), center=(cx, cy - hd, zp), mat_idx=mat_timber)
+        bm_add_box(bm, (w + 0.12, beam * 1.10, bh), center=(cx, cy + hd, zp), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 1.10, d + 0.12, bh), center=(cx - hw, cy, zp), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 1.10, d + 0.12, bh), center=(cx + hw, cy, zp), mat_idx=mat_timber)
 
-    # Corner posts
+    # Corner posts (proud in thickness & height so zero coplanar faces with sill/plate!)
     for sx in (-1.0, 1.0):
         for sy in (-1.0, 1.0):
-            bm_add_box(bm, (beam * 1.22, beam * 1.22, h), center=(cx + sx * hw, cy + sy * hd, zc), mat_idx=mat_timber)
+            bm_add_box(bm, (beam * 1.28, beam * 1.28, h - 0.03), center=(cx + sx * hw, cy + sy * hd, zc - 0.008), mat_idx=mat_timber)
 
-    # Intermediate vertical posts along front/back & sides
+    # Intermediate vertical posts along front/back & sides (slightly thinner than horizontal beams)
     for i in range(1, bays_x):
         px = -hw + (w * i) / float(bays_x)
-        bm_add_box(bm, (beam * 0.88, beam * 0.88, h), center=(cx + px, cy - hd, zc), mat_idx=mat_timber)
-        bm_add_box(bm, (beam * 0.88, beam * 0.88, h), center=(cx + px, cy + hd, zc), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 0.84, beam * 0.84, h - 0.04), center=(cx + px, cy - hd, zc), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 0.84, beam * 0.84, h - 0.04), center=(cx + px, cy + hd, zc), mat_idx=mat_timber)
     for sy in (-1.0, 1.0):
-        bm_add_box(bm, (beam * 0.88, beam * 0.88, h), center=(cx - hw, cy + sy * (hd * 0.0), zc), mat_idx=mat_timber)
-        bm_add_box(bm, (beam * 0.88, beam * 0.88, h), center=(cx + hw, cy + sy * (hd * 0.0), zc), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 0.84, beam * 0.84, h - 0.04), center=(cx - hw, cy + sy * (hd * 0.0), zc), mat_idx=mat_timber)
+        bm_add_box(bm, (beam * 0.84, beam * 0.84, h - 0.04), center=(cx + hw, cy + sy * (hd * 0.0), zc), mat_idx=mat_timber)
 
     # Authentic medieval diagonal timber knee-braces inside end bays!
     if with_braces:
@@ -286,20 +286,20 @@ def _add_gable_prism(
         off_y = (hd + overhang_y) * 0.5 - overhang_y * 0.16
         bm_add_box(bm, (width + overhang_x * 2.0, slope_len, roof_thick), center=(cx, cy - off_y, mid_z), rot_euler=(slope_angle, 0.0, 0.0), mat_idx=mat_idx_roof)
         bm_add_box(bm, (width + overhang_x * 2.0, slope_len, roof_thick), center=(cx, cy + off_y, mid_z), rot_euler=(-slope_angle, 0.0, 0.0), mat_idx=mat_idx_roof)
-        # Bargeboards (timber trim framing both gable ends)
+        # Bargeboards (timber trim framing both gable ends, proud by 0.03m so zero coplanar faces with roof end!)
         for sx in (-1.0, 1.0):
-            gx = cx + sx * (hw + overhang_x * 0.85)
-            bm_add_box(bm, (0.12, slope_len + 0.06, 0.24), center=(gx, cy - off_y, mid_z - 0.04), rot_euler=(slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
-            bm_add_box(bm, (0.12, slope_len + 0.06, 0.24), center=(gx, cy + off_y, mid_z - 0.04), rot_euler=(-slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
+            gx = cx + sx * (hw + overhang_x * 0.96 + 0.025)
+            bm_add_box(bm, (0.13, slope_len + 0.08, 0.25), center=(gx, cy - off_y, mid_z - 0.055), rot_euler=(slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
+            bm_add_box(bm, (0.13, slope_len + 0.08, 0.25), center=(gx, cy + off_y, mid_z - 0.055), rot_euler=(-slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
         # Ridge cap tiles
-        bm_add_box(bm, (width + overhang_x * 2.08, 0.28, 0.26), center=(cx, cy, peak_z + 0.12), mat_idx=mat_idx_roof)
+        bm_add_box(bm, (width + overhang_x * 2.12, 0.28, 0.26), center=(cx, cy, peak_z + 0.14), mat_idx=mat_idx_roof)
         # Exposed wooden rafter tails along front & back eaves!
         if with_rafters:
             n_raf = max(6, int(round(width / 0.68)))
             for i in range(n_raf):
                 rx = cx - hw + (width * (i + 0.5)) / float(n_raf)
-                bm_add_box(bm, (0.09, 0.50, 0.11), center=(rx, cy - hd - overhang_y * 0.42, eave_z - 0.10), rot_euler=(slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
-                bm_add_box(bm, (0.09, 0.50, 0.11), center=(rx, cy + hd + overhang_y * 0.42, eave_z - 0.10), rot_euler=(-slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
+                bm_add_box(bm, (0.09, 0.50, 0.11), center=(rx, cy - hd - overhang_y * 0.42, eave_z - 0.13), rot_euler=(slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
+                bm_add_box(bm, (0.09, 0.50, 0.11), center=(rx, cy + hd + overhang_y * 0.42, eave_z - 0.13), rot_euler=(-slope_angle, 0.0, 0.0), mat_idx=mat_idx_timber)
 
 
 def _add_stepped_gable(
@@ -321,14 +321,15 @@ def _add_stepped_gable(
         frac = 1.0 - (i / float(steps))
         w = max(0.62, width * frac)
         z = eave_z + step_h * (i + 0.5)
-        bm_add_box(bm, (w, thick, step_h + 0.08), center=(cx, y_pos, z), mat_idx=mat_brick)
+        # Exact vertical stacking (no +0.08 overlap!) so adjacent brick steps never Z-fight on front/back faces
+        bm_add_box(bm, (w, thick, step_h), center=(cx, y_pos, z), mat_idx=mat_brick)
         # Chamfered stone coping slab capping each step shoulder!
         if i < steps - 1:
             next_w = max(0.62, width * (1.0 - ((i + 1) / float(steps))))
             sh_w = (w - next_w) * 0.5 + 0.08
             for sx in (-1.0, 1.0):
-                bm_add_box(bm, (sh_w, thick + 0.09, 0.09), center=(cx + sx * (next_w * 0.5 + sh_w * 0.45), y_pos, eave_z + step_h * (i + 1) + 0.02), mat_idx=mat_stone)
-    bm_add_box(bm, (0.76, thick + 0.10, 0.12), center=(cx, y_pos, peak_z + 0.05), mat_idx=mat_stone)
+                bm_add_box(bm, (sh_w, thick + 0.09, 0.09), center=(cx + sx * (next_w * 0.5 + sh_w * 0.45), y_pos, eave_z + step_h * (i + 1) + 0.025), mat_idx=mat_stone)
+    bm_add_box(bm, (0.76, thick + 0.10, 0.12), center=(cx, y_pos, peak_z + 0.06), mat_idx=mat_stone)
 
 
 def _add_window_unit(
@@ -358,10 +359,11 @@ def _add_window_unit(
     bm_add_box(bm, (0.10, 0.16, h + 0.06), center=_p(-w * 0.5 - 0.04, -0.03, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
     bm_add_box(bm, (0.10, 0.16, h + 0.06), center=_p(w * 0.5 + 0.04, -0.03, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
     # Crisp 3D 4-pane timber cross-mullions cleanly IN FRONT of the warm amber glass pane!
-    bm_add_box(bm, (0.062, 0.065, h), center=_p(0.0, -0.048, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
-    bm_add_box(bm, (w, 0.065, 0.062), center=_p(0.0, -0.048, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    # Horizontal mullion is slightly thinner in Y (0.048 vs 0.065) so crossing faces never Z-fight!
+    bm_add_box(bm, (0.062, 0.065, h - 0.02), center=_p(0.0, -0.050, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    bm_add_box(bm, (w - 0.02, 0.048, 0.062), center=_p(0.0, -0.050, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
     # Recessed warm amber leaded glass set cleanly behind the mullions & inside the outer casing!
-    bm_add_box(bm, (w - 0.02, 0.03, h - 0.02), center=_p(0.0, -0.020, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_glass)
+    bm_add_box(bm, (w - 0.02, 0.028, h - 0.02), center=_p(0.0, -0.022, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_glass)
 
     if mat_shutter is not None:
         sw = w * 0.44
@@ -399,10 +401,11 @@ def _add_arched_door_unit(
         v = rot @ Vector((lx, ly, lz))
         return (cx + v.x, cy + v.y, cz + v.z)
 
-    # Recessed dark oak plank double door
-    bm_add_box(bm, (w, 0.08, h), center=_p(0.0, 0.06, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
+    # Dark oak plank double door set cleanly proud of the brick wall (zero vertical Z-fighting!)
+    # while remaining recessed nicely behind the projecting stone jamb pilasters.
+    bm_add_box(bm, (w, 0.07, h), center=_p(0.0, -0.025, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
     # Center vertical seam strip
-    bm_add_box(bm, (0.04, 0.04, h), center=_p(0.0, 0.01, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
+    bm_add_box(bm, (0.04, 0.022, h), center=_p(0.0, -0.068, 0.0), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
     # Stone jamb pilasters
     for sx in (-1.0, 1.0):
         bm_add_box(bm, (0.18, 0.22, h * 0.80), center=_p(sx * (w * 0.5 + 0.08), -0.02, -h * 0.10), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_stone)
@@ -418,11 +421,11 @@ def _add_arched_door_unit(
     bm_add_box(bm, (w + 0.72, 0.22, 0.20), center=_p(0.0, -0.06, h * 0.5 + 0.22), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_timber)
     # Wrought-iron strap hinges & twin brass door pull rings
     for sz in (-h * 0.22, h * 0.18):
-        bm_add_box(bm, (w * 0.36, 0.03, 0.055), center=_p(-w * 0.30, 0.01, sz), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
-        bm_add_box(bm, (w * 0.36, 0.03, 0.055), center=_p(w * 0.30, 0.01, sz), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
+        bm_add_box(bm, (w * 0.36, 0.022, 0.055), center=_p(-w * 0.30, -0.072, sz), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
+        bm_add_box(bm, (w * 0.36, 0.022, 0.055), center=_p(w * 0.30, -0.072, sz), rot_euler=(0.0, 0.0, rot_z), mat_idx=mat_iron)
     ring_mat = mat_brass if mat_brass is not None else mat_iron
     for sx in (-0.12, 0.12):
-        bm_add_sphere(bm, 0.042, center=_p(sx, -0.01, -0.08), subdivisions=1, mat_idx=ring_mat)
+        bm_add_sphere(bm, 0.042, center=_p(sx, -0.095, -0.08), subdivisions=1, mat_idx=ring_mat)
 
 
 def _add_stone_staircase(
@@ -445,16 +448,16 @@ def _add_stone_staircase(
         seg_d = landing_depth if i == 0 else tread_depth
         y_center = y_back - seg_d * 0.5
         step_w = width + i * 0.08
-        # Solid masonry riser block
-        bm_add_box(bm, (step_w, seg_d + 0.04, step_h), center=(cx, y_center, step_h * 0.5), mat_idx=mat_stone)
+        # Solid masonry riser block stopping cleanly below tread cap (zero overlapping horizontal faces!)
+        riser_h = max(0.08, step_h - 0.065)
+        bm_add_box(bm, (step_w, seg_d, riser_h), center=(cx, y_center, riser_h * 0.5), mat_idx=mat_stone)
         # Protruding bullnose stone tread slab capping each step
-        bm_add_box(bm, (step_w + 0.06, seg_d + 0.08, 0.07), center=(cx, y_center - 0.02, step_h - 0.02), mat_idx=mat_stone)
+        bm_add_box(bm, (step_w + 0.08, seg_d + 0.07, 0.07), center=(cx, y_center - 0.025, step_h - 0.035), mat_idx=mat_stone)
     # Low dressed-stone side cheek curbs flanking the upper stairs for authentic medieval stoop framing
-    total_d = landing_depth + (steps - 1) * tread_depth
     for sx in (-1.0, 1.0):
-        cheek_x = cx + sx * (width * 0.5 + 0.14)
-        bm_add_box(bm, (0.16, landing_depth + tread_depth * 0.75, top_z + 0.14), center=(cheek_x, wall_y - (landing_depth + tread_depth * 0.75) * 0.5, (top_z + 0.14) * 0.5), mat_idx=mat_stone)
-        bm_add_box(bm, (0.20, landing_depth + tread_depth * 0.82, 0.07), center=(cheek_x, wall_y - (landing_depth + tread_depth * 0.75) * 0.5, top_z + 0.15), mat_idx=mat_stone)
+        cheek_x = cx + sx * (width * 0.5 + 0.18)
+        bm_add_box(bm, (0.16, landing_depth + tread_depth * 0.75, top_z + 0.10), center=(cheek_x, wall_y - (landing_depth + tread_depth * 0.75) * 0.5 - 0.02, (top_z + 0.10) * 0.5), mat_idx=mat_stone)
+        bm_add_box(bm, (0.22, landing_depth + tread_depth * 0.82, 0.07), center=(cheek_x, wall_y - (landing_depth + tread_depth * 0.75) * 0.5 - 0.02, top_z + 0.135), mat_idx=mat_stone)
 
 
 def _add_hollow_stone_ring(
@@ -663,8 +666,8 @@ def build_flemish_cottage_a(mats: dict[str, bpy.types.Material]) -> bpy.types.Co
     # Little attic gable window + iron wall-anchors
     _add_window_unit(bm, (0.0, -2.98, 6.45), 0.0, 0.62, 0.72, mat_timber=1, mat_glass=6, mat_stone=4)
     for ax in (-2.0, 0.0, 2.0):
-        bm_add_box(bm, (0.09, 0.07, 0.52), center=(ax, -2.96, 5.45), mat_idx=5)
-        bm_add_box(bm, (0.34, 0.07, 0.08), center=(ax, -2.96, 5.45), mat_idx=5)
+        bm_add_box(bm, (0.09, 0.07, 0.52), center=(ax, -2.97, 5.45), mat_idx=5)
+        bm_add_box(bm, (0.34, 0.044, 0.08), center=(ax, -2.97, 5.45), mat_idx=5)
 
     _add_chimney_with_pots(bm, (1.85, 1.15), 6.20, 8.65, mat_brick=2, mat_stone=4, mat_terra=3, w=0.78)
     _add_arched_door_unit(bm, (0.0, -2.47, 1.65), 0.0, 1.08, 2.05, mat_timber=1, mat_iron=5, mat_stone=4)
@@ -722,8 +725,8 @@ def build_flemish_cottage_b(mats: dict[str, bpy.types.Material]) -> bpy.types.Co
     # Attic window + iron muurankers
     _add_window_unit(bm, (0.0, -2.96, 6.95), 0.0, 0.66, 0.76, mat_timber=1, mat_glass=6, mat_stone=4)
     for ax in (-2.2, 0.0, 2.2):
-        bm_add_box(bm, (0.10, 0.07, 0.56), center=(ax, -2.94, 5.85), mat_idx=5)
-        bm_add_box(bm, (0.36, 0.07, 0.08), center=(ax, -2.94, 5.85), mat_idx=5)
+        bm_add_box(bm, (0.10, 0.07, 0.56), center=(ax, -2.95, 5.85), mat_idx=5)
+        bm_add_box(bm, (0.36, 0.044, 0.08), center=(ax, -2.95, 5.85), mat_idx=5)
 
     # Side pitched roof dormer
     bm_add_box(bm, (1.55, 1.45, 1.18), center=(-1.85, -0.25, 6.85), mat_idx=3)
@@ -759,10 +762,10 @@ def build_smithy_workshop(mats: dict[str, bpy.types.Material]) -> bpy.types.Coll
     # Paved stone pad + masonry back & left walls + corner quoins
     bm_add_box(bm, (6.9, 5.3, 0.26), center=(0.0, 0.0, 0.13), mat_idx=0)
     bm_add_box(bm, (6.5, 0.58, 2.95), center=(0.0, 2.15, 1.72), mat_idx=0)
-    bm_add_box(bm, (0.58, 4.65, 2.95), center=(-2.95, 0.0, 1.72), mat_idx=2)
+    bm_add_box(bm, (0.58, 4.65, 2.92), center=(-2.95, 0.0, 1.66), mat_idx=2)
     # 4 heavy oak posts + diagonal knee-braces + eaves lintel beam
     for px, py in ((2.95, -2.1), (-2.95, -2.1), (2.95, 2.1), (-2.95, 2.1)):
-        bm_add_box(bm, (0.28, 0.28, 3.00), center=(px, py, 1.74), mat_idx=1)
+        bm_add_box(bm, (0.28, 0.28, 2.92), center=(px, py, 1.66), mat_idx=1)
     # Front knee braces
     bm_add_box(bm, (0.14, 0.14, 0.85), center=(-2.55, -2.1, 2.80), rot_euler=(0.0, 0.78, 0.0), mat_idx=1)
     bm_add_box(bm, (0.14, 0.14, 0.85), center=(2.55, -2.1, 2.80), rot_euler=(0.0, -0.78, 0.0), mat_idx=1)
@@ -835,15 +838,16 @@ def build_stone_canal_bridge(mats: dict[str, bpy.types.Material]) -> bpy.types.C
         z_arch = 0.84 * (1.0 - tm * tm)
         slope = math.atan2(-1.68 * tm / (span * 0.5), 1.0)
 
-        # Cobble roadway deck
-        bm_add_box(bm, (seg_len, deck_w - 0.60, 0.34), center=(xm, 0.0, z_arch - 0.14), rot_euler=(0.0, -slope, 0.0), mat_idx=1)
+        # Cobble roadway deck (slightly narrower than parapet inner faces so zero vertical Z-fighting!)
+        bm_add_box(bm, (seg_len, deck_w - 0.68, 0.34), center=(xm, 0.0, z_arch - 0.14), rot_euler=(0.0, -slope, 0.0), mat_idx=1)
         # Dressed stone spandrel side faces & curved arch voussoir trim blocks!
         for py in (-deck_w * 0.5 + 0.22, deck_w * 0.5 - 0.22):
-            bm_add_box(bm, (seg_len, 0.44, 0.92), center=(xm, py, z_arch + 0.36), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
+            off_y = 0.015 if (i % 2 == 0) else 0.0
+            bm_add_box(bm, (seg_len, 0.44 + off_y, 0.92), center=(xm, py, z_arch + 0.36), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
             # Chamfered stone coping cap on top of parapet
-            bm_add_box(bm, (seg_len + 0.03, 0.54, 0.14), center=(xm, py, z_arch + 0.86), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
+            bm_add_box(bm, (seg_len + 0.03, 0.54 + off_y, 0.14), center=(xm, py, z_arch + 0.86), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
             # Protruding curved stone arch voussoir ring underneath the parapet edge!
-            bm_add_box(bm, (seg_len * 0.92, 0.52, 0.24), center=(xm, py, z_arch - 0.24), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
+            bm_add_box(bm, (seg_len * 0.92, 0.52 + off_y, 0.24), center=(xm, py, z_arch - 0.24), rot_euler=(0.0, -slope, 0.0), mat_idx=0)
 
     # Heavy stone abutments descending into the canal water
     for sx in (-1.0, 1.0):
@@ -911,8 +915,8 @@ def build_village_stone_well(mats: dict[str, bpy.types.Material]) -> bpy.types.C
     # Hollow-rimmed bucket (staves + iron hoops + interior dark water sheen!)
     _add_hollow_stone_ring(bm, 0.15, 0.19, 0.12, 0.16, z_bot=0.78, z_top=1.08, segments=12, mat_outer=1, mat_inner=1, mat_top=1)
     bm_add_cylinder(bm, 0.145, 0.145, 0.04, segments=12, center=(0, 0, 0.80), mat_idx=1)
-    bm_add_cylinder(bm, 0.15, 0.15, 0.02, segments=12, center=(0, 0, 1.00), mat_idx=7)
-    bm_add_cylinder(bm, 0.188, 0.188, 0.028, segments=12, center=(0, 0, 1.01), mat_idx=3)
+    bm_add_cylinder(bm, 0.15, 0.15, 0.02, segments=12, center=(0, 0, 0.97), mat_idx=7)
+    bm_add_cylinder(bm, 0.190, 0.190, 0.028, segments=12, center=(0, 0, 1.02), mat_idx=3)
     bm_add_cylinder(bm, 0.165, 0.165, 0.028, segments=12, center=(0, 0, 0.85), mat_idx=3)
     # Iron bail handle on bucket
     bm_add_box(bm, (0.34, 0.022, 0.022), center=(0, 0, 1.15), mat_idx=3)
@@ -943,7 +947,7 @@ def build_market_stall(mats: dict[str, bpy.types.Material]) -> bpy.types.Collect
     mat_list = [mats["timber"], mats["awning"], mats["iron"], mats["bread"], mats["apple"], mats["cabbage"], mats["pumpkin"], mats["burlap"]]
 
     # Framed counter with planked lower shelf & counter overhang
-    bm_add_box(bm, (3.08, 1.02, 0.90), center=(0.0, 0.0, 0.45), mat_idx=0)
+    bm_add_box(bm, (3.08, 1.02, 0.86), center=(0.0, 0.0, 0.47), mat_idx=0)
     bm_add_box(bm, (3.26, 1.22, 0.10), center=(0.0, 0.0, 0.94), mat_idx=0)
     for sx in (-1.48, 1.48):
         bm_add_box(bm, (0.14, 0.14, 2.28), center=(sx, -0.52, 1.14), mat_idx=0)

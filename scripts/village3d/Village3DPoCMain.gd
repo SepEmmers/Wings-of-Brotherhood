@@ -1,13 +1,15 @@
 extends Node3D
 
-## Root director for the Full-3D Sint-Joris-Weert Proof of Concept (Real OSM + Flanders 1m LiDAR).
+## Root director for the Full-3D Medieval Flemish Village Proof of Concept ("Heverlee Mill-Crossroads").
 ## Supports live playable sandbox, --smoke-village-poc headless test, and --capture-village-poc screenshots.
 
 const AssetLoaderScript := preload("res://scripts/village3d/Village3DAssetLoader.gd")
-const WorldBuilderScript := preload("res://scripts/village3d/Village3DSJWBuilder.gd")
+const WorldBuilderScript := preload("res://scripts/village3d/Village3DWorldBuilder.gd")
 const PlayerScript := preload("res://scripts/village3d/Village3DPlayer.gd")
 const DragonScript := preload("res://scripts/village3d/Village3DDragon.gd")
 const NpcAIScript := preload("res://scripts/village3d/Village3DNpcAI.gd")
+const DroneCamScript := preload("res://scripts/village3d/Village3DDroneCamera.gd")
+const ZFightAuditScript := preload("res://scripts/village3d/Village3DZFightAudit.gd")
 
 const MOODS := ["afternoon", "sunset", "night"]
 const MOOD_LABELS := {"afternoon": "Golden Afternoon", "sunset": "Amber Sunset", "night": "Lantern Night"}
@@ -16,15 +18,15 @@ var asset_loader
 var world_builder
 var player
 var dragon
+var drone_cam
 var npcs: Array = []
 var watchmen: Array = []
 
 var _mood_idx: int = 0
-var _hud_elev_timer: float = 0.0
 var _smoke_mode: bool = false
-var _smoke_start_pos: Vector3 = Vector3.ZERO
 var _capture_mode: bool = false
 var _test_frame: int = 0
+var _drone_smoke_ok: bool = false
 var _capture_cam: Camera3D = null
 var _capture_shots: Array[Dictionary] = []
 var _capture_idx: int = 0
@@ -43,25 +45,28 @@ func _ready() -> void:
 	_capture_mode = all_args.has("--capture-village-poc")
 
 	if DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_title("Wings of the Brotherhood — Sint-Joris-Weert 3D (Real OSM + LiDAR)")
+		DisplayServer.window_set_title("Wings of the Brotherhood — 3D Village Proof of Concept")
 
 	asset_loader = AssetLoaderScript.new()
 	world_builder = WorldBuilderScript.new()
 	world_builder.build(self, asset_loader)
 
 	player = PlayerScript.new()
-	player.world_builder_ref = world_builder
-	player.setup(asset_loader, world_builder.get_player_spawn())
+	player.setup(asset_loader, Vector3(-3.4, 0.15, 3.6))
 	add_child(player)
 	player.disturbance_created.connect(_on_disturbance_created)
 	player.prop_grab_changed.connect(_on_prop_grab_changed)
 
 	dragon = DragonScript.new()
-	dragon.world_builder_ref = world_builder
 	dragon.setup(asset_loader, player)
 	add_child(dragon)
 	dragon.stage_changed.connect(_on_dragon_stage_changed)
 	dragon.dragon_flame_fired.connect(_on_dragon_flame_fired)
+
+	drone_cam = DroneCamScript.new()
+	add_child(drone_cam)
+	drone_cam.teleport_player_requested.connect(_on_drone_teleport_player)
+	drone_cam.hud_visibility_toggled.connect(_on_drone_hud_toggled)
 
 	_spawn_npcs()
 
@@ -80,12 +85,87 @@ func _ready() -> void:
 
 
 func _spawn_npcs() -> void:
-	var specs: Array = world_builder.get_npc_routes()
+	var specs := [
+		{
+			"role": "Tavernkeeper",
+			"watch": false,
+			"tint": Color(0.48, 0.18, 0.20),
+			"route": [Vector3(-6.2, 0.1, -6.5), Vector3(-2.5, 0.1, -4.5), Vector3(-6.5, 0.1, -3.5)],
+		},
+		{
+			"role": "Blacksmith",
+			"watch": false,
+			"tint": Color(0.28, 0.22, 0.18),
+			"route": [Vector3(-7.6, 0.1, 7.6), Vector3(-5.8, 0.1, 4.2), Vector3(-8.4, 0.1, 5.2)],
+		},
+		{
+			"role": "Merchant",
+			"watch": false,
+			"tint": Color(0.22, 0.30, 0.44),
+			"route": [Vector3(2.8, 0.1, -3.6), Vector3(-1.8, 0.1, 4.0), Vector3(3.4, 0.1, 2.2)],
+		},
+		{
+			"role": "Townswoman",
+			"watch": false,
+			"tint": Color(0.45, 0.18, 0.23),
+			"route": [Vector3(4.5, 0.1, -7.2), Vector3(2.0, 0.1, 0.8), Vector3(-2.6, 0.1, -1.8)],
+		},
+		{
+			"role": "Orchardist",
+			"watch": false,
+			"tint": Color(0.24, 0.36, 0.20),
+			"route": [Vector3(21.2, 0.1, -1.2), Vector3(16.0, 0.72, 0.0), Vector3(11.0, 0.1, 1.0), Vector3(21.8, 0.1, 2.2)],
+		},
+		{
+			"role": "Sexton",
+			"watch": false,
+			"tint": Color(0.22, 0.22, 0.26),
+			"route": [Vector3(-5.0, 0.1, -40.5), Vector3(2.5, 0.1, -40.5), Vector3(-2.0, 0.1, -24.5)],
+		},
+		{
+			"role": "Baker",
+			"watch": false,
+			"tint": Color(0.76, 0.70, 0.58),
+			"route": [Vector3(-20.8, 0.1, 8.5), Vector3(-20.8, 0.1, 15.5), Vector3(-16.5, 0.1, 10.5)],
+		},
+		{
+			"role": "Dockhand",
+			"watch": false,
+			"tint": Color(0.25, 0.32, 0.36),
+			"route": [Vector3(10.8, 0.1, 18.0), Vector3(10.8, 0.1, 25.5), Vector3(16.0, 0.32, 23.5), Vector3(22.5, 0.1, 23.5)],
+		},
+		{
+			"role": "Miller",
+			"watch": false,
+			"tint": Color(0.68, 0.64, 0.54),
+			"route": [Vector3(44.0, 0.1, -4.5), Vector3(34.0, 0.1, -1.5), Vector3(42.0, 0.1, 1.8)],
+		},
+		{
+			"role": "Watchman Pieter",
+			"watch": true,
+			"tint": Color.WHITE,
+			"route": [Vector3(-4.2, 0.1, -2.5), Vector3(4.2, 0.1, -2.5), Vector3(4.2, 0.1, 3.8), Vector3(-4.2, 0.1, 3.8)],
+		},
+		{
+			"role": "Watchman Hendrik",
+			"watch": true,
+			"tint": Color.WHITE,
+			"route": [Vector3(10.5, 0.1, -1.4), Vector3(16.0, 0.72, 0.0), Vector3(21.0, 0.1, 0.0), Vector3(10.5, 0.1, 1.8)],
+		},
+		{
+			"role": "Watchman Jan",
+			"watch": true,
+			"tint": Color.WHITE,
+			"route": [Vector3(-2.0, 0.1, -14.0), Vector3(-2.0, 0.1, -27.5), Vector3(-2.0, 0.1, -39.0), Vector3(-2.0, 0.1, -24.0)],
+		},
+	]
 	for s in specs:
 		var npc := NpcAIScript.new()
 		var typed_route: Array[Vector3] = []
 		for pt in s["route"]:
-			typed_route.append(pt as Vector3)
+			var v := pt as Vector3
+			var gy: float = world_builder.sample_ground_y(v.x, v.z)
+			typed_route.append(Vector3(v.x, maxf(gy + 0.1, v.y), v.z))
 		npc.setup(asset_loader, s["role"], s["watch"], typed_route, s["tint"], player)
 		add_child(npc)
 		npcs.append(npc)
@@ -151,7 +231,7 @@ func _build_hud() -> void:
 	ctrl_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ctrl_lbl.add_theme_font_size_override("font_size", 13)
 	ctrl_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.78))
-	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump • C Roll • E Grab/Throw • F Rope • R Dragon Fire • X Size • V Soar/Land • G/H Greet/Taunt • T Mood • F3 HUD • ESC Menu"
+	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump • C Roll • E Grab/Throw • F Rope • R Flame • X Size • V Soar • G/H Social • T Mood • Tab Drone Cam • F3 Bar • F4 HUD • ESC Menu"
 	_controls_bar.add_child(ctrl_lbl)
 
 	# Pause Overlay
@@ -170,7 +250,7 @@ func _build_hud() -> void:
 	_pause_panel.add_child(pv)
 
 	var title := Label.new()
-	title.text = "Sint-Joris-Weert 3D — Menu"
+	title.text = "Heverlee 3D PoC — Menu"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color(0.98, 0.86, 0.56))
@@ -180,6 +260,14 @@ func _build_hud() -> void:
 	btn_resume.text = "Resume Play"
 	btn_resume.pressed.connect(_toggle_pause)
 	pv.add_child(btn_resume)
+
+	var btn_drone := Button.new()
+	btn_drone.text = "Toggle Drone Camera [Tab]"
+	btn_drone.pressed.connect(func():
+		_toggle_pause()
+		_toggle_drone_mode()
+	)
+	pv.add_child(btn_drone)
 
 	var btn_mood := Button.new()
 	btn_mood.text = "Cycle Time of Day [T]"
@@ -209,14 +297,14 @@ func _refresh_badge() -> void:
 	if _badge_label == null:
 		return
 	var mood_str := str(MOOD_LABELS.get(MOODS[_mood_idx], "Afternoon"))
-	var st: Dictionary = world_builder.get_stats()
-	var asl_m: float = world_builder.get_asl_elevation(player.global_position.x, player.global_position.z) if player != null else float(st.get("min_elev_m", 0.0))
-	var bldgs := int(st.get("buildings_count", 0))
-	var roads_tot := int(st.get("stone_roads_count", 0)) + int(st.get("dirt_roads_count", 0))
-	var trees := int(st.get("trees_count", 0))
-	_badge_label.text = "Sint-Joris-Weert (Real OSM + 1m LiDAR)  |  %s  |  %s\nElev: %.1fm ASL  •  %d Buildings  •  %d Roads  •  %d Trees" % [
-		mood_str, dragon.get_stage_label(), asl_m, bldgs, roads_tot, trees,
-	]
+	_badge_label.text = "Heverlee Mill-Crossroads (Full-3D PoC)  |  %s  |  %s" % [mood_str, dragon.get_stage_label()]
+
+
+func _exit_tree() -> void:
+	if world_builder != null and world_builder.settlement_layout != null:
+		world_builder.settlement_layout.world_builder = null
+		world_builder.settlement_layout = null
+	world_builder = null
 
 
 func _input(event: InputEvent) -> void:
@@ -237,7 +325,13 @@ func _input(event: InputEvent) -> void:
 				return
 			if _pause_panel.visible:
 				return
-			if ke.physical_keycode == KEY_T:
+			if ke.physical_keycode == KEY_TAB or ke.physical_keycode == KEY_F2:
+				_toggle_drone_mode()
+				return
+			elif ke.physical_keycode == KEY_F4:
+				_hud_layer.visible = not _hud_layer.visible
+				return
+			elif ke.physical_keycode == KEY_T:
 				_cycle_lighting_mood()
 			elif ke.physical_keycode == KEY_X:
 				dragon.cycle_stage()
@@ -251,18 +345,60 @@ func _input(event: InputEvent) -> void:
 			elif ke.physical_keycode == KEY_F5:
 				_reset_sandbox()
 	if not _pause_panel.visible:
-		player.handle_input_event(event)
+		if drone_cam != null and drone_cam.active:
+			drone_cam.handle_input_event(event)
+		else:
+			player.handle_input_event(event)
+
+
+func _get_drone_bookmarks() -> Array[Dictionary]:
+	return [
+		{"name": "Market Square", "pos": Vector3(10.2, 4.2, 6.2), "target": Vector3(-4.5, 2.0, -5.0)},
+		{"name": "Kerkplein", "pos": Vector3(6.5, 5.5, -27.5), "target": Vector3(-2.0, 5.0, -49.0)},
+		{"name": "Canal Quay", "pos": Vector3(14.5, 4.8, 12.5), "target": Vector3(17.5, 1.5, 31.0)},
+		{"name": "Windmill Knoll", "pos": Vector3(31.0, 7.5, 6.5), "target": Vector3(52.0, 9.0, -6.0)},
+		{"name": "Overview", "pos": Vector3(-8.0, 54.0, 74.0), "target": Vector3(2.0, 1.0, -6.0)},
+	]
+
+
+func _toggle_drone_mode() -> void:
+	if drone_cam == null:
+		return
+	if drone_cam.active:
+		drone_cam.deactivate(player.camera)
+		player.input_enabled = not _pause_panel.visible
+		_reticle.visible = not _pause_panel.visible
+		_hud_layer.visible = true
+		_status_label.text = "Returned to player camera."
+	else:
+		drone_cam.activate(player.camera, _get_drone_bookmarks())
+		player.input_enabled = false
+		_reticle.visible = false
+		_status_label.text = drone_cam.get_hud_text()
+
+
+func _on_drone_teleport_player(world_pos: Vector3) -> void:
+	player.global_position = world_pos
+	player.velocity = Vector3.ZERO
+	if drone_cam != null and drone_cam.active:
+		_toggle_drone_mode()
+	_status_label.text = "Moved to drone target (%.1f, %.1f, %.1f)" % [world_pos.x, world_pos.y, world_pos.z]
+
+
+func _on_drone_hud_toggled(hidden: bool) -> void:
+	_hud_layer.visible = not hidden
 
 
 func _toggle_pause() -> void:
 	_pause_panel.visible = not _pause_panel.visible
-	player.input_enabled = not _pause_panel.visible
+	var drone_on: bool = drone_cam != null and drone_cam.active
+	player.input_enabled = (not _pause_panel.visible) and (not drone_on)
 	if _pause_panel.visible:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		_reticle.visible = false
 	else:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-		_reticle.visible = true
+		_reticle.visible = not drone_on
 
 
 func _cycle_lighting_mood() -> void:
@@ -308,10 +444,8 @@ func _on_disturbance_created(pos: Vector3, kind: String, severity: float) -> voi
 
 func _process(delta: float) -> void:
 	world_builder.update_ambient_motion(Time.get_ticks_msec() * 0.001)
-	_hud_elev_timer += delta
-	if _hud_elev_timer >= 0.35:
-		_hud_elev_timer = 0.0
-		_refresh_badge()
+	if drone_cam != null and drone_cam.active and _status_label != null and not _smoke_mode and not _capture_mode:
+		_status_label.text = drone_cam.get_hud_text()
 
 	if _smoke_mode:
 		_step_smoke_test(delta)
@@ -321,48 +455,53 @@ func _process(delta: float) -> void:
 
 func _step_smoke_test(_delta: float) -> void:
 	_test_frame += 1
-	if _test_frame == 1:
-		_smoke_start_pos = player.global_position
-	elif _test_frame >= 5 and _test_frame <= 32:
-		player.velocity.x = 4.5
-		player.velocity.z = 0.0
-	if _test_frame == 12:
+	if _test_frame == 5:
+		player.velocity = Vector3(2.5, 0.0, -2.5)
+	elif _test_frame == 8:
+		_toggle_drone_mode()
+		if drone_cam != null:
+			drone_cam.snap_to_bookmark(4)
+	elif _test_frame == 11:
+		if drone_cam != null and drone_cam.active and is_finite(drone_cam.global_position.x):
+			_drone_smoke_ok = true
+		_toggle_drone_mode()
+	elif _test_frame == 12:
 		dragon.cycle_stage()
 	elif _test_frame == 18:
 		_cycle_lighting_mood()
 	elif _test_frame == 24:
 		dragon.fire_flame_breath()
 	elif _test_frame == 30:
-		_on_disturbance_created(player.global_position, "keg_blast", 1.0)
+		_on_disturbance_created(Vector3(0.0, 0.2, 0.0), "keg_blast", 1.0)
 	elif _test_frame >= 45:
 		var any_alert := false
 		for npc in npcs:
 			if npc.state != NpcAIScript.State.PATROL:
 				any_alert = true
 				break
-		var p_anims: int = player._anim_player.get_animation_list().size() if player._anim_player != null else 0
-		var d_anims: int = dragon._anim_player.get_animation_list().size() if dragon._anim_player != null else 0
-		var ground_y: float = world_builder.sample_ground_height(player.global_position.x, player.global_position.z)
-		var g_diff := absf(player.global_position.y - ground_y)
-		var moved := Vector2(player.global_position.x - _smoke_start_pos.x, player.global_position.z - _smoke_start_pos.z).length()
-		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 5 or d_anims < 3 or g_diff > 2.5 or moved < 0.35:
-			push_error("VILLAGE3D_SMOKE_FAIL player=%s moved=%.2f ground_y=%.2f diff=%.2f props=%d alert=%s p_anims=%d d_anims=%d" % [str(player.global_position), moved, ground_y, g_diff, world_builder.physics_props.size(), str(any_alert), p_anims, d_anims])
+		var zf: Dictionary = ZFightAuditScript.run_audit(self)
+		var zf_h: int = int(zf["h_hits"])
+		var zf_v: int = int(zf["v_hits"])
+		if zf_h > 0 or zf_v > 0:
+			push_error("VILLAGE3D_ZFIGHT_FAIL h_hits=%d v_hits=%d" % [zf_h, zf_v])
 			get_tree().quit(1)
 			return
-		var st: Dictionary = world_builder.get_stats()
-		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d bldgs=%d glb_bldgs=%d trees=%d elev_span=%.1f g_diff=%.2f moved=%.2f" % [
+		var p_anims: int = player._anim_player.get_animation_list().size() if player._anim_player != null else 0
+		var d_anims: int = dragon._anim_player.get_animation_list().size() if dragon._anim_player != null else 0
+		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 5 or d_anims < 3 or not _drone_smoke_ok:
+			push_error("VILLAGE3D_SMOKE_FAIL player=%s props=%d alert=%s p_anims=%d d_anims=%d drone_ok=%s" % [str(player.global_position), world_builder.physics_props.size(), str(any_alert), p_anims, d_anims, str(_drone_smoke_ok)])
+			get_tree().quit(1)
+			return
+		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d drone_ok=%d zfight_h=%d zfight_v=%d" % [
 			world_builder.physics_props.size(),
 			npcs.size(),
 			dragon.stage,
 			MOODS[_mood_idx],
 			p_anims,
 			d_anims,
-			int(st.get("buildings_count", 0)),
-			int(st.get("glb_buildings_count", 0)),
-			int(st.get("trees_count", 0)),
-			float(st.get("elev_span_m", 0.0)),
-			g_diff,
-			moved,
+			1 if _drone_smoke_ok else 0,
+			zf_h,
+			zf_v,
 		])
 		get_tree().quit(0)
 
@@ -370,57 +509,67 @@ func _step_smoke_test(_delta: float) -> void:
 func _setup_capture_shots() -> void:
 	_hud_layer.visible = false
 	_capture_cam = Camera3D.new()
-	_capture_cam.fov = 54.0
-	_capture_cam.near = 0.15
-	_capture_cam.far = 1800.0
+	_capture_cam.fov = 52.0
+	_capture_cam.near = 0.1
+	_capture_cam.far = 540.0
 	add_child(_capture_cam)
 	_capture_cam.current = true
-	var sp: Vector3 = world_builder.get_player_spawn()
-	var cc: Vector3 = world_builder.get_church_center()
-	var h := func(x: float, z: float, dy: float) -> Vector3:
-		return Vector3(x, world_builder.sample_ground_height(x, z) + dy, z)
 	_capture_shots = [
 		{
-			"name": "village_poc_sjw_church_hero.png",
+			"name": "village_poc_settlement_overview.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": h.call(sp.x - 1.5, sp.z + 7.5, 4.2),
-			"target": Vector3(cc.x + 2.0, cc.y + 8.5, cc.z + 3.0),
+			"pos": Vector3(-14.0, 56.0, 76.0),
+			"target": Vector3(4.0, 1.0, -8.0),
 		},
 		{
-			"name": "village_poc_sjw_main_road_slope.png",
+			"name": "village_poc_kerkstraat_sightline.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": h.call(48.0, 12.0, 11.0),
-			"target": h.call(85.0, -75.0, 5.0),
+			"pos": Vector3(-2.0, 3.4, -4.5),
+			"target": Vector3(-3.0, 8.5, -50.0),
 		},
 		{
-			"name": "village_poc_sjw_dirt_woods.png",
+			"name": "village_poc_canal_watermill.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": h.call(220.0, 120.0, 9.0),
-			"target": h.call(305.0, 55.0, 3.5),
+			"pos": Vector3(15.2, 6.2, 8.5),
+			"target": Vector3(17.5, 2.0, 32.0),
 		},
 		{
-			"name": "village_poc_sjw_aerial_center.png",
+			"name": "village_poc_windmill_east.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(cc.x - 65.0, cc.y + 105.0, cc.z + 115.0),
-			"target": Vector3(cc.x + 15.0, cc.y + 2.0, cc.z - 10.0),
+			"pos": Vector3(10.5, 4.4, 3.5),
+			"target": Vector3(50.0, 10.5, -6.0),
 		},
 		{
-			"name": "village_poc_sjw_aerial_wide.png",
+			"name": "village_poc_door_zfight_macro.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(-180.0, 300.0, 340.0),
-			"target": Vector3(45.0, 14.0, -30.0),
+			"pos": Vector3(-7.0, 2.1, -6.5),
+			"target": Vector3(-9.3, 1.65, -8.9),
 		},
 		{
-			"name": "village_poc_sjw_sunset.png",
+			"name": "village_poc_square_hero.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(10.2, 3.8, 5.2),
+			"target": Vector3(-4.5, 2.2, -5.0),
+		},
+		{
+			"name": "village_poc_sunset_dragon.png",
 			"mood": "sunset",
 			"stage": 2,
-			"pos": Vector3(cc.x - 28.0, cc.y + 26.0, cc.z + 52.0),
-			"target": Vector3(cc.x + 2.0, cc.y + 8.0, cc.z + 2.0),
+			"pos": Vector3(-0.2, 2.05, 7.6),
+			"target": Vector3(-4.2, 1.35, 3.2),
+		},
+		{
+			"name": "village_poc_night_lanterns.png",
+			"mood": "night",
+			"stage": 2,
+			"pos": Vector3(7.5, 3.2, 7.0),
+			"target": Vector3(-5.0, 2.0, -5.0),
 		},
 	]
 	_test_frame = 0

@@ -40,7 +40,6 @@ var _flame_light: OmniLight3D
 var _flame_timer: float = 0.0
 var _flame_cooldown: float = 0.0
 
-var world_builder_ref = null
 var props_ref: Array[RigidBody3D] = []
 var npcs_ref: Array = []
 
@@ -69,7 +68,6 @@ func setup(asset_loader, owner_player) -> void:
 
 	# Start grounded on all four paws beside the protagonist!
 	position = player.global_position + Vector3(-2.1, 0.0, 1.3)
-	position.y = _sample_ground_y(position)
 	_grounded_y = position.y
 	scale = Vector3.ONE * STAGE_SCALES[stage]
 
@@ -85,23 +83,22 @@ func toggle_sky_mode() -> bool:
 
 
 func _sample_ground_y(world_pos: Vector3) -> float:
-	if world_builder_ref != null and world_builder_ref.has_method("sample_ground_height"):
-		return float(world_builder_ref.call("sample_ground_height", world_pos.x, world_pos.z))
-	var world_3d := get_world_3d()
-	if world_3d == null:
-		return 0.0
-	var space := world_3d.direct_space_state
+	var space := get_world_3d().direct_space_state
 	if space == null:
 		return 0.0
-	var from_pt := Vector3(world_pos.x, maxf(world_pos.y + 4.0, 20.0), world_pos.z)
-	var to_pt := Vector3(world_pos.x, -10.0, world_pos.z)
+	var ref_y: float = player.global_position.y if player != null else 0.0
+	var from_pt := Vector3(world_pos.x, maxf(world_pos.y + 3.0, ref_y + 3.5), world_pos.z)
+	var to_pt := Vector3(world_pos.x, -1.0, world_pos.z)
 	var q := PhysicsRayQueryParameters3D.create(from_pt, to_pt)
 	if player != null and player is CollisionObject3D:
 		q.exclude = [player.get_rid()]
 	var hit := space.intersect_ray(q)
 	if not hit.is_empty():
-		return (hit["position"] as Vector3).y
-	return 0.0
+		var hy: float = (hit["position"] as Vector3).y
+		# Climb hills & elevated squares smoothly while avoiding perching on tall roofs
+		if hy < ref_y + 1.85:
+			return maxf(0.0, hy)
+	return maxf(0.0, ref_y)
 
 
 func _find_animation_player(root: Node) -> AnimationPlayer:
@@ -338,12 +335,13 @@ func _process(delta: float) -> void:
 	var dist_player := to_player_xz.length()
 	var p_speed := Vector2(player.velocity.x, player.velocity.z).length()
 
-	# Natural companion state transitions: walk on ground beside player, take flight when sprinting far or climbing steep ledges!
+	# Natural companion state transitions: walk on ground beside player, take flight when sprinting far or crossing obstacles!
+	var over_canal := (global_position.x > 12.1 and global_position.x < 19.9 and absf(global_position.z) > 2.4)
 	if move_mode == MoveMode.GROUND:
-		if force_sky_orbit or dist_player > 7.8 or absf(p_pos.y - global_position.y) > 2.2:
+		if force_sky_orbit or dist_player > 7.8 or over_canal or absf(p_pos.y - global_position.y) > 1.5:
 			move_mode = MoveMode.FLYING
 	else:
-		if not force_sky_orbit and dist_player < follow_radius + 1.1 and p_speed < 3.6 and global_position.y < _sample_ground_y(global_position) + 2.4:
+		if not force_sky_orbit and dist_player < follow_radius + 1.1 and p_speed < 3.6 and not over_canal and global_position.y < 2.2:
 			move_mode = MoveMode.GROUND
 
 	var stage_cadence := 1.38 if stage == 1 else (1.02 if stage == 2 else 0.78)

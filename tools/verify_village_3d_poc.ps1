@@ -31,7 +31,12 @@ if (-not (Test-Path $LogSmoke)) {
     exit 1
 }
 
-$errMatches = @(Select-String -Path $LogSmoke -Pattern "SCRIPT ERROR|Parse Error|VILLAGE3D_SMOKE_FAIL|Failed to load")
+$zfSumMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_ZFIGHT_SUMMARY")
+$zfHitMatches = @(Select-String -Path $LogSmoke -Pattern "ZFIGHT_HIT")
+foreach ($zm in $zfSumMatches) { Write-Host $zm.Line -ForegroundColor Cyan }
+foreach ($zh in $zfHitMatches) { Write-Host ("  " + $zh.Line) -ForegroundColor Yellow }
+
+$errMatches = @(Select-String -Path $LogSmoke -Pattern "SCRIPT ERROR|Parse Error|VILLAGE3D_SMOKE_FAIL|VILLAGE3D_ZFIGHT_FAIL|Failed to load")
 $passMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_SMOKE_PASS")
 Write-Host ("VILLAGE3D_EXIT={0} | ERRORS={1} | PASS={2}" -f $exitCode, $errMatches.Count, $passMatches.Count)
 foreach ($pm in $passMatches) { Write-Host $pm.Line -ForegroundColor Green }
