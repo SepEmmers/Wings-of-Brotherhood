@@ -45,6 +45,10 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host "[3/4] Installing pose, video, and scientific wheels..." -ForegroundColor Cyan
 & $VenvPy -m pip install onnxruntime-gpu rtmlib yt-dlp opencv-python-headless imageio imageio-ffmpeg scipy numpy pyyaml einops huggingface_hub
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# Ensure CPU onnxruntime (pulled by rtmlib) does not shadow onnxruntime-gpu's CUDAExecutionProvider!
+& $VenvPy -m pip uninstall -y onnxruntime
+& $VenvPy -m pip install --force-reinstall --no-deps onnxruntime-gpu
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "[4/4] Fetching MotionBERT global 3D pose checkpoint (walterzhu/MotionBERT)..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null

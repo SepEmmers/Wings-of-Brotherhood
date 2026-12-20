@@ -38,15 +38,70 @@ def _register_torch_cuda_dlls() -> str:
     return "cpu"
 
 
+def search_online_video(query: str, max_results: int = 8, max_duration_sec: int = 60) -> tuple[str, str]:
+    """Search YouTube via yt-dlp for the cleanest short reference video matching `query`."""
+    import json as _json
+
+    cmd = [
+        sys.executable, "-m", "yt_dlp",
+        f"ytsearch{max_results}:{query}",
+        "--flat-playlist",
+        "--dump-single-json",
+        "--no-warnings",
+    ]
+    print(f"[AnimFoundry] Searching online for reference video: {query!r}")
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0 or not res.stdout.strip():
+        raise RuntimeError(f"yt-dlp search failed for query {query!r}: {res.stderr.strip()}")
+    data = _json.loads(res.stdout)
+    entries = data.get("entries") or []
+    best = None
+    best_score = -1e9
+    for ent in entries:
+        url = ent.get("url") or ent.get("webpage_url")
+        if not url:
+            continue
+        if not url.startswith("http"):
+            url = f"https://www.youtube.com/watch?v={url}"
+        title = str(ent.get("title") or "")
+        dur = float(ent.get("duration") or 30.0)
+        t_low = title.lower()
+        score = 0.0
+        if 4.0 <= dur <= float(max_duration_sec):
+            score += 4.0
+        elif dur > 180.0:
+            score -= 5.0
+        for kw in ("reference", "realtime", "real time", "30fps", "60fps", "side view", "cycle", "male"):
+            if kw in t_low:
+                score += 1.5
+        for bad in ("blender", "maya", "tutorial", "mixamo", "2d", "drawing", "sketch", "pixel", "slow motion"):
+            if bad in t_low:
+                score -= 2.5
+        if score > best_score:
+            best_score = score
+            best = (url, title)
+    if best is None:
+        raise RuntimeError(f"No suitable online video found for query: {query!r}")
+    print(f"[AnimFoundry] Selected online reference: {best[1]} ({best[0]})")
+    return best
+
+
 def download_video_url(url: str, cache_dir: str, clip_name: str) -> str:
     os.makedirs(cache_dir, exist_ok=True)
     safe_name = "".join(c if (c.isalnum() or c in "-_") else "_" for c in clip_name)
     out_tmpl = os.path.join(cache_dir, f"{safe_name}.%(ext)s")
+    # Remove stale cached file for this clip_name if re-downloading a new URL
+    for fn in os.listdir(cache_dir):
+        if fn.startswith(safe_name + "."):
+            try:
+                os.remove(os.path.join(cache_dir, fn))
+            except OSError:
+                pass
     cmd = [
         sys.executable, "-m", "yt_dlp",
-        "-f", "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best",
-        "--merge-output-format", "mp4",
+        "-f", "bestvideo[height<=720][vcodec^=avc1][ext=mp4]/best[height<=720][ext=mp4]/bestvideo[height<=720]/best",
         "--no-playlist",
+        "--no-warnings",
         "-o", out_tmpl,
         url,
     ]
@@ -57,7 +112,6 @@ def download_video_url(url: str, cache_dir: str, clip_name: str) -> str:
     expected = os.path.join(cache_dir, f"{safe_name}.mp4")
     if os.path.isfile(expected):
         return expected
-    # Fallback to any matching file in cache_dir
     for fn in os.listdir(cache_dir):
         if fn.startswith(safe_name + "."):
             return os.path.join(cache_dir, fn)
@@ -70,6 +124,7 @@ def load_video_frames(
     end_sec: Optional[float] = None,
     target_fps: int = 30,
     max_frames: int = 480,
+    crop_half: Optional[str] = None,
 ) -> tuple[list[np.ndarray], float, tuple[int, int]]:
     import cv2
 
@@ -93,6 +148,10 @@ def load_video_frames(
         if not ret:
             break
         if idx >= start_f and idx <= end_f and ((idx - start_f) % stride == 0):
+            if crop_half == "left":
+                frame = frame[:, : w // 2].copy()
+            elif crop_half == "right":
+                frame = frame[:, w // 2 :].copy()
             frames.append(frame)
             if len(frames) >= max_frames:
                 break
@@ -102,7 +161,8 @@ def load_video_frames(
     if len(frames) < 4:
         raise RuntimeError(f"Video {video_path} yielded too few frames ({len(frames)}).")
     eff_fps = src_fps / float(stride)
-    return frames, eff_fps, (w, h)
+    fh, fw = frames[0].shape[:2]
+    return frames, eff_fps, (fw, fh)
 
 
 def _coco_wholebody_to_h36m17(kpts: np.ndarray, scores: np.ndarray) -> np.ndarray:
@@ -175,19 +235,19 @@ def _crop_scale_2d(motion: np.ndarray, scale_range: tuple[float, float] = (1.0, 
 
 
 def extract_2d_keypoints_rtmlib(frames: list[np.ndarray]) -> np.ndarray:
-    """Run rtmlib Wholebody 2D pose detector across frames and track the primary subject -> `(T, 17, 3)`."""
-    from rtmlib import Wholebody
+    """Run rtmlib Body 2D pose detector (GPU CUDA) across frames and track the primary subject -> `(T, 17, 3)`."""
+    from rtmlib import Body
 
     detector = None
     for dev in ("cuda", "cpu"):
         try:
-            detector = Wholebody(mode="balanced", backend="onnxruntime", device=dev)
-            print(f"[AnimFoundry] rtmlib Wholebody initialized on device={dev}")
+            detector = Body(mode="balanced", backend="onnxruntime", device=dev)
+            print(f"[AnimFoundry] rtmlib Body initialized on device={dev}")
             break
         except Exception as exc:
             print(f"[AnimFoundry] rtmlib device={dev} fallback ({exc})")
     if detector is None:
-        raise RuntimeError("Failed to initialize rtmlib Wholebody detector.")
+        raise RuntimeError("Failed to initialize rtmlib Body detector.")
 
     T = len(frames)
     seq = np.zeros((T, 17, 3), dtype=np.float32)
@@ -334,7 +394,10 @@ def h36m17_to_canonical_wotb(x3d: np.ndarray) -> dict[str, np.ndarray]:
     spine = pts[:, 7]
     neck = pts[:, 8]
     chest = 0.35 * spine + 0.65 * neck
-    head = 0.45 * pts[:, 9] + 0.55 * pts[:, 10]
+    # Use upright cranial vector (HeadTop[10]) rather than forward Nose[9] so Head never pitches 45 deg down!
+    head_dir_raw = pts[:, 10] - neck
+    head_dir_raw[:, 1] *= 0.35  # dampen monocular forward/back head-depth noise
+    head = neck + _norm(head_dir_raw) * 0.22
 
     l_sh, l_el, l_wr = pts[:, 11], pts[:, 12], pts[:, 13]
     r_sh, r_el, r_wr = pts[:, 14], pts[:, 15], pts[:, 16]
@@ -344,12 +407,15 @@ def h36m17_to_canonical_wotb(x3d: np.ndarray) -> dict[str, np.ndarray]:
     l_hip, l_kn, l_ank = pts[:, 4], pts[:, 5], pts[:, 6]
     r_hip, r_kn, r_ank = pts[:, 1], pts[:, 2], pts[:, 3]
 
-    # Forward foot direction per frame from pelvis left x world up
+    # Forward foot direction per frame with natural plantarflexion when foot lifts off ground during swing/kickback!
     pelvis_left = _norm(l_hip - r_hip)
     world_up = np.broadcast_to(np.array([0.0, 0.0, 1.0]), pelvis_left.shape)
     fwd = _norm(np.cross(pelvis_left, world_up))  # +X x +Z = -Y Forward!
-    l_toe = l_ank + fwd * 0.15 + np.array([0.0, 0.0, -0.045])
-    r_toe = r_ank + fwd * 0.15 + np.array([0.0, 0.0, -0.045])
+    ank_floor = np.minimum(np.percentile(l_ank[:, 2], 10.0), np.percentile(r_ank[:, 2], 10.0))
+    l_lift = np.clip((l_ank[:, 2] - ank_floor) * 1.4, 0.0, 0.45)[:, None]
+    r_lift = np.clip((r_ank[:, 2] - ank_floor) * 1.4, 0.0, 0.45)[:, None]
+    l_toe = l_ank + fwd * 0.15 + np.array([0.0, 0.0, -0.045]) - world_up * (l_lift * 0.16)
+    r_toe = r_ank + fwd * 0.15 + np.array([0.0, 0.0, -0.045]) - world_up * (r_lift * 0.16)
 
     canon = {
         "Hips": hips, "Spine": spine, "Chest": chest, "Neck": neck, "Head": head,
@@ -377,11 +443,14 @@ def run_video_to_motion3d(
     clip_name: str,
     out_motion_json: str,
     out_bvh: Optional[str] = None,
+    search_query: Optional[str] = None,
+    crop_half: Optional[str] = None,
     start_sec: Optional[float] = None,
     end_sec: Optional[float] = None,
     in_place: bool = True,
     loop: bool = False,
     auto_cycle: bool = False,
+    min_stride_y: Optional[float] = None,
     target_fps: int = 30,
 ) -> dict:
     from bvh_parser import export_canonical_to_bvh
@@ -403,13 +472,22 @@ def run_video_to_motion3d(
     gpu_info = _register_torch_cuda_dlls()
     print(f"[AnimFoundry] Device: {gpu_info}")
 
+    source_tag = ""
+    if search_query and not url and not video_path:
+        url, title = search_online_video(search_query)
+        source_tag = f"ytsearch:{title[:48]}"
+
     if url and not video_path:
         video_path = download_video_url(url, cache_vid, clip_name)
+        if not source_tag:
+            source_tag = f"url:{url}"
     if not video_path or not os.path.isfile(video_path):
         raise FileNotFoundError(f"Input video not found: {video_path}")
+    if not source_tag:
+        source_tag = f"video:{os.path.basename(video_path)}"
 
     frames, eff_fps, (w, h) = load_video_frames(
-        video_path, start_sec=start_sec, end_sec=end_sec, target_fps=target_fps
+        video_path, start_sec=start_sec, end_sec=end_sec, target_fps=target_fps, crop_half=crop_half
     )
     print(f"[AnimFoundry] Loaded {len(frames)} frames ({w}x{h} @ {eff_fps:.1f} fps) from {os.path.basename(video_path)}")
 
@@ -419,11 +497,15 @@ def run_video_to_motion3d(
 
     joints = h36m17_to_canonical_wotb(x3d)
     joints = smooth_joints(joints, window=7, poly=2)
-    if auto_cycle and len(frames) >= 36:
-        joints = extract_best_cycle(joints, fps=int(round(eff_fps)))
+    if auto_cycle and len(frames) >= 34:
+        lo_f = 18 if ("run" in clip_name.lower() or "flee" in clip_name.lower()) else 24
+        hi_f = 34 if ("run" in clip_name.lower() or "flee" in clip_name.lower()) else 44
+        joints = extract_best_cycle(joints, fps=int(round(eff_fps)), min_frames=lo_f, max_frames=hi_f)
     joints = stabilize_in_place(joints, in_place=in_place)
     joints = lock_stance_feet(joints)
-    joints = sanitize_locomotion_corridor(joints, max_elbow_x=0.31, max_wrist_x=0.30, min_hand_sep=0.18)
+    joints = sanitize_locomotion_corridor(
+        joints, max_elbow_x=0.23, max_wrist_x=0.21, min_hand_sep=0.20, min_stride_y=min_stride_y
+    )
     if loop:
         joints = close_loop(joints)
 
@@ -433,7 +515,7 @@ def run_video_to_motion3d(
         fps=fps_int,
         loop=loop,
         clip_name=clip_name,
-        source=f"video:{os.path.basename(video_path)}",
+        source=source_tag,
         out_path=out_motion_json,
     )
     if out_bvh:

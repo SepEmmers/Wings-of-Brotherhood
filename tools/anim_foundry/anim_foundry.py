@@ -63,6 +63,8 @@ def _cmd_from_video(args: argparse.Namespace) -> int:
     run_video_to_motion3d(
         video_path=args.video,
         url=args.url,
+        search_query=args.search,
+        crop_half=args.crop_half,
         clip_name=args.clip_name,
         out_motion_json=out_json,
         out_bvh=out_bvh,
@@ -71,6 +73,7 @@ def _cmd_from_video(args: argparse.Namespace) -> int:
         in_place=args.in_place,
         loop=args.loop,
         auto_cycle=args.auto_cycle,
+        min_stride_y=args.min_stride,
         target_fps=args.fps,
     )
     if args.rebuild_glb:
@@ -138,9 +141,11 @@ def main() -> int:
     p_sync.add_argument("--rebuild-glb", action="store_true", help="Rebuild Blender GLBs & re-import into Godot")
     p_sync.set_defaults(func=_cmd_sync_library)
 
-    p_vid = sub.add_parser("from-video", help="Extract 3D animation from local video or URL via RTX 3070 Ti")
+    p_vid = sub.add_parser("from-video", help="Extract 3D animation from local video, URL, or online search via RTX 3070 Ti")
     p_vid.add_argument("--video", type=str, default=None, help="Path to local .mp4/.mov/.webm video")
     p_vid.add_argument("--url", type=str, default=None, help="Public video URL (YouTube, etc.) via yt-dlp")
+    p_vid.add_argument("--search", type=str, default=None, help="Auto-search YouTube for a reference video (e.g. 'male run cycle reference')")
+    p_vid.add_argument("--crop-half", type=str, choices=["left", "right"], default=None, help="Crop split-screen reference videos to left or right view")
     p_vid.add_argument("--start", type=float, default=None, help="Start timestamp in seconds")
     p_vid.add_argument("--end", type=float, default=None, help="End timestamp in seconds")
     p_vid.add_argument("--clip-name", type=str, required=True, help="Target Godot AnimationPlayer clip name")
@@ -148,6 +153,7 @@ def main() -> int:
     p_vid.add_argument("--in-place", action="store_true", default=True, help="Stabilize root in place")
     p_vid.add_argument("--loop", action="store_true", help="Close loop seamlessly (frame[-1] == frame[0])")
     p_vid.add_argument("--auto-cycle", action="store_true", help="Auto-detect 1 stride gait cycle")
+    p_vid.add_argument("--min-stride", type=float, default=None, help="Optional minimum ankle stride span (meters)")
     p_vid.add_argument("--install", action="store_true", help="Install into data/mocap_clips/extra/ for auto GLB baking")
     p_vid.add_argument("--override-core", action="store_true", help="Install into data/mocap_clips/ to override a core clip")
     p_vid.add_argument("--rebuild-glb", action="store_true", help="Rebuild Blender GLBs & verify in Godot")

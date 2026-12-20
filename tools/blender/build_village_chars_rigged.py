@@ -285,79 +285,104 @@ def _add_sculpted_head_and_face(
         mat_idx=m_skin,
     )
 
-    # 2. Anatomically sculpted stylized head (tapered chin -> jawline -> cheeks -> brow -> rounded cranium)
+    # 2. Anatomically sculpted stylized head (defined chin -> crisp jaw -> cheekbones -> orbital brow -> rounded cranium)
     # Character faces -Y!
+    jaw_w = 0.068 if hair_style == "player_buzz_crew" else 0.060
+    chin_w = 0.040 if hair_style == "player_buzz_crew" else 0.034
     head_rings = [
-        _ellipse_ring(0.0, -0.022 * s, head_z - 0.105 * s, 0.036 * s, 0.042 * s, 16, front_bulge=0.22),  # Chin tip
-        _ellipse_ring(0.0, -0.014 * s, head_z - 0.078 * s, 0.062 * s, 0.074 * s, 16, front_bulge=0.16),  # Jawline
-        _ellipse_ring(0.0, -0.006 * s, head_z - 0.042 * s, 0.084 * s, 0.095 * s, 16, front_bulge=0.08),  # Cheeks / mouth
-        _ellipse_ring(0.0, -0.004 * s, head_z - 0.006 * s, 0.092 * s, 0.104 * s, 16, front_bulge=0.04),  # Cheekbone / eye line
-        _ellipse_ring(0.0, 0.000, head_z + 0.030 * s, 0.095 * s, 0.108 * s, 16, front_bulge=0.06),       # Brow ridge
-        _ellipse_ring(0.0, 0.006 * s, head_z + 0.074 * s, 0.092 * s, 0.106 * s, 16, back_flatten=-0.04), # Forehead / occiput
-        _ellipse_ring(0.0, 0.010 * s, head_z + 0.112 * s, 0.070 * s, 0.084 * s, 16),                     # Upper crown
-        _ellipse_ring(0.0, 0.008 * s, head_z + 0.130 * s, 0.036 * s, 0.044 * s, 16),                     # Top cap
+        _ellipse_ring(0.0, -0.024 * s, head_z - 0.106 * s, chin_w * s, 0.042 * s, 16, front_bulge=0.20),  # Defined chin
+        _ellipse_ring(0.0, -0.014 * s, head_z - 0.076 * s, jaw_w * s, 0.075 * s, 16, front_bulge=0.14),   # Crisp jawline
+        _ellipse_ring(0.0, -0.005 * s, head_z - 0.040 * s, 0.082 * s, 0.094 * s, 16, front_bulge=0.06),   # Lower cheek / mouth plane
+        _ellipse_ring(0.0, -0.003 * s, head_z - 0.006 * s, 0.091 * s, 0.102 * s, 16, front_bulge=0.02),   # Cheekbone / recessed orbit line
+        _ellipse_ring(0.0, -0.002 * s, head_z + 0.028 * s, 0.095 * s, 0.107 * s, 16, front_bulge=0.07),   # Sculpted brow ridge
+        _ellipse_ring(0.0, 0.006 * s, head_z + 0.072 * s, 0.092 * s, 0.106 * s, 16, back_flatten=-0.04),  # Forehead / occiput
+        _ellipse_ring(0.0, 0.010 * s, head_z + 0.112 * s, 0.070 * s, 0.084 * s, 16),                      # Upper crown
+        _ellipse_ring(0.0, 0.008 * s, head_z + 0.130 * s, 0.036 * s, 0.044 * s, 16),                      # Top cap
     ]
     _add_shaped_loft(bm, head_rings, mat_idx=m_skin, cap_start=True, cap_end=True)
 
-    # 3. Sculpted nose (bridge + subtle tip)
+    # 3. Sculpted anatomical nose (slender glabella bridge -> crisp tip -> subtle alar nostril wings; ZERO potato nose!)
     bm_add_loft_tube(
         bm,
         [
-            ((0.0, -0.098 * s, head_z + 0.014 * s), 0.011 * s, 0.012 * s),
-            ((0.0, -0.112 * s, head_z - 0.014 * s), 0.015 * s, 0.016 * s),
-            ((0.0, -0.116 * s, head_z - 0.025 * s), 0.014 * s, 0.012 * s),
-            ((0.0, -0.100 * s, head_z - 0.031 * s), 0.012 * s, 0.008 * s),
+            ((0.0, -0.094 * s, head_z + 0.022 * s), 0.0085 * s, 0.009 * s),
+            ((0.0, -0.101 * s, head_z + 0.004 * s), 0.0075 * s, 0.010 * s),
+            ((0.0, -0.109 * s, head_z - 0.015 * s), 0.0095 * s, 0.011 * s),
+            ((0.0, -0.111 * s, head_z - 0.023 * s), 0.0105 * s, 0.0085 * s),
+            ((0.0, -0.097 * s, head_z - 0.028 * s), 0.0090 * s, 0.0060 * s),
         ],
         segments=8,
         mat_idx=m_skin,
     )
-
-    # 4. Expressive eyes (almond sclera + iris + glossy dark pupil + catchlight + upper eyelid + sculpted eyebrows!)
     for sx in (-1.0, 1.0):
-        ex = sx * 0.036 * s
-        ey = -0.094 * s
-        ez = head_z + 0.004 * s
-        # Sclera almond
-        bm_add_sphere(bm, 0.0165 * s, center=(ex, ey, ez), scale=(1.18, 0.65, 0.80), subdivisions=2, mat_idx=m_eye_w)
-        # Iris
-        bm_add_sphere(bm, 0.0102 * s, center=(ex * 0.98, ey - 0.0075 * s, ez), scale=(1.0, 0.55, 1.02), subdivisions=2, mat_idx=m_iris)
-        # Glossy dark pupil
-        bm_add_sphere(bm, 0.0055 * s, center=(ex * 0.98, ey - 0.0115 * s, ez), scale=(1.0, 0.45, 1.0), subdivisions=1, mat_idx=m_pupil)
-        # Subtle eye catchlight dot for lifelike sparkle!
-        bm_add_sphere(bm, 0.0024 * s, center=(ex * 0.98 + 0.0038 * s, ey - 0.0128 * s, ez + 0.0038 * s), scale=(1.0, 0.4, 1.0), subdivisions=1, mat_idx=m_eye_w)
-        # Sculpted upper eyelid lash rim
-        bm_add_loft_tube(
-            bm,
-            [
-                ((ex - sx * 0.018 * s, ey - 0.006 * s, ez + 0.004 * s), 0.004 * s, 0.004 * s),
-                ((ex, ey - 0.011 * s, ez + 0.012 * s), 0.0055 * s, 0.005 * s),
-                ((ex + sx * 0.018 * s, ey - 0.004 * s, ez + 0.005 * s), 0.004 * s, 0.004 * s),
-            ],
-            segments=6,
-            mat_idx=m_hair,
+        bm_add_sphere(
+            bm, 0.0082 * s,
+            center=(sx * 0.0105 * s, -0.099 * s, head_z - 0.024 * s),
+            scale=(0.88, 0.85, 0.72),
+            subdivisions=1,
+            mat_idx=m_skin,
         )
-        # Natural sleek straight/gently arched eyebrow sitting flush on brow ridge (not a thick clay caterpillar!)
-        brow_arch = 0.0235 if hair_style == "player_buzz_crew" else 0.027
-        bm_add_loft_tube(
-            bm,
-            [
-                ((sx * 0.015 * s, ey - 0.005 * s, ez + 0.022 * s), 0.0046 * s, 0.0030 * s),
-                ((sx * 0.036 * s, ey - 0.006 * s, ez + brow_arch * s), 0.0050 * s, 0.0032 * s),
-                ((sx * 0.055 * s, ey + 0.002 * s, ez + 0.020 * s), 0.0032 * s, 0.0024 * s),
-            ],
-            segments=6,
-            mat_idx=m_hair,
-        )
-        # Sculpted ears nestled along temples
-        bm_add_sphere(bm, 0.021 * s, center=(sx * 0.092 * s, 0.006 * s, head_z - 0.005 * s), scale=(0.45, 0.72, 1.15), subdivisions=2, mat_idx=m_blush)
 
-    # 5. Subtle warm upper & lower lips positioned cleanly proud of the jaw plane so Subsurf keeps them visible!
+    # 4. Recessed expressive eyes (flattened cornea cleanly nested on orbital surface + skin eyelid hoods + sleek brows!)
+    for sx in (-1.0, 1.0):
+        ex = sx * 0.035 * s
+        ey = -0.0935 * s
+        ez = head_z + 0.005 * s
+        # Flattened sclera sitting cleanly on the orbital surface (never googly-eyed, never buried!)
+        bm_add_sphere(bm, 0.0155 * s, center=(ex, ey, ez), scale=(1.14, 0.48, 0.76), subdivisions=2, mat_idx=m_eye_w)
+        # Iris flush with cornea
+        bm_add_sphere(bm, 0.0094 * s, center=(ex * 0.985, ey - 0.0055 * s, ez), scale=(1.00, 0.40, 1.00), subdivisions=2, mat_idx=m_iris)
+        # Glossy dark pupil
+        bm_add_sphere(bm, 0.0050 * s, center=(ex * 0.985, ey - 0.0080 * s, ez), scale=(0.98, 0.34, 0.98), subdivisions=1, mat_idx=m_pupil)
+        # Subtle eye catchlight
+        bm_add_sphere(bm, 0.0021 * s, center=(ex * 0.985 + 0.0034 * s, ey - 0.0090 * s, ez + 0.0034 * s), scale=(1.0, 0.35, 1.0), subdivisions=1, mat_idx=m_eye_w)
+        # Sculpted skin-toned upper eyelid hood wrapping cleanly over the top rim of the sclera
+        bm_add_loft_tube(
+            bm,
+            [
+                ((ex - sx * 0.017 * s, ey - 0.003 * s, ez + 0.005 * s), 0.0042 * s, 0.0040 * s),
+                ((ex, ey - 0.0075 * s, ez + 0.0115 * s), 0.0056 * s, 0.0048 * s),
+                ((ex + sx * 0.017 * s, ey + 0.001 * s, ez + 0.005 * s), 0.0042 * s, 0.0040 * s),
+            ],
+            segments=6,
+            mat_idx=m_skin,
+        )
+        # Sleek dark upper lash rim tucked cleanly under the eyelid hood
+        bm_add_loft_tube(
+            bm,
+            [
+                ((ex - sx * 0.0155 * s, ey - 0.005 * s, ez + 0.004 * s), 0.0026 * s, 0.0024 * s),
+                ((ex, ey - 0.0095 * s, ez + 0.0086 * s), 0.0034 * s, 0.0028 * s),
+                ((ex + sx * 0.0160 * s, ey - 0.001 * s, ez + 0.0045 * s), 0.0026 * s, 0.0024 * s),
+            ],
+            segments=6,
+            mat_idx=m_hair,
+        )
+        # Sleek tapered eyebrow sitting cleanly proud on the sculpted brow bone
+        brow_arch = 0.0215 if hair_style == "player_buzz_crew" else 0.0245
+        bm_add_loft_tube(
+            bm,
+            [
+                ((sx * 0.015 * s, ey - 0.0095 * s, ez + 0.0195 * s), 0.0044 * s, 0.0030 * s),
+                ((sx * 0.036 * s, ey - 0.0090 * s, ez + brow_arch * s), 0.0044 * s, 0.0030 * s),
+                ((sx * 0.055 * s, ey + 0.0020 * s, ez + 0.0180 * s), 0.0028 * s, 0.0022 * s),
+            ],
+            segments=6,
+            mat_idx=m_hair,
+        )
+        # Sculpted ears nestled along temples (outer helix + subtle inner shadow concha)
+        bm_add_sphere(bm, 0.020 * s, center=(sx * 0.091 * s, 0.008 * s, head_z - 0.004 * s), scale=(0.38, 0.68, 1.18), subdivisions=2, mat_idx=m_skin)
+        bm_add_sphere(bm, 0.011 * s, center=(sx * 0.092 * s, 0.004 * s, head_z - 0.005 * s), scale=(0.28, 0.55, 0.90), subdivisions=1, mat_idx=m_blush)
+
+    # 5. Natural composed lips (cleanly proud of jaw plane with subtle Cupid's bow — neither buried nor puckered!)
     bm_add_loft_tube(
         bm,
         [
-            ((-0.022 * s, -0.095 * s, head_z - 0.052 * s), 0.0045 * s, 0.0042 * s),
-            ((0.0, -0.104 * s, head_z - 0.050 * s), 0.0072 * s, 0.0060 * s),
-            ((0.022 * s, -0.095 * s, head_z - 0.052 * s), 0.0045 * s, 0.0042 * s),
+            ((-0.022 * s, -0.094 * s, head_z - 0.050 * s), 0.0034 * s, 0.0032 * s),
+            ((-0.008 * s, -0.1025 * s, head_z - 0.048 * s), 0.0052 * s, 0.0044 * s),
+            ((0.0, -0.1020 * s, head_z - 0.049 * s), 0.0048 * s, 0.0042 * s),
+            ((0.008 * s, -0.1025 * s, head_z - 0.048 * s), 0.0052 * s, 0.0044 * s),
+            ((0.022 * s, -0.094 * s, head_z - 0.050 * s), 0.0034 * s, 0.0032 * s),
         ],
         segments=6,
         mat_idx=m_lip,
@@ -365,16 +390,16 @@ def _add_sculpted_head_and_face(
     bm_add_loft_tube(
         bm,
         [
-            ((-0.018 * s, -0.094 * s, head_z - 0.058 * s), 0.0042 * s, 0.0040 * s),
-            ((0.0, -0.103 * s, head_z - 0.059 * s), 0.0065 * s, 0.0056 * s),
-            ((0.018 * s, -0.094 * s, head_z - 0.058 * s), 0.0042 * s, 0.0040 * s),
+            ((-0.018 * s, -0.094 * s, head_z - 0.055 * s), 0.0032 * s, 0.0032 * s),
+            ((0.0, -0.1018 * s, head_z - 0.056 * s), 0.0056 * s, 0.0046 * s),
+            ((0.018 * s, -0.094 * s, head_z - 0.055 * s), 0.0032 * s, 0.0032 * s),
         ],
         segments=6,
         mat_idx=m_lip,
     )
-    # Subtle natural chin contour (smooth jaw profile, no protruding chin dots!)
+    # Subtle natural chin contour (smooth masculine jaw profile)
     if hair_style == "player_buzz_crew":
-        bm_add_sphere(bm, 0.022 * s, center=(0.0, -0.062 * s, head_z - 0.088 * s), scale=(1.15, 0.85, 0.72), subdivisions=1, mat_idx=m_skin)
+        bm_add_sphere(bm, 0.024 * s, center=(0.0, -0.060 * s, head_z - 0.088 * s), scale=(1.22, 0.86, 0.72), subdivisions=1, mat_idx=m_skin)
 
     # 6. Flush Tapered Under-Scalp Bases (NEVER a thick protruding Lego helmet — paired with fibrous alpha hair cards!)
     if hair_style == "player_buzz_crew":
@@ -592,44 +617,39 @@ def _build_boy_crew_hair_cards(
         x = math.sin(idx * 12.9898 + salt * 78.233) * 43758.5453
         return (x - math.floor(x)) * 2.0 - 1.0
 
-    # 1. Soft Feathered Forehead Hairline Fringe (planted slightly inside upper brow scalp, sweeping DOWN-FORWARD tangentially
-    #    so feathery wispy tips soften the hairline organically instead of forming a hard horizontal ledge!)
-    for i in range(28):
-        frac = (i / 27.0) * 2.0 - 1.0
-        az = frac * math.radians(66.0)
-        elev = math.radians(33.0 + 7.0 * (frac * frac) + _jit(i, 1) * 2.5)
-        p, n = _skull_surf(head_z, s, az, elev, radial_off=0.002 * s)
-        # Tangent downward-forward along forehead curvature (almost flush — zero spiky fence!)
-        down_t = Vector((math.sin(az) * 0.14, -math.cos(az) * 0.20, -0.96))
+    # 1. Soft Feathered Forehead Hairline Fringe (organic irregular sweep — zero horizontal stair-step bands!)
+    for i in range(32):
+        frac = (i / 31.0) * 2.0 - 1.0
+        az = frac * math.radians(68.0) + _jit(i, 19) * 0.05
+        elev = math.radians(31.5 + 6.5 * (frac * frac) + _jit(i, 1) * 3.8)
+        p, n = _skull_surf(head_z, s, az, elev, radial_off=0.0015 * s)
+        down_t = Vector((math.sin(az) * 0.18 + _jit(i, 20) * 0.15, -math.cos(az) * 0.22, -0.95))
         tang = (down_t - n * down_t.dot(n)).normalized()
-        grow = (tang * 0.94 + n * 0.08).normalized()
-        length = (0.024 + 0.005 * _jit(i, 2)) * s
-        width = (0.026 + 0.004 * _jit(i, 3)) * s
+        grow = (tang * 0.96 + n * 0.04).normalized()
+        length = (0.023 + 0.006 * _jit(i, 2)) * s
+        width = (0.027 + 0.005 * _jit(i, 3)) * s
         _bm_add_hair_card(
             bm, p, grow, n, length, width,
-            arch=0.003 * s, tip_curl=0.001 * s, cup=0.0025 * s,
+            arch=0.0022 * s, tip_curl=0.0008 * s, cup=0.0018 * s,
             uv_layer=uv_layer, col_layer=col_layer,
-            root_tint=0.84, tip_tint=1.02,
+            root_tint=0.84, tip_tint=1.00,
         )
 
-    # 2. Dense Staggered Fibonacci-Style Overlapping Crown & Top Shingles (lying tangentially forward/radial like real short hair!)
-    n_crown = 190
+    # 2. Dense Staggered Fibonacci-Style Overlapping Crown & Top Shingles (soft low-arch flow — zero roof-tile ridges!)
+    n_crown = 210
     golden_ang = math.pi * (3.0 - math.sqrt(5.0))
     for i in range(n_crown):
-        # Distribute evenly over upper cranium dome (elev 28 deg -> 88 deg!)
         t_h = (i + 0.5) / float(n_crown)
-        elev_deg = 27.0 + t_h * 61.0 + _jit(i, 4) * 3.0
-        az = (i * golden_ang) % math.tau + _jit(i, 5) * 0.14
-        # Respect natural masculine forehead curve at front
+        elev_deg = 25.0 + t_h * 63.0 + _jit(i, 4) * 5.0
+        az = (i * golden_ang) % math.tau + _jit(i, 5) * 0.22
         front_cos = math.cos(az)
-        if front_cos > 0.35 and elev_deg < 32.0 + 4.0 * (1.0 - front_cos):
-            elev_deg = 32.0 + 4.0 * (1.0 - front_cos)
+        if front_cos > 0.35 and elev_deg < 30.5 + 4.0 * (1.0 - front_cos):
+            elev_deg = 30.5 + 4.0 * (1.0 - front_cos)
         elev = math.radians(min(elev_deg, 88.5))
-        p, n = _skull_surf(head_z, s, az, elev, radial_off=(0.0025 + 0.002 * (t_h)) * s)
+        p, n = _skull_surf(head_z, s, az, elev, radial_off=(0.0042 + 0.0022 * t_h) * s)
 
-        # Natural crew-cut flow: swept gently forward across crown, radiating smoothly down at sides/back!
         if front_cos > -0.25:
-            flow_raw = Vector((math.sin(az) * 0.30, -0.92, -0.18 if elev_deg < 55.0 else 0.05))
+            flow_raw = Vector((math.sin(az) * 0.32 + _jit(i, 21) * 0.18, -0.92, -0.20 if elev_deg < 55.0 else 0.04))
         else:
             flow_raw = Vector((math.sin(az) * 0.45, -math.cos(az) * 0.45, -0.78))
         tang = (flow_raw - n * flow_raw.dot(n))
@@ -637,16 +657,15 @@ def _build_boy_crew_hair_cards(
             tang = Vector((0.0, -1.0, 0.0))
         else:
             tang.normalize()
-        # 88% tangential shingle + 12% soft fuzzy lift (creates lush realistic crew silhouette with ZERO grey edge-on ridges!)
-        lift = 0.12 + 0.07 * t_h
+        lift = 0.13 + 0.06 * t_h
         grow = (tang * (1.0 - lift) + n * lift).normalized()
-        length = (0.026 + 0.006 * t_h + _jit(i, 6) * 0.004) * s
-        width = (0.032 + _jit(i, 7) * 0.005) * s
+        length = (0.030 + 0.005 * t_h + _jit(i, 6) * 0.005) * s
+        width = (0.036 + _jit(i, 7) * 0.005) * s
         _bm_add_hair_card(
             bm, p, grow, n, length, width,
-            arch=0.0045 * s, tip_curl=0.002 * s, cup=0.003 * s,
+            arch=0.0038 * s, tip_curl=0.0016 * s, cup=0.0024 * s,
             uv_layer=uv_layer, col_layer=col_layer,
-            root_tint=0.80 + _jit(i, 8) * 0.05, tip_tint=1.04 + _jit(i, 9) * 0.05,
+            root_tint=0.82 + _jit(i, 8) * 0.04, tip_tint=1.02 + _jit(i, 9) * 0.04,
         )
 
     # 3. Dense Close-Cropped Tapered Sides, Temples & Back Nape (staggered tangential downward shingles!)
@@ -900,26 +919,26 @@ def _add_apose_arm_and_hand(
     puffed_upper: bool = False,
 ) -> None:
     """Build a seamless, continuous A-pose sleeve -> cuff -> sculpted palm & thumb (ZERO protruding shoulder balls!)."""
-    # Sleeve starts FLUSH INSIDE the sloped shoulder yoke (shifted 0.040m inward) so there is NEVER a bump from behind!
-    root_in = sh_pos + Vector((-side * 0.040, 0.004, 0.008))
-    deltoid_cap = sh_pos.lerp(el_pos, 0.18)
-    mid_up = sh_pos.lerp(el_pos, 0.48)
+    # Sleeve starts FLUSH INSIDE the sloped shoulder yoke (shifted 0.055m inward) so deltoid flows organically from torso!
+    root_in = sh_pos + Vector((-side * 0.055, 0.002, 0.012))
+    deltoid_cap = sh_pos.lerp(el_pos, 0.20)
+    mid_up = sh_pos.lerp(el_pos, 0.50)
     mid_lo = el_pos.lerp(wr_pos, 0.55)
     cuff_start = el_pos.lerp(wr_pos, 0.86)
 
-    up_r = r_deltoid * (1.16 if puffed_upper else 0.90)
+    up_r = r_deltoid * (1.16 if puffed_upper else 0.88)
     # Continuous smooth sleeve loft from inside shoulder yoke down to wrist cuff
     bm_add_loft_tube(
         bm,
         [
-            (tuple(root_in), r_deltoid * 0.95, r_deltoid * 1.08),
-            (tuple(sh_pos), r_deltoid * 0.96, r_deltoid * 1.02),
-            (tuple(deltoid_cap), r_deltoid * 0.94, r_deltoid * 0.99),
-            (tuple(mid_up), up_r, up_r * 0.96),
-            (tuple(el_pos), r_elbow, r_elbow * 0.96),
-            (tuple(mid_lo), r_elbow * 0.88, r_elbow * 0.84),
-            (tuple(cuff_start), r_wrist * 1.05, r_wrist * 1.02),
-            (tuple(wr_pos), r_wrist * 0.92, r_wrist * 0.90),
+            (tuple(root_in), r_deltoid * 1.04, r_deltoid * 1.16),
+            (tuple(sh_pos), r_deltoid * 0.96, r_deltoid * 1.04),
+            (tuple(deltoid_cap), r_deltoid * 0.91, r_deltoid * 0.96),
+            (tuple(mid_up), up_r, up_r * 0.94),
+            (tuple(el_pos), r_elbow, r_elbow * 0.95),
+            (tuple(mid_lo), r_elbow * 0.87, r_elbow * 0.83),
+            (tuple(cuff_start), r_wrist * 1.04, r_wrist * 1.00),
+            (tuple(wr_pos), r_wrist * 0.90, r_wrist * 0.88),
         ],
         segments=12,
         mat_idx=m_sleeve,
@@ -991,43 +1010,54 @@ def _add_sculpted_leg_and_boot(
         segments=12,
         mat_idx=m_trouser,
     )
-    # Turned-over leather boot cuff around mid-calf
-    cuff_z = (knee_z + ankle_z) * 0.52
+    # Turned-over leather boot cuff around mid-calf + crisp folded rim & ankle strap
+    cuff_z = (knee_z + ankle_z) * 0.54
     bm_add_loft_tube(
         bm,
         [
-            ((x_hip, 0.004, cuff_z + 0.05), r_calf * 1.08, r_calf * 1.12),
-            ((x_hip, 0.005, cuff_z - 0.02), r_calf * 0.96, r_calf * 1.00),
+            ((x_hip, 0.004, cuff_z + 0.055), r_calf * 1.14, r_calf * 1.18),
+            ((x_hip, 0.004, cuff_z + 0.015), r_calf * 1.10, r_calf * 1.14),
+            ((x_hip, 0.005, cuff_z - 0.025), r_calf * 0.96, r_calf * 1.00),
         ],
         segments=12,
         mat_idx=m_cuff,
     )
-    # Boot shaft down to ankle
+    # Boot shaft down to ankle + ankle leather strap ring
     bm_add_loft_tube(
         bm,
         [
-            ((x_hip, 0.005, cuff_z + 0.01), r_calf * 0.94, r_calf * 0.96),
-            ((x_hip, 0.006, ankle_z + 0.03), r_calf * 0.74, r_calf * 0.76),
-            ((x_hip, 0.004, 0.035), r_calf * 0.76, r_calf * 0.86),
+            ((x_hip, 0.005, cuff_z + 0.01), r_calf * 0.95, r_calf * 0.98),
+            ((x_hip, 0.006, ankle_z + 0.03), r_calf * 0.76, r_calf * 0.78),
+            ((x_hip, 0.004, 0.036), r_calf * 0.78, r_calf * 0.88),
         ],
         segments=12,
         mat_idx=m_boot,
+    )
+    bm_add_loft_tube(
+        bm,
+        [
+            ((x_hip, 0.005, ankle_z + 0.025), r_calf * 0.82, r_calf * 0.86),
+            ((x_hip, 0.005, ankle_z - 0.002), r_calf * 0.82, r_calf * 0.86),
+        ],
+        segments=12,
+        mat_idx=m_cuff,
     )
     # Sculpted leather foot vamp & rounded toe facing -Y!
     bm_add_loft_tube(
         bm,
         [
-            ((x_hip, 0.052, 0.048), 0.042, 0.038),
-            ((x_hip, -0.015, 0.056), 0.048, 0.046),
-            ((x_hip, -0.095, 0.044), 0.046, 0.036),
+            ((x_hip, 0.052, 0.048), 0.043, 0.039),
+            ((x_hip, -0.015, 0.057), 0.049, 0.047),
+            ((x_hip, -0.095, 0.044), 0.047, 0.036),
             ((x_hip, -0.155, 0.030), 0.036, 0.022),
-            ((x_hip, -0.175, 0.024), 0.018, 0.014),
+            ((x_hip, -0.178, 0.024), 0.018, 0.014),
         ],
         segments=10,
         mat_idx=m_boot,
     )
-    # Grounded boot sole + subtle heel block
-    bm_add_box(bm, (0.094, 0.228, 0.024), center=(x_hip, -0.052, 0.012), mat_idx=m_cuff)
+    # Grounded boot sole welt + distinct riding heel block
+    bm_add_box(bm, (0.096, 0.232, 0.020), center=(x_hip, -0.054, 0.012), mat_idx=m_cuff)
+    bm_add_box(bm, (0.092, 0.072, 0.024), center=(x_hip, 0.024, 0.012), mat_idx=m_boot)
 
 
 # ---------------------------------------------------------------------------
@@ -1817,55 +1847,81 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     ]
 
     bm = bmesh.new()
-    # Tall lean-athletic torso modeled after user's front & back reference photos:
-    # Broader squared shoulders (rx=0.200), straight lean waist (rx=0.144), natural upright posture!
+    # Tall lean-athletic torso with natural V-taper & broad smooth shoulder yoke bridging seamlessly into sleeves!
     torso_rings = [
-        _ellipse_ring(0.0, 0.006, 0.94, 0.156, 0.114, 18),                        # Athletic hips
-        _ellipse_ring(0.0, 0.004, 1.07, 0.144, 0.106, 18),                        # Lean waist
-        _ellipse_ring(0.0, -0.004, 1.23, 0.170, 0.122, 18, front_bulge=0.08),     # Ribcage
-        _ellipse_ring(0.0, -0.006, 1.38, 0.198, 0.128, 18, front_bulge=0.10),     # Broad athletic chest
-        _ellipse_ring(0.0, 0.000, 1.46, 0.200, 0.112, 18, back_flatten=0.06),     # Squared smooth shoulder yoke
-        _ellipse_ring(0.0, 0.004, 1.52, 0.128, 0.090, 18),                        # Athletic trapezius slope
-        _ellipse_ring(0.0, 0.004, 1.55, 0.074, 0.072, 18),                        # Collar opening
+        _ellipse_ring(0.0, 0.006, 0.94, 0.158, 0.114, 18),                        # Athletic hips
+        _ellipse_ring(0.0, 0.004, 1.07, 0.146, 0.106, 18),                        # Lean waist
+        _ellipse_ring(0.0, -0.004, 1.23, 0.174, 0.124, 18, front_bulge=0.09),     # Ribcage
+        _ellipse_ring(0.0, -0.006, 1.38, 0.204, 0.130, 18, front_bulge=0.11),     # Broad athletic chest
+        _ellipse_ring(0.0, 0.000, 1.46, 0.208, 0.116, 18, back_flatten=0.06),     # Broad smooth shoulder yoke
+        _ellipse_ring(0.0, 0.004, 1.52, 0.134, 0.092, 18),                        # Athletic trapezius slope
+        _ellipse_ring(0.0, 0.004, 1.55, 0.076, 0.074, 18),                        # Collar opening
     ]
     _add_shaped_loft(bm, torso_rings, mat_idx=0, cap_start=True, cap_end=True)
 
-    # Open standing medieval collar + laced placket (blending canonical coat with user's sage quarter-zip aesthetic!)
-    collar_rings = [
-        _ellipse_ring(0.0, 0.008, 1.50, 0.092, 0.086, 18),
-        _ellipse_ring(0.0, 0.012, 1.58, 0.096, 0.090, 18, front_bulge=-0.16),
-    ]
-    _add_shaped_loft(bm, collar_rings, mat_idx=1, cap_start=False, cap_end=False)
-    # Cream linen undertunic peeking cleanly in the open V-collar
-    bm_add_loft_tube(
-        bm,
-        [
-            ((0.0, -0.074, 1.52), 0.046, 0.022),
-            ((0.0, -0.114, 1.44), 0.048, 0.024),
-            ((0.0, -0.126, 1.33), 0.034, 0.016),
-        ],
-        segments=10,
-        mat_idx=2,
-    )
+    # Tailored 14th-c. Flemish doublet crescent shoulder seam welts bridging torso yoke & sleeve heads seamlessly!
     for sx in (-1.0, 1.0):
         bm_add_loft_tube(
             bm,
             [
-                ((sx * 0.068, -0.072, 1.53), 0.018, 0.015),
-                ((sx * 0.060, -0.120, 1.41), 0.020, 0.015),
-                ((sx * 0.028, -0.128, 1.29), 0.015, 0.012),
+                ((sx * 0.142, -0.072, 1.448), 0.014, 0.018),
+                ((sx * 0.176, -0.032, 1.484), 0.018, 0.022),
+                ((sx * 0.184, 0.012, 1.488), 0.018, 0.022),
+                ((sx * 0.168, 0.062, 1.462), 0.015, 0.018),
+                ((sx * 0.138, 0.088, 1.415), 0.012, 0.014),
+            ],
+            segments=8,
+            mat_idx=1,
+        )
+
+    # Folded medieval collar hugging back of neck cleanly + tapered laced linen V-placket (ZERO cardboard flaps!)
+    collar_pts = [
+        ((-0.070, -0.056, 1.522), 0.015, 0.016),
+        ((-0.082, -0.005, 1.548), 0.018, 0.019),
+        ((-0.058, 0.064, 1.564), 0.019, 0.020),
+        ((0.0, 0.082, 1.568), 0.020, 0.020),
+        ((0.058, 0.064, 1.564), 0.019, 0.020),
+        ((0.082, -0.005, 1.548), 0.018, 0.019),
+        ((0.070, -0.056, 1.522), 0.015, 0.016),
+    ]
+    bm_add_loft_tube(bm, collar_pts, segments=8, mat_idx=1)
+
+    # Cream linen undertunic peeking cleanly in the open V-neck with criss-cross leather shirt lacing!
+    bm_add_loft_tube(
+        bm,
+        [
+            ((0.0, -0.078, 1.522), 0.046, 0.020),
+            ((0.0, -0.124, 1.438), 0.046, 0.020),
+            ((0.0, -0.138, 1.335), 0.028, 0.014),
+        ],
+        segments=10,
+        mat_idx=2,
+    )
+    # Sleek tapered dark-emerald doublet V-lapels flush against chest
+    for sx in (-1.0, 1.0):
+        bm_add_loft_tube(
+            bm,
+            [
+                ((sx * 0.070, -0.070, 1.524), 0.016, 0.012),
+                ((sx * 0.054, -0.130, 1.425), 0.017, 0.012),
+                ((sx * 0.022, -0.144, 1.320), 0.014, 0.010),
+                ((0.0, -0.144, 1.292), 0.012, 0.010),
             ],
             segments=6,
             mat_idx=1,
         )
+    # Criss-cross leather shirt lacing cords inside V-neck
+    for lz, lw, ly in ((1.455, 0.036, -0.136), (1.418, 0.030, -0.142), (1.380, 0.022, -0.146)):
+        bm_add_box(bm, (lw * 2.0, 0.009, 0.007), center=(0.0, ly, lz), rot_euler=(0.0, 0.16, 0.0), mat_idx=4)
+        bm_add_box(bm, (lw * 2.0, 0.009, 0.007), center=(0.0, ly, lz), rot_euler=(0.0, -0.16, 0.0), mat_idx=4)
 
-    # Seamless continuous flared medieval coat skirt with crisp tailored front-split V-opening!
+    # Tailored medieval ranger/traveler split-tail coat skirt (sleek athletic silhouette with clean outer-thigh clearance!)
     tail_rings = []
     for z, rx, ry, y_off, open_deg in (
-        (1.06, 0.158, 0.116, 0.006, 12.0),
-        (0.92, 0.180, 0.136, 0.012, 22.0),
-        (0.76, 0.208, 0.160, 0.024, 34.0),
-        (0.62, 0.230, 0.180, 0.036, 46.0),
+        (1.06, 0.160, 0.118, 0.006, 14.0),
+        (0.92, 0.186, 0.138, 0.012, 24.0),
+        (0.76, 0.208, 0.156, 0.022, 36.0),
+        (0.64, 0.220, 0.170, 0.030, 48.0),
     ):
         ring = []
         start_a = -90.0 + open_deg
@@ -1873,12 +1929,12 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
         for i in range(16):
             frac = i / 15.0
             ang = math.radians(start_a + frac * span_a)
-            pleat = 1.0 + 0.032 * math.sin(frac * math.tau * 3.0)
+            pleat = 1.0 + 0.026 * math.sin(frac * math.tau * 3.0)
             ring.append((math.cos(ang) * rx * pleat, y_off + math.sin(ang) * ry * pleat, z))
         tail_rings.append(ring)
 
     v_out_rows = [[bm.verts.new(p) for p in r] for r in tail_rings]
-    v_in_rows = [[bm.verts.new((p[0] * 0.91, p[1] * 0.91, p[2])) for p in r] for r in tail_rings]
+    v_in_rows = [[bm.verts.new((p[0] * 0.92, p[1] * 0.92, p[2])) for p in r] for r in tail_rings]
     n_rows = len(tail_rings)
     n_cols = len(tail_rings[0])
     for ri in range(n_rows - 1):
@@ -1901,31 +1957,66 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
         f_hem = bm.faces.new((v_out_rows[-1][s], v_out_rows[-1][s + 1], v_in_rows[-1][s + 1], v_in_rows[-1][s]))
         f_hem.material_index = 1
 
-    # Worn pebbled leather belt + diagonal baldric strap + brass buckle + leather pouch
+    # Worn pebbled leather belt + hollow brass buckle frame + non-clipping diagonal baldric + multi-part pouch & dagger!
     belt_rings = [
         _ellipse_ring(0.0, 0.004, 1.032, 0.164, 0.124, 18),
         _ellipse_ring(0.0, 0.004, 1.094, 0.160, 0.120, 18),
     ]
     _add_shaped_loft(bm, belt_rings, mat_idx=4, cap_start=False, cap_end=False)
-    bm_add_box(bm, (0.074, 0.036, 0.070), center=(0.0, -0.128, 1.063), mat_idx=6)
+    # Sculpted hollow brass buckle frame (top/bottom/left/right bars + center prong!)
+    bm_add_box(bm, (0.076, 0.018, 0.013), center=(0.0, -0.130, 1.092), mat_idx=6)
+    bm_add_box(bm, (0.076, 0.018, 0.013), center=(0.0, -0.130, 1.034), mat_idx=6)
+    bm_add_box(bm, (0.013, 0.018, 0.070), center=(-0.032, -0.130, 1.063), mat_idx=6)
+    bm_add_box(bm, (0.013, 0.018, 0.070), center=(0.032, -0.130, 1.063), mat_idx=6)
+    bm_add_box(bm, (0.036, 0.012, 0.008), center=(0.012, -0.134, 1.063), mat_idx=6)
+    # Snug non-clipping diagonal baldric strap wrapping closely OVER shoulder & OUTSIDE back/chest!
     bm_add_loft_tube(
         bm,
         [
-            ((-0.128, -0.094, 1.495), 0.026, 0.015),
-            ((-0.044, -0.154, 1.325), 0.026, 0.015),
-            ((0.060, -0.144, 1.165), 0.026, 0.015),
-            ((0.168, -0.028, 1.055), 0.026, 0.015),
-            ((0.140, 0.118, 1.125), 0.026, 0.015),
-            ((0.015, 0.154, 1.315), 0.026, 0.015),
-            ((-0.124, 0.116, 1.495), 0.026, 0.015),
-            ((-0.128, -0.094, 1.495), 0.026, 0.015),
+            ((-0.136, -0.098, 1.500), 0.025, 0.012),
+            ((-0.044, -0.156, 1.325), 0.025, 0.012),
+            ((0.066, -0.146, 1.160), 0.025, 0.012),
+            ((0.172, -0.024, 1.055), 0.025, 0.012),
+            ((0.150, 0.132, 1.135), 0.025, 0.012),
+            ((0.020, 0.154, 1.330), 0.025, 0.012),
+            ((-0.118, 0.134, 1.472), 0.025, 0.012),
+            ((-0.132, 0.014, 1.518), 0.025, 0.012),
+            ((-0.136, -0.098, 1.500), 0.025, 0.012),
         ],
         segments=6,
         mat_idx=4,
     )
-    bm_add_box(bm, (0.054, 0.026, 0.048), center=(-0.044, -0.162, 1.325), mat_idx=6)
-    bm_add_box(bm, (0.078, 0.124, 0.135), center=(0.186, 0.015, 0.98), rot_euler=(0.0, -0.10, 0.0), mat_idx=4)
-    bm_add_box(bm, (0.024, 0.032, 0.026), center=(0.224, 0.015, 0.99), mat_idx=6)
+    # Hollow brass chest clasp on baldric
+    bm_add_box(bm, (0.048, 0.016, 0.010), center=(-0.044, -0.164, 1.344), mat_idx=6)
+    bm_add_box(bm, (0.048, 0.016, 0.010), center=(-0.044, -0.164, 1.306), mat_idx=6)
+    bm_add_box(bm, (0.010, 0.016, 0.046), center=(-0.064, -0.164, 1.325), mat_idx=6)
+    bm_add_box(bm, (0.010, 0.016, 0.046), center=(-0.024, -0.164, 1.325), mat_idx=6)
+    # Sculpted multi-part leather belt pouch (left hip: body + overhanging flap + brass stud!)
+    bm_add_box(bm, (0.072, 0.118, 0.124), center=(0.184, 0.016, 0.975), rot_euler=(0.0, -0.08, 0.0), mat_idx=4)
+    bm_add_box(bm, (0.082, 0.124, 0.048), center=(0.190, 0.016, 1.022), rot_euler=(0.0, -0.14, 0.0), mat_idx=5)
+    bm_add_sphere(bm, 0.014, center=(0.228, 0.016, 1.000), scale=(0.6, 1.0, 1.0), subdivisions=1, mat_idx=6)
+    # Medieval belt dagger in leather scabbard + brass chape & pommel (right hip!)
+    bm_add_loft_tube(
+        bm,
+        [
+            ((-0.172, -0.015, 1.045), 0.018, 0.012),
+            ((-0.192, 0.040, 0.905), 0.015, 0.010),
+            ((-0.205, 0.080, 0.790), 0.008, 0.007),
+        ],
+        segments=6,
+        mat_idx=5,
+    )
+    bm_add_box(bm, (0.022, 0.062, 0.014), center=(-0.168, -0.025, 1.062), rot_euler=(0.35, 0.0, 0.15), mat_idx=6)
+    bm_add_loft_tube(
+        bm,
+        [
+            ((-0.168, -0.028, 1.068), 0.014, 0.012),
+            ((-0.158, -0.056, 1.132), 0.013, 0.011),
+        ],
+        segments=6,
+        mat_idx=4,
+    )
+    bm_add_sphere(bm, 0.017, center=(-0.156, -0.062, 1.142), subdivisions=1, mat_idx=6)
 
     # Athletic proportional relaxed A-pose arms (~22.5 deg splay for minimal LBS shoulder pinch!)
     sh_x, sh_z = 0.190, 1.435
@@ -1940,20 +2031,20 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
             Vector((sx * el_l.x, el_l.y, el_l.z)),
             Vector((sx * wr_l.x, wr_l.y, wr_l.z)),
             Vector((sx * ht_l.x, ht_l.y, ht_l.z)),
-            r_deltoid=0.070,
-            r_elbow=0.054,
+            r_deltoid=0.072,
+            r_elbow=0.055,
             r_wrist=0.042,
             m_sleeve=0,
             m_cuff=2,
             m_skin=7,
         )
 
-    # Longer athletic legs + cuffed dark leather riding boots
+    # Longer athletic legs + cuffed dark leather riding boots (fuller athletic quad & calf contour!)
     leg_x = 0.098
     for sx in (1.0, -1.0):
         _add_sculpted_leg_and_boot(
             bm, sx * leg_x, hip_z=0.94, knee_z=0.52, ankle_z=0.11,
-            r_thigh=0.078, r_knee=0.058, r_calf=0.056,
+            r_thigh=0.086, r_knee=0.061, r_calf=0.061,
             m_trouser=3, m_boot=5, m_cuff=4,
         )
 
@@ -1965,7 +2056,7 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     )
 
     obj = make_mesh_object("char_boy_mesh", bm, col, mat=mat_list)
-    uv_box_project(obj, 1.6)
+    uv_box_project(obj, 3.8)
     sub = obj.modifiers.new(name="Subsurf", type="SUBSURF")
     sub.levels = 1
     sub.render_levels = 1
@@ -1984,7 +2075,12 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     }
     arm_obj, capsules = _build_humanoid_armature_and_capsules("BoyRig", col, dims)
     rigid_map = {9: "Head", 10: "Head", 11: "Head", 12: "Head", 13: "Head"}
-    assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map)
+    # Keep entire skull & face above upper neck strictly rigid on Head so skull NEVER separates from hair cards!
+    def boy_head_rule(co: Vector, _mi: int) -> dict[str, float] | None:
+        if co.z > 1.595:
+            return {"Head": 1.0}
+        return None
+    assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map, custom_vertex_rule=boy_head_rule)
     _build_boy_crew_hair_cards(col, mats["hair_card_crew"], arm_obj, capsules, head_z=1.695, s=1.02)
     _bake_humanoid_animations(arm_obj, is_watchman=False, char_role="boy")
     return col

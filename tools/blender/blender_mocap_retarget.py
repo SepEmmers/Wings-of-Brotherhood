@@ -91,6 +91,16 @@ def _compute_target_bone_matrix(
     # Blend Shoulder clavicle subtly (35%) so shoulder pads/sleeves don't pinch on big swings
     if bname in ("ShoulderL", "ShoulderR"):
         d_tgt = _safe_norm(d_rest.lerp(d_tgt, 0.35), d_rest)
+    elif bname == "Neck":
+        # Dampen Neck tilt (35%) & keep upright so Neck+Head never double-pitch into the chest!
+        d_tgt = _safe_norm(d_rest.lerp(d_tgt, 0.35), d_rest)
+    elif bname == "Head":
+        # Keep head naturally upright looking ahead (clamp extreme downward monocular pitch noise)
+        d_tgt = Vector((
+            max(-0.28, min(0.28, d_tgt.x)),
+            max(-0.26, min(0.26, d_tgt.y)),
+            max(0.88, d_tgt.z),
+        )).normalized()
 
     # Minimal-arc swing from rest bone direction onto target bone direction (NEVER flips 180 deg!)
     q_swing = d_rest.rotation_difference(d_tgt)
