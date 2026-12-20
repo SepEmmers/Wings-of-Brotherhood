@@ -1,5 +1,6 @@
 param(
-    [switch]$SkipCapture
+    [switch]$SkipCapture,
+    [switch]$AnimShots
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,10 +34,14 @@ if (-not (Test-Path $LogSmoke)) {
 
 $zfSumMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_ZFIGHT_SUMMARY")
 $zfHitMatches = @(Select-String -Path $LogSmoke -Pattern "ZFIGHT_HIT")
+$colSumMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_COLLISION_SUMMARY|VILLAGE3D_COLLISION_MISSING")
+$animSumMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_ANIM_AUDIT_PASS")
 foreach ($zm in $zfSumMatches) { Write-Host $zm.Line -ForegroundColor Cyan }
+foreach ($cm in $colSumMatches) { Write-Host $cm.Line -ForegroundColor Cyan }
+foreach ($am in $animSumMatches) { Write-Host $am.Line -ForegroundColor Green }
 foreach ($zh in $zfHitMatches) { Write-Host ("  " + $zh.Line) -ForegroundColor Yellow }
 
-$errMatches = @(Select-String -Path $LogSmoke -Pattern "SCRIPT ERROR|Parse Error|VILLAGE3D_SMOKE_FAIL|VILLAGE3D_ZFIGHT_FAIL|Failed to load")
+$errMatches = @(Select-String -Path $LogSmoke -Pattern "SCRIPT ERROR|Parse Error|VILLAGE3D_SMOKE_FAIL|VILLAGE3D_ZFIGHT_FAIL|VILLAGE3D_COLLISION_FAIL|VILLAGE3D_ANIM_AUDIT_FAIL|Failed to load")
 $passMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_SMOKE_PASS")
 Write-Host ("VILLAGE3D_EXIT={0} | ERRORS={1} | PASS={2}" -f $exitCode, $errMatches.Count, $passMatches.Count)
 foreach ($pm in $passMatches) { Write-Host $pm.Line -ForegroundColor Green }
@@ -50,9 +55,10 @@ Remove-Item $LogSmoke -Force -ErrorAction SilentlyContinue
 if (-not $SkipCapture) {
     $LogCap = "tools\village3d_capture.log"
     if (Test-Path $LogCap) { Remove-Item $LogCap -Force }
-    Write-Host "Capturing in-Godot 3D Village PoC screenshots..." -ForegroundColor Cyan
+    $capArg = if ($AnimShots) { "--capture-anim-audit" } else { "--capture-village-poc" }
+    Write-Host ("Capturing in-Godot 3D Village PoC screenshots ($capArg)...") -ForegroundColor Cyan
     $capProc = Start-Process -FilePath $GodotGui `
-        -ArgumentList @("--path", ".", "--quit-after", "300", "--log-file", $LogCap, "res://scenes/Village3DPoC.tscn", "--", "--capture-village-poc") `
+        -ArgumentList @("--path", ".", "--quit-after", "300", "--log-file", $LogCap, "res://scenes/Village3DPoC.tscn", "--", $capArg) `
         -Wait -PassThru -NoNewWindow
     Start-Sleep -Milliseconds 300
     if (Test-Path $LogCap) {

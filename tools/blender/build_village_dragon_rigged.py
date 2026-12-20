@@ -924,6 +924,69 @@ def build_dragon_golden_rigged(mats: dict[str, bpy.types.Material]) -> bpy.types
 
     bake_nla_action(arm_obj, "GroundWalk", 26, pose_ground_walk, fps=30, loop=True, step=2)
 
+    # 6) GROUND RUN (0.60s loop = 18 frames): Energetic bounding quadrupedal gallop for mounted riding!
+    def pose_ground_run(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        c = math.cos(a)
+        bob = 0.085 * s + 0.04
+        set_bone_char_loc(arm, "Root", dz=bob)
+        set_bone_char_rot(arm, "Root", rx_deg=6.5 * c)
+        set_bone_char_rot(arm, "Chest", rx_deg=-5.0 * s)
+        set_bone_char_rot(arm, "Pelvis", rx_deg=7.5 * s)
+        set_bone_char_rot(arm, "Neck1", rx_deg=14.0 - 6.0 * c)
+        set_bone_char_rot(arm, "Neck2", rx_deg=-8.0 + 4.0 * c)
+        set_bone_char_rot(arm, "Head", rx_deg=-6.0)
+        # Bounding half-gallop stride
+        for leg_name, low_name, ph in (
+            ("LegFL", "LegFLowL", a),
+            ("LegFR", "LegFLowR", a + 0.25),
+            ("LegBL", "LegBLowL", a + math.pi),
+            ("LegBR", "LegBLowR", a + math.pi + 0.25),
+        ):
+            sp = math.sin(ph)
+            cp = math.cos(ph)
+            set_bone_char_rot(arm, leg_name, rx_deg=-42.0 * sp - 6.0)
+            set_bone_char_rot(arm, low_name, rx_deg=max(0.0, cp) * 62.0 + 10.0)
+        # Mantled wings surging with gallop bounce
+        set_bone_char_rot(arm, "WingInnerL", rx_deg=12.0, ry_deg=12.0 + 10.0 * s, rz_deg=38.0)
+        set_bone_char_rot(arm, "WingOuterL", ry_deg=36.0 + 10.0 * c, rz_deg=22.0)
+        set_bone_char_rot(arm, "WingInnerR", rx_deg=12.0, ry_deg=-12.0 - 10.0 * s, rz_deg=-38.0)
+        set_bone_char_rot(arm, "WingOuterR", ry_deg=-36.0 - 10.0 * c, rz_deg=-22.0)
+        set_bone_char_rot(arm, "Tail1", rx_deg=-6.0 + 8.0 * s, rz_deg=8.0 * c)
+        set_bone_char_rot(arm, "Tail2", rx_deg=-4.0 + 10.0 * math.sin(a - 0.7), rz_deg=12.0 * math.sin(a - 0.5))
+        set_bone_char_rot(arm, "Tail3", rx_deg=-2.0 + 12.0 * math.sin(a - 1.4), rz_deg=15.0 * math.sin(a - 1.2))
+
+    bake_nla_action(arm_obj, "GroundRun", 18, pose_ground_run, fps=30, loop=True, step=1)
+
+    # 7) FLY GLIDE (1.07s loop = 32 frames): Majestic soaring glide with outstretched wings & thermal float!
+    def pose_fly_glide(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        c = math.cos(a)
+        set_bone_char_loc(arm, "Root", dz=0.05 * s)
+        set_bone_char_rot(arm, "Root", rx_deg=6.0 + 2.5 * c)
+        set_bone_char_rot(arm, "Neck1", rx_deg=20.0)
+        set_bone_char_rot(arm, "Neck2", rx_deg=10.0)
+        set_bone_char_rot(arm, "Head", rx_deg=-22.0 + 2.5 * s, rz_deg=3.0 * s)
+        set_bone_char_rot(arm, "WingInnerL", rx_deg=4.0, ry_deg=-6.0 + 5.0 * s, rz_deg=4.0)
+        set_bone_char_rot(arm, "WingOuterL", ry_deg=4.0 + 6.0 * math.sin(a - 0.6), rz_deg=6.0)
+        set_bone_char_rot(arm, "WingInnerR", rx_deg=4.0, ry_deg=6.0 - 5.0 * s, rz_deg=-4.0)
+        set_bone_char_rot(arm, "WingOuterR", ry_deg=-4.0 - 6.0 * math.sin(a - 0.6), rz_deg=-6.0)
+        set_bone_char_rot(arm, "Tail1", rx_deg=-4.0, rz_deg=6.0 * s)
+        set_bone_char_rot(arm, "Tail2", rz_deg=9.0 * math.sin(a - 0.8))
+        set_bone_char_rot(arm, "Tail3", rz_deg=12.0 * math.sin(a - 1.6))
+        set_bone_char_rot(arm, "LegFL", rx_deg=38.0)
+        set_bone_char_rot(arm, "LegFLowL", rx_deg=48.0)
+        set_bone_char_rot(arm, "LegFR", rx_deg=38.0)
+        set_bone_char_rot(arm, "LegFLowR", rx_deg=48.0)
+        set_bone_char_rot(arm, "LegBL", rx_deg=50.0)
+        set_bone_char_rot(arm, "LegBLowL", rx_deg=38.0)
+        set_bone_char_rot(arm, "LegBR", rx_deg=50.0)
+        set_bone_char_rot(arm, "LegBLowR", rx_deg=38.0)
+
+    bake_nla_action(arm_obj, "FlyGlide", 32, pose_fly_glide, fps=30, loop=True, step=2)
+
     return col
 
 

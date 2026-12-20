@@ -1,17 +1,36 @@
 class_name Village3DPlayer
 extends CharacterBody3D
 
-## GTA / RDR2-style over-the-shoulder 3rd-person protagonist controller for the 3D Village PoC.
-## Supports camera-relative WASD + sprint + jump + dodge-roll, [E] grab/throw RigidBody3D props,
-## [F] 3D rope yank, and [G]/[H] Greet/Antagonize social actions.
+## GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D Medieval Flemish Village PoC.
+## Integrates:
+##   - Native C++20 `RageEngine3D` procedural pose layering (pelvis bounce, lean/bank, slope, saddle sway, stumble)
+##   - Fixed ledge-line Climbing / Shimmying / Mantling with analytical 3D 2-bone hand IK clasp
+##   - Canal Swimming with native RAGE buoyancy & quay climb-out
+##   - Golden Dragon Mounting & Riding (grounded walk/gallop + full 3D aerial flight)
+##   - Moving machinery (`AnimatableBody3D` windmill sails / watermill wheel) impact reactions
 
 signal disturbance_created(world_pos: Vector3, kind: String, severity: float)
 signal prop_grab_changed(prop_name: String)
+signal move_state_changed(state_name: String)
+
+enum MoveState { GROUND, CLIMB_HANG, MANTLE, SWIM, MOUNTING, RIDING }
+
+const MOVE_STATE_NAMES := {
+	MoveState.GROUND: "GROUND",
+	MoveState.CLIMB_HANG: "CLIMB_HANG",
+	MoveState.MANTLE: "MANTLE",
+	MoveState.SWIM: "SWIM",
+	MoveState.MOUNTING: "MOUNTING",
+	MoveState.RIDING: "RIDING",
+}
 
 const WALK_SPEED := 4.8
 const SPRINT_SPEED := 8.0
+const SWIM_SPEED := 3.4
+const SWIM_SPRINT_SPEED := 5.0
 const JUMP_VEL := 6.2
 const GRAVITY := 18.0
+const WATERLINE_Y := -0.46
 
 var loader
 var visual_root: Node3D
@@ -19,6 +38,10 @@ var camera_pivot: Node3D
 var spring_arm: SpringArm3D
 var camera: Camera3D
 
+var rage_bridge = null
+var dragon_ref = null
+
+var move_state: int = MoveState.GROUND
 var _anim_t: float = 0.0
 var _roll_timer: float = 0.0
 var _roll_dir: Vector3 = Vector3.ZERO
@@ -33,6 +56,7 @@ var _rope_mesh_inst: MeshInstance3D = null
 var _rope_timer: float = 0.0
 var _rope_target: Node3D = null
 var _rope_hit_pos: Vector3 = Vector3.ZERO
+var _splash_particles: CPUParticles3D = null
 
 var _p_torso: Node3D = null
 var _p_head: Node3D = null
@@ -43,6 +67,7 @@ var _p_leg_l: Node3D = null
 var _p_leg_r: Node3D = null
 
 var _anim_player: AnimationPlayer = null
+var _skeleton: Skeleton3D = null
 var _cur_anim: String = ""
 var _action_anim_timer: float = 0.0
 var _action_anim_name: String = ""
@@ -50,6 +75,34 @@ var _was_on_floor: bool = true
 var _land_squash: float = 0.0
 var _turn_bank: float = 0.0
 var _prev_yaw: float = 0.0
+var _last_pose_snap: PackedFloat32Array = PackedFloat32Array()
+
+# Active ledge climb / mantle state
+var _active_ledge: Dictionary = {}
+var _mantle_start_pos: Vector3 = Vector3.ZERO
+var _mantle_end_pos: Vector3 = Vector3.ZERO
+var _mantle_t: float = 0.0
+var _mantle_duration: float = 0.62
+var _ledge_cooldown: float = 0.0
+var _climb_ik_state: Dictionary = {"active": false}
+
+# Dragon mounting transition state
+var _mount_t: float = 0.0
+var _mount_start_pos: Vector3 = Vector3.ZERO
+var _mount_duration: float = 0.52
+
+# Body collision shape ref (disabled while riding so capsule never pushes dragon!)
+var _body_col: CollisionShape3D = null
+var _space_was_down: bool = false
+var _impact_cooldown: float = 0.0
+var _is_sprinting_cached: bool = false
+
+# Automated audit override hooks
+var manual_control_override: bool = false
+var override_move_input: Vector2 = Vector2.ZERO
+var override_sprint: bool = false
+var override_ascend: bool = false
+var override_descend: bool = false
 
 var input_enabled: bool = true
 var world_props_ref: Array[RigidBody3D] = []
@@ -61,13 +114,13 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 	name = "PlayerBoy3D"
 	position = spawn_pos
 
-	var col := CollisionShape3D.new()
+	_body_col = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.34
 	cap.height = 1.68
-	col.shape = cap
-	col.position = Vector3(0.0, 0.84, 0.0)
-	add_child(col)
+	_body_col.shape = cap
+	_body_col.position = Vector3(0.0, 0.84, 0.0)
+	add_child(_body_col)
 
 	visual_root = loader.instantiate_glb("char_boy_3d")
 	add_child(visual_root)
@@ -82,7 +135,7 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 	spring_arm = SpringArm3D.new()
 	spring_arm.spring_length = _cam_dist
 	spring_arm.margin = 0.25
-	spring_arm.position = Vector3(0.52, 0.0, 0.0)  # Subtle RDR2/GTA right-shoulder offset
+	spring_arm.position = Vector3(0.52, 0.0, 0.0)
 	spring_arm.add_excluded_object(get_rid())
 	camera_pivot.add_child(spring_arm)
 
@@ -105,16 +158,46 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 	_rope_mesh_inst.material_override = rope_mat
 	add_child(_rope_mesh_inst)
 
+	# Subtle canal swim ripple/splash particles
+	_splash_particles = CPUParticles3D.new()
+	_splash_particles.emitting = false
+	_splash_particles.amount = 18
+	_splash_particles.lifetime = 0.45
+	_splash_particles.direction = Vector3(0.0, 1.0, 0.0)
+	_splash_particles.spread = 58.0
+	_splash_particles.initial_velocity_min = 0.9
+	_splash_particles.initial_velocity_max = 1.9
+	_splash_particles.gravity = Vector3(0.0, -5.0, 0.0)
+	_splash_particles.scale_amount_min = 0.05
+	_splash_particles.scale_amount_max = 0.11
+	var sp_m := SphereMesh.new()
+	sp_m.radius = 0.08
+	sp_m.height = 0.16
+	var sp_mat := StandardMaterial3D.new()
+	sp_mat.albedo_color = Color(0.84, 0.91, 0.90, 0.72)
+	sp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sp_mat.roughness = 0.25
+	sp_m.material = sp_mat
+	_splash_particles.mesh = sp_m
+	_splash_particles.position = Vector3(0.0, 0.85, 0.0)
+	add_child(_splash_particles)
+
 	_apply_camera_rig()
 
 
 func _cache_rig_parts() -> void:
 	_anim_player = _find_animation_player(visual_root)
+	_skeleton = _find_skeleton(visual_root)
 	if _anim_player != null:
-		for loop_clip in ["Idle", "Walk", "Run", "Jump", "CarryIdle", "CarryWalk", "Flee"]:
+		_anim_player.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+		for loop_clip in [
+			"Idle", "Walk", "Run", "Jump", "CarryIdle", "CarryWalk", "Flee",
+			"ClimbHang", "ClimbShimmy", "SwimIdle", "SwimForward",
+			"RideIdle", "RideRun", "RideAir",
+		]:
 			if _anim_player.has_animation(loop_clip):
 				_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
-		for oneshot_clip in ["Roll", "Greet", "Shove"]:
+		for oneshot_clip in ["Roll", "Greet", "Shove", "MantleUp", "MountDragon"]:
 			if _anim_player.has_animation(oneshot_clip):
 				_anim_player.get_animation(oneshot_clip).loop_mode = Animation.LOOP_NONE
 		_play_anim("Idle", 0.0, 1.0)
@@ -124,7 +207,7 @@ func _cache_rig_parts() -> void:
 	_p_arm_l = visual_root.find_child("ArmL", true, false) as Node3D
 	_p_arm_r = visual_root.find_child("ArmR", true, false) as Node3D
 	_p_leg_l = visual_root.find_child("LegL", true, false) as Node3D
-	_p_leg_r = visual_root.find_child("LegR", true, false) as Node3D
+	_p_leg_r = visual_root.find_child("LegR", true, false)
 
 
 func _find_animation_player(root: Node) -> AnimationPlayer:
@@ -137,6 +220,41 @@ func _find_animation_player(root: Node) -> AnimationPlayer:
 		if found != null:
 			return found
 	return null
+
+
+func _find_skeleton(root: Node) -> Skeleton3D:
+	if root == null:
+		return null
+	if root is Skeleton3D:
+		return root as Skeleton3D
+	for c in root.get_children():
+		var found := _find_skeleton(c)
+		if found != null:
+			return found
+	return null
+
+
+func get_skeleton() -> Skeleton3D:
+	return _skeleton
+
+
+func get_anim_player() -> AnimationPlayer:
+	return _anim_player
+
+
+func get_move_state_name() -> String:
+	return str(MOVE_STATE_NAMES.get(move_state, "GROUND"))
+
+
+func _set_move_state(new_state: int) -> void:
+	if move_state == new_state:
+		return
+	move_state = new_state
+	if _splash_particles != null:
+		_splash_particles.emitting = (move_state == MoveState.SWIM)
+	if _body_col != null:
+		_body_col.disabled = (move_state == MoveState.RIDING or move_state == MoveState.MOUNTING or move_state == MoveState.CLIMB_HANG or move_state == MoveState.MANTLE)
+	move_state_changed.emit(get_move_state_name())
 
 
 func _play_anim(clip: String, blend: float = 0.16, speed: float = 1.0, force_restart: bool = false) -> void:
@@ -159,6 +277,10 @@ func add_camera_shake(strength: float, duration: float) -> void:
 	_shake_timer = maxf(_shake_timer, duration)
 
 
+func is_in_canal_water(pos: Vector3) -> bool:
+	return pos.x > 12.38 and pos.x < 19.62 and pos.y < (WATERLINE_Y + 0.05)
+
+
 func handle_input_event(event: InputEvent) -> void:
 	if not input_enabled:
 		return
@@ -169,50 +291,173 @@ func handle_input_event(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_cam_dist = clampf(_cam_dist - 0.35, 2.2, 7.0)
+			_cam_dist = clampf(_cam_dist - 0.35, 2.2, 8.0)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_cam_dist = clampf(_cam_dist + 0.35, 2.2, 7.0)
+			_cam_dist = clampf(_cam_dist + 0.35, 2.2, 8.0)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 			if is_instance_valid(carried_prop):
 				_throw_carried_prop()
 	elif event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
-			if ke.physical_keycode == KEY_E:
-				_toggle_grab_or_throw()
+			if ke.physical_keycode == KEY_B:
+				toggle_mount_dragon()
+			elif ke.physical_keycode == KEY_E:
+				if move_state == MoveState.RIDING:
+					dismount_dragon()
+				elif _is_closer_to_dragon_than_prop():
+					toggle_mount_dragon()
+				else:
+					_toggle_grab_or_throw()
 			elif ke.physical_keycode == KEY_F:
-				cast_rope_yank()
+				if move_state == MoveState.GROUND:
+					cast_rope_yank()
 			elif ke.physical_keycode == KEY_C:
-				_trigger_dodge_roll()
+				if move_state == MoveState.CLIMB_HANG:
+					_drop_from_ledge()
+				elif move_state == MoveState.GROUND:
+					_trigger_dodge_roll()
 			elif ke.physical_keycode == KEY_G:
 				_social_ping(true)
 			elif ke.physical_keycode == KEY_H:
 				_social_ping(false)
 
 
+func _is_closer_to_dragon_than_prop() -> bool:
+	if dragon_ref == null or not is_instance_valid(dragon_ref) or is_instance_valid(carried_prop):
+		return false
+	var d_dragon := global_position.distance_to(dragon_ref.global_position)
+	if d_dragon > 4.2:
+		return false
+	for p in world_props_ref:
+		if is_instance_valid(p) and global_position.distance_to(p.global_position) < minf(2.6, d_dragon):
+			return false
+	return true
+
+
+func toggle_mount_dragon() -> bool:
+	if move_state == MoveState.RIDING or move_state == MoveState.MOUNTING:
+		dismount_dragon()
+		return false
+	return try_mount_dragon()
+
+
+func try_mount_dragon() -> bool:
+	if dragon_ref == null or not is_instance_valid(dragon_ref):
+		return false
+	if move_state != MoveState.GROUND and move_state != MoveState.SWIM:
+		return false
+	if global_position.distance_to(dragon_ref.global_position) > 5.5:
+		return false
+	if is_instance_valid(carried_prop):
+		carried_prop.freeze = false
+		carried_prop.collision_layer = 1
+		carried_prop.collision_mask = 1
+		carried_prop = null
+		prop_grab_changed.emit("")
+	dragon_ref.set_mounted(true)
+	_mount_start_pos = global_position
+	_mount_t = 0.0
+	_set_move_state(MoveState.MOUNTING)
+	_play_anim("MountDragon", 0.08, 1.0, true)
+	SoundManager.play_dodge()
+	return true
+
+
+func dismount_dragon() -> void:
+	if move_state != MoveState.RIDING and move_state != MoveState.MOUNTING:
+		return
+	var d_pos: Vector3 = dragon_ref.global_position if (dragon_ref != null and is_instance_valid(dragon_ref)) else global_position
+	var side_dir: Vector3 = -dragon_ref.global_transform.basis.x if (dragon_ref != null and is_instance_valid(dragon_ref)) else Vector3.LEFT
+	side_dir.y = 0.0
+	if side_dir.length_squared() < 0.01:
+		side_dir = Vector3.LEFT
+	else:
+		side_dir = side_dir.normalized()
+	if dragon_ref != null and is_instance_valid(dragon_ref):
+		dragon_ref.set_mounted(false)
+	global_position = d_pos + side_dir * 1.45 + Vector3(0.0, 0.25, 0.0)
+	velocity = Vector3.ZERO
+	_climb_ik_state = {"active": false}
+	_set_move_state(MoveState.GROUND)
+	_play_anim("Idle", 0.14, 1.0)
+
+
+func try_grab_ledge(search_mode: int = 0) -> bool:
+	if rage_bridge == null or _ledge_cooldown > 0.0:
+		return false
+	var fwd := visual_root.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.01:
+		fwd = Vector3.BACK
+	else:
+		fwd = fwd.normalized()
+	var min_h := -0.20 if search_mode == 2 else 0.35
+	var max_h := 1.45 if search_mode == 2 else 2.55
+	var max_d := 1.65 if search_mode == 2 else 1.45
+	var res: Dictionary = rage_bridge.find_best_ledge(global_position, fwd, search_mode, min_h, max_h, max_d)
+	if not bool(res.get("found", false)):
+		return false
+
+	_active_ledge = res
+	var grab: Vector3 = res["grab"]
+	var nrm: Vector3 = res["normal"]
+	var dh := grab.y - global_position.y
+	# Face straight INTO the ledge wall (-normal)
+	visual_root.rotation.y = atan2(-nrm.x, -nrm.z)
+	velocity = Vector3.ZERO
+
+	# Low ledges (<= 1.25m) or water quay climb-outs mantle right up smoothly!
+	if dh <= 1.28 or search_mode == 2:
+		_begin_mantle()
+	else:
+		global_position = grab + nrm * 0.36 - Vector3(0.0, 1.62, 0.0)
+		force_update_transform()
+		_set_move_state(MoveState.CLIMB_HANG)
+		_play_anim("ClimbHang", 0.10, 1.0)
+	return true
+
+
+func _begin_mantle() -> void:
+	if not bool(_active_ledge.get("found", false)):
+		return
+	_mantle_start_pos = global_position
+	_mantle_end_pos = _active_ledge["stand"]
+	_mantle_t = 0.0
+	_set_move_state(MoveState.MANTLE)
+	_play_anim("MantleUp", 0.08, 1.05, true)
+
+
+func _drop_from_ledge() -> void:
+	_active_ledge = {}
+	_climb_ik_state = {"active": false}
+	_ledge_cooldown = 0.45
+	velocity = Vector3(0.0, -1.0, 0.0)
+	_set_move_state(MoveState.GROUND)
+
+
 func _physics_process(delta: float) -> void:
+	_ledge_cooldown = maxf(0.0, _ledge_cooldown - delta)
+	_impact_cooldown = maxf(0.0, _impact_cooldown - delta)
+
 	if _rope_timer > 0.0:
 		_rope_timer -= delta
 		_update_rope_visual()
 		if _rope_timer <= 0.0:
 			_rope_mesh_inst.visible = false
 
-	# Keyboard camera orbit fallback (Q/Z or Left/Right arrow keys when not using WASD)
-	if input_enabled:
+	# Keyboard camera orbit fallback
+	if input_enabled and not manual_control_override:
 		if Input.is_physical_key_pressed(KEY_Q):
 			_cam_yaw += 1.9 * delta
 		if Input.is_physical_key_pressed(KEY_Z):
 			_cam_yaw -= 1.9 * delta
 
-	_apply_camera_rig(delta)
-
-	if not is_on_floor():
-		velocity.y -= GRAVITY * delta
-	elif input_enabled and Input.is_physical_key_pressed(KEY_SPACE):
-		velocity.y = JUMP_VEL
-
-	var move_input := Vector2.ZERO
-	if input_enabled:
+	var move_input := override_move_input if manual_control_override else Vector2.ZERO
+	var is_sprinting := override_sprint if manual_control_override else false
+	var space_down := override_ascend if manual_control_override else false
+	var descend_down := override_descend if manual_control_override else false
+	if input_enabled and not manual_control_override:
 		if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 			move_input.y -= 1.0
 		if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
@@ -221,6 +466,62 @@ func _physics_process(delta: float) -> void:
 			move_input.x -= 1.0
 		if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
 			move_input.x += 1.0
+		is_sprinting = Input.is_physical_key_pressed(KEY_SHIFT)
+		space_down = Input.is_physical_key_pressed(KEY_SPACE)
+		descend_down = Input.is_physical_key_pressed(KEY_C) or Input.is_physical_key_pressed(KEY_CTRL)
+	var space_pressed := space_down and not _space_was_down
+	_space_was_down = space_down
+	_is_sprinting_cached = is_sprinting
+
+	match move_state:
+		MoveState.MOUNTING:
+			_step_mounting(delta)
+		MoveState.RIDING:
+			_step_riding(delta, move_input, is_sprinting, space_down, descend_down, space_pressed)
+		MoveState.CLIMB_HANG:
+			_step_climb_hang(delta, move_input, space_pressed)
+		MoveState.MANTLE:
+			_step_mantle(delta)
+		MoveState.SWIM:
+			_step_swim(delta, move_input, is_sprinting, space_pressed)
+		_:
+			_step_ground(delta, move_input, is_sprinting, space_pressed)
+
+	_apply_camera_rig(delta)
+
+	# Step native C++20 3D RAGE Euphoria physics springs
+	var yaw_rate := wrapf(visual_root.rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
+	_prev_yaw = visual_root.rotation.y
+	if rage_bridge != null:
+		var g_nrm := get_floor_normal() if is_on_floor() else Vector3.UP
+		var sub := clampf((WATERLINE_Y - global_position.y) / 1.2, 0.0, 1.2) if move_state == MoveState.SWIM else 0.0
+		_last_pose_snap = rage_bridge.step_euphoria_3d(
+			delta, global_position, velocity, visual_root.rotation.y, yaw_rate,
+			(is_on_floor() if move_state == MoveState.GROUND else (dragon_ref != null and not dragon_ref.is_airborne() if move_state == MoveState.RIDING else false)),
+			g_nrm, sub, move_state
+		)
+
+	_update_carried_prop(delta)
+	_animate_body(delta, is_sprinting)
+
+
+func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_pressed: bool) -> void:
+	_climb_ik_state = {"active": false}
+
+	# Check canal water entry
+	if global_position.x > 12.42 and global_position.x < 19.58 and global_position.y < (WATERLINE_Y - 0.52):
+		velocity.y = maxf(velocity.y * 0.35, -1.5)
+		_set_move_state(MoveState.SWIM)
+		return
+
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+		if space_pressed and try_grab_ledge(0):
+			return
+	elif space_pressed:
+		if try_grab_ledge(0):
+			return
+		velocity.y = JUMP_VEL
 
 	var cam_basis := Basis(Vector3.UP, _cam_yaw)
 	var forward := -cam_basis.z
@@ -230,7 +531,6 @@ func _physics_process(delta: float) -> void:
 	if wish_dir.length_squared() > 0.001:
 		wish_dir = wish_dir.normalized()
 
-	var is_sprinting := input_enabled and Input.is_physical_key_pressed(KEY_SHIFT)
 	if _roll_timer > 0.0:
 		_roll_timer -= delta
 		velocity.x = _roll_dir.x * 10.2
@@ -247,15 +547,180 @@ func _physics_process(delta: float) -> void:
 			velocity.z = lerpf(velocity.z, 0.0, minf(1.0, delta * 14.0))
 
 	move_and_slide()
-	_update_carried_prop(delta)
-	_animate_body(delta, is_sprinting)
+
+	# Detect moving AnimatableBody3D machinery collisions (rotating windmill blades / watermill wheel!)
+	if _impact_cooldown <= 0.0:
+		for i in range(get_slide_collision_count()):
+			var c := get_slide_collision(i)
+			var col_node := c.get_collider()
+			if col_node is AnimatableBody3D:
+				var kn := c.get_normal()
+				var push := (kn + Vector3(0.0, 0.35, 0.0)).normalized() * 6.8
+				velocity += push
+				if rage_bridge != null:
+					rage_bridge.apply_player_impact(push, 0.95)
+				add_camera_shake(0.11, 0.24)
+				_impact_cooldown = 0.45
+				break
+
+
+func _step_climb_hang(delta: float, move_input: Vector2, space_pressed: bool) -> void:
+	if not bool(_active_ledge.get("found", false)):
+		_drop_from_ledge()
+		return
+	if space_pressed or move_input.y < -0.45:
+		_begin_mantle()
+		return
+	if move_input.y > 0.55:
+		_drop_from_ledge()
+		return
+
+	# Shimmy cleanly along fixed ledge segment [A, B]
+	var tang: Vector3 = _active_ledge["tangent"]
+	var cam_right := Basis(Vector3.UP, _cam_yaw).x
+	var sign_dir := 1.0 if tang.dot(cam_right) >= 0.0 else -1.0
+	var lat := move_input.x * sign_dir
+	if absf(lat) > 0.12 and rage_bridge != null:
+		var new_t := clampf(float(_active_ledge["t"]) + lat * delta * 0.18, 0.04, 0.96)
+		var updated: Dictionary = rage_bridge.evaluate_ledge_at(int(_active_ledge["id"]), new_t)
+		if bool(updated.get("found", false)):
+			_active_ledge = updated
+
+	var grab: Vector3 = _active_ledge["grab"]
+	var nrm: Vector3 = _active_ledge["normal"]
+	visual_root.rotation.y = atan2(-nrm.x, -nrm.z)
+	global_position = grab + nrm * 0.36 - Vector3(0.0, 1.62, 0.0)
+	force_update_transform()
+	velocity = Vector3.ZERO
+	_climb_ik_state = {
+		"active": true,
+		"weight": 1.0,
+		"hand_l": _active_ledge["hand_l"],
+		"hand_r": _active_ledge["hand_r"],
+		"normal": nrm,
+	}
+	if absf(lat) > 0.12:
+		_play_anim("ClimbShimmy", 0.10, 1.1)
+	else:
+		_play_anim("ClimbHang", 0.12, 1.0)
+
+
+func _step_mantle(delta: float) -> void:
+	_mantle_t = minf(1.0, _mantle_t + delta / _mantle_duration)
+	var e := _mantle_t * _mantle_t * (3.0 - 2.0 * _mantle_t)
+	var arc_y := sin(_mantle_t * PI) * 0.22
+	global_position = _mantle_start_pos.lerp(_mantle_end_pos, e) + Vector3(0.0, arc_y, 0.0)
+	velocity = Vector3.ZERO
+
+	# Keep hands clasped to fixed ledge line during first half of mantle pull-up, then release cleanly!
+	var ik_w := clampf(1.0 - maxf(0.0, (_mantle_t - 0.35) / 0.30), 0.0, 1.0)
+	if bool(_active_ledge.get("found", false)) and ik_w > 0.02:
+		_climb_ik_state = {
+			"active": true,
+			"weight": ik_w,
+			"hand_l": _active_ledge["hand_l"],
+			"hand_r": _active_ledge["hand_r"],
+			"normal": _active_ledge["normal"],
+		}
+	else:
+		_climb_ik_state = {"active": false}
+
+	if _mantle_t >= 1.0:
+		global_position = _mantle_end_pos
+		_active_ledge = {}
+		_climb_ik_state = {"active": false}
+		_ledge_cooldown = 0.28
+		_set_move_state(MoveState.GROUND)
+		_play_anim("Idle", 0.14, 1.0)
+
+
+func _step_swim(delta: float, move_input: Vector2, is_sprinting: bool, space_pressed: bool) -> void:
+	_climb_ik_state = {"active": false}
+
+	# Climb straight out onto either canal quay coping kerb!
+	if space_pressed:
+		if try_grab_ledge(2):
+			return
+
+	# Check if exited canal onto land/stairs
+	if global_position.x <= 12.15 or global_position.x >= 19.85:
+		_set_move_state(MoveState.GROUND)
+		return
+
+	var cam_basis := Basis(Vector3.UP, _cam_yaw)
+	var forward := -cam_basis.z
+	var right := cam_basis.x
+	var wish_dir := (right * move_input.x + forward * (-move_input.y))
+	wish_dir.y = 0.0
+	if wish_dir.length_squared() > 0.001:
+		wish_dir = wish_dir.normalized()
+
+	var spd := SWIM_SPRINT_SPEED if is_sprinting else SWIM_SPEED
+	if wish_dir != Vector3.ZERO:
+		velocity.x = lerpf(velocity.x, wish_dir.x * spd, minf(1.0, delta * 6.5))
+		velocity.z = lerpf(velocity.z, wish_dir.z * spd, minf(1.0, delta * 6.5))
+		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, atan2(wish_dir.x, wish_dir.z), minf(1.0, delta * 7.5))
+	else:
+		velocity.x = lerpf(velocity.x, 0.0, minf(1.0, delta * 5.0))
+		velocity.z = lerpf(velocity.z, 0.0, minf(1.0, delta * 5.0))
+
+	# Buoyancy keeping shoulders/head comfortably above canal waterline (-0.46m)
+	var target_y := WATERLINE_Y - 1.16
+	var sub_err := target_y - global_position.y
+	velocity.y = lerpf(velocity.y, clampf(sub_err * 8.5, -3.0, 4.0), minf(1.0, delta * 10.0))
+
+	move_and_slide()
+	if _splash_particles != null:
+		_splash_particles.position = Vector3(0.0, WATERLINE_Y - global_position.y + 0.04, 0.0)
+
+
+func _step_mounting(delta: float) -> void:
+	_climb_ik_state = {"active": false}
+	if dragon_ref == null or not is_instance_valid(dragon_ref):
+		_set_move_state(MoveState.GROUND)
+		return
+	_mount_t = minf(1.0, _mount_t + delta / _mount_duration)
+	var saddle_xf: Transform3D = dragon_ref.get_saddle_global_transform()
+	var e := _mount_t * _mount_t * (3.0 - 2.0 * _mount_t)
+	var arc := Vector3(0.0, sin(_mount_t * PI) * 0.45, 0.0)
+	global_position = _mount_start_pos.lerp(saddle_xf.origin, e) + arc
+	visual_root.rotation.y = lerp_angle(visual_root.rotation.y, dragon_ref.rotation.y, minf(1.0, delta * 12.0))
+	if _mount_t >= 1.0:
+		_set_move_state(MoveState.RIDING)
+
+
+func _step_riding(delta: float, move_input: Vector2, is_sprinting: bool, ascend: bool, descend: bool, takeoff_pressed: bool) -> void:
+	_climb_ik_state = {"active": false}
+	if dragon_ref == null or not is_instance_valid(dragon_ref):
+		_set_move_state(MoveState.GROUND)
+		return
+	dragon_ref.control_mounted(delta, move_input, _cam_yaw, _cam_pitch, is_sprinting, ascend, descend, takeoff_pressed)
+	var saddle_xf: Transform3D = dragon_ref.get_saddle_global_transform()
+	global_position = saddle_xf.origin
+	visual_root.rotation.y = dragon_ref.rotation.y
+	velocity = dragon_ref._vel
+
+
+func _process(delta: float) -> void:
+	if _anim_player != null:
+		_anim_player.advance(delta)
+	if rage_bridge != null and _skeleton != null:
+		rage_bridge.apply_pose_layer(_skeleton, _last_pose_snap, _climb_ik_state)
 
 
 func _apply_camera_rig(delta: float = 0.016) -> void:
 	if camera_pivot == null or spring_arm == null or camera == null:
 		return
+	var target_dist := _cam_dist
+	var target_pivot_y := 1.56
+	if move_state == MoveState.RIDING and dragon_ref != null:
+		target_dist = 6.8 if dragon_ref.is_airborne() else 4.9
+		target_pivot_y = 1.85
+	elif move_state == MoveState.SWIM:
+		target_pivot_y = 1.38
+	camera_pivot.position.y = lerpf(camera_pivot.position.y, target_pivot_y, minf(1.0, delta * 8.0))
 	camera_pivot.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)
-	spring_arm.spring_length = lerpf(spring_arm.spring_length, _cam_dist, minf(1.0, delta * 14.0))
+	spring_arm.spring_length = lerpf(spring_arm.spring_length, target_dist, minf(1.0, delta * 10.0))
 	if _shake_timer > 0.0:
 		_shake_timer -= delta
 		camera.h_offset = randf_range(-_shake_strength, _shake_strength)
@@ -271,26 +736,42 @@ func _animate_body(delta: float, is_sprinting: bool) -> void:
 	var carry_pose := is_instance_valid(carried_prop)
 	var on_floor := is_on_floor()
 
-	# Crisp landing squash-and-stretch spring
-	if on_floor and not _was_on_floor:
-		_land_squash = 1.0
-	_was_on_floor = on_floor
-	_land_squash = maxf(0.0, _land_squash - delta * 6.5)
-	var sq := sin(_land_squash * PI) * 0.09
-	visual_root.scale = Vector3(1.0 + sq * 0.65, 1.0 - sq, 1.0 + sq * 0.65)
-
-	# Smooth turning lean/bank into corners while running
-	var yaw_delta := wrapf(visual_root.rotation.y - _prev_yaw, -PI, PI)
-	_prev_yaw = visual_root.rotation.y
-	var target_bank := clampf(yaw_delta * 2.2 * clampf(h_speed / SPRINT_SPEED, 0.0, 1.0), -0.14, 0.14)
-	_turn_bank = lerpf(_turn_bank, target_bank, minf(1.0, delta * 10.0))
-	visual_root.rotation.z = _turn_bank
+	if move_state == MoveState.GROUND:
+		if on_floor and not _was_on_floor:
+			_land_squash = 1.0
+		_was_on_floor = on_floor
+		_land_squash = maxf(0.0, _land_squash - delta * 6.5)
+		var sq := sin(_land_squash * PI) * 0.09
+		visual_root.scale = Vector3(1.0 + sq * 0.65, 1.0 - sq, 1.0 + sq * 0.65)
+		var yaw_delta := wrapf(visual_root.rotation.y - _prev_yaw, -PI, PI)
+		var target_bank := clampf(yaw_delta * 1.4 * clampf(h_speed / SPRINT_SPEED, 0.0, 1.0), -0.10, 0.10)
+		_turn_bank = lerpf(_turn_bank, target_bank, minf(1.0, delta * 10.0))
+		visual_root.rotation.z = _turn_bank
+	else:
+		visual_root.scale = visual_root.scale.lerp(Vector3.ONE, minf(1.0, delta * 12.0))
+		visual_root.rotation.z = lerpf(visual_root.rotation.z, 0.0, minf(1.0, delta * 10.0))
 
 	if _action_anim_timer > 0.0:
 		_action_anim_timer = maxf(0.0, _action_anim_timer - delta)
 
 	if _anim_player != null:
-		if _roll_timer > 0.0:
+		if move_state == MoveState.MOUNTING:
+			_play_anim("MountDragon", 0.08, 1.05)
+		elif move_state == MoveState.RIDING:
+			if dragon_ref != null and dragon_ref.is_airborne():
+				_play_anim("RideAir", 0.20, 1.0)
+			elif dragon_ref != null and dragon_ref.get_horizontal_speed() > 6.5:
+				_play_anim("RideRun", 0.16, 1.08)
+			else:
+				_play_anim("RideIdle", 0.20, 1.0)
+		elif move_state == MoveState.CLIMB_HANG or move_state == MoveState.MANTLE:
+			return  # Driven explicitly by _step_climb_hang / _step_mantle
+		elif move_state == MoveState.SWIM:
+			if h_speed > 0.45:
+				_play_anim("SwimForward", 0.18, clampf(h_speed / 3.2, 0.80, 1.35))
+			else:
+				_play_anim("SwimIdle", 0.22, 1.0)
+		elif _roll_timer > 0.0:
 			_play_anim("Roll", 0.06, 1.20)
 		elif _action_anim_timer > 0.0 and _anim_player.has_animation(_action_anim_name):
 			_play_anim(_action_anim_name, 0.08, 1.05)
@@ -308,23 +789,6 @@ func _animate_body(delta: float, is_sprinting: bool) -> void:
 				_play_anim("Walk", 0.16, clampf(h_speed / 3.9, 0.72, 1.42))
 		else:
 			_play_anim("Idle", 0.22, 1.0)
-		return
-
-	# Legacy fallback if a non-rigged model is ever loaded
-	if h_speed > 0.35:
-		_anim_t += delta * (11.5 if is_sprinting else 7.8)
-		var swing := sin(_anim_t) * (0.68 if is_sprinting else 0.48)
-		if _p_leg_l: _p_leg_l.rotation.x = swing
-		if _p_leg_r: _p_leg_r.rotation.x = -swing
-		if _p_arm_l: _p_arm_l.rotation.x = 1.15 if carry_pose else -swing * 0.85
-		if _p_arm_r: _p_arm_r.rotation.x = 1.15 if carry_pose else swing * 0.85
-		if _p_torso:
-			_p_torso.position.y = 0.86 + absf(sin(_anim_t)) * 0.045
-			_p_torso.rotation.x = -0.14 if is_sprinting else -0.05
-	else:
-		_anim_t += delta * 2.2
-		if _p_leg_l: _p_leg_l.rotation.x = lerpf(_p_leg_l.rotation.x, 0.0, delta * 10.0)
-		if _p_leg_r: _p_leg_r.rotation.x = lerpf(_p_leg_r.rotation.x, 0.0, delta * 10.0)
 
 
 func _trigger_dodge_roll() -> void:

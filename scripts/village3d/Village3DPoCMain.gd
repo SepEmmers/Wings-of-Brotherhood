@@ -10,12 +10,18 @@ const DragonScript := preload("res://scripts/village3d/Village3DDragon.gd")
 const NpcAIScript := preload("res://scripts/village3d/Village3DNpcAI.gd")
 const DroneCamScript := preload("res://scripts/village3d/Village3DDroneCamera.gd")
 const ZFightAuditScript := preload("res://scripts/village3d/Village3DZFightAudit.gd")
+const RageBridgeScript := preload("res://scripts/village3d/Village3DRageBridge.gd")
+const LedgeSystemScript := preload("res://scripts/village3d/Village3DLedgeSystem.gd")
+const CollisionAuditScript := preload("res://scripts/village3d/Village3DCollisionAudit.gd")
+const AnimAuditScript := preload("res://scripts/village3d/Village3DAnimAudit.gd")
 
 const MOODS := ["afternoon", "sunset", "night"]
 const MOOD_LABELS := {"afternoon": "Golden Afternoon", "sunset": "Amber Sunset", "night": "Lantern Night"}
 
 var asset_loader
 var world_builder
+var rage_bridge
+var ledge_system
 var player
 var dragon
 var drone_cam
@@ -25,8 +31,13 @@ var watchmen: Array = []
 var _mood_idx: int = 0
 var _smoke_mode: bool = false
 var _capture_mode: bool = false
+var _capture_anim_mode: bool = false
 var _test_frame: int = 0
 var _drone_smoke_ok: bool = false
+var _swim_smoke_ok: bool = false
+var _ride_smoke_ok: bool = false
+var _ride_air_y0: float = 0.0
+var _impact_smoke_ok: bool = false
 var _capture_cam: Camera3D = null
 var _capture_shots: Array[Dictionary] = []
 var _capture_idx: int = 0
@@ -43,6 +54,7 @@ func _ready() -> void:
 	var all_args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	_smoke_mode = all_args.has("--smoke-village-poc")
 	_capture_mode = all_args.has("--capture-village-poc")
+	_capture_anim_mode = all_args.has("--capture-anim-audit")
 
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_title("Wings of the Brotherhood — 3D Village Proof of Concept")
@@ -51,7 +63,12 @@ func _ready() -> void:
 	world_builder = WorldBuilderScript.new()
 	world_builder.build(self, asset_loader)
 
+	rage_bridge = RageBridgeScript.new()
+	ledge_system = LedgeSystemScript.new()
+	ledge_system.build_ledges(self, world_builder, rage_bridge)
+
 	player = PlayerScript.new()
+	player.rage_bridge = rage_bridge
 	player.setup(asset_loader, Vector3(-3.4, 0.15, 3.6))
 	add_child(player)
 	player.disturbance_created.connect(_on_disturbance_created)
@@ -60,6 +77,7 @@ func _ready() -> void:
 	dragon = DragonScript.new()
 	dragon.setup(asset_loader, player)
 	add_child(dragon)
+	player.dragon_ref = dragon
 	dragon.stage_changed.connect(_on_dragon_stage_changed)
 	dragon.dragon_flame_fired.connect(_on_dragon_flame_fired)
 
@@ -78,7 +96,9 @@ func _ready() -> void:
 	_build_hud()
 	_refresh_badge()
 
-	if _capture_mode:
+	if _capture_anim_mode:
+		_setup_anim_capture_shots()
+	elif _capture_mode:
 		_setup_capture_shots()
 	elif not _smoke_mode and DisplayServer.get_name() != "headless":
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
@@ -243,7 +263,7 @@ func _build_hud() -> void:
 	ctrl_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ctrl_lbl.add_theme_font_size_override("font_size", 13)
 	ctrl_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.78))
-	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump • C Roll • E Grab • F Rope • R Flame • X Size • V Soar • T Mood • Tab Drone Cam • F6 Reload JSON • F4 HUD • ESC Menu"
+	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump/Climb/Fly • B Ride Dragon • C Roll/Drop/Descend • E Grab • F Rope • R Flame • X Size • T Mood • Tab Drone • F7 Ledges • ESC Menu"
 	_controls_bar.add_child(ctrl_lbl)
 
 	# Pause Overlay
@@ -324,6 +344,11 @@ func _exit_tree() -> void:
 	if world_builder != null and world_builder.settlement_layout != null:
 		world_builder.settlement_layout.world_builder = null
 		world_builder.settlement_layout = null
+	if player != null:
+		player.rage_bridge = null
+		player.dragon_ref = null
+	ledge_system = null
+	rage_bridge = null
 	world_builder = null
 
 
@@ -366,7 +391,13 @@ func _input(event: InputEvent) -> void:
 				_reset_sandbox()
 			elif ke.physical_keycode == KEY_F6:
 				var cnt: int = world_builder.reload_settlement_layout()
+				if ledge_system != null:
+					ledge_system.build_ledges(self, world_builder, rage_bridge)
 				_status_label.text = "Reloaded %d buildings from village_poc_layout.json" % cnt
+			elif ke.physical_keycode == KEY_F7:
+				if ledge_system != null:
+					var vis: bool = ledge_system.toggle_debug_visuals()
+					_status_label.text = "Ledge debug lines: %s" % ("ON" if vis else "OFF")
 	if not _pause_panel.visible:
 		if drone_cam != null and drone_cam.active:
 			drone_cam.handle_input_event(event)
@@ -466,13 +497,19 @@ func _on_disturbance_created(pos: Vector3, kind: String, severity: float) -> voi
 			npc.on_disturbance(pos, kind, severity, player.global_position)
 
 
+func _physics_process(_delta: float) -> void:
+	world_builder.update_physics_machinery(Time.get_ticks_msec() * 0.001)
+
+
 func _process(delta: float) -> void:
 	world_builder.update_ambient_motion(Time.get_ticks_msec() * 0.001)
-	if drone_cam != null and drone_cam.active and _status_label != null and not _smoke_mode and not _capture_mode:
+	if drone_cam != null and drone_cam.active and _status_label != null and not _smoke_mode and not _capture_mode and not _capture_anim_mode:
 		_status_label.text = drone_cam.get_hud_text()
 
 	if _smoke_mode:
 		_step_smoke_test(delta)
+	elif _capture_anim_mode:
+		_step_anim_capture_mode()
 	elif _capture_mode:
 		_step_capture_mode()
 
@@ -497,7 +534,42 @@ func _step_smoke_test(_delta: float) -> void:
 		dragon.fire_flame_breath()
 	elif _test_frame == 30:
 		_on_disturbance_created(Vector3(0.0, 0.2, 0.0), "keg_blast", 1.0)
-	elif _test_frame >= 45:
+		rage_bridge.apply_player_impact(Vector3(4.0, 1.0, -2.0), 0.9)
+	elif _test_frame == 32:
+		if player._last_pose_snap.size() >= 13 and player._last_pose_snap[12] > 0.1:
+			_impact_smoke_ok = true
+		# Test swimming state in canal
+		player.global_position = Vector3(16.0, -1.60, 8.0)
+		player.velocity = Vector3.ZERO
+	elif _test_frame == 38:
+		if player.move_state == PlayerScript.MoveState.SWIM and player.global_position.y > -2.0:
+			_swim_smoke_ok = true
+		# Return to open square beside dragon and test mounting + aerial flight
+		player._set_move_state(PlayerScript.MoveState.GROUND)
+		dragon.global_position = Vector3(-1.5, 0.0, 2.5)
+		dragon.move_mode = DragonScript.MoveMode.GROUND
+		player.global_position = dragon.global_position + Vector3(1.2, 0.2, 0.0)
+		player.try_mount_dragon()
+		player._mount_t = 1.0
+	elif _test_frame == 41:
+		player._step_mounting(0.016)
+		_ride_air_y0 = dragon.global_position.y
+		player.manual_control_override = true
+		player.override_ascend = true
+		player.override_sprint = true
+		player.override_move_input = Vector2(0.0, -1.0)
+	elif _test_frame == 60:
+		for _k in range(18):
+			dragon.control_mounted(0.05, Vector2(0.0, -1.0), 0.0, 0.0, true, true, false, _k == 0)
+		var climbed_y: float = dragon.global_position.y - _ride_air_y0
+		if player.move_state == PlayerScript.MoveState.RIDING and dragon.is_airborne() and climbed_y > 1.8:
+			_ride_smoke_ok = true
+		player.override_ascend = false
+		player.override_sprint = false
+		player.override_move_input = Vector2.ZERO
+		player.manual_control_override = false
+		player.dismount_dragon()
+	elif _test_frame >= 64:
 		var any_alert := false
 		for npc in npcs:
 			if npc.state != NpcAIScript.State.PATROL:
@@ -510,13 +582,32 @@ func _step_smoke_test(_delta: float) -> void:
 			push_error("VILLAGE3D_ZFIGHT_FAIL h_hits=%d v_hits=%d" % [zf_h, zf_v])
 			get_tree().quit(1)
 			return
-		var p_anims: int = player._anim_player.get_animation_list().size() if player._anim_player != null else 0
-		var d_anims: int = dragon._anim_player.get_animation_list().size() if dragon._anim_player != null else 0
-		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 5 or d_anims < 3 or not _drone_smoke_ok:
+		var col_audit: Dictionary = CollisionAuditScript.run_audit(self, world_builder.settlement_layout)
+		if int(col_audit["missing"]) > 0 or int(col_audit["windmill_blade_hit"]) == 0 or int(col_audit["watermill_wheel_hit"]) == 0:
+			push_error("VILLAGE3D_COLLISION_FAIL missing=%d wm_hit=%d water_hit=%d" % [int(col_audit["missing"]), int(col_audit["windmill_blade_hit"]), int(col_audit["watermill_wheel_hit"])])
+			get_tree().quit(1)
+			return
+		var anim_res: Dictionary = AnimAuditScript.run_static_clip_audit(player, dragon)
+		var ledge_ik_err: float = AnimAuditScript.run_ik_ledge_check(player, rage_bridge)
+		if not bool(anim_res["ok"]) or ledge_ik_err > 0.25 or not _swim_smoke_ok or not _ride_smoke_ok or not _impact_smoke_ok:
+			push_error("VILLAGE3D_ANIM_AUDIT_FAIL ok=%s errs=%s ik_err=%.3f swim=%s ride=%s impact=%s" % [
+				str(anim_res["ok"]), str(anim_res["errors"]), ledge_ik_err, str(_swim_smoke_ok), str(_ride_smoke_ok), str(_impact_smoke_ok)
+			])
+			get_tree().quit(1)
+			return
+		var p_anims: int = int(anim_res["p_clips"])
+		var d_anims: int = int(anim_res["d_clips"])
+		print("VILLAGE3D_ANIM_AUDIT_PASS clips=%d dragon_clips=%d rage3d_native=%d ledge_ik_err=%.3f max_elbow_x=%.3f max_loop_err=%.3f swim_ok=%d ride_ok=%d impact_ok=%d rear_arms_ok=%d" % [
+			p_anims, d_anims, 1 if rage_bridge.is_native else 0, ledge_ik_err,
+			float(anim_res["max_elbow_x"]), float(anim_res["max_loop_err"]),
+			1 if _swim_smoke_ok else 0, 1 if _ride_smoke_ok else 0, 1 if _impact_smoke_ok else 0,
+			1 if bool(anim_res["rear_arms_ok"]) else 0,
+		])
+		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 19 or d_anims < 7 or not _drone_smoke_ok:
 			push_error("VILLAGE3D_SMOKE_FAIL player=%s props=%d alert=%s p_anims=%d d_anims=%d drone_ok=%s" % [str(player.global_position), world_builder.physics_props.size(), str(any_alert), p_anims, d_anims, str(_drone_smoke_ok)])
 			get_tree().quit(1)
 			return
-		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d drone_ok=%d zfight_h=%d zfight_v=%d" % [
+		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d drone_ok=%d zfight_h=%d zfight_v=%d rage3d=%s ledges=%d" % [
 			world_builder.physics_props.size(),
 			npcs.size(),
 			dragon.stage,
@@ -526,6 +617,8 @@ func _step_smoke_test(_delta: float) -> void:
 			1 if _drone_smoke_ok else 0,
 			zf_h,
 			zf_v,
+			rage_bridge.get_engine_info(),
+			rage_bridge.get_ledge_count(),
 		])
 		get_tree().quit(0)
 
@@ -612,6 +705,137 @@ func _step_capture_mode() -> void:
 		dragon.scale = Vector3.ONE * dragon._cur_scale
 		_capture_cam.global_position = shot["pos"]
 		_capture_cam.look_at(shot["target"], Vector3.UP)
+	elif _test_frame == 6:
+		var out_dir := ProjectSettings.globalize_path("res://tools/audit_shots")
+		DirAccess.make_dir_recursive_absolute(out_dir)
+		var out_path := out_dir.path_join(shot["name"])
+		var img := get_viewport().get_texture().get_image()
+		if img != null and not img.is_empty():
+			img.save_png(out_path)
+			print("CAPTURED: " + out_path)
+		_capture_idx += 1
+		_test_frame = 0
+
+
+func _setup_anim_capture_shots() -> void:
+	_hud_layer.visible = false
+	player.input_enabled = false
+	player.set_physics_process(false)
+	player.set_process(false)
+	dragon.set_process(false)
+	_capture_cam = Camera3D.new()
+	_capture_cam.fov = 48.0
+	_capture_cam.near = 0.08
+	_capture_cam.far = 480.0
+	add_child(_capture_cam)
+	_capture_cam.current = true
+	_capture_shots = [
+		{"name": "anim_walk_rear.png", "kind": "pose", "clip": "Walk", "phase": 0.25, "pos": Vector3(-3.4, 0.1, 3.6), "yaw": PI, "cam_off": Vector3(0.0, 1.32, 2.35), "tgt_off": Vector3(0.0, 1.05, 0.0)},
+		{"name": "anim_run_rear.png", "kind": "pose", "clip": "Run", "phase": 0.25, "pos": Vector3(-3.4, 0.1, 3.6), "yaw": PI, "cam_off": Vector3(0.0, 1.32, 2.35), "tgt_off": Vector3(0.0, 1.05, 0.0)},
+		{"name": "anim_jump_rear.png", "kind": "pose", "clip": "Jump", "phase": 0.25, "pos": Vector3(2.8, 0.95, 2.2), "yaw": PI, "cam_off": Vector3(0.0, 1.30, 2.75), "tgt_off": Vector3(0.0, 1.05, 0.0)},
+		{"name": "anim_climb_ledge.png", "kind": "climb"},
+		{"name": "anim_mantle_up.png", "kind": "mantle"},
+		{"name": "anim_swim_canal.png", "kind": "swim"},
+		{"name": "anim_dragon_ride_ground.png", "kind": "ride_ground"},
+		{"name": "anim_dragon_ride_air.png", "kind": "ride_air"},
+		{"name": "anim_windmill_collision.png", "kind": "windmill"},
+	]
+	_test_frame = 0
+	_capture_idx = 0
+
+
+func _step_anim_capture_mode() -> void:
+	_test_frame += 1
+	if _capture_idx >= _capture_shots.size():
+		get_tree().quit(0)
+		return
+	var shot: Dictionary = _capture_shots[_capture_idx]
+	if _test_frame == 2:
+		world_builder.set_time_mood("afternoon")
+		var p_ap: AnimationPlayer = player.get_anim_player()
+		var p_sk: Skeleton3D = player.get_skeleton()
+		var zero_snap := PackedFloat32Array()
+		zero_snap.resize(16)
+		var kind := str(shot["kind"])
+		if kind == "pose":
+			dragon.visible = false
+			player.global_position = shot["pos"]
+			player.visual_root.rotation.y = float(shot["yaw"])
+			player.visual_root.force_update_transform()
+			var clip := str(shot["clip"])
+			var dur: float = p_ap.get_animation(clip).length
+			p_ap.play(clip, 0.0)
+			p_ap.seek(dur * float(shot["phase"]), true)
+			p_ap.advance(0.0)
+			_capture_cam.global_position = (shot["pos"] as Vector3) + (shot["cam_off"] as Vector3)
+			_capture_cam.look_at((shot["pos"] as Vector3) + (shot["tgt_off"] as Vector3), Vector3.UP)
+		elif kind == "climb" or kind == "mantle":
+			dragon.visible = false
+			var lg: Dictionary = rage_bridge.find_best_ledge(Vector3(-24.0, 6.5, -95.8), Vector3(0.0, 0.0, -1.0), 0, 0.35, 2.55, 2.5)
+			if bool(lg.get("found", false)):
+				var grab: Vector3 = lg["grab"]
+				var nrm: Vector3 = lg["normal"]
+				player.global_position = grab + nrm * 0.36 - Vector3(0.0, 1.62 if kind == "climb" else 1.05, 0.0)
+				player.visual_root.rotation.y = atan2(-nrm.x, -nrm.z)
+				player.force_update_transform()
+				player.visual_root.force_update_transform()
+				var cl := "ClimbHang" if kind == "climb" else "MantleUp"
+				p_ap.play(cl, 0.0)
+				p_ap.seek(0.18 if kind == "climb" else 0.28, true)
+				p_ap.advance(0.0)
+				rage_bridge.apply_pose_layer(p_sk, zero_snap, {
+					"active": true, "weight": 1.0 if kind == "climb" else 0.75,
+					"hand_l": lg["hand_l"], "hand_r": lg["hand_r"], "normal": nrm,
+				})
+				_capture_cam.global_position = grab + nrm * 2.7 + Vector3(1.55, 0.35, 0.0)
+				_capture_cam.look_at(grab - Vector3(0.0, 0.45, 0.0), Vector3.UP)
+		elif kind == "swim":
+			dragon.visible = false
+			player.global_position = Vector3(16.0, -1.58, 12.6)
+			player.visual_root.rotation.y = -PI * 0.5
+			p_ap.play("SwimForward", 0.0)
+			p_ap.seek(0.22, true)
+			p_ap.advance(0.0)
+			_capture_cam.global_position = Vector3(15.2, 1.25, 16.4)
+			_capture_cam.look_at(Vector3(16.0, -0.35, 12.6), Vector3.UP)
+		elif kind == "ride_ground" or kind == "ride_air":
+			dragon.visible = true
+			dragon.stage = 2
+			dragon._cur_scale = float(DragonScript.STAGE_SCALES[2])
+			dragon.scale = Vector3.ONE * dragon._cur_scale
+			if kind == "ride_ground":
+				dragon.global_position = Vector3(-1.5, 0.05, 3.0)
+				dragon.rotation.y = 0.65
+				dragon.force_update_transform()
+				dragon._play_anim("GroundRun", 0.0, 1.0, true)
+				dragon._anim_player.seek(0.18, true)
+				dragon._anim_player.advance(0.0)
+				player.global_position = dragon.get_saddle_global_transform().origin
+				player.visual_root.rotation.y = dragon.rotation.y
+				p_ap.play("RideRun", 0.0)
+				p_ap.seek(0.18, true)
+				p_ap.advance(0.0)
+				_capture_cam.global_position = dragon.global_position + Vector3(3.6, 1.85, 2.2)
+				_capture_cam.look_at(dragon.global_position + Vector3(0.0, 0.95, 0.0), Vector3.UP)
+			else:
+				dragon.global_position = Vector3(-1.5, 8.5, 2.0)
+				dragon.rotation.y = 0.72
+				dragon.force_update_transform()
+				dragon._play_anim("FlyGlide", 0.0, 1.0, true)
+				dragon._anim_player.seek(0.25, true)
+				dragon._anim_player.advance(0.0)
+				player.global_position = dragon.get_saddle_global_transform().origin
+				player.visual_root.rotation.y = dragon.rotation.y
+				p_ap.play("RideAir", 0.0)
+				p_ap.seek(0.25, true)
+				p_ap.advance(0.0)
+				_capture_cam.global_position = dragon.global_position + Vector3(4.8, 1.4, 2.8)
+				_capture_cam.look_at(dragon.global_position + Vector3(0.0, 0.85, 0.0), Vector3.UP)
+		elif kind == "windmill":
+			dragon.visible = false
+			var wp: Vector3 = world_builder.settlement_layout.windmill_sails_pivot.global_position
+			_capture_cam.global_position = wp + Vector3(-11.0, -2.5, 11.5)
+			_capture_cam.look_at(wp, Vector3.UP)
 	elif _test_frame == 6:
 		var out_dir := ProjectSettings.globalize_path("res://tools/audit_shots")
 		DirAccess.make_dir_recursive_absolute(out_dir)

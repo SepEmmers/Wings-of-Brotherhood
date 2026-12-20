@@ -87,6 +87,14 @@ func sample_ground_y(x: float, z: float) -> float:
 	return maxf(0.0, (green_h + church_h + mill_h + farm_h + wood_h + nw_h + meadow_h) * core_mask * canal_mask)
 
 
+func update_physics_machinery(time_sec: float) -> void:
+	if settlement_layout != null:
+		if settlement_layout.windmill_sails_pivot != null and is_instance_valid(settlement_layout.windmill_sails_pivot):
+			settlement_layout.windmill_sails_pivot.rotation.z = time_sec * 0.38
+		if settlement_layout.watermill_wheel_pivot != null and is_instance_valid(settlement_layout.watermill_wheel_pivot):
+			settlement_layout.watermill_wheel_pivot.rotation.z = -time_sec * 0.85
+
+
 func update_ambient_motion(time_sec: float) -> void:
 	if forge_light != null and is_instance_valid(forge_light):
 		forge_light.light_energy = 2.15 + sin(time_sec * 12.5) * 0.42 + cos(time_sec * 7.3) * 0.18
@@ -97,16 +105,12 @@ func update_ambient_motion(time_sec: float) -> void:
 	if settlement_layout != null:
 		if settlement_layout.moored_boat_north != null and is_instance_valid(settlement_layout.moored_boat_north):
 			var bn: Node3D = settlement_layout.moored_boat_north
-			bn.position.y = -0.47 + cos(time_sec * 1.32) * 0.030
-			bn.rotation.z = cos(time_sec * 1.05) * 0.028
+			bn.position.y = -0.42 + cos(time_sec * 1.32) * 0.025
+			bn.rotation.z = cos(time_sec * 1.05) * 0.024
 		if settlement_layout.moored_boat_south != null and is_instance_valid(settlement_layout.moored_boat_south):
 			var bs: Node3D = settlement_layout.moored_boat_south
-			bs.position.y = -0.47 + sin(time_sec * 1.18 + 1.1) * 0.028
-			bs.rotation.z = sin(time_sec * 0.96 + 0.7) * 0.026
-		if settlement_layout.windmill_sails_pivot != null and is_instance_valid(settlement_layout.windmill_sails_pivot):
-			settlement_layout.windmill_sails_pivot.rotation.z = time_sec * 0.38
-		if settlement_layout.watermill_wheel_pivot != null and is_instance_valid(settlement_layout.watermill_wheel_pivot):
-			settlement_layout.watermill_wheel_pivot.rotation.z = -time_sec * 0.85
+			bs.position.y = -0.42 + sin(time_sec * 1.18 + 1.1) * 0.025
+			bs.rotation.z = sin(time_sec * 0.96 + 0.7) * 0.024
 
 
 func _setup_lighting_and_sky() -> void:
@@ -480,10 +484,13 @@ func _build_terrain_and_canal() -> void:
 			var cz := (z0 + z1) * 0.5
 			_add_static_box(terrain, "QuayCap", Vector3(0.76, 0.24, len_z), Vector3(side_x, 0.14, cz), mat_capstone, true)
 
-	# Wooden mooring bollards along the quay towpath down to the South Lock
+	# Wooden mooring bollards along the quay towpath down to the South Lock (with real collision!)
 	var mat_oak: StandardMaterial3D = loader.make_pbr_material("oak_timber", Vector3(1.5, 1.5, 1.0), 0.78, 0.95)
 	for bz in [-26.0, -14.0, -7.2, 6.4, 13.5, 29.0, 42.0, 58.0, 74.0, 84.5, 96.0, 108.0]:
 		for bx in [11.82, 20.18]:
+			var sb_post := StaticBody3D.new()
+			sb_post.name = "MooringBollard"
+			sb_post.position = Vector3(bx, 0.36, bz)
 			var post := MeshInstance3D.new()
 			var pcyl := CylinderMesh.new()
 			pcyl.top_radius = 0.12
@@ -492,8 +499,14 @@ func _build_terrain_and_canal() -> void:
 			pcyl.radial_segments = 10
 			post.mesh = pcyl
 			post.material_override = mat_oak
-			post.position = Vector3(bx, 0.36, bz)
-			terrain.add_child(post)
+			sb_post.add_child(post)
+			var cs_post := CollisionShape3D.new()
+			var sh_post := CylinderShape3D.new()
+			sh_post.radius = 0.14
+			sh_post.height = 0.72
+			cs_post.shape = sh_post
+			sb_post.add_child(cs_post)
+			terrain.add_child(sb_post)
 
 	# Reflective olive-teal Flanders canal water plane
 	var shader := Shader.new()

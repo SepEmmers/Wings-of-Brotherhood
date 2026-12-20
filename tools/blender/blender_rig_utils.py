@@ -92,6 +92,64 @@ def set_bone_char_loc(
     pb.location = r_rest.inverted() @ Vector((dx, dy, dz))
 
 
+def set_arm_pose_anatomical(
+    arm_obj: bpy.types.Object,
+    tag: str,
+    pitch_deg: float = 0.0,
+    abduct_deg: float = 7.0,
+    twist_deg: float = 0.0,
+    elbow_bend_deg: float = 14.0,
+    forearm_roll_deg: float = 0.0,
+    forearm_in_deg: float = 4.0,
+    hand_pitch_deg: float = 0.0,
+) -> None:
+    """Pose Left/Right arm in true anatomical order so sagittal swing never splays or twists backward!
+
+    Measures the exact rest A-pose angle of `UpperArm{tag}`, adducts down to `abduct_deg` FIRST,
+    applies subtle humeral internal twist (`+twist_deg` turns elbow back / forearm inward toward chest),
+    and THEN applies sagittal pitch (`-pitch_deg` swings FORWARD, `+pitch_deg` swings BACKWARD).
+    `elbow_bend_deg >= 0` bends the forearm cleanly forward along the true anatomical elbow hinge.
+    """
+    sx = 1.0 if tag == "L" else -1.0
+    pb_up = arm_obj.pose.bones.get(f"UpperArm{tag}")
+    pb_fo = arm_obj.pose.bones.get(f"Forearm{tag}")
+    pb_ha = arm_obj.pose.bones.get(f"Hand{tag}")
+    if pb_up is None:
+        return
+
+    # Measure exact A-pose outward splay angle from vertical (-Z) in armature space.
+    v_up = pb_up.bone.tail_local - pb_up.bone.head_local
+    rest_out_deg = math.degrees(math.atan2(max(0.0, sx * v_up.x), max(1e-4, -v_up.z)))
+    adduct_deg = rest_out_deg - abduct_deg
+
+    # Character-space composition: R_y(adduct) FIRST, then R_z(internal twist), then R_x(sagittal swing)!
+    r_adduct = Euler((0.0, math.radians(sx * adduct_deg), 0.0), "XYZ").to_matrix()
+    r_twist = Euler((0.0, 0.0, math.radians(-sx * twist_deg)), "XYZ").to_matrix()
+    r_pitch = Euler((math.radians(pitch_deg), 0.0, 0.0), "XYZ").to_matrix()
+    r_upper_char = r_pitch @ r_twist @ r_adduct
+
+    r_rest_up = pb_up.bone.matrix_local.to_3x3()
+    pb_up.rotation_mode = "XYZ"
+    pb_up.rotation_euler = (r_rest_up.inverted() @ r_upper_char @ r_rest_up).to_euler("XYZ")
+
+    if pb_fo is not None:
+        # Elbow hinge bends cleanly forward (-rx) with slight natural inward carry angle toward chest.
+        bend = max(0.0, elbow_bend_deg)
+        r_fo_char = (
+            Euler((math.radians(-bend), 0.0, 0.0), "XYZ").to_matrix()
+            @ Euler((0.0, math.radians(sx * forearm_roll_deg), math.radians(-sx * forearm_in_deg)), "XYZ").to_matrix()
+        )
+        r_rest_fo = pb_fo.bone.matrix_local.to_3x3()
+        pb_fo.rotation_mode = "XYZ"
+        pb_fo.rotation_euler = (r_rest_fo.inverted() @ r_fo_char @ r_rest_fo).to_euler("XYZ")
+
+    if pb_ha is not None and abs(hand_pitch_deg) > 1e-3:
+        r_ha_char = Euler((math.radians(hand_pitch_deg), 0.0, 0.0), "XYZ").to_matrix()
+        r_rest_ha = pb_ha.bone.matrix_local.to_3x3()
+        pb_ha.rotation_mode = "XYZ"
+        pb_ha.rotation_euler = (r_rest_ha.inverted() @ r_ha_char @ r_rest_ha).to_euler("XYZ")
+
+
 def _point_to_segment_dist_t(p: Vector, a: Vector, b: Vector) -> tuple[float, float]:
     ab = b - a
     len_sq = ab.length_squared

@@ -25,6 +25,8 @@ var _tail_2: Node3D
 var _neck_head: Node3D
 
 var _anim_player: AnimationPlayer = null
+var _skeleton: Skeleton3D = null
+var _chest_bone_idx: int = -1
 var _cur_anim: String = ""
 var _bank_roll: float = 0.0
 var _pitch_tilt: float = 0.0
@@ -32,6 +34,9 @@ var _vel: Vector3 = Vector3.ZERO
 var _orbit_angle: float = 0.0
 var _prev_yaw: float = 0.0
 var _grounded_y: float = 0.0
+var is_mounted: bool = false
+var _mounted_sprint: bool = false
+var _mounted_hover_blend: float = 0.0
 
 var _flap_t: float = 0.0
 var _cur_scale: float = 0.92
@@ -52,12 +57,16 @@ func setup(asset_loader, owner_player) -> void:
 
 	_anim_player = _find_animation_player(visual_root)
 	if _anim_player != null:
-		for loop_clip in ["FlyHover", "FlyFast", "GroundIdle", "GroundWalk"]:
+		for loop_clip in ["FlyHover", "FlyFast", "FlyGlide", "GroundIdle", "GroundWalk", "GroundRun"]:
 			if _anim_player.has_animation(loop_clip):
 				_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
 		if _anim_player.has_animation("FlameBreath"):
 			_anim_player.get_animation("FlameBreath").loop_mode = Animation.LOOP_NONE
 		_play_anim("GroundIdle", 0.0, 1.0)
+
+	_skeleton = _find_skeleton(visual_root)
+	if _skeleton != null:
+		_chest_bone_idx = _skeleton.find_bone("Chest")
 
 	_body = visual_root.find_child("Body", true, false) as Node3D
 	_neck_head = visual_root.find_child("NeckHead", true, false) as Node3D
@@ -297,6 +306,205 @@ func _apply_radial_blast(center: Vector3, radius: float, force: float) -> void:
 				npc.call("on_rope_yanked", (dir + Vector3(0, 0.45, 0)).normalized() * 10.0)
 
 
+func _find_skeleton(root: Node) -> Skeleton3D:
+	if root == null:
+		return null
+	if root is Skeleton3D:
+		return root as Skeleton3D
+	for c in root.get_children():
+		var found := _find_skeleton(c)
+		if found != null:
+			return found
+	return null
+
+
+func set_mounted(active: bool) -> void:
+	is_mounted = active
+	if active:
+		force_sky_orbit = false
+		if stage < 2:
+			stage = 2
+			stage_changed.emit(stage)
+		_vel = Vector3.ZERO
+	else:
+		_mounted_sprint = false
+
+
+func is_airborne() -> bool:
+	return move_mode == MoveMode.FLYING
+
+
+func get_horizontal_speed() -> float:
+	return Vector2(_vel.x, _vel.z).length()
+
+
+func get_saddle_global_transform() -> Transform3D:
+	# Seat rider's PELVIS/HIPS (~0.88m above player node origin) snugly between the dragon's shoulders/wings!
+	if _skeleton != null and _chest_bone_idx >= 0:
+		var bone_g := _skeleton.global_transform * _skeleton.get_bone_global_pose(_chest_bone_idx)
+		var seat_pos := bone_g.origin + Vector3(0.0, 0.16 * _cur_scale - 0.88, 0.0) - global_transform.basis.z * (0.14 * _cur_scale)
+		var rider_basis := global_transform.basis.orthonormalized()
+		return Transform3D(rider_basis, seat_pos)
+	var fallback_pos := global_position + Vector3(0.0, 0.88 * _cur_scale - 0.88, 0.0) - global_transform.basis.z * (0.10 * _cur_scale)
+	return Transform3D(global_transform.basis.orthonormalized(), fallback_pos)
+
+
+func control_mounted(
+	delta: float,
+	move_input: Vector2,
+	cam_yaw: float,
+	_cam_pitch: float,
+	sprint: bool,
+	ascend: bool,
+	descend: bool,
+	takeoff_pressed: bool
+) -> void:
+	_mounted_sprint = sprint
+	var cam_basis := Basis(Vector3.UP, cam_yaw)
+	var fwd := -cam_basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() > 0.001:
+		fwd = fwd.normalized()
+	else:
+		fwd = Vector3.FORWARD
+	var right := cam_basis.x
+	right.y = 0.0
+	if right.length_squared() > 0.001:
+		right = right.normalized()
+	else:
+		right = Vector3.RIGHT
+
+	var wish_dir := right * move_input.x + fwd * (-move_input.y)
+	wish_dir.y = 0.0
+	if wish_dir.length_squared() > 0.001:
+		wish_dir = wish_dir.normalized()
+
+	var stage_cadence := 1.02 if stage == 2 else 0.78
+	var world_space := get_world_3d().direct_space_state
+
+	if move_mode == MoveMode.GROUND:
+		if takeoff_pressed or ascend:
+			move_mode = MoveMode.FLYING
+			_vel.y = 7.2
+			SoundManager.play_wing_beat()
+		else:
+			var g_spd := (10.5 if sprint else 5.2) * (1.12 if stage >= 3 else 1.0)
+			var target_v := wish_dir * g_spd
+			_vel.x = lerpf(_vel.x, target_v.x, minf(1.0, delta * 7.5))
+			_vel.z = lerpf(_vel.z, target_v.z, minf(1.0, delta * 7.5))
+			_vel.y = 0.0
+
+			# Forward obstacle probe so mounted dragon collides cleanly with walls/buildings!
+			var step_xz := Vector3(_vel.x, 0.0, _vel.z) * delta
+			if world_space != null and step_xz.length_squared() > 1e-6:
+				var probe_from := global_position + Vector3(0.0, 0.85 * _cur_scale, 0.0)
+				var probe_to := probe_from + step_xz.normalized() * (step_xz.length() + 0.95 * _cur_scale)
+				var q := PhysicsRayQueryParameters3D.create(probe_from, probe_to)
+				if player != null and player is CollisionObject3D:
+					q.exclude = [player.get_rid()]
+				var hit := world_space.intersect_ray(q)
+				if not hit.is_empty():
+					var n: Vector3 = hit["normal"]
+					if absf(n.y) < 0.65:
+						var slide := Vector3(_vel.x, 0.0, _vel.z).slide(Vector3(n.x, 0.0, n.z).normalized())
+						_vel.x = slide.x * 0.5
+						_vel.z = slide.z * 0.5
+						step_xz = Vector3(_vel.x, 0.0, _vel.z) * delta
+
+			global_position.x = clampf(global_position.x + step_xz.x, -148.0, 148.0)
+			global_position.z = clampf(global_position.z + step_xz.z, -148.0, 148.0)
+			_grounded_y = lerpf(_grounded_y, _sample_ground_y(global_position), minf(1.0, delta * 14.0))
+			global_position.y = _grounded_y
+
+			var h_spd := Vector2(_vel.x, _vel.z).length()
+			if _flame_timer <= 0.0 and wish_dir.length_squared() > 0.01:
+				rotation.y = lerp_angle(rotation.y, atan2(wish_dir.x, wish_dir.z), minf(1.0, delta * 6.5))
+
+			var yaw_rate := wrapf(rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
+			_prev_yaw = rotation.y
+			_bank_roll = lerpf(_bank_roll, clampf(-yaw_rate * 0.06 * clampf(h_spd / 8.0, 0.0, 1.0), -0.18, 0.18), minf(1.0, delta * 7.0))
+			_pitch_tilt = lerpf(_pitch_tilt, 0.0, minf(1.0, delta * 8.0))
+			visual_root.rotation.z = _bank_roll
+			visual_root.rotation.x = _pitch_tilt
+
+			if _anim_player != null:
+				if _flame_timer > 0.0:
+					_play_anim("FlameBreath", 0.08, 1.15)
+				elif h_spd > 6.8 and _anim_player.has_animation("GroundRun"):
+					_play_anim("GroundRun", 0.18, clampf(h_spd / 8.5, 0.85, 1.35) * stage_cadence)
+				elif h_spd > 0.45:
+					_play_anim("GroundWalk", 0.20, clampf(h_spd / 3.2, 0.80, 1.45) * stage_cadence)
+				else:
+					_play_anim("GroundIdle", 0.26, 0.95)
+			return
+
+	# AIRBORNE MOUNTED FLIGHT
+	var air_spd := (18.5 if sprint else 11.2) * (1.10 if stage >= 3 else 1.0)
+	var target_vx := wish_dir.x * air_spd
+	var target_vz := wish_dir.z * air_spd
+	var target_vy := 0.0
+	if ascend:
+		target_vy = 7.8 if sprint else 5.6
+	elif descend:
+		target_vy = -7.2 if sprint else -5.2
+
+	_vel.x = lerpf(_vel.x, target_vx, minf(1.0, delta * 4.5))
+	_vel.z = lerpf(_vel.z, target_vz, minf(1.0, delta * 4.5))
+	_vel.y = lerpf(_vel.y, target_vy, minf(1.0, delta * 5.2))
+
+	var move_step := _vel * delta
+	if world_space != null and move_step.length_squared() > 1e-6:
+		var q_air := PhysicsRayQueryParameters3D.create(
+			global_position + Vector3(0.0, 0.7 * _cur_scale, 0.0),
+			global_position + Vector3(0.0, 0.7 * _cur_scale, 0.0) + move_step.normalized() * (move_step.length() + 1.2 * _cur_scale)
+		)
+		if player != null and player is CollisionObject3D:
+			q_air.exclude = [player.get_rid()]
+		var hit_air := world_space.intersect_ray(q_air)
+		if not hit_air.is_empty():
+			var na: Vector3 = hit_air["normal"]
+			_vel = _vel.slide(na) * 0.65
+			move_step = _vel * delta
+
+	global_position.x = clampf(global_position.x + move_step.x, -148.0, 148.0)
+	global_position.z = clampf(global_position.z + move_step.z, -148.0, 148.0)
+	global_position.y = clampf(global_position.y + move_step.y, -0.2, 68.0)
+
+	var floor_y := _sample_ground_y(global_position)
+	if global_position.y <= floor_y + 0.05:
+		global_position.y = floor_y
+		if descend or _vel.y < -0.5:
+			move_mode = MoveMode.GROUND
+			_grounded_y = floor_y
+			_vel.y = 0.0
+	elif global_position.y - floor_y < 0.75 and descend and _vel.y < -1.0:
+		move_mode = MoveMode.GROUND
+		_grounded_y = floor_y
+		global_position.y = floor_y
+		_vel.y = 0.0
+
+	var ah_spd := Vector2(_vel.x, _vel.z).length()
+	if _flame_timer <= 0.0 and wish_dir.length_squared() > 0.01:
+		rotation.y = lerp_angle(rotation.y, atan2(wish_dir.x, wish_dir.z), minf(1.0, delta * 5.0))
+
+	var yaw_rate_a := wrapf(rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
+	_prev_yaw = rotation.y
+	_bank_roll = lerpf(_bank_roll, clampf(-yaw_rate_a * 0.22, -0.52, 0.52), minf(1.0, delta * 5.5))
+	_pitch_tilt = lerpf(_pitch_tilt, clampf(-_vel.y * 0.065, -0.28, 0.28), minf(1.0, delta * 5.5))
+	visual_root.rotation.z = _bank_roll
+	visual_root.rotation.x = _pitch_tilt
+
+	if _anim_player != null:
+		if _flame_timer > 0.0:
+			_play_anim("FlameBreath", 0.08, 1.15)
+		elif sprint and ah_spd > 8.5:
+			_play_anim("FlyFast", 0.22, stage_cadence * clampf(ah_spd / 12.0, 0.95, 1.35))
+		elif ah_spd > 4.2 and _vel.y <= 1.2 and _anim_player.has_animation("FlyGlide"):
+			_play_anim("FlyGlide", 0.26, stage_cadence)
+		else:
+			_play_anim("FlyHover", 0.26, stage_cadence)
+
+
 func _process(delta: float) -> void:
 	if player == null:
 		return
@@ -314,6 +522,10 @@ func _process(delta: float) -> void:
 	var target_s := float(STAGE_SCALES[stage])
 	_cur_scale = lerpf(_cur_scale, target_s, minf(1.0, delta * 6.5))
 	scale = Vector3.ONE * _cur_scale
+
+	if is_mounted:
+		# Movement & animation are driven directly by Village3DPlayer via control_mounted()!
+		return
 
 	_flap_t += delta * (4.6 if stage == 1 else (3.6 if stage == 2 else 2.8))
 	var p_pos: Vector3 = player.global_position

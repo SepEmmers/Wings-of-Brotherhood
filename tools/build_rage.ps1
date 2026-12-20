@@ -157,6 +157,7 @@ $cppFiles = @(
     (Join-Path $RageSrcDir "rage_vehicles.cpp"),
     (Join-Path $RageSrcDir "rage_destruction.cpp"),
     (Join-Path $RageSrcDir "rage_world_brain.cpp"),
+    (Join-Path $RageSrcDir "rage3d_engine.cpp"),
     (Join-Path $RageSrcDir "rage_gdextension.cpp")
 )
 

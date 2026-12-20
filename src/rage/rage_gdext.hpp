@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gdextension_interface.h"
+#include "rage3d_engine.hpp"
 #include "rage_destruction.hpp"
 #include "rage_euphoria.hpp"
 #include "rage_types.hpp"
@@ -59,6 +60,7 @@ struct GdextApi {
     GDExtensionTypeFromVariantConstructorFunc pf32_from_var = nullptr;
 
     alignas(8) uint8_t sn_class_name[8]{};
+    alignas(8) uint8_t sn_class_name_3d[8]{};
     alignas(8) uint8_t sn_parent_name[8]{};
     bool names_initialized = false;
 };

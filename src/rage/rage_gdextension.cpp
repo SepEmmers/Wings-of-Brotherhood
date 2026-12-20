@@ -744,7 +744,143 @@ static void rage_free_instance(void*, GDExtensionClassInstancePtr p_instance) {
     delete static_cast<RageEngineCore*>(p_instance);
 }
 
-static void reg_method(const char* name, GDExtensionClassMethodCall call_fn, GDExtensionVariantType ret_t, const std::vector<std::pair<const char*, GDExtensionVariantType>>& args) {
+static void rage3d_free_instance(void*, GDExtensionClassInstancePtr p_instance) {
+    delete static_cast<RageEngine3D*>(p_instance);
+}
+
+static GDExtensionObjectPtr rage3d_create_instance(void*) {
+    GDExtensionObjectPtr obj = g_api.classdb_construct_object(g_api.sn_parent_name);
+    auto* core3d = new RageEngine3D();
+    g_api.object_set_instance(obj, g_api.sn_class_name_3d, core3d);
+    return obj;
+}
+
+#define RAGE_3D(inst) static_cast<RageEngine3D*>(inst)
+
+static void m3d_get_engine_info(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr*, GDExtensionInt, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    ret_string(r_ret, RAGE_3D(inst)->get_engine_info_3d());
+}
+
+static void m3d_reset(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr*, GDExtensionInt, GDExtensionVariantPtr, GDExtensionCallError*) {
+    RAGE_3D(inst)->reset();
+}
+
+static void m3d_clear_ledges(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr*, GDExtensionInt, GDExtensionVariantPtr, GDExtensionCallError*) {
+    RAGE_3D(inst)->clear_ledges();
+}
+
+static void m3d_get_ledge_count(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr*, GDExtensionInt, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    ret_int(r_ret, RAGE_3D(inst)->get_ledge_count());
+}
+
+static void m3d_register_ledge_line(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    if (argc < 12) { ret_int(r_ret, 0); return; }
+    ret_int(r_ret, RAGE_3D(inst)->register_ledge_line(
+        static_cast<int32_t>(arg_to_int(args[0])),
+        static_cast<float>(arg_to_float(args[1])),
+        static_cast<float>(arg_to_float(args[2])),
+        static_cast<float>(arg_to_float(args[3])),
+        static_cast<float>(arg_to_float(args[4])),
+        static_cast<float>(arg_to_float(args[5])),
+        static_cast<float>(arg_to_float(args[6])),
+        static_cast<float>(arg_to_float(args[7])),
+        static_cast<float>(arg_to_float(args[8])),
+        static_cast<float>(arg_to_float(args[9])),
+        static_cast<float>(arg_to_float(args[10])),
+        static_cast<int32_t>(arg_to_int(args[11]))
+    ));
+}
+
+static void m3d_find_best_ledge(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    std::vector<float> out;
+    if (argc >= 9) {
+        RAGE_3D(inst)->find_best_ledge(
+            static_cast<float>(arg_to_float(args[0])),
+            static_cast<float>(arg_to_float(args[1])),
+            static_cast<float>(arg_to_float(args[2])),
+            static_cast<float>(arg_to_float(args[3])),
+            static_cast<float>(arg_to_float(args[4])),
+            static_cast<int32_t>(arg_to_int(args[5])),
+            static_cast<float>(arg_to_float(args[6])),
+            static_cast<float>(arg_to_float(args[7])),
+            static_cast<float>(arg_to_float(args[8])),
+            out
+        );
+    }
+    ret_pf32(r_ret, out);
+}
+
+static void m3d_evaluate_ledge_at(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    std::vector<float> out;
+    if (argc >= 2) {
+        RAGE_3D(inst)->evaluate_ledge_at(
+            static_cast<int32_t>(arg_to_int(args[0])),
+            static_cast<float>(arg_to_float(args[1])),
+            out
+        );
+    }
+    ret_pf32(r_ret, out);
+}
+
+static void m3d_solve_two_bone_ik_3d(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    std::vector<float> out;
+    if (argc >= 11) {
+        RAGE_3D(inst)->solve_two_bone_ik_3d(
+            static_cast<float>(arg_to_float(args[0])),
+            static_cast<float>(arg_to_float(args[1])),
+            static_cast<float>(arg_to_float(args[2])),
+            static_cast<float>(arg_to_float(args[3])),
+            static_cast<float>(arg_to_float(args[4])),
+            static_cast<float>(arg_to_float(args[5])),
+            static_cast<float>(arg_to_float(args[6])),
+            static_cast<float>(arg_to_float(args[7])),
+            static_cast<float>(arg_to_float(args[8])),
+            static_cast<float>(arg_to_float(args[9])),
+            static_cast<float>(arg_to_float(args[10])),
+            out
+        );
+    }
+    ret_pf32(r_ret, out);
+}
+
+static void m3d_apply_player_impact(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 4) return;
+    RAGE_3D(inst)->apply_player_impact(
+        static_cast<float>(arg_to_float(args[0])),
+        static_cast<float>(arg_to_float(args[1])),
+        static_cast<float>(arg_to_float(args[2])),
+        static_cast<float>(arg_to_float(args[3]))
+    );
+}
+
+static void m3d_step_euphoria_3d(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr* args, GDExtensionInt argc, GDExtensionVariantPtr, GDExtensionCallError*) {
+    if (argc < 15) return;
+    RAGE_3D(inst)->step_euphoria_3d(
+        static_cast<float>(arg_to_float(args[0])),
+        static_cast<float>(arg_to_float(args[1])),
+        static_cast<float>(arg_to_float(args[2])),
+        static_cast<float>(arg_to_float(args[3])),
+        static_cast<float>(arg_to_float(args[4])),
+        static_cast<float>(arg_to_float(args[5])),
+        static_cast<float>(arg_to_float(args[6])),
+        static_cast<float>(arg_to_float(args[7])),
+        static_cast<float>(arg_to_float(args[8])),
+        arg_to_bool(args[9]),
+        static_cast<float>(arg_to_float(args[10])),
+        static_cast<float>(arg_to_float(args[11])),
+        static_cast<float>(arg_to_float(args[12])),
+        static_cast<float>(arg_to_float(args[13])),
+        static_cast<int32_t>(arg_to_int(args[14]))
+    );
+}
+
+static void m3d_get_pose_snapshot_3d(void*, GDExtensionClassInstancePtr inst, const GDExtensionConstVariantPtr*, GDExtensionInt, GDExtensionVariantPtr r_ret, GDExtensionCallError*) {
+    std::vector<float> out;
+    RAGE_3D(inst)->get_pose_snapshot_3d(out);
+    ret_pf32(r_ret, out);
+}
+
+static void reg_method_for_class(uint8_t* sn_cls, const char* name, GDExtensionClassMethodCall call_fn, GDExtensionVariantType ret_t, const std::vector<std::pair<const char*, GDExtensionVariantType>>& args) {
     StringNameBuf sn_method;
     g_api.sn_new_utf8(sn_method.data, name);
 
@@ -788,12 +924,20 @@ static void reg_method(const char* name, GDExtensionClassMethodCall call_fn, GDE
     mi.arguments_info = arg_infos.empty() ? nullptr : arg_infos.data();
     mi.arguments_metadata = arg_meta.empty() ? nullptr : arg_meta.data();
 
-    g_api.classdb_register_method(g_api.library, g_api.sn_class_name, &mi);
+    g_api.classdb_register_method(g_api.library, sn_cls, &mi);
 
     for (auto& an : arg_names) g_api.sn_dtor(an.data);
     g_api.sn_dtor(sn_method.data);
     g_api.sn_dtor(sn_empty.data);
     g_api.str_dtor(s_empty.data);
+}
+
+static void reg_method(const char* name, GDExtensionClassMethodCall call_fn, GDExtensionVariantType ret_t, const std::vector<std::pair<const char*, GDExtensionVariantType>>& args) {
+    reg_method_for_class(g_api.sn_class_name, name, call_fn, ret_t, args);
+}
+
+static void reg_method_3d(const char* name, GDExtensionClassMethodCall call_fn, GDExtensionVariantType ret_t, const std::vector<std::pair<const char*, GDExtensionVariantType>>& args) {
+    reg_method_for_class(g_api.sn_class_name_3d, name, call_fn, ret_t, args);
 }
 
 static void initialize_rage(void*, GDExtensionInitializationLevel p_level) {
@@ -961,11 +1105,62 @@ static void initialize_rage(void*, GDExtensionInitializationLevel p_level) {
         {"uid", GDEXTENSION_VARIANT_TYPE_INT}, {"outcome_state", GDEXTENSION_VARIANT_TYPE_INT}
     });
     reg_method("get_active_encounter_snapshot", &m_get_active_encounter_snapshot, GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY, {});
+
+    // --- Register dedicated 3D RAGE Engine class (`RageEngine3D`) ---
+    g_api.sn_new_utf8(g_api.sn_class_name_3d, "RageEngine3D");
+    GDExtensionClassCreationInfo3 cinfo3d{};
+    cinfo3d.is_exposed = 1;
+    cinfo3d.create_instance_func = &rage3d_create_instance;
+    cinfo3d.free_instance_func = &rage3d_free_instance;
+    g_api.classdb_register_class3(g_api.library, g_api.sn_class_name_3d, g_api.sn_parent_name, &cinfo3d);
+
+    reg_method_3d("get_engine_info_3d", &m3d_get_engine_info, GDEXTENSION_VARIANT_TYPE_STRING, {});
+    reg_method_3d("reset", &m3d_reset, GDEXTENSION_VARIANT_TYPE_NIL, {});
+    reg_method_3d("clear_ledges", &m3d_clear_ledges, GDEXTENSION_VARIANT_TYPE_NIL, {});
+    reg_method_3d("get_ledge_count", &m3d_get_ledge_count, GDEXTENSION_VARIANT_TYPE_INT, {});
+    reg_method_3d("register_ledge_line", &m3d_register_ledge_line, GDEXTENSION_VARIANT_TYPE_INT, {
+        {"id", GDEXTENSION_VARIANT_TYPE_INT},
+        {"ax", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"ay", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"az", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"bx", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"by", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"bz", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"nx", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"ny", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"nz", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"top_depth", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"kind", GDEXTENSION_VARIANT_TYPE_INT}
+    });
+    reg_method_3d("find_best_ledge", &m3d_find_best_ledge, GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY, {
+        {"px", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"py", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"pz", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"fwd_x", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"fwd_z", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"mode", GDEXTENSION_VARIANT_TYPE_INT},
+        {"min_h", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"max_h", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"max_dist", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method_3d("evaluate_ledge_at", &m3d_evaluate_ledge_at, GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY, {
+        {"ledge_id", GDEXTENSION_VARIANT_TYPE_INT}, {"t_param", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method_3d("solve_two_bone_ik_3d", &m3d_solve_two_bone_ik_3d, GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY, {
+        {"sh_x", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"sh_y", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"sh_z", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"tgt_x", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"tgt_y", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"tgt_z", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"pole_x", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"pole_y", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"pole_z", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"len_upper", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"len_lower", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method_3d("apply_player_impact", &m3d_apply_player_impact, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"ix", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"iy", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"iz", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"severity", GDEXTENSION_VARIANT_TYPE_FLOAT}
+    });
+    reg_method_3d("step_euphoria_3d", &m3d_step_euphoria_3d, GDEXTENSION_VARIANT_TYPE_NIL, {
+        {"dt", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"pos_x", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"pos_y", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"pos_z", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"vel_x", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"vel_y", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"vel_z", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"yaw", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"yaw_rate", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"on_floor", GDEXTENSION_VARIANT_TYPE_BOOL},
+        {"ground_nx", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"ground_ny", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"ground_nz", GDEXTENSION_VARIANT_TYPE_FLOAT},
+        {"submersion", GDEXTENSION_VARIANT_TYPE_FLOAT}, {"loco_state", GDEXTENSION_VARIANT_TYPE_INT}
+    });
+    reg_method_3d("get_pose_snapshot_3d", &m3d_get_pose_snapshot_3d, GDEXTENSION_VARIANT_TYPE_PACKED_FLOAT32_ARRAY, {});
 }
 
 static void deinitialize_rage(void*, GDExtensionInitializationLevel p_level) {
     if (p_level != GDEXTENSION_INITIALIZATION_SCENE) return;
     if (g_api.names_initialized) {
+        g_api.classdb_unregister_class(g_api.library, g_api.sn_class_name_3d);
+        g_api.sn_dtor(g_api.sn_class_name_3d);
         g_api.classdb_unregister_class(g_api.library, g_api.sn_class_name);
         g_api.sn_dtor(g_api.sn_class_name);
         g_api.sn_dtor(g_api.sn_parent_name);
