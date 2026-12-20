@@ -162,10 +162,43 @@ def build_player_house_hero(mats: dict) -> tuple[bpy.types.Collection, set[str],
     part_dormer(bm, 0.0, -d2 * 0.30, eave_z + 0.82, w=1.68, d=1.60, h=1.32, mat_wall=MAT_IDX["plaster"], mat_roof=MAT_IDX["slate"])
     part_chimney(bm, (w2 * 0.30, d2 * 0.16), eave_z + 1.0, eave_z + ridge_h + 0.95, w=0.88)
 
-    # Covered welcoming oak entrance porch + stone stairs flush to door threshold
-    part_door_assembly(bm, (0.0, -d1 * 0.5), 0.0, z_fl, dw, dh, style="dutch")
+    # Covered welcoming oak entrance porch + stone stairs flush to door threshold (open frame for live PushDoor3D)
+    part_door_assembly(bm, (0.0, -d1 * 0.5), 0.0, z_fl, dw, dh, style="dutch", include_leaf=False)
     part_porch(bm, (0.0, -d1 * 0.5), 0.0, z_fl, w=2.55, depth=1.50, h=2.52, mat_roof=MAT_IDX["terra"])
     part_entrance_stairs(bm, (0.0, -d1 * 0.5 - 0.04), 0.0, z_fl, width=1.88, steps=3, embed_depth=1.05)
+
+    # --- Furnished Ground-Floor Interior (1.84m Player Scale) ---
+    iw = w1 - WALL_THICK * 2.0 - 0.04
+    id_ = d1 - WALL_THICK * 2.0 - 0.04
+    # Warm oak floorboards (proud 3cm above plinth top to avoid any coplanar fight)
+    bm_add_box(bm, (iw, id_, 0.06), center=(0.0, 0.0, z_fl + 0.03), mat_idx=MAT_IDX["timber"])
+    # Exposed dark-oak ceiling joists across room
+    for bx in (-2.4, -0.8, 0.8, 2.4):
+        bm_add_box(bm, (0.20, id_, 0.22), center=(bx, 0.0, z_fl + h1 - 0.14), mat_idx=MAT_IDX["timber_dark"])
+    # Stone hearth fireplace & mantel on back wall (+Y)
+    bm_add_box(bm, (1.85, 0.62, 1.35), center=(1.9, id_ * 0.5 - 0.34, z_fl + 0.70), mat_idx=MAT_IDX["limestone"])
+    bm_add_box(bm, (1.98, 0.74, 0.14), center=(1.9, id_ * 0.5 - 0.36, z_fl + 1.44), mat_idx=MAT_IDX["timber_dark"])
+    bm_add_box(bm, (1.05, 0.58, 1.50), center=(1.9, id_ * 0.5 - 0.30, z_fl + 2.22), mat_idx=MAT_IDX["limestone"])
+    # Oak trestle table & twin benches (center-right)
+    bm_add_box(bm, (1.85, 0.86, 0.08), center=(1.55, -0.55, z_fl + 0.78), mat_idx=MAT_IDX["timber"])
+    for lx in (-0.72, 0.72):
+        bm_add_box(bm, (0.10, 0.74, 0.74), center=(1.55 + lx, -0.55, z_fl + 0.39), mat_idx=MAT_IDX["timber_dark"])
+    for by in (-0.68, 0.68):
+        bm_add_box(bm, (1.55, 0.32, 0.07), center=(1.55, -0.55 + by, z_fl + 0.46), mat_idx=MAT_IDX["timber_dark"])
+    # Boy's wooden bed cot & straw mattress (back-left corner)
+    bm_add_box(bm, (1.05, 2.02, 0.34), center=(-2.82, id_ * 0.5 - 1.15, z_fl + 0.22), mat_idx=MAT_IDX["timber_dark"])
+    bm_add_box(bm, (0.95, 1.90, 0.16), center=(-2.82, id_ * 0.5 - 1.15, z_fl + 0.47), mat_idx=MAT_IDX["thatch"])
+    bm_add_box(bm, (0.72, 0.34, 0.12), center=(-2.82, id_ * 0.5 - 0.45, z_fl + 0.60), mat_idx=MAT_IDX["plaster"])
+    # Wooden storage chest beside door
+    bm_add_box(bm, (0.95, 0.52, 0.54), center=(-2.75, -id_ * 0.5 + 0.42, z_fl + 0.32), mat_idx=MAT_IDX["timber"])
+    bm_add_box(bm, (0.99, 0.56, 0.06), center=(-2.75, -id_ * 0.5 + 0.42, z_fl + 0.58), mat_idx=MAT_IDX["iron"])
+    # Loft ladder leaning on side wall
+    for lx in (-0.20, 0.20):
+        part_beam(bm, (-iw * 0.5 + 0.42, -0.45 + lx, z_fl + 0.04), (-iw * 0.5 + 0.14, -0.45 + lx, z_fl + h1 - 0.08), 0.05, 0.05, MAT_IDX["timber_dark"])
+    for ri in range(6):
+        rz = z_fl + 0.38 + ri * 0.42
+        rx_ = -iw * 0.5 + 0.40 - ri * 0.044
+        bm_add_box(bm, (0.04, 0.44, 0.04), center=(rx_, -0.45, rz), mat_idx=MAT_IDX["timber"])
 
     # Windows with forest-green shutters & front flowerboxes
     for wx in (-2.45, 2.45):
@@ -201,7 +234,11 @@ def build_player_house_hero(mats: dict) -> tuple[bpy.types.Collection, set[str],
         ((w1 * 0.5 - 0.45, -d1 * 0.5 - 0.08, z_fl + 0.68), (math.pi * 0.5, 0.0, 0.35), 0.95),
     ]
     part_ivy_cards(col, f"{rid}_ivy", mats["ivy"], ivy_spots)
-    build_building_colliders(col, rid, w1, d1, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=True, embed_depth=1.55)
+    build_building_colliders(
+        col, rid, w1, d1, z_fl, eave_z, ridge_h, WALL_THICK,
+        interior_ready=True, embed_depth=1.55,
+        door_openings=[{"side": "front", "u": 0.0, "w": dw, "h": dh}],
+    )
     return col, {f"{rid}_ivy"}, (0.0, -d1 * 0.5 - 2.35)
 
 
@@ -270,9 +307,37 @@ def build_village_tavern(mats: dict) -> tuple[bpy.types.Collection, set[str], tu
     part_dormer(bm, 0.0, -d2 * 0.30, eave_z + 0.88, w=1.80, d=1.68, h=1.40, mat_wall=MAT_IDX["plaster"], mat_roof=MAT_IDX["slate"])
     part_chimney(bm, (2.8, 0.5), eave_z + 1.0, eave_z + ridge_h + 1.05, w=0.96)
 
-    # Grand arched double tavern entrance + 3 stone steps
-    part_door_assembly(bm, (0.0, -d1 * 0.5), 0.0, z_fl, dw, dh, style="arched")
+    # Grand arched double tavern entrance + 3 stone steps (open frame for live PushDoor3D)
+    part_door_assembly(bm, (0.0, -d1 * 0.5), 0.0, z_fl, dw, dh, style="arched", include_leaf=False)
     part_entrance_stairs(bm, (0.0, -d1 * 0.5 - 0.04), 0.0, z_fl, width=2.30, steps=3, embed_depth=0.65)
+
+    # --- Furnished Golden Goose Tavern Interior (1.84m Player Scale) ---
+    tiw = w1 - WALL_THICK * 2.0 - 0.04
+    tid = d1 - WALL_THICK * 2.0 - 0.04
+    # Oak tavern floorboards
+    bm_add_box(bm, (tiw, tid, 0.06), center=(0.0, 0.0, z_fl + 0.03), mat_idx=MAT_IDX["timber"])
+    # Heavy dark-oak ceiling beams
+    for bx in (-3.0, -1.0, 1.0, 3.0):
+        bm_add_box(bm, (0.22, tid, 0.24), center=(bx, 0.0, z_fl + h1 - 0.14), mat_idx=MAT_IDX["timber_dark"])
+    # Long oak tavern bar counter along back wall (+Y) + tap barrels
+    bm_add_box(bm, (4.4, 0.68, 1.04), center=(-1.55, tid * 0.5 - 1.15, z_fl + 0.55), mat_idx=MAT_IDX["timber_dark"])
+    bm_add_box(bm, (4.56, 0.80, 0.08), center=(-1.55, tid * 0.5 - 1.15, z_fl + 1.10), mat_idx=MAT_IDX["timber"])
+    for bi, bx in enumerate((-3.1, -2.2, -1.3)):
+        bm_add_cylinder(bm, 0.28, 0.28, 0.76, segments=10, center=(bx, tid * 0.5 - 0.38, z_fl + 0.42), mat_idx=MAT_IDX["timber"])
+    # Wide stone tavern hearth fireplace (back-right)
+    bm_add_box(bm, (2.25, 0.70, 1.48), center=(2.75, tid * 0.5 - 0.38, z_fl + 0.76), mat_idx=MAT_IDX["limestone"])
+    bm_add_box(bm, (2.40, 0.82, 0.16), center=(2.75, tid * 0.5 - 0.40, z_fl + 1.56), mat_idx=MAT_IDX["timber_dark"])
+    bm_add_box(bm, (1.28, 0.64, 1.45), center=(2.75, tid * 0.5 - 0.32, z_fl + 2.34), mat_idx=MAT_IDX["limestone"])
+    # 3 oak drinking tables + benches
+    for tx, ty in ((-2.45, -0.75), (2.35, -0.65)):
+        bm_add_box(bm, (1.75, 0.88, 0.08), center=(tx, ty, z_fl + 0.78), mat_idx=MAT_IDX["timber"])
+        for lx in (-0.68, 0.68):
+            bm_add_box(bm, (0.10, 0.76, 0.74), center=(tx + lx, ty, z_fl + 0.39), mat_idx=MAT_IDX["timber_dark"])
+        for by in (-0.68, 0.68):
+            bm_add_box(bm, (1.50, 0.30, 0.07), center=(tx, ty + by, z_fl + 0.46), mat_idx=MAT_IDX["timber_dark"])
+    # Hanging wrought-iron chandelier ring in ceiling center
+    bm_add_cylinder(bm, 0.04, 0.04, 0.62, segments=8, center=(0.0, 0.0, z_fl + h1 - 0.38), mat_idx=MAT_IDX["iron"])
+    bm_add_cylinder(bm, 0.68, 0.68, 0.06, segments=12, center=(0.0, 0.0, z_fl + h1 - 0.70), mat_idx=MAT_IDX["iron"])
 
     # Windows with green shutters & flowerboxes
     for wx in (-3.1, 3.1):
@@ -302,7 +367,11 @@ def build_village_tavern(mats: dict) -> tuple[bpy.types.Collection, set[str], tu
         ((-w1 * 0.5 + 0.55, -d1 * 0.5 - 0.08, z_fl + 0.72), (math.pi * 0.5, 0.0, -0.35), 1.00),
     ]
     part_ivy_cards(col, f"{rid}_ivy", mats["ivy"], ivy_spots)
-    build_building_colliders(col, rid, w1, d1, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=True, embed_depth=PLINTH_EMBED_FLAT)
+    build_building_colliders(
+        col, rid, w1, d1, z_fl, eave_z, ridge_h, WALL_THICK,
+        interior_ready=True, embed_depth=PLINTH_EMBED_FLAT,
+        door_openings=[{"side": "front", "u": 0.0, "w": dw, "h": dh}],
+    )
     return col, {f"{rid}_ivy"}, (0.0, -d1 * 0.5 - 2.35)
 
 

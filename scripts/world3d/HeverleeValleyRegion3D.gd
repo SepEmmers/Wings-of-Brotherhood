@@ -16,6 +16,11 @@ const DroneCamScript := preload("res://scripts/village3d/Village3DDroneCamera.gd
 const RageBridgeScript := preload("res://scripts/village3d/Village3DRageBridge.gd")
 const LedgeSystemScript := preload("res://scripts/village3d/Village3DLedgeSystem.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
+const InteriorMgrScript := preload("res://scripts/world3d/InteriorManager3D.gd")
+const SandboxPhysicsScript := preload("res://scripts/world3d/SandboxPhysics3D.gd")
+const WorldClock3DScript := preload("res://scripts/world3d/WorldClock3D.gd")
+const FarmAndHoardScript := preload("res://scripts/world3d/FarmAndHoard3D.gd")
+const TitheCaperScript := preload("res://scripts/world3d/TitheCaper3D.gd")
 
 var asset_loader
 var world_builder
@@ -78,10 +83,42 @@ func enter_region(main_director, _opts: Dictionary = {}) -> void:
 	dragon.props_ref = world_builder.physics_props
 	dragon.npcs_ref = npcs
 
+	# Wire Milestones 2-5 Full-3D Gameplay Subsystems
+	interior_mgr = InteriorMgrScript.new()
+	add_child(interior_mgr)
+	interior_mgr.build_interiors(world_builder)
+
+	sandbox_physics = SandboxPhysicsScript.new()
+	add_child(sandbox_physics)
+	sandbox_physics.setup(self, player, world_builder, interior_mgr)
+	player.sandbox_physics_ref = sandbox_physics
+	sandbox_physics.loot_collected.connect(func(_id, val): _emit_status("+%d Hoard Shiny!" % val))
+
+	world_clock = WorldClock3DScript.new()
+	add_child(world_clock)
+	world_clock.setup(world_builder, player)
+
+	farm_hoard = FarmAndHoardScript.new()
+	add_child(farm_hoard)
+	farm_hoard.setup(world_builder, interior_mgr)
+	farm_hoard.hoard_upgraded.connect(func(_v, max_s): _emit_status("Dragon Max Stage %d unlocked!" % max_s))
+	farm_hoard.crop_harvested.connect(func(cname, coins): _emit_status("Harvested %s (+%d)" % [cname, coins]))
+
+	tithe_caper = TitheCaperScript.new()
+	add_child(tithe_caper)
+	tithe_caper.setup(world_builder, farm_hoard)
+	tithe_caper.caper_completed.connect(_on_tithe_caper_completed)
+
 	# Ensure default GameState values for the playable 3D world
 	GameState.current_region_id = region_id
 	if GameState.world_clock != null:
 		GameState.world_clock.enabled = true
+
+
+func _on_tithe_caper_completed() -> void:
+	_emit_status("Copper Boiler Still delivered! (+140 Hoard)")
+	if director != null and director.ui != null and director.ui.has_method("show_parchment_note"):
+		director.ui.show_parchment_note("Kestrel Dispatch — Captain Anna", tithe_caper.get_anna_letter_text())
 
 
 func set_controls_enabled(enabled: bool) -> void:
@@ -139,7 +176,7 @@ func get_spawn_transform(spawn_id: String = "default") -> Transform3D:
 			pos = Vector3(-86.0, world_builder.sample_ground_y(-86.0, 14.0) + 0.20, 14.0)
 			yaw = deg_to_rad(90.0)
 		"tithe_camp":
-			pos = Vector3(16.0, world_builder.sample_ground_y(16.0, 48.0) + 0.20, 48.0)
+			pos = Vector3(28.5, world_builder.sample_ground_y(28.5, 52.0) + 0.20, 52.0)
 			yaw = PI
 		"windmill":
 			pos = Vector3(72.0, world_builder.sample_ground_y(72.0, -18.0) + 0.22, -18.0)
@@ -185,6 +222,9 @@ func _spawn_npcs() -> void:
 		{"name": "Sexton Willem", "role": "villager", "tint": Color(0.30, 0.28, 0.36), "speed": 1.35, "pts": [Vector3(-16, 0, -96), Vector3(-12, 0, -106), Vector3(-22, 0, -104)]},
 		{"name": "Watchman Dirck", "role": "watchman", "tint": Color(0.28, 0.36, 0.54), "speed": 1.58, "pts": [Vector3(-4, 0, -14), Vector3(4, 0, -14), Vector3(4, 0, 8), Vector3(-4, 0, 8)]},
 		{"name": "Watchman Koen", "role": "watchman", "tint": Color(0.28, 0.36, 0.54), "speed": 1.55, "pts": [Vector3(14, 0, 2), Vector3(14, 0, 22), Vector3(24, 0, 18), Vector3(24, 0, 2)]},
+		{"name": "Tithe Guard Roel", "role": "watchman", "tint": Color(0.46, 0.22, 0.20), "speed": 1.50, "pts": [Vector3(24.5, 0, 58.0), Vector3(33.0, 0, 58.0), Vector3(33.0, 0, 66.0), Vector3(24.5, 0, 66.0)]},
+		{"name": "Tithe Guard Bram", "role": "watchman", "tint": Color(0.46, 0.22, 0.20), "speed": 1.48, "pts": [Vector3(34.0, 0, 61.5), Vector3(31.0, 0, 68.0), Vector3(25.0, 0, 65.0)]},
+		{"name": "Tithe Captain", "role": "watchman", "tint": Color(0.54, 0.18, 0.18), "speed": 1.44, "pts": [Vector3(27.0, 0, 59.5), Vector3(30.5, 0, 59.5)]},
 	]
 	for d in defs:
 		var npc = NpcAIScript.new()

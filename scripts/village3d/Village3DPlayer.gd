@@ -51,6 +51,7 @@ var camera: Camera3D
 const FootIKScript := preload("res://scripts/village3d/Village3DFootIK.gd")
 
 var rage_bridge = null
+var sandbox_physics_ref = null
 var _foot_ik = FootIKScript.new()
 var dragon_ref = null
 
@@ -378,13 +379,17 @@ func handle_input_event(event: InputEvent) -> void:
 				toggle_mount_dragon()
 			elif ke.physical_keycode == KEY_E:
 				if move_state == MoveState.RIDING:
-					dismount_dragon()
+					if dragon_ref != null and (dragon_ref.airlift_body != null or dragon_ref.global_position.y > 2.2 or dragon_ref.toggle_airlift_grab() != null):
+						if dragon_ref.airlift_body != null and dragon_ref.global_position.y > 2.2:
+							dragon_ref.toggle_airlift_grab()
+					else:
+						dismount_dragon()
 				elif _is_closer_to_dragon_than_prop():
 					toggle_mount_dragon()
 				else:
 					_toggle_grab_or_throw()
 			elif ke.physical_keycode == KEY_F:
-				if move_state == MoveState.GROUND:
+				if sandbox_physics_ref == null and move_state == MoveState.GROUND:
 					cast_rope_yank()
 			elif ke.physical_keycode == KEY_C:
 				if move_state == MoveState.CLIMB_HANG:

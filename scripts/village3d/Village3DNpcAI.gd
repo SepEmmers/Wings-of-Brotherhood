@@ -204,12 +204,36 @@ func _physics_process(delta: float) -> void:
 
 	match state:
 		State.PATROL:
-			if not waypoints.is_empty():
+			var shelter_active := false
+			var night_active := false
+			if GameState.world_clock != null:
+				var h: float = float(GameState.world_clock.hour)
+				var rain: bool = GameState.world_clock.is_raining()
+				night_active = (h >= 21.0 or h < 5.5)
+				shelter_active = (not is_watchman) and (rain or (h >= 18.5 and h < 22.0))
+			if is_watchman:
+				var ln := get_node_or_null("PatrolLantern") as OmniLight3D
+				if night_active and ln == null:
+					ln = OmniLight3D.new()
+					ln.name = "PatrolLantern"
+					ln.light_color = Color(1.0, 0.72, 0.34)
+					ln.light_energy = 1.65
+					ln.omni_range = 7.5
+					ln.position = Vector3(0.28, 1.15, 0.36)
+					ln.shadow_enabled = false
+					add_child(ln)
+				elif ln != null:
+					ln.visible = night_active
+			if shelter_active:
+				# Head straight through the Golden Goose Tavern PushDoor3D!
+				target = Vector3(-11.2, 0.72, -10.8)
+				move_spd = 2.6
+			elif not waypoints.is_empty():
 				target = waypoints[_wp_idx]
 				if Vector2(global_position.x - target.x, global_position.z - target.z).length() < 0.7:
 					_wp_idx = (_wp_idx + 1) % waypoints.size()
 					target = waypoints[_wp_idx]
-			move_spd = 1.85
+				move_spd = 1.85
 		State.CURIOUS:
 			target = _investigate_pos
 			move_spd = 2.4

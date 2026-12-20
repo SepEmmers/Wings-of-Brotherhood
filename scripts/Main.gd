@@ -237,6 +237,74 @@ func _unhandled_input(event: InputEvent) -> void:
 				var rain: bool = active_region.world_clock.toggle_rain()
 				show_toast("Weather: Flemish Rain" if rain else "Weather: Clear Skies")
 			get_viewport().set_input_as_handled()
+		elif k == KEY_F:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.sandbox_physics != null:
+				var msg: String = active_region.sandbox_physics.try_tether_from_camera()
+				if not msg.is_empty():
+					show_toast(msg)
+				get_viewport().set_input_as_handled()
+		elif k == KEY_V:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.sandbox_physics != null:
+				var cleared: int = active_region.sandbox_physics.clear_all_tethers()
+				if cleared > 0:
+					show_toast("Cleared %d rope tether(s)" % cleared)
+				get_viewport().set_input_as_handled()
+		elif k == KEY_Q:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.dragon != null and active_region.player != null:
+				if active_region.player.move_state != active_region.player.MoveState.RIDING:
+					if active_region.dragon.trigger_wing_gust(active_region.interior_mgr):
+						show_toast("Wing-Gust!")
+					get_viewport().set_input_as_handled()
+		elif k == KEY_T:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.player != null:
+				_try_greet_nearest_npc()
+				get_viewport().set_input_as_handled()
+		elif k == KEY_H:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.player != null:
+				_try_antagonize_nearest_npc()
+				get_viewport().set_input_as_handled()
+
+
+func _find_nearest_npc(max_dist: float = 4.2):
+	if active_region == null or active_region.player == null:
+		return null
+	var ppos: Vector3 = active_region.player.global_position
+	var best = null
+	var bd := max_dist
+	for n in active_region.npcs:
+		if not is_instance_valid(n):
+			continue
+		var d: float = n.global_position.distance_to(ppos)
+		if d < bd:
+			bd = d
+			best = n
+	return best
+
+
+func _try_greet_nearest_npc() -> void:
+	var npc = _find_nearest_npc()
+	if npc == null:
+		return
+	var bname := GameState.player_name
+	var rname: String = npc.role_name if "role_name" in npc else "Villager"
+	if ui != null and ui.dialogue_panel != null and ui.dialogue_panel.has_method("start_dialogue"):
+		ui.dialogue_panel.start_dialogue([
+			{"speaker": rname, "text": "Morning, %s. Keep that scaled shadow off my roof tiles." % bname},
+			{"speaker": bname, "text": "No promises. He likes the warm chimney smoke."},
+		])
+		_sync_mouse_and_controls()
+	else:
+		show_toast("%s nods warmly." % rname)
+
+
+func _try_antagonize_nearest_npc() -> void:
+	var npc = _find_nearest_npc()
+	if npc == null:
+		return
+	var rname: String = npc.role_name if "role_name" in npc else "Villager"
+	if npc.has_method("notify_disturbance"):
+		npc.notify_disturbance(active_region.player.global_position, "shove", 0.85)
+	show_toast("%s glares back and reaches for the watch!" % rname)
 
 
 func _open_realm_map() -> void:

@@ -1,5 +1,7 @@
 # Wings of the Brotherhood — Full-3D Rework vs. Clean-Slate 3D Reboot Plan
 
+> **STATUS: SHIPPED ON `main`!** The Full-3D Main Game Pivot is now live in `scenes/Main.tscn` (68 active GDScript files, down from 215). The complete HD-2D edition is safely archived on local branch `legacy-hd2d` + tag `v1.0-hd2d-archive`. `assets/sprites/` is preserved intact on disk as reference & lazy-loaded UI icon art.
+
 > **Purpose:** Strategic engineering & production blueprint evaluating whether to convert the existing HD-2D codebase in-place to Full 3D or start a clean native-3D architecture keeping our proven lore, gameplay design, audio, C++20 `wotb_rage` core, and Blender 4.5 PBR/rigging pipeline.
 > **Verdict:** **Option C — Clean-Slate Native-3D Reboot (Archive HD-2D Cleanly; Port Only the 15% Pure-Gold Core).**
 

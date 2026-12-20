@@ -1,5 +1,11 @@
 # Wings of the Brotherhood — World Topology & Gate Reference
 
+> **Full-3D Main Game Pivot (Current `main`):** `scenes/Main.tscn` now boots natively into Full-3D using `scripts/world3d/WorldAtlas3D.gd` (`2400m x 1600m` metric world). The complete legacy HD-2D game is archived intact on git branch `legacy-hd2d` / tag `v1.0-hd2d-archive`.
+> - **Active Playable 3D Region:** `heverlee_valley` (*Heverlee Mill-Crossroads*, `304m x 304m`, `world_origin = Vector3(1340, 0, 820)`).
+>   - **Seamless Walk-In Interiors (GTA Push-Doors):** `Boy's Cottage` (`[27.0, -18.5]`, Hoard Alcove), `The Golden Goose Tavern` (`[-11.2, -10.8]`, Rain/Evening shelter).
+>   - **Key Landmarks:** Market Square (`[0, 0]`), West Farmstead (`[-98, 16]`, 4 crop beds + Copper Still pad), Windmill Ridge (`[82, -18]`), Church Hill (`[-16, -110]`), South Canal Lock (`[16, 88]`), Tithe-Cart Camp (`[28.5, 62]`).
+> - **Reserved Kingdom Atlas Slots:** `port_of_bruges`, `bruges_city`, `ghent_city`, `brabant_fens`, `louvain_city`, `old_heverlee_woods`, `meuse_crossroads`, `namur_citadel`, `sanctuary_cliffs`.
+
 > **Purpose:** Authoritative spatial map and **1:1 bidirectional gate registry** for all interconnected regions, interiors, and aerial routes. Consult and update this file whenever adding a region, shifting a gate coordinate, or extending the overworld.
 
 ---

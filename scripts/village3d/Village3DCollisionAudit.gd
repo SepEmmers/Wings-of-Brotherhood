@@ -10,12 +10,13 @@ const EXEMPT_NAME_SUBSTRINGS := [
 	"terrain", "water", "lily", "grass", "flandershills", "horizon", "bunting",
 	"gardenplot", "rope", "smoke", "ember", "flame", "cloud", "sky",
 	"window", "win", "doorleaf", "louver", "hair", "grounddressing", "ledgedebug",
-	"bush_cards", "bush_flowers",
+	"bush_cards", "bush_flowers", "cropsprout", "shiny_",
 ]
 
 const EXEMPT_ANCESTOR_SUBSTRINGS := [
 	"playerboy3d", "goldendragon3d", "flandershorizon", "grounddressing",
 	"npcs", "watchman", "villager", "ledgedebug",
+	"pushdoor_", "dragonhoardmound", "sandboxphysics3d",
 ]
 
 

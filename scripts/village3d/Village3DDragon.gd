@@ -9,8 +9,16 @@ signal dragon_flame_fired(impact_pos: Vector3, exploded_kegs: int)
 
 enum MoveMode { GROUND, FLYING }
 
-const STAGE_SCALES := {1: 0.45, 2: 0.92, 3: 1.70}
-const STAGE_NAMES := {1: "Stage 1 — Hatchling", 2: "Stage 2 — Fledgling", 3: "Stage 3 — Young Drake"}
+const STAGE_SCALES := {1: 0.45, 2: 0.92, 3: 1.68, 4: 2.55}
+const STAGE_NAMES := {
+	1: "Stage 1 — Hatchling",
+	2: "Stage 2 — Fledgling",
+	3: "Stage 3 — Young Drake",
+	4: "Stage 4 — Awakened Golden Dragon",
+}
+
+var airlift_body: RigidBody3D = null
+var _gust_cd: float = 0.0
 
 var stage: int = 2
 var move_mode: int = MoveMode.GROUND
@@ -165,13 +173,76 @@ func _setup_flame_vfx() -> void:
 
 
 func cycle_stage() -> int:
-	stage = (stage % 3) + 1
+	var max_s := clampi(GameState.dragon_max_stage, 1, 4)
+	stage = (stage % max_s) + 1
+	GameState.dragon_stage = stage
 	if stage == 1:
 		SoundManager.play_hatch_chirp()
 	else:
 		SoundManager.play_dragon_cry()
 	stage_changed.emit(stage)
 	return stage
+
+
+func set_stage(new_stage: int) -> void:
+	stage = clampi(new_stage, 1, 4)
+	GameState.dragon_stage = stage
+	if stage > GameState.dragon_max_stage:
+		GameState.dragon_max_stage = stage
+	_cur_scale = float(STAGE_SCALES[stage])
+	scale = Vector3.ONE * _cur_scale
+	stage_changed.emit(stage)
+
+
+func trigger_wing_gust(interior_mgr = null) -> bool:
+	if stage < 2 or _gust_cd > 0.0:
+		return false
+	_gust_cd = 1.1
+	SoundManager.play_wing_beat()
+	var origin := global_position + Vector3(0.0, 0.9 * _cur_scale, 0.0)
+	var radius := 6.5 + float(stage) * 2.2
+	var force := 9.0 + float(stage) * 3.8
+	for prop in props_ref:
+		if not is_instance_valid(prop):
+			continue
+		var dvec := prop.global_position - origin
+		var d := dvec.length()
+		if d <= radius and d > 0.1:
+			prop.apply_central_impulse((dvec.normalized() + Vector3(0.0, 0.35, 0.0)) * force * (1.0 - d / (radius * 1.25)))
+	for npc in npcs_ref:
+		if not is_instance_valid(npc):
+			continue
+		var dvec_n: Vector3 = npc.global_position - origin
+		if dvec_n.length() <= radius and npc.has_method("notify_disturbance"):
+			npc.notify_disturbance(origin, "gust", 0.9)
+	if interior_mgr != null and interior_mgr.has_method("apply_blast_to_doors"):
+		interior_mgr.apply_blast_to_doors(origin, radius, force * 1.2)
+	return true
+
+
+func toggle_airlift_grab() -> RigidBody3D:
+	if airlift_body != null and is_instance_valid(airlift_body):
+		var released := airlift_body
+		airlift_body = null
+		released.gravity_scale = 1.0
+		return released
+	if stage < 3:
+		return null
+	var grab_pt := global_position + Vector3(0.0, -0.35 * _cur_scale, 0.0)
+	var best: RigidBody3D = null
+	var best_d := 6.5
+	for prop in props_ref:
+		if not is_instance_valid(prop):
+			continue
+		var d := prop.global_position.distance_to(grab_pt)
+		if d < best_d:
+			best_d = d
+			best = prop
+	if best != null:
+		airlift_body = best
+		airlift_body.gravity_scale = 0.0
+		SoundManager.play_wing_beat()
+	return airlift_body
 
 
 func get_stage_label() -> String:
@@ -510,6 +581,11 @@ func _process(delta: float) -> void:
 		return
 
 	_flame_cooldown = maxf(0.0, _flame_cooldown - delta)
+	_gust_cd = maxf(0.0, _gust_cd - delta)
+	if airlift_body != null and is_instance_valid(airlift_body):
+		var target_hold := global_position + Vector3(0.0, -0.55 * _cur_scale, 0.0)
+		airlift_body.global_position = airlift_body.global_position.lerp(target_hold, minf(1.0, delta * 14.0))
+		airlift_body.linear_velocity = Vector3.ZERO
 	if _flame_timer > 0.0:
 		_flame_timer -= delta
 		if _flame_timer <= 0.0:

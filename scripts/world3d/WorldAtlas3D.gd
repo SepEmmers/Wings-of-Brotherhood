@@ -27,7 +27,7 @@ const REGIONS: Dictionary = {
 			{"id": "windmill_ridge", "name": "Windmill Ridge", "local": Vector2(82.0, -18.0), "icon": "mill"},
 			{"id": "church_hill", "name": "Church Hill", "local": Vector2(-16.0, -110.0), "icon": "church"},
 			{"id": "canal_lock", "name": "South Canal Lock", "local": Vector2(16.0, 88.0), "icon": "lock"},
-			{"id": "tithe_camp", "name": "Tithe-Cart Camp", "local": Vector2(16.0, 62.0), "icon": "caper"},
+			{"id": "tithe_camp", "name": "Tithe-Cart Camp", "local": Vector2(28.5, 62.0), "icon": "caper"},
 		],
 	},
 	"port_of_bruges": {
@@ -194,7 +194,7 @@ const BORDERLAND_LANDMARKS: Array = [
 	{"id": "west_farmstead", "name": "West Farmstead", "region": "heverlee_valley", "global": Vector2(1242.0, 836.0)},
 	{"id": "windmill_ridge", "name": "Windmill Ridge", "region": "heverlee_valley", "global": Vector2(1422.0, 802.0)},
 	{"id": "church_hill", "name": "Church Hill", "region": "heverlee_valley", "global": Vector2(1324.0, 710.0)},
-	{"id": "tithe_camp", "name": "Tithe-Cart Camp", "region": "heverlee_valley", "global": Vector2(1356.0, 882.0)},
+	{"id": "tithe_camp", "name": "Tithe-Cart Camp", "region": "heverlee_valley", "global": Vector2(1368.5, 882.0)},
 ]
 
 

@@ -176,8 +176,12 @@ func _setup_capture_shots() -> void:
 	_cap_shots = [
 		{"name": "main3d_title_screen.png", "mode": "title"},
 		{"name": "main3d_square_hud.png", "mode": "play", "pos": Vector3(0.0, 2.8, 12.0), "look": Vector3(-1.5, 1.8, -4.0)},
-		{"name": "main3d_cottage_exterior.png", "mode": "play", "pos": Vector3(19.5, 3.2, -13.5), "look": Vector3(27.0, 2.4, -18.5)},
-		{"name": "main3d_tavern_exterior.png", "mode": "play", "pos": Vector3(-5.5, 3.1, 1.2), "look": Vector3(-15.5, 2.5, -2.5)},
+		{"name": "main3d_cottage_door.png", "mode": "cottage_door"},
+		{"name": "main3d_cottage_interior.png", "mode": "cottage_interior"},
+		{"name": "main3d_tavern_interior.png", "mode": "tavern_interior"},
+		{"name": "main3d_farm_still.png", "mode": "farm_still"},
+		{"name": "main3d_tithe_camp.png", "mode": "play", "pos": Vector3(23.0, 3.6, 54.0), "look": Vector3(28.5, 1.2, 62.2)},
+		{"name": "main3d_stage4_dragon.png", "mode": "stage4_dragon"},
 	]
 	_cap_idx = 0
 	_frame = 0
@@ -190,18 +194,51 @@ func _step_capture() -> void:
 		get_tree().quit(0)
 		return
 	var shot: Dictionary = _cap_shots[_cap_idx]
-	var step_f := _frame % 20
+	var step_f := _frame % 22
 	if step_f == 1:
-		if str(shot.get("mode", "")) == "title":
+		var m := str(shot.get("mode", "play"))
+		if m == "title":
 			main_dir.ui.show_title_screen()
 		else:
 			if main_dir.ui.is_title_visible():
 				main_dir.embark_from_title("Bram")
-			if shot.has("pos"):
-				_cap_cam.current = true
+			_cap_cam.current = true
+			if m == "play":
 				_cap_cam.global_position = shot["pos"]
 				_cap_cam.look_at(shot["look"], Vector3.UP)
-	elif step_f == 14:
+			elif m == "cottage_door" and region.interior_mgr != null:
+				var d = region.interior_mgr.get_door_by_id("boys_cottage")
+				if d != null:
+					d.apply_blast_impulse(d.global_position + Vector3(0.0, 1.0, 1.2), 12.0)
+					var fwd: Vector3 = d.global_transform.basis.z
+					_cap_cam.global_position = d.global_position + fwd * 4.4 + Vector3(0.6, 1.8, 0.0)
+					_cap_cam.look_at(d.global_position + Vector3(0.0, 1.2, 0.0), Vector3.UP)
+			elif m == "cottage_interior" and region.interior_mgr != null:
+				var c: Vector3 = region.interior_mgr.get_interior_zone_floor_pos("boys_cottage")
+				var d = region.interior_mgr.get_door_by_id("boys_cottage")
+				var fwd: Vector3 = d.global_transform.basis.z if d != null else Vector3.BACK
+				var right: Vector3 = d.global_transform.basis.x if d != null else Vector3.RIGHT
+				_cap_cam.global_position = c + fwd * 1.55 - right * 1.85 + Vector3(0.0, 1.45, 0.0)
+				_cap_cam.look_at(c - fwd * 1.1 + right * 0.8 + Vector3(0.0, 0.85, 0.0), Vector3.UP)
+			elif m == "tavern_interior" and region.interior_mgr != null:
+				var c: Vector3 = region.interior_mgr.get_interior_zone_floor_pos("golden_goose_tavern")
+				var d = region.interior_mgr.get_door_by_id("golden_goose_tavern")
+				var fwd: Vector3 = d.global_transform.basis.z if d != null else Vector3.BACK
+				var right: Vector3 = d.global_transform.basis.x if d != null else Vector3.RIGHT
+				_cap_cam.global_position = c + fwd * 1.75 - right * 2.1 + Vector3(0.0, 1.55, 0.0)
+				_cap_cam.look_at(c - fwd * 1.2 + right * 0.6 + Vector3(0.0, 0.90, 0.0), Vector3.UP)
+			elif m == "farm_still" and region.farm_hoard != null:
+				region.farm_hoard.install_copper_still()
+				var pad: Vector3 = region.farm_hoard.get_delivery_pad_world_pos()
+				_cap_cam.global_position = pad + Vector3(7.5, 4.2, 6.8)
+				_cap_cam.look_at(pad + Vector3(1.5, 1.0, 1.5), Vector3.UP)
+			elif m == "stage4_dragon" and region.dragon != null:
+				region.dragon.set_stage(4)
+				region.dragon.global_position = Vector3(68.0, 9.5, -18.0)
+				region.dragon.rotation.y = deg_to_rad(-115.0)
+				_cap_cam.global_position = Vector3(57.5, 11.2, -10.5)
+				_cap_cam.look_at(region.dragon.global_position + Vector3(0.0, 1.2, 0.0), Vector3.UP)
+	elif step_f == 16:
 		var out_dir := ProjectSettings.globalize_path("res://tools/audit_shots")
 		DirAccess.make_dir_recursive_absolute(out_dir)
 		var out_path := out_dir.path_join(str(shot["name"]))
