@@ -34,7 +34,7 @@ static func run_audit(root: Node3D) -> Dictionary:
 			continue
 		if cur.name in SKIP_NODE_NAMES or str(cur.name).begins_with("NPC_"):
 			continue
-		if cur is CPUParticles3D or cur is MultiMeshInstance3D or cur is Skeleton3D:
+		if cur is CPUParticles3D or cur is MultiMeshInstance3D or cur is Skeleton3D or cur is RigidBody3D:
 			continue
 
 		if cur is MeshInstance3D:

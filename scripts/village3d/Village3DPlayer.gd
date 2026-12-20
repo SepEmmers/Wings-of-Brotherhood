@@ -24,10 +24,16 @@ const MOVE_STATE_NAMES := {
 	MoveState.RIDING: "RIDING",
 }
 
-const WALK_SPEED := 4.8
-const SPRINT_SPEED := 8.0
-const CROUCH_WALK_SPEED := 2.45
-const CROUCH_RUN_SPEED := 4.45
+const WALK_SPEED := 1.85
+const SPRINT_SPEED := 4.0
+const CROUCH_WALK_SPEED := 1.45
+const CROUCH_RUN_SPEED := 2.95
+# Natural stance-foot speeds (m/s) measured from baked char_boy_3d.glb clips at speed_scale = 1.0
+const ANIM_WALK_NATURAL_SPEED := 1.39
+const ANIM_RUN_NATURAL_SPEED := 1.74
+const ANIM_CROUCH_WALK_NATURAL_SPEED := 1.36
+const ANIM_CROUCH_RUN_NATURAL_SPEED := 1.79
+const ANIM_CARRY_WALK_NATURAL_SPEED := 1.15
 const SWIM_SPEED := 3.4
 const SWIM_SPRINT_SPEED := 5.0
 const JUMP_VEL := 6.2
@@ -973,22 +979,22 @@ func _animate_body(delta: float, is_sprinting: bool) -> void:
 				_play_anim("Jump", 0.12, 1.0)
 		elif carry_pose:
 			if h_speed > 0.35:
-				_play_anim("CarryWalk", 0.16, clampf(h_speed / 3.8, 0.75, 1.35))
+				_play_anim("CarryWalk", 0.16, clampf(h_speed / ANIM_CARRY_WALK_NATURAL_SPEED, 0.45, 2.40))
 			else:
 				_play_anim("CarryIdle", 0.18, 1.0)
 		elif is_crouching:
 			if h_speed > 0.25:
-				if is_sprinting and h_speed > 2.9:
-					_play_anim("CrouchRun", 0.14, clampf(h_speed / 4.2, 0.85, 1.30))
+				if is_sprinting and h_speed > CROUCH_WALK_SPEED * 1.15:
+					_play_anim("CrouchRun", 0.14, clampf(h_speed / ANIM_CROUCH_RUN_NATURAL_SPEED, 0.60, 2.40))
 				else:
-					_play_anim("CrouchWalk", 0.16, clampf(h_speed / 2.2, 0.75, 1.35))
+					_play_anim("CrouchWalk", 0.16, clampf(h_speed / ANIM_CROUCH_WALK_NATURAL_SPEED, 0.45, 2.00))
 			else:
 				_play_anim("CrouchIdle", 0.20, 1.0)
 		elif h_speed > 0.35:
-			if is_sprinting and h_speed > 5.4:
-				_play_anim("Run", 0.14, clampf(h_speed / 6.6, 0.85, 1.32))
+			if is_sprinting and h_speed > WALK_SPEED * 1.15:
+				_play_anim("Run", 0.14, clampf(h_speed / ANIM_RUN_NATURAL_SPEED, 0.65, 2.60))
 			else:
-				_play_anim("Walk", 0.16, clampf(h_speed / 3.8, 0.72, 1.42))
+				_play_anim("Walk", 0.16, clampf(h_speed / ANIM_WALK_NATURAL_SPEED, 0.45, 2.00))
 		else:
 			_play_anim("Idle", 0.22, 1.0)
 

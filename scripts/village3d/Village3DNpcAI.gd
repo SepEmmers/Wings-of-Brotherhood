@@ -337,11 +337,11 @@ func _animate_npc(delta: float) -> void:
 		if _action_anim_timer > 0.0 and _anim_player.has_animation(_action_anim_name):
 			_play_anim(_action_anim_name, 0.08, 1.05)
 		elif state == State.FLEE_TO_WATCH and h_spd > 0.6:
-			_play_anim("Flee", 0.14, clampf(h_spd / 4.2, 0.90, 1.35))
+			_play_anim("Flee", 0.14, clampf(h_spd / 1.74, 0.70, 2.50))
 		elif state == State.PURSUE and h_spd > 2.8:
-			_play_anim("Run", 0.14, clampf(h_spd / 4.8, 0.85, 1.30))
+			_play_anim("Run", 0.14, clampf(h_spd / 1.74, 0.65, 2.50))
 		elif h_spd > 0.25:
-			_play_anim("Walk", 0.18, clampf(h_spd / 2.2, 0.72, 1.35))
+			_play_anim("Walk", 0.18, clampf(h_spd / 1.39, 0.55, 2.00))
 		else:
 			_play_anim("Idle", 0.24, 0.95)
 		return
