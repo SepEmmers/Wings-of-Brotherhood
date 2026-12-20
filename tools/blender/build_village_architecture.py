@@ -835,8 +835,8 @@ def build_stone_canal_bridge(mats: dict[str, bpy.types.Material]) -> bpy.types.C
         x0, x1 = t0 * span * 0.5, t1 * span * 0.5
         xm = 0.5 * (x0 + x1)
         seg_len = (x1 - x0) + 0.06
-        z_arch = 0.84 * (1.0 - tm * tm)
-        slope = math.atan2(-1.68 * tm / (span * 0.5), 1.0)
+        z_arch = 1.04 * (1.0 - tm * tm)
+        slope = math.atan2(-2.08 * tm / (span * 0.5), 1.0)
 
         # Cobble roadway deck (slightly narrower than parapet inner faces so zero vertical Z-fighting!)
         bm_add_box(bm, (seg_len, deck_w - 0.68, 0.34), center=(xm, 0.0, z_arch - 0.14), rot_euler=(0.0, -slope, 0.0), mat_idx=1)
@@ -862,17 +862,21 @@ def build_stone_canal_bridge(mats: dict[str, bpy.types.Material]) -> bpy.types.C
     apply_bevel_and_normals(obj, width=0.018, segments=2)
 
     bm_col = bmesh.new()
+    # Arched deck & parapet colliders following z_arch so the central 5.3m canal archway is 100% open to swim under!
     for i in range(6):
         t0 = (i / 6.0) * 2.0 - 1.0
         t1 = ((i + 1) / 6.0) * 2.0 - 1.0
         tm = 0.5 * (t0 + t1)
         xm = tm * span * 0.5
         seg_len = (span / 6.0) + 0.10
-        z_arch = 0.84 * (1.0 - tm * tm)
-        slope = math.atan2(-1.68 * tm / (span * 0.5), 1.0)
-        bm_add_box(bm_col, (seg_len, deck_w, 0.42), center=(xm, 0.0, z_arch - 0.16), rot_euler=(0.0, -slope, 0.0))
-    for py in (-deck_w * 0.5 + 0.22, deck_w * 0.5 - 0.22):
-        bm_add_box(bm_col, (span, 0.46, 1.25), center=(0.0, py, 0.85))
+        z_arch = 1.04 * (1.0 - tm * tm)
+        slope = math.atan2(-2.08 * tm / (span * 0.5), 1.0)
+        bm_add_box(bm_col, (seg_len, deck_w, 0.34), center=(xm, 0.0, z_arch - 0.14), rot_euler=(0.0, -slope, 0.0))
+        for py in (-deck_w * 0.5 + 0.22, deck_w * 0.5 - 0.22):
+            bm_add_box(bm_col, (seg_len, 0.46, 0.92), center=(xm, py, z_arch + 0.46), rot_euler=(0.0, -slope, 0.0))
+    # Bank abutments ONLY on far West/East ends (|x| > 2.65m)
+    for sx in (-1.0, 1.0):
+        bm_add_box(bm_col, (1.15, deck_w + 0.20, 2.0), center=(sx * 3.22, 0.0, -0.82))
     make_mesh_object("stone_canal_bridge_proxy-colonly", bm_col, col)
     return col
 

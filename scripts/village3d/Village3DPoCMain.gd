@@ -35,6 +35,11 @@ var _capture_anim_mode: bool = false
 var _test_frame: int = 0
 var _drone_smoke_ok: bool = false
 var _swim_smoke_ok: bool = false
+var _swim_idle_head_ok: bool = false
+var _swim_bridge_ok: bool = false
+var _water_climb_ok: bool = false
+var _crate_climb_ok: bool = false
+var _crouch_ok: bool = false
 var _ride_smoke_ok: bool = false
 var _ride_air_y0: float = 0.0
 var _impact_smoke_ok: bool = false
@@ -263,7 +268,7 @@ func _build_hud() -> void:
 	ctrl_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ctrl_lbl.add_theme_font_size_override("font_size", 13)
 	ctrl_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.78))
-	ctrl_lbl.text = "WASD Move • Shift Sprint • Space Jump/Climb/Fly • B Ride Dragon • C Roll/Drop/Descend • E Grab • F Rope • R Flame • X Size • T Mood • Tab Drone • F7 Ledges • ESC Menu"
+	ctrl_lbl.text = "WASD Move • Shift Sprint • Ctrl Crouch • Space Jump/Climb/Fly • B Ride Dragon • C Roll/Drop/Descend • E Grab • F Rope • R Flame • X Size • T Mood • Tab Drone • F7 Ledges • ESC Menu"
 	_controls_bar.add_child(ctrl_lbl)
 
 	# Pause Overlay
@@ -538,20 +543,103 @@ func _step_smoke_test(_delta: float) -> void:
 	elif _test_frame == 32:
 		if player._last_pose_snap.size() >= 13 and player._last_pose_snap[12] > 0.1:
 			_impact_smoke_ok = true
-		# Test swimming state in canal
-		player.global_position = Vector3(16.0, -1.60, 8.0)
+		# Test 1: Stationary SwimIdle in deepened canal (head MUST stay above waterline!)
+		player.global_position = Vector3(16.0, -1.94, 8.0)
 		player.velocity = Vector3.ZERO
-	elif _test_frame == 38:
-		if player.move_state == PlayerScript.MoveState.SWIM and player.global_position.y > -2.0:
+		player.visual_root.rotation.y = 0.0
+		player.manual_control_override = true
+		player.override_move_input = Vector2.ZERO
+		player.override_sprint = false
+		player.override_ascend = false
+	elif _test_frame == 48:
+		var sk: Skeleton3D = player.get_skeleton()
+		var i_hd := sk.find_bone("Head") if sk != null else -1
+		var head_world_y: float = (sk.global_transform * sk.get_bone_global_pose(i_hd).origin).y if i_hd >= 0 else -9.0
+		if player.move_state == PlayerScript.MoveState.SWIM and player._cur_anim == "SwimIdle" and head_world_y > (PlayerScript.WATERLINE_Y + 0.08):
+			_swim_idle_head_ok = true
+		if player.move_state == PlayerScript.MoveState.SWIM and player.global_position.y > -2.2:
 			_swim_smoke_ok = true
-		# Return to open square beside dragon and test mounting + aerial flight
+		# Test 2a: Swim straight UNDER stone_canal_bridge (Z=+4.5 -> Z=-2.5)
+		player._set_move_state(PlayerScript.MoveState.SWIM)
+		player.global_position = Vector3(16.0, PlayerScript.WATERLINE_Y + PlayerScript.SWIM_FWD_OFFSET, 4.5)
+		player.velocity = Vector3(0.0, 0.0, -5.0)
+		player._cam_yaw = 0.0
+		player.force_update_transform()
+		player.override_move_input = Vector2(0.0, -1.0)
+		player.override_sprint = true
+		var p_dt := maxf(0.016, get_physics_process_delta_time())
+		for _s in range(280):
+			player._step_swim(p_dt, Vector2(0.0, -1.0), true, false)
+		var z_stone: float = player.global_position.z
+		var passed_stone: bool = z_stone < -2.2
+		# Test 2b: Swim straight UNDER Placeholder_TimberFootbridge (Z=+20 -> Z=+27)
+		player.global_position = Vector3(16.0, PlayerScript.WATERLINE_Y + PlayerScript.SWIM_FWD_OFFSET, 20.0)
+		player.velocity = Vector3(0.0, 0.0, 5.0)
+		player._cam_yaw = PI
+		player.force_update_transform()
+		for _s in range(280):
+			player._step_swim(p_dt, Vector2(0.0, -1.0), true, false)
+		var z_timber: float = player.global_position.z
+		var passed_timber: bool = z_timber > 26.5
+		_swim_bridge_ok = passed_stone and passed_timber
+		if not _swim_bridge_ok:
+			print("SWIM_BRIDGE_DEBUG z_stone=%.2f (want<-2.2) z_timber=%.2f (want>26.5)" % [z_stone, z_timber])
+		# Test 3: Climb out of water onto West Quay coping kerb!
+		player.global_position = Vector3(13.25, -1.94, 8.0)
+		player.velocity = Vector3.ZERO
+		player.visual_root.rotation.y = -PI * 0.5
+		player.visual_root.force_update_transform()
+		if player.try_grab_ledge(2):
+			for _m in range(25):
+				player._step_mantle(0.04)
+			if player.global_position.x < 12.6 and player.global_position.y >= 0.22:
+				_water_climb_ok = true
+		# Test 4: Dynamic Crate Climb onto a real RigidBody3D crate!
+		var test_crate: RigidBody3D = null
+		for p in world_builder.physics_props:
+			if is_instance_valid(p) and str(p.get_meta("prop_kind", "")) == "crate":
+				test_crate = p
+				break
+		if test_crate != null:
+			var cp := test_crate.global_position
+			player._set_move_state(PlayerScript.MoveState.GROUND)
+			player._ledge_cooldown = 0.0
+			player.global_position = cp + Vector3(0.0, 0.02, 0.92)
+			player.velocity = Vector3.ZERO
+			player.visual_root.rotation.y = PI
+			player.visual_root.force_update_transform()
+			if player.try_grab_ledge(0):
+				for _m in range(20):
+					player._step_mantle(0.04)
+				if player.global_position.y >= (cp.y + 0.65):
+					_crate_climb_ok = true
+		# Test 5: Crouch & CrouchRun capsule shrink + restore (grounded on flat square!)
 		player._set_move_state(PlayerScript.MoveState.GROUND)
+		player.global_position = Vector3(-3.4, 0.02, 3.6)
+		player.force_update_transform()
+		player.velocity = Vector3(0.0, -4.0, 0.0)
+		for _g in range(8):
+			player.move_and_slide()
+		player.set_crouching(true)
+		var cap_c: float = (player._body_col.shape as CapsuleShape3D).height
+		player.velocity = Vector3(0.0, 0.0, -4.2)
+		player._animate_body(0.016, true)
+		var cr_anim: String = player._cur_anim
+		player.set_crouching(false)
+		var cap_s: float = (player._body_col.shape as CapsuleShape3D).height
+		_crouch_ok = (cap_c <= 1.12 and cap_s >= 1.65 and cr_anim == "CrouchRun")
+		if not _crouch_ok:
+			print("CROUCH_DEBUG cap_c=%.2f cap_s=%.2f anim=%s on_floor=%s" % [cap_c, cap_s, cr_anim, str(player.is_on_floor())])
+		# Setup Test 6: Dragon Mount & Aerial Ride
+		player.manual_control_override = false
+		player.override_move_input = Vector2.ZERO
+		player.override_sprint = false
 		dragon.global_position = Vector3(-1.5, 0.0, 2.5)
 		dragon.move_mode = DragonScript.MoveMode.GROUND
 		player.global_position = dragon.global_position + Vector3(1.2, 0.2, 0.0)
 		player.try_mount_dragon()
 		player._mount_t = 1.0
-	elif _test_frame == 41:
+	elif _test_frame == 50:
 		player._step_mounting(0.016)
 		_ride_air_y0 = dragon.global_position.y
 		player.manual_control_override = true
@@ -589,21 +677,26 @@ func _step_smoke_test(_delta: float) -> void:
 			return
 		var anim_res: Dictionary = AnimAuditScript.run_static_clip_audit(player, dragon)
 		var ledge_ik_err: float = AnimAuditScript.run_ik_ledge_check(player, rage_bridge)
-		if not bool(anim_res["ok"]) or ledge_ik_err > 0.25 or not _swim_smoke_ok or not _ride_smoke_ok or not _impact_smoke_ok:
-			push_error("VILLAGE3D_ANIM_AUDIT_FAIL ok=%s errs=%s ik_err=%.3f swim=%s ride=%s impact=%s" % [
-				str(anim_res["ok"]), str(anim_res["errors"]), ledge_ik_err, str(_swim_smoke_ok), str(_ride_smoke_ok), str(_impact_smoke_ok)
+		if not bool(anim_res["ok"]) or ledge_ik_err > 0.25 or not _swim_smoke_ok or not _swim_idle_head_ok or not _swim_bridge_ok or not _water_climb_ok or not _crate_climb_ok or not _crouch_ok or not _ride_smoke_ok or not _impact_smoke_ok:
+			push_error("VILLAGE3D_ANIM_AUDIT_FAIL ok=%s errs=%s ik_err=%.3f swim=%s swim_head=%s swim_bridge=%s water_climb=%s crate_climb=%s crouch=%s ride=%s impact=%s" % [
+				str(anim_res["ok"]), str(anim_res["errors"]), ledge_ik_err,
+				str(_swim_smoke_ok), str(_swim_idle_head_ok), str(_swim_bridge_ok),
+				str(_water_climb_ok), str(_crate_climb_ok), str(_crouch_ok),
+				str(_ride_smoke_ok), str(_impact_smoke_ok)
 			])
 			get_tree().quit(1)
 			return
 		var p_anims: int = int(anim_res["p_clips"])
 		var d_anims: int = int(anim_res["d_clips"])
-		print("VILLAGE3D_ANIM_AUDIT_PASS clips=%d dragon_clips=%d rage3d_native=%d ledge_ik_err=%.3f max_elbow_x=%.3f max_loop_err=%.3f swim_ok=%d ride_ok=%d impact_ok=%d rear_arms_ok=%d" % [
+		print("VILLAGE3D_ANIM_AUDIT_PASS clips=%d dragon_clips=%d rage3d_native=%d ledge_ik_err=%.3f max_elbow_x=%.3f max_hand_x=%.3f max_loop_err=%.3f swim_ok=%d swim_idle_head_ok=%d swim_bridge_ok=%d water_climb_ok=%d crate_climb_ok=%d crouch_ok=%d ride_ok=%d impact_ok=%d rear_arms_ok=%d" % [
 			p_anims, d_anims, 1 if rage_bridge.is_native else 0, ledge_ik_err,
-			float(anim_res["max_elbow_x"]), float(anim_res["max_loop_err"]),
-			1 if _swim_smoke_ok else 0, 1 if _ride_smoke_ok else 0, 1 if _impact_smoke_ok else 0,
+			float(anim_res["max_elbow_x"]), float(anim_res["max_hand_x"]), float(anim_res["max_loop_err"]),
+			1 if _swim_smoke_ok else 0, 1 if _swim_idle_head_ok else 0, 1 if _swim_bridge_ok else 0,
+			1 if _water_climb_ok else 0, 1 if _crate_climb_ok else 0, 1 if _crouch_ok else 0,
+			1 if _ride_smoke_ok else 0, 1 if _impact_smoke_ok else 0,
 			1 if bool(anim_res["rear_arms_ok"]) else 0,
 		])
-		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 19 or d_anims < 7 or not _drone_smoke_ok:
+		if not is_finite(player.global_position.x) or world_builder.physics_props.is_empty() or not any_alert or p_anims < 24 or d_anims < 7 or not _drone_smoke_ok:
 			push_error("VILLAGE3D_SMOKE_FAIL player=%s props=%d alert=%s p_anims=%d d_anims=%d drone_ok=%s" % [str(player.global_position), world_builder.physics_props.size(), str(any_alert), p_anims, d_anims, str(_drone_smoke_ok)])
 			get_tree().quit(1)
 			return
@@ -731,14 +824,19 @@ func _setup_anim_capture_shots() -> void:
 	_capture_cam.current = true
 	_capture_shots = [
 		{"name": "anim_walk_rear.png", "kind": "pose", "clip": "Walk", "phase": 0.25, "pos": Vector3(-3.4, 0.1, 3.6), "yaw": PI, "cam_off": Vector3(0.0, 1.32, 2.35), "tgt_off": Vector3(0.0, 1.05, 0.0)},
+		{"name": "anim_walk_side.png", "kind": "pose", "clip": "Walk", "phase": 0.25, "pos": Vector3(-0.5, 0.1, -3.6), "yaw": PI * 0.5, "cam_off": Vector3(0.0, 1.25, 2.75), "tgt_off": Vector3(0.0, 0.96, 0.0)},
 		{"name": "anim_run_rear.png", "kind": "pose", "clip": "Run", "phase": 0.25, "pos": Vector3(-3.4, 0.1, 3.6), "yaw": PI, "cam_off": Vector3(0.0, 1.32, 2.35), "tgt_off": Vector3(0.0, 1.05, 0.0)},
-		{"name": "anim_jump_rear.png", "kind": "pose", "clip": "Jump", "phase": 0.25, "pos": Vector3(2.8, 0.95, 2.2), "yaw": PI, "cam_off": Vector3(0.0, 1.30, 2.75), "tgt_off": Vector3(0.0, 1.05, 0.0)},
-		{"name": "anim_climb_ledge.png", "kind": "climb"},
-		{"name": "anim_mantle_up.png", "kind": "mantle"},
-		{"name": "anim_swim_canal.png", "kind": "swim"},
+		{"name": "anim_run_side.png", "kind": "pose", "clip": "Run", "phase": 0.25, "pos": Vector3(-0.5, 0.1, -3.6), "yaw": PI * 0.5, "cam_off": Vector3(0.0, 1.25, 2.85), "tgt_off": Vector3(0.0, 0.96, 0.0)},
+		{"name": "anim_jump_takeoff.png", "kind": "pose", "clip": "JumpStart", "phase": 0.78, "pos": Vector3(2.8, 0.55, 2.2), "yaw": PI * 0.65, "cam_off": Vector3(0.45, 1.28, 2.70), "tgt_off": Vector3(0.0, 1.02, 0.0)},
+		{"name": "anim_jump_fall.png", "kind": "pose", "clip": "JumpFall", "phase": 0.25, "pos": Vector3(2.8, 0.95, 2.2), "yaw": PI, "cam_off": Vector3(0.0, 1.30, 2.75), "tgt_off": Vector3(0.0, 1.05, 0.0)},
+		{"name": "anim_crouch_idle.png", "kind": "pose", "clip": "CrouchIdle", "phase": 0.25, "pos": Vector3(-0.5, 0.1, -3.6), "yaw": PI * 0.65, "cam_off": Vector3(0.35, 1.08, 2.50), "tgt_off": Vector3(0.0, 0.76, 0.0)},
+		{"name": "anim_crouch_run.png", "kind": "pose", "clip": "CrouchRun", "phase": 0.25, "pos": Vector3(-0.5, 0.1, -3.6), "yaw": PI * 0.5, "cam_off": Vector3(0.0, 1.08, 2.65), "tgt_off": Vector3(0.0, 0.76, 0.0)},
+		{"name": "anim_swim_idle.png", "kind": "swim_idle"},
+		{"name": "anim_swim_under_bridge.png", "kind": "swim_bridge"},
+		{"name": "anim_climb_water_quay.png", "kind": "climb_quay"},
+		{"name": "anim_climb_crate.png", "kind": "climb_crate"},
 		{"name": "anim_dragon_ride_ground.png", "kind": "ride_ground"},
 		{"name": "anim_dragon_ride_air.png", "kind": "ride_air"},
-		{"name": "anim_windmill_collision.png", "kind": "windmill"},
 	]
 	_test_frame = 0
 	_capture_idx = 0
@@ -789,15 +887,67 @@ func _step_anim_capture_mode() -> void:
 				})
 				_capture_cam.global_position = grab + nrm * 2.7 + Vector3(1.55, 0.35, 0.0)
 				_capture_cam.look_at(grab - Vector3(0.0, 0.45, 0.0), Vector3.UP)
-		elif kind == "swim":
+		elif kind == "swim_idle":
 			dragon.visible = false
-			player.global_position = Vector3(16.0, -1.58, 12.6)
-			player.visual_root.rotation.y = -PI * 0.5
-			p_ap.play("SwimForward", 0.0)
-			p_ap.seek(0.22, true)
+			player.global_position = Vector3(16.0, PlayerScript.WATERLINE_Y + PlayerScript.SWIM_IDLE_OFFSET, 11.5)
+			player.visual_root.rotation.y = -PI * 0.35
+			p_ap.play("SwimIdle", 0.0)
+			p_ap.seek(0.35, true)
 			p_ap.advance(0.0)
-			_capture_cam.global_position = Vector3(15.2, 1.25, 16.4)
-			_capture_cam.look_at(Vector3(16.0, -0.35, 12.6), Vector3.UP)
+			_capture_cam.global_position = Vector3(13.6, 0.75, 14.3)
+			_capture_cam.look_at(Vector3(16.0, -0.45, 11.5), Vector3.UP)
+		elif kind == "swim_bridge":
+			dragon.visible = false
+			player.global_position = Vector3(16.0, PlayerScript.WATERLINE_Y + PlayerScript.SWIM_FWD_OFFSET, 0.2)
+			player.visual_root.rotation.y = PI
+			p_ap.play("SwimForward", 0.0)
+			p_ap.seek(0.24, true)
+			p_ap.advance(0.0)
+			_capture_cam.global_position = Vector3(15.6, 0.45, 6.2)
+			_capture_cam.look_at(Vector3(16.0, -0.25, 0.0), Vector3.UP)
+		elif kind == "climb_quay":
+			dragon.visible = false
+			var lgq: Dictionary = rage_bridge.find_best_ledge(Vector3(13.25, -1.94, 8.0), Vector3(-1.0, 0.0, 0.0), 2, -0.25, 2.65, 2.2)
+			if bool(lgq.get("found", false)):
+				var grabq: Vector3 = lgq["grab"]
+				var nrmq: Vector3 = lgq["normal"]
+				player.global_position = grabq + nrmq * 0.45 - Vector3(0.0, 1.32, 0.0)
+				player.visual_root.rotation.y = atan2(-nrmq.x, -nrmq.z)
+				player.force_update_transform()
+				player.visual_root.force_update_transform()
+				p_ap.play("MantleUp", 0.0)
+				p_ap.seek(0.26, true)
+				p_ap.advance(0.0)
+				rage_bridge.apply_pose_layer(p_sk, zero_snap, {
+					"active": true, "weight": 1.0,
+					"hand_l": lgq["hand_l"], "hand_r": lgq["hand_r"], "normal": nrmq,
+				})
+				_capture_cam.global_position = grabq + Vector3(2.85, 1.15, 2.35)
+				_capture_cam.look_at(grabq - Vector3(0.0, 0.28, 0.0), Vector3.UP)
+		elif kind == "climb_crate":
+			dragon.visible = false
+			var crate_ref: RigidBody3D = null
+			for p in world_builder.physics_props:
+				if is_instance_valid(p) and str(p.get_meta("prop_kind", "")) == "crate" and p.global_position.x > 1.5 and p.global_position.x < 4.0:
+					crate_ref = p
+					break
+			if crate_ref != null:
+				var cp := crate_ref.global_position
+				var top_y := cp.y + 0.74
+				var grabc := Vector3(cp.x, top_y, cp.z + 0.37)
+				player.global_position = Vector3(cp.x, cp.y, cp.z + 0.80)
+				player.visual_root.rotation.y = PI
+				player.force_update_transform()
+				player.visual_root.force_update_transform()
+				p_ap.play("MantleUp", 0.0)
+				p_ap.seek(0.22, true)
+				p_ap.advance(0.0)
+				rage_bridge.apply_pose_layer(p_sk, zero_snap, {
+					"active": true, "weight": 0.9,
+					"hand_l": grabc + Vector3(-0.20, 0.0, 0.0), "hand_r": grabc + Vector3(0.20, 0.0, 0.0), "normal": Vector3.BACK,
+				})
+				_capture_cam.global_position = cp + Vector3(2.25, 1.45, 2.25)
+				_capture_cam.look_at(cp + Vector3(0.0, 0.65, 0.15), Vector3.UP)
 		elif kind == "ride_ground" or kind == "ride_air":
 			dragon.visible = true
 			dragon.stage = 2

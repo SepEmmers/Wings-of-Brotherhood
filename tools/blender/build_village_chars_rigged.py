@@ -899,9 +899,10 @@ def _add_apose_arm_and_hand(
     puffed_upper: bool = False,
 ) -> None:
     """Build a seamless, continuous A-pose sleeve -> cuff -> sculpted palm & thumb (ZERO protruding shoulder balls!)."""
-    # Sleeve starts FLUSH INSIDE the sloped shoulder yoke (shifted 0.038m inward!) so there is NEVER a bump from behind!
+    # Sleeve starts FLUSH INSIDE the sloped shoulder yoke (shifted 0.040m inward) so there is NEVER a bump from behind!
     root_in = sh_pos + Vector((-side * 0.040, 0.004, 0.008))
-    mid_up = sh_pos.lerp(el_pos, 0.45)
+    deltoid_cap = sh_pos.lerp(el_pos, 0.18)
+    mid_up = sh_pos.lerp(el_pos, 0.48)
     mid_lo = el_pos.lerp(wr_pos, 0.55)
     cuff_start = el_pos.lerp(wr_pos, 0.86)
 
@@ -912,6 +913,7 @@ def _add_apose_arm_and_hand(
         [
             (tuple(root_in), r_deltoid * 0.95, r_deltoid * 1.08),
             (tuple(sh_pos), r_deltoid * 0.96, r_deltoid * 1.02),
+            (tuple(deltoid_cap), r_deltoid * 0.94, r_deltoid * 0.99),
             (tuple(mid_up), up_r, up_r * 0.96),
             (tuple(el_pos), r_elbow, r_elbow * 0.96),
             (tuple(mid_lo), r_elbow * 0.88, r_elbow * 0.84),
@@ -1098,10 +1100,13 @@ def _build_humanoid_armature_and_capsules(
         el = (sx * el_pos_l.x, el_pos_l.y, el_pos_l.z)
         wr = (sx * wr_pos_l.x, wr_pos_l.y, wr_pos_l.z)
         ht = (sx * hand_tip_l.x, hand_tip_l.y, hand_tip_l.z)
+        sh_v = Vector(sh)
+        el_v = Vector(el)
+        ua_start = sh_v.lerp(el_v, 0.10)
         capsules.extend(
             [
-                {"bone": f"Shoulder{tag}", "a": (sx * 0.09, 0.005, sh_z), "b": sh, "radius": 0.075, "falloff": 0.08, "side": tag, "z_min": chest_z - 0.04},
-                {"bone": f"UpperArm{tag}", "a": sh, "b": el, "radius": 0.068, "falloff": 0.075, "side": tag, "weight_mul": 1.15},
+                {"bone": f"Shoulder{tag}", "a": (sx * 0.09, 0.005, sh_z), "b": sh, "radius": 0.086, "falloff": 0.095, "side": tag, "z_min": chest_z - 0.04},
+                {"bone": f"UpperArm{tag}", "a": tuple(ua_start), "b": el, "radius": 0.068, "falloff": 0.075, "side": tag, "weight_mul": 1.15},
                 {"bone": f"Forearm{tag}", "a": el, "b": wr, "radius": 0.056, "falloff": 0.065, "side": tag, "weight_mul": 1.25},
                 {"bone": f"Hand{tag}", "a": wr, "b": ht, "radius": 0.055, "falloff": 0.055, "side": tag, "weight_mul": 1.40},
                 {"bone": f"Thigh{tag}", "a": (sx * leg_x, 0.0, hip_z - 0.03), "b": (sx * leg_x, -0.01, knee_z + 0.03), "radius": 0.095, "falloff": 0.08, "side": tag, "z_max": hip_z + 0.05, "weight_mul": 1.0 if not is_skirt else 0.72},
@@ -1150,99 +1155,197 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
 
     bake_nla_action(arm_obj, "Idle", 72, pose_idle, fps=30, loop=True, step=3)
 
-    # 2. WALK (0.93s loop = 28 frames): clean anatomical gait with rear-view-verified sagittal arm swing!
+    # 2. WALK (0.87s loop = 26 frames): natural asymmetric contact -> down -> passing -> up gait!
     def pose_walk(arm: bpy.types.Object, p: float) -> None:
         a = p * math.tau
         s = math.sin(a)
         c = math.cos(a)
-        bob = -0.025 * math.cos(a * 2.0)
-        set_bone_char_loc(arm, "Hips", dx=0.020 * s, dy=0.0, dz=bob)
-        set_bone_char_rot(arm, "Hips", rx_deg=3.5 + 1.8 * math.cos(a * 2.0), ry_deg=3.0 * s, rz_deg=-7.5 * s)
-        set_bone_char_rot(arm, "Spine", rx_deg=3.0, ry_deg=-2.2 * s, rz_deg=4.8 * s)
-        set_bone_char_rot(arm, "Chest", rx_deg=2.2, ry_deg=-1.8 * s, rz_deg=5.5 * s)
-        set_bone_char_rot(arm, "Neck", rx_deg=-3.0, rz_deg=-2.2 * s)
-        set_bone_char_rot(arm, "Head", rx_deg=-1.8 + 1.4 * math.cos(a * 2.0), rz_deg=-1.8 * s)
+        # Double-frequency vertical bob: lowest at stance absorption, highest at passing!
+        bob = -0.022 * math.cos(a * 2.0 - 0.35) - 0.008
+        set_bone_char_loc(arm, "Hips", dx=0.024 * s, dy=0.0, dz=bob)
+        set_bone_char_rot(arm, "Hips", rx_deg=3.0 + 1.4 * math.cos(a * 2.0), ry_deg=3.6 * s, rz_deg=-7.2 * s)
+        set_bone_char_rot(arm, "Spine", rx_deg=2.8, ry_deg=-2.2 * s, rz_deg=4.5 * s)
+        set_bone_char_rot(arm, "Chest", rx_deg=2.0, ry_deg=-1.8 * s, rz_deg=5.2 * s)
+        set_bone_char_rot(arm, "Neck", rx_deg=-2.8, rz_deg=-2.2 * s)
+        set_bone_char_rot(arm, "Head", rx_deg=-1.6 + 1.1 * math.cos(a * 2.0), rz_deg=-1.6 * s)
 
         for tag, ph in (("L", a), ("R", a + math.pi)):
             sp = math.sin(ph)
             cp = math.cos(ph)
-            thigh_rx = -28.0 * sp - 4.0
-            knee_bend = max(0.0, cp) * 48.0 + max(0.0, -sp) * 14.0 + 6.0
-            foot_rx = -14.0 * max(0.0, sp) + 18.0 * max(0.0, -sp) - knee_bend * 0.28
+            # Natural relaxed Flemish walk: clean heel strike, gentle stance flex, crisp swing knee
+            thigh_rx = -24.0 * sp - 2.5 + 2.5 * math.sin(ph * 2.0)
+            swing_lift = max(0.0, cp) ** 1.35 * 48.0
+            stance_absorb = max(0.0, -cp) * max(0.0, sp) * 12.0
+            knee_bend = swing_lift + stance_absorb + 6.0
+            foot_rx = -11.0 * max(0.0, sp) + 18.0 * max(0.0, -sp) * max(0.0, -cp) - knee_bend * 0.24
             set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=thigh_rx)
             set_bone_char_rot(arm, f"Shin{tag}", rx_deg=knee_bend)
             set_bone_char_rot(arm, f"Foot{tag}", rx_deg=foot_rx)
 
-        # Gentle natural shoulder protraction (counter-rotating with chest!)
-        set_bone_char_rot(arm, "ShoulderL", rz_deg=-3.0 * s)
-        set_bone_char_rot(arm, "ShoulderR", rz_deg=-3.0 * s)
+        set_bone_char_rot(arm, "ShoulderL", rz_deg=-2.8 * s)
+        set_bone_char_rot(arm, "ShoulderR", rz_deg=-2.8 * s)
 
-        # Pure sagittal arm swing: tucked close to torso with natural elbow lag & zero rear-view splay!
-        arm_l_pitch = 25.0 * s  # s>0: L leg forward -> L arm swings BACK (+pitch)
-        arm_r_pitch = -25.0 * s
-        el_l_bend = 12.0 + max(0.0, -s) * 22.0 + max(0.0, -c) * 6.0
-        el_r_bend = 12.0 + max(0.0, s) * 22.0 + max(0.0, c) * 6.0
-        tw_l = 5.0 if s < 0.0 else -3.0 * s
-        tw_r = 5.0 if s > 0.0 else 3.0 * s
-        abd_l = 6.5 + 1.5 * abs(s)
-        abd_r = 6.5 + 1.5 * abs(s)
-        set_arm_pose_anatomical(arm, "L", pitch_deg=arm_l_pitch if not is_watchman else (arm_l_pitch * 0.4 - 8.0), abduct_deg=abd_l if not is_watchman else 10.0, twist_deg=tw_l, elbow_bend_deg=el_l_bend if not is_watchman else (46.0 - 5.0 * s), forearm_in_deg=5.0)
-        set_arm_pose_anatomical(arm, "R", pitch_deg=arm_r_pitch if not is_watchman else (arm_r_pitch * 0.35 - 12.0), abduct_deg=abd_r if not is_watchman else 13.0, twist_deg=tw_r, elbow_bend_deg=el_r_bend if not is_watchman else (54.0 + 5.0 * s), forearm_in_deg=5.0)
-        set_bone_char_rot(arm, "CoatTail", rx_deg=8.0 + 7.0 * math.sin(a * 2.0 - 0.7), rz_deg=-3.5 * s)
+        # Phase-lagged pure sagittal arm swing: arms hang close & natural with zero chicken-wing splay!
+        arm_s = math.sin(a - 0.18)
+        arm_l_pitch = 23.0 * arm_s
+        arm_r_pitch = -23.0 * arm_s
+        el_l_bend = 10.0 + max(0.0, -arm_s) * 18.0 + 4.0 * (0.5 - 0.5 * c)
+        el_r_bend = 10.0 + max(0.0, arm_s) * 18.0 + 4.0 * (0.5 + 0.5 * c)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=arm_l_pitch if not is_watchman else (arm_l_pitch * 0.35 - 8.0), abduct_deg=5.5 if not is_watchman else 10.0, twist_deg=5.0, elbow_bend_deg=el_l_bend if not is_watchman else (46.0 - 4.0 * arm_s), forearm_in_deg=7.0, hand_pitch_deg=6.0 * arm_s)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=arm_r_pitch if not is_watchman else (arm_r_pitch * 0.30 - 12.0), abduct_deg=5.5 if not is_watchman else 13.0, twist_deg=5.0, elbow_bend_deg=el_r_bend if not is_watchman else (54.0 + 4.0 * arm_s), forearm_in_deg=7.0, hand_pitch_deg=-6.0 * arm_s)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=7.0 + 6.5 * math.sin(a * 2.0 - 0.7), rz_deg=-3.2 * s)
 
-    bake_nla_action(arm_obj, "Walk", 28, pose_walk, fps=30, loop=True, step=2)
+    bake_nla_action(arm_obj, "Walk", 26, pose_walk, fps=30, loop=True, step=2)
 
-    # 3. RUN (0.60s loop = 18 frames): athletic tucked elbows pumping cleanly forward toward chest centerline!
+    # 3. RUN (0.60s loop = 18 frames): athletic sprint with flight phase, high heel kick & tucked straight arm pump!
     def pose_run(arm: bpy.types.Object, p: float) -> None:
         a = p * math.tau
         s = math.sin(a)
         c = math.cos(a)
-        bob = -0.048 * math.cos(a * 2.0) + 0.015
-        set_bone_char_loc(arm, "Hips", dx=0.016 * s, dy=0.0, dz=bob)
-        set_bone_char_rot(arm, "Hips", rx_deg=11.0 + 3.2 * math.cos(a * 2.0), ry_deg=3.5 * s, rz_deg=-11.5 * s)
-        set_bone_char_rot(arm, "Spine", rx_deg=8.0, ry_deg=-2.2 * s, rz_deg=7.2 * s)
-        set_bone_char_rot(arm, "Chest", rx_deg=7.0, ry_deg=-1.8 * s, rz_deg=9.0 * s)
-        set_bone_char_rot(arm, "Neck", rx_deg=-11.5, rz_deg=-3.5 * s)
-        set_bone_char_rot(arm, "Head", rx_deg=-8.0 + 2.2 * math.cos(a * 2.0), rz_deg=-2.6 * s)
+        # Stance absorption dip (-0.052) -> airborne flight apex (+0.030)
+        bob = -0.041 * math.cos(a * 2.0 - 0.30) - 0.011
+        set_bone_char_loc(arm, "Hips", dx=0.018 * s, dy=0.0, dz=bob)
+        set_bone_char_rot(arm, "Hips", rx_deg=8.0 + 2.8 * math.cos(a * 2.0), ry_deg=3.5 * s, rz_deg=-10.5 * s)
+        set_bone_char_rot(arm, "Spine", rx_deg=9.0, ry_deg=-2.4 * s, rz_deg=6.8 * s)
+        set_bone_char_rot(arm, "Chest", rx_deg=7.0, ry_deg=-1.8 * s, rz_deg=8.5 * s)
+        set_bone_char_rot(arm, "Neck", rx_deg=-10.0, rz_deg=-3.2 * s)
+        set_bone_char_rot(arm, "Head", rx_deg=-12.0 + 2.0 * math.cos(a * 2.0), rz_deg=-2.4 * s)
 
         for tag, ph in (("L", a), ("R", a + math.pi)):
             sp = math.sin(ph)
             cp = math.cos(ph)
-            thigh_rx = -48.0 * sp - 10.0
-            knee_bend = max(0.0, cp) * 78.0 + max(0.0, -sp) * 32.0 + 12.0
-            foot_rx = -18.0 * max(0.0, sp) + 26.0 * max(0.0, -sp) - knee_bend * 0.25
+            # Strong front knee drive, balanced rear push-off, athletic heel recovery!
+            thigh_rx = -39.0 * sp - 8.0
+            heel_recovery = max(0.0, cp) ** 1.15 * 82.0
+            stance_flex = max(0.0, -sp) * 16.0
+            knee_bend = heel_recovery + stance_flex + 12.0
+            foot_rx = -15.0 * max(0.0, sp) + 26.0 * max(0.0, -sp) - knee_bend * 0.22
             set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=thigh_rx)
             set_bone_char_rot(arm, f"Shin{tag}", rx_deg=knee_bend)
             set_bone_char_rot(arm, f"Foot{tag}", rx_deg=foot_rx)
 
-        set_bone_char_rot(arm, "ShoulderL", rz_deg=-4.5 * s)
-        set_bone_char_rot(arm, "ShoulderR", rz_deg=-4.5 * s)
-        # Tucked athletic 82..96 deg elbows with +10 deg internal humeral twist -> zero chicken-wing elbows from behind!
-        set_arm_pose_anatomical(arm, "L", pitch_deg=38.0 * s + 4.0, abduct_deg=5.8 + 1.4 * abs(s), twist_deg=10.0, elbow_bend_deg=84.0 + 12.0 * max(0.0, -s), forearm_in_deg=8.0)
-        set_arm_pose_anatomical(arm, "R", pitch_deg=(-38.0 * s + 4.0) if not is_watchman else (-22.0 * s - 12.0), abduct_deg=(5.8 + 1.4 * abs(s)) if not is_watchman else 14.0, twist_deg=10.0, elbow_bend_deg=(84.0 + 12.0 * max(0.0, s)) if not is_watchman else 68.0, forearm_in_deg=8.0)
-        set_bone_char_rot(arm, "CoatTail", rx_deg=24.0 + 12.0 * math.sin(a * 2.0 - 0.6), rz_deg=-6.5 * s)
+        set_bone_char_rot(arm, "ShoulderL", rz_deg=-4.2 * s)
+        set_bone_char_rot(arm, "ShoulderR", rz_deg=-4.2 * s)
+        # Tight athletic elbows pumping straight forward toward chest centerline — ZERO outward splay!
+        arm_s = math.sin(a - 0.10)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=36.0 * arm_s + 2.0, abduct_deg=5.2, twist_deg=12.0, elbow_bend_deg=76.0 + 14.0 * (-arm_s), forearm_in_deg=12.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=(-36.0 * arm_s + 2.0) if not is_watchman else (-22.0 * arm_s - 12.0), abduct_deg=5.2 if not is_watchman else 13.0, twist_deg=12.0, elbow_bend_deg=(76.0 + 14.0 * arm_s) if not is_watchman else 68.0, forearm_in_deg=12.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=26.0 + 12.0 * math.sin(a * 2.0 - 0.6), rz_deg=-6.0 * s)
 
     bake_nla_action(arm_obj, "Run", 18, pose_run, fps=30, loop=True, step=1)
 
-    # 4. JUMP (0.67s loop/hold = 20 frames): dynamic balanced airborne leap with clean sagittal arms!
-    def pose_jump(arm: bpy.types.Object, p: float) -> None:
-        w = math.sin(p * math.tau)
-        set_bone_char_loc(arm, "Hips", dz=0.05 + 0.02 * w)
-        set_bone_char_rot(arm, "Hips", rx_deg=7.5 + 2.0 * w)
-        set_bone_char_rot(arm, "Spine", rx_deg=4.5)
-        set_bone_char_rot(arm, "Chest", rx_deg=-5.0 + 2.5 * w)
-        set_bone_char_rot(arm, "Head", rx_deg=-5.5)
-        set_arm_pose_anatomical(arm, "L", pitch_deg=-36.0 - 6.0 * w, abduct_deg=14.0, twist_deg=8.0, elbow_bend_deg=58.0, forearm_in_deg=6.0)
-        set_arm_pose_anatomical(arm, "R", pitch_deg=24.0 + 5.0 * w, abduct_deg=14.0, twist_deg=4.0, elbow_bend_deg=48.0, forearm_in_deg=5.0)
-        set_bone_char_rot(arm, "ThighL", rx_deg=-52.0 - 4.0 * w)
-        set_bone_char_rot(arm, "ShinL", rx_deg=78.0)
-        set_bone_char_rot(arm, "FootL", rx_deg=18.0)
-        set_bone_char_rot(arm, "ThighR", rx_deg=18.0 + 4.0 * w)
-        set_bone_char_rot(arm, "ShinR", rx_deg=42.0)
-        set_bone_char_rot(arm, "FootR", rx_deg=24.0)
-        set_bone_char_rot(arm, "CoatTail", rx_deg=34.0 + 6.0 * w)
+    # 4a. JUMP_START (0.37s one-shot = 11 frames): explosive push-off & upward arm drive!
+    def pose_jump_start(arm: bpy.types.Object, p: float) -> None:
+        e = math.sin(p * math.pi * 0.5)
+        set_bone_char_loc(arm, "Hips", dz=lerp_val(-0.10, 0.08, e))
+        set_bone_char_rot(arm, "Hips", rx_deg=lerp_val(18.0, 4.0, e))
+        set_bone_char_rot(arm, "Spine", rx_deg=lerp_val(10.0, -4.0, e))
+        set_bone_char_rot(arm, "Chest", rx_deg=lerp_val(6.0, -6.0, e))
+        set_bone_char_rot(arm, "Head", rx_deg=lerp_val(-14.0, -8.0, e))
+        set_arm_pose_anatomical(arm, "L", pitch_deg=lerp_val(16.0, -44.0, e), abduct_deg=lerp_val(6.0, 8.5, e), twist_deg=9.0, elbow_bend_deg=lerp_val(44.0, 68.0, e), forearm_in_deg=10.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=lerp_val(14.0, -12.0, e), abduct_deg=lerp_val(6.0, 9.5, e), twist_deg=9.0, elbow_bend_deg=lerp_val(40.0, 64.0, e), forearm_in_deg=10.0)
+        set_bone_char_rot(arm, "ThighL", rx_deg=lerp_val(-28.0, -54.0, e))
+        set_bone_char_rot(arm, "ShinL", rx_deg=lerp_val(56.0, 84.0, e))
+        set_bone_char_rot(arm, "FootL", rx_deg=lerp_val(-12.0, 20.0, e))
+        set_bone_char_rot(arm, "ThighR", rx_deg=lerp_val(-24.0, 14.0, e))
+        set_bone_char_rot(arm, "ShinR", rx_deg=lerp_val(50.0, 38.0, e))
+        set_bone_char_rot(arm, "FootR", rx_deg=lerp_val(-10.0, 30.0, e))
+        set_bone_char_rot(arm, "CoatTail", rx_deg=lerp_val(12.0, 38.0, e))
 
-    bake_nla_action(arm_obj, "Jump", 20, pose_jump, fps=30, loop=True, step=2)
+    bake_nla_action(arm_obj, "JumpStart", 11, pose_jump_start, fps=30, loop=False, step=1)
+
+    # 4b. JUMP_FALL (0.60s loop = 18 frames): balanced airborne hang/descent ready to absorb landing!
+    def pose_jump_fall(arm: bpy.types.Object, p: float) -> None:
+        w = math.sin(p * math.tau)
+        set_bone_char_loc(arm, "Hips", dz=0.04 + 0.015 * w)
+        set_bone_char_rot(arm, "Hips", rx_deg=6.0 + 2.0 * w)
+        set_bone_char_rot(arm, "Spine", rx_deg=4.0)
+        set_bone_char_rot(arm, "Chest", rx_deg=-4.0 + 2.0 * w)
+        set_bone_char_rot(arm, "Head", rx_deg=-4.0)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=-30.0 - 4.0 * w, abduct_deg=18.0 + 2.0 * w, twist_deg=6.0, elbow_bend_deg=44.0, forearm_in_deg=6.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-18.0 + 4.0 * w, abduct_deg=18.0 - 2.0 * w, twist_deg=6.0, elbow_bend_deg=44.0, forearm_in_deg=6.0)
+        set_bone_char_rot(arm, "ThighL", rx_deg=-38.0 - 4.0 * w)
+        set_bone_char_rot(arm, "ShinL", rx_deg=62.0)
+        set_bone_char_rot(arm, "FootL", rx_deg=18.0)
+        set_bone_char_rot(arm, "ThighR", rx_deg=-10.0 + 4.0 * w)
+        set_bone_char_rot(arm, "ShinR", rx_deg=38.0)
+        set_bone_char_rot(arm, "FootR", rx_deg=22.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=40.0 + 6.0 * w)
+
+    bake_nla_action(arm_obj, "JumpFall", 18, pose_jump_fall, fps=30, loop=True, step=2)
+    # Backward-compatible Jump clip matches JumpFall
+    bake_nla_action(arm_obj, "Jump", 18, pose_jump_fall, fps=30, loop=True, step=2)
+
+    # 4c. CROUCH_IDLE (2.0s loop = 60 frames): low stealthy ready crouch with subtle breathing
+    def pose_crouch_idle(arm: bpy.types.Object, p: float) -> None:
+        w = math.sin(p * math.tau)
+        set_bone_char_loc(arm, "Hips", dz=-0.34 + 0.010 * w)
+        set_bone_char_rot(arm, "Hips", rx_deg=16.0 + 1.2 * w)
+        set_bone_char_rot(arm, "Spine", rx_deg=14.0 - 1.2 * w)
+        set_bone_char_rot(arm, "Chest", rx_deg=8.0 - 1.5 * w)
+        set_bone_char_rot(arm, "Head", rx_deg=-30.0 + 1.8 * w, rz_deg=3.0 * w)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=-24.0 + 2.0 * w, abduct_deg=7.0, twist_deg=10.0, elbow_bend_deg=62.0, forearm_in_deg=10.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-24.0 - 2.0 * w, abduct_deg=7.0, twist_deg=10.0, elbow_bend_deg=62.0, forearm_in_deg=10.0)
+        set_bone_char_rot(arm, "ThighL", rx_deg=-58.0)
+        set_bone_char_rot(arm, "ShinL", rx_deg=96.0)
+        set_bone_char_rot(arm, "FootL", rx_deg=-38.0)
+        set_bone_char_rot(arm, "ThighR", rx_deg=-46.0)
+        set_bone_char_rot(arm, "ShinR", rx_deg=82.0)
+        set_bone_char_rot(arm, "FootR", rx_deg=-36.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=24.0 + 2.0 * w)
+
+    bake_nla_action(arm_obj, "CrouchIdle", 60, pose_crouch_idle, fps=30, loop=True, step=4)
+
+    # 4d. CROUCH_WALK (0.93s loop = 28 frames): quiet low stalking walk
+    def pose_crouch_walk(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        c = math.cos(a)
+        set_bone_char_loc(arm, "Hips", dx=0.022 * s, dz=-0.32 - 0.018 * math.cos(a * 2.0))
+        set_bone_char_rot(arm, "Hips", rx_deg=16.0, ry_deg=3.0 * s, rz_deg=-8.0 * s)
+        set_bone_char_rot(arm, "Spine", rx_deg=14.0, rz_deg=4.5 * s)
+        set_bone_char_rot(arm, "Chest", rx_deg=9.0, rz_deg=5.0 * s)
+        set_bone_char_rot(arm, "Head", rx_deg=-30.0, rz_deg=-2.0 * s)
+        for tag, ph in (("L", a), ("R", a + math.pi)):
+            sp = math.sin(ph)
+            cp = math.cos(ph)
+            thigh_rx = -50.0 - 24.0 * sp
+            knee_bend = 78.0 + max(0.0, cp) * 32.0 + 10.0 * max(0.0, sp)
+            foot_rx = -(thigh_rx + knee_bend) * 0.72
+            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=thigh_rx)
+            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=knee_bend)
+            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=foot_rx)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=-22.0 + 18.0 * s, abduct_deg=6.5, twist_deg=10.0, elbow_bend_deg=64.0 + 8.0 * max(0.0, -s), forearm_in_deg=10.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-22.0 - 18.0 * s, abduct_deg=6.5, twist_deg=10.0, elbow_bend_deg=64.0 + 8.0 * max(0.0, s), forearm_in_deg=10.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=26.0 + 5.0 * math.sin(a * 2.0))
+
+    bake_nla_action(arm_obj, "CrouchWalk", 28, pose_crouch_walk, fps=30, loop=True, step=2)
+
+    # 4e. CROUCH_RUN (0.60s loop = 18 frames): urgent hunched tactical crouch-sprint!
+    def pose_crouch_run(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        s = math.sin(a)
+        c = math.cos(a)
+        set_bone_char_loc(arm, "Hips", dx=0.020 * s, dz=-0.28 - 0.032 * math.cos(a * 2.0))
+        set_bone_char_rot(arm, "Hips", rx_deg=18.0 + 2.0 * math.cos(a * 2.0), ry_deg=3.5 * s, rz_deg=-10.0 * s)
+        set_bone_char_rot(arm, "Spine", rx_deg=16.0, rz_deg=6.5 * s)
+        set_bone_char_rot(arm, "Chest", rx_deg=10.0, rz_deg=7.5 * s)
+        set_bone_char_rot(arm, "Head", rx_deg=-34.0, rz_deg=-2.5 * s)
+        for tag, ph in (("L", a), ("R", a + math.pi)):
+            sp = math.sin(ph)
+            cp = math.cos(ph)
+            thigh_rx = -44.0 - 38.0 * sp
+            knee_bend = 64.0 + max(0.0, cp) * 48.0
+            foot_rx = -18.0 * max(0.0, sp) + 20.0 * max(0.0, -sp) - knee_bend * 0.28
+            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=thigh_rx)
+            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=knee_bend)
+            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=foot_rx)
+        arm_s = math.sin(a - 0.10)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=34.0 * arm_s - 12.0, abduct_deg=6.0, twist_deg=12.0, elbow_bend_deg=86.0 + 10.0 * (-arm_s), forearm_in_deg=12.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-34.0 * arm_s - 12.0, abduct_deg=6.0, twist_deg=12.0, elbow_bend_deg=86.0 + 10.0 * arm_s, forearm_in_deg=12.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=32.0 + 10.0 * math.sin(a * 2.0 - 0.5))
+
+    bake_nla_action(arm_obj, "CrouchRun", 18, pose_crouch_run, fps=30, loop=True, step=1)
 
     # 11. CLIMB_HANG (1.20s loop = 36 frames): overhead ledge clasp with subtle breathing sway & wall-braced knees
     def pose_climb_hang(arm: bpy.types.Object, p: float) -> None:
@@ -1328,53 +1431,56 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
 
     bake_nla_action(arm_obj, "MantleUp", 22, pose_mantle_up, fps=30, loop=False, step=1)
 
-    # 14. SWIM_IDLE (1.20s loop = 36 frames): upright water treading with rhythmic sculling arms & calm kicks
+    # 14. SWIM_IDLE (1.40s loop = 42 frames): calm upright water treading with gentle figure-8 sculling!
     def pose_swim_idle(arm: bpy.types.Object, p: float) -> None:
         a = p * math.tau
         s = math.sin(a)
         c = math.cos(a)
-        set_bone_char_loc(arm, "Hips", dz=-0.04 + 0.032 * s)
-        set_bone_char_rot(arm, "Hips", rx_deg=-6.0 + 3.0 * c)
-        set_bone_char_rot(arm, "Spine", rx_deg=4.0)
-        set_bone_char_rot(arm, "Chest", rx_deg=4.0)
-        set_bone_char_rot(arm, "Head", rx_deg=-8.0 - 2.0 * s)
-        set_arm_pose_anatomical(arm, "L", pitch_deg=-38.0 + 14.0 * c, abduct_deg=36.0 + 12.0 * s, twist_deg=-10.0, elbow_bend_deg=48.0 - 12.0 * c, forearm_in_deg=6.0)
-        set_arm_pose_anatomical(arm, "R", pitch_deg=-38.0 + 14.0 * c, abduct_deg=36.0 + 12.0 * s, twist_deg=-10.0, elbow_bend_deg=48.0 - 12.0 * c, forearm_in_deg=6.0)
+        set_bone_char_loc(arm, "Hips", dz=-0.02 + 0.028 * s)
+        set_bone_char_rot(arm, "Hips", rx_deg=4.0 + 2.0 * c)
+        set_bone_char_rot(arm, "Spine", rx_deg=3.0)
+        set_bone_char_rot(arm, "Chest", rx_deg=2.0)
+        set_bone_char_rot(arm, "Head", rx_deg=-6.0 - 2.0 * s)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=-42.0 + 14.0 * s, abduct_deg=20.0 + 14.0 * c, twist_deg=-6.0, elbow_bend_deg=54.0 - 14.0 * s, forearm_in_deg=14.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-42.0 + 14.0 * s, abduct_deg=20.0 + 14.0 * c, twist_deg=-6.0, elbow_bend_deg=54.0 - 14.0 * s, forearm_in_deg=14.0)
         for tag, ph in (("L", a * 2.0), ("R", a * 2.0 + math.pi)):
             sp = math.sin(ph)
             cp = math.cos(ph)
-            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=-16.0 - 18.0 * sp)
-            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=30.0 + 26.0 * max(0.0, cp))
-            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=26.0)
-        set_bone_char_rot(arm, "CoatTail", rx_deg=18.0 + 8.0 * s)
+            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=-18.0 - 18.0 * sp)
+            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=34.0 + 34.0 * (0.5 + 0.5 * cp))
+            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=24.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=14.0 + 6.0 * s)
 
-    bake_nla_action(arm_obj, "SwimIdle", 36, pose_swim_idle, fps=30, loop=True, step=3)
+    bake_nla_action(arm_obj, "SwimIdle", 42, pose_swim_idle, fps=30, loop=True, step=3)
 
-    # 15. SWIM_FORWARD (0.87s loop = 26 frames): prone breaststroke/freestyle hybrid with lifted head & flutter kick
+    # 15. SWIM_FORWARD (0.93s loop = 28 frames): clean heads-up horizontal breaststroke!
     def pose_swim_forward(arm: bpy.types.Object, p: float) -> None:
         a = p * math.tau
         s = math.sin(a)
         c = math.cos(a)
-        set_bone_char_loc(arm, "Hips", dz=-0.16 + 0.03 * s)
-        set_bone_char_rot(arm, "Hips", rx_deg=62.0 + 4.0 * s, ry_deg=4.0 * c)
-        set_bone_char_rot(arm, "Spine", rx_deg=4.0)
-        set_bone_char_rot(arm, "Chest", rx_deg=-4.0 - 4.0 * s)
-        set_bone_char_rot(arm, "Neck", rx_deg=-26.0)
-        set_bone_char_rot(arm, "Head", rx_deg=-28.0 + 4.0 * s)
-        # Rhythmic forward breaststroke sweep
-        sweep_pitch = -112.0 + 68.0 * (0.5 + 0.5 * s)
-        sweep_abd = 14.0 + 42.0 * max(0.0, c)
-        sweep_bend = 18.0 + 38.0 * max(0.0, c)
-        set_arm_pose_anatomical(arm, "L", pitch_deg=sweep_pitch, abduct_deg=sweep_abd, twist_deg=-8.0, elbow_bend_deg=sweep_bend, forearm_in_deg=4.0)
-        set_arm_pose_anatomical(arm, "R", pitch_deg=sweep_pitch, abduct_deg=sweep_abd, twist_deg=-8.0, elbow_bend_deg=sweep_bend, forearm_in_deg=4.0)
-        for tag, ph in (("L", a * 2.0), ("R", a * 2.0 + math.pi)):
-            sp = math.sin(ph)
-            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=12.0 * sp)
-            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=14.0 + 18.0 * max(0.0, sp))
-            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=32.0)
-        set_bone_char_rot(arm, "CoatTail", rx_deg=18.0 + 6.0 * c)
+        set_bone_char_loc(arm, "Hips", dz=-0.10 + 0.025 * s)
+        set_bone_char_rot(arm, "Hips", rx_deg=48.0 + 4.0 * s, ry_deg=3.0 * c)
+        set_bone_char_rot(arm, "Spine", rx_deg=-6.0)
+        set_bone_char_rot(arm, "Chest", rx_deg=-8.0 - 3.0 * s)
+        set_bone_char_rot(arm, "Neck", rx_deg=-18.0)
+        set_bone_char_rot(arm, "Head", rx_deg=-18.0 + 3.0 * s)
+        # Classic horizontal breaststroke: hands reach forward together (-126 deg), sweep wide out-and-back (-68 deg)!
+        sweep_phase = 0.5 + 0.5 * s
+        sweep_pitch = -126.0 + 58.0 * sweep_phase
+        sweep_abd = 10.0 + 40.0 * max(0.0, c)
+        sweep_bend = 16.0 + 42.0 * max(0.0, -c)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=sweep_pitch, abduct_deg=sweep_abd, twist_deg=-6.0, elbow_bend_deg=sweep_bend, forearm_in_deg=8.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=sweep_pitch, abduct_deg=sweep_abd, twist_deg=-6.0, elbow_bend_deg=sweep_bend, forearm_in_deg=8.0)
+        # Synchronized frog-style breaststroke kick
+        kick = max(0.0, -s)
+        for tag in ("L", "R"):
+            sx_k = 1.0 if tag == "L" else -1.0
+            set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=-10.0 - 18.0 * kick, ry_deg=-sx_k * 14.0 * kick)
+            set_bone_char_rot(arm, f"Shin{tag}", rx_deg=14.0 + 42.0 * kick)
+            set_bone_char_rot(arm, f"Foot{tag}", rx_deg=26.0)
+        set_bone_char_rot(arm, "CoatTail", rx_deg=14.0 + 5.0 * c)
 
-    bake_nla_action(arm_obj, "SwimForward", 26, pose_swim_forward, fps=30, loop=True, step=2)
+    bake_nla_action(arm_obj, "SwimForward", 28, pose_swim_forward, fps=30, loop=True, step=2)
 
     # 16. MOUNT_DRAGON (0.67s one-shot = 20 frames): athletic vault swinging right leg over dragon saddle
     def pose_mount_dragon(arm: bpy.types.Object, p: float) -> None:
@@ -1466,10 +1572,8 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_bone_char_rot(arm, "Spine", rx_deg=32.0 * tuck)
         set_bone_char_rot(arm, "Chest", rx_deg=28.0 * tuck)
         set_bone_char_rot(arm, "Head", rx_deg=26.0 * tuck)
-        set_bone_char_rot(arm, "UpperArmL", rx_deg=-58.0 * tuck, ry_deg=adduct)
-        set_bone_char_rot(arm, "ForearmL", rx_deg=-92.0 * tuck)
-        set_bone_char_rot(arm, "UpperArmR", rx_deg=-58.0 * tuck, ry_deg=-adduct)
-        set_bone_char_rot(arm, "ForearmR", rx_deg=-92.0 * tuck)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=-58.0 * tuck, abduct_deg=6.0, twist_deg=10.0, elbow_bend_deg=92.0 * tuck, forearm_in_deg=10.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-58.0 * tuck, abduct_deg=6.0, twist_deg=10.0, elbow_bend_deg=92.0 * tuck, forearm_in_deg=10.0)
         set_bone_char_rot(arm, "ThighL", rx_deg=-86.0 * tuck)
         set_bone_char_rot(arm, "ShinL", rx_deg=118.0 * tuck)
         set_bone_char_rot(arm, "ThighR", rx_deg=-80.0 * tuck)
@@ -1486,10 +1590,8 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_bone_char_rot(arm, "Spine", rx_deg=-5.0 - 1.5 * w)
         set_bone_char_rot(arm, "Chest", rx_deg=-4.0 - 1.5 * w)
         set_bone_char_rot(arm, "Head", rx_deg=8.0 + 1.5 * w)
-        set_bone_char_rot(arm, "UpperArmL", rx_deg=-46.0 - 2.0 * w, ry_deg=adduct - 14.0, rz_deg=12.0)
-        set_bone_char_rot(arm, "ForearmL", rx_deg=-64.0, rz_deg=14.0)
-        set_bone_char_rot(arm, "UpperArmR", rx_deg=-46.0 - 2.0 * w, ry_deg=-(adduct - 14.0), rz_deg=-12.0)
-        set_bone_char_rot(arm, "ForearmR", rx_deg=-64.0, rz_deg=-14.0)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=-46.0 - 2.0 * w, abduct_deg=14.0, twist_deg=12.0, elbow_bend_deg=64.0, forearm_in_deg=14.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-46.0 - 2.0 * w, abduct_deg=14.0, twist_deg=12.0, elbow_bend_deg=64.0, forearm_in_deg=14.0)
         set_bone_char_rot(arm, "ThighL", rx_deg=-10.0)
         set_bone_char_rot(arm, "ShinL", rx_deg=16.0)
         set_bone_char_rot(arm, "ThighR", rx_deg=-10.0)
@@ -1513,10 +1615,8 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
             set_bone_char_rot(arm, f"Thigh{tag}", rx_deg=-22.0 * sp - 10.0)
             set_bone_char_rot(arm, f"Shin{tag}", rx_deg=max(0.0, cp) * 40.0 + 14.0)
             set_bone_char_rot(arm, f"Foot{tag}", rx_deg=-10.0 * max(0.0, sp) + 12.0 * max(0.0, -sp))
-        set_bone_char_rot(arm, "UpperArmL", rx_deg=-48.0 + 3.0 * math.cos(a * 2.0), ry_deg=adduct - 14.0, rz_deg=12.0)
-        set_bone_char_rot(arm, "ForearmL", rx_deg=-62.0, rz_deg=14.0)
-        set_bone_char_rot(arm, "UpperArmR", rx_deg=-48.0 + 3.0 * math.cos(a * 2.0), ry_deg=-(adduct - 14.0), rz_deg=-12.0)
-        set_bone_char_rot(arm, "ForearmR", rx_deg=-62.0, rz_deg=-14.0)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=-48.0 + 3.0 * math.cos(a * 2.0), abduct_deg=14.0, twist_deg=12.0, elbow_bend_deg=62.0, forearm_in_deg=14.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-48.0 + 3.0 * math.cos(a * 2.0), abduct_deg=14.0, twist_deg=12.0, elbow_bend_deg=62.0, forearm_in_deg=14.0)
         set_bone_char_rot(arm, "CoatTail", rx_deg=6.0 + 5.0 * math.sin(a * 2.0 - 0.5))
 
     bake_nla_action(arm_obj, "CarryWalk", 28, pose_carry_walk, fps=30, loop=True, step=2)
@@ -1555,10 +1655,8 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_bone_char_rot(arm, "Spine", rx_deg=8.0 * lunge, rz_deg=-10.0 * lunge)
         set_bone_char_rot(arm, "Chest", rx_deg=8.0 * lunge, rz_deg=-12.0 * lunge)
         set_bone_char_rot(arm, "Head", rx_deg=-12.0 * lunge, rz_deg=16.0 * lunge)
-        set_bone_char_rot(arm, "UpperArmL", rx_deg=-68.0 * max(0.0, lunge) + 18.0 * max(0.0, -lunge), ry_deg=adduct - 14.0 * max(0.0, lunge))
-        set_bone_char_rot(arm, "ForearmL", rx_deg=-26.0 * (1.0 - max(0.0, lunge) * 0.6))
-        set_bone_char_rot(arm, "UpperArmR", rx_deg=-82.0 * max(0.0, lunge) + 26.0 * max(0.0, -lunge), ry_deg=-(adduct - 14.0 * max(0.0, lunge)))
-        set_bone_char_rot(arm, "ForearmR", rx_deg=-34.0 * (1.0 - max(0.0, lunge) * 0.7))
+        set_arm_pose_anatomical(arm, "L", pitch_deg=-68.0 * max(0.0, lunge) + 18.0 * max(0.0, -lunge), abduct_deg=10.0, twist_deg=8.0, elbow_bend_deg=26.0 * (1.0 - max(0.0, lunge) * 0.6), forearm_in_deg=8.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-82.0 * max(0.0, lunge) + 26.0 * max(0.0, -lunge), abduct_deg=10.0, twist_deg=8.0, elbow_bend_deg=34.0 * (1.0 - max(0.0, lunge) * 0.7), forearm_in_deg=8.0)
         set_bone_char_rot(arm, "ThighL", rx_deg=-28.0 * max(0.0, lunge))
         set_bone_char_rot(arm, "ShinL", rx_deg=32.0 * max(0.0, lunge))
         set_bone_char_rot(arm, "ThighR", rx_deg=26.0 * max(0.0, lunge))
@@ -1577,10 +1675,8 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_bone_char_rot(arm, "Head", rx_deg=-14.0, rz_deg=18.0 * math.sin(a * 0.5))
         set_bone_char_rot(arm, "ShoulderL", ry_deg=-14.0)
         set_bone_char_rot(arm, "ShoulderR", ry_deg=14.0)
-        set_bone_char_rot(arm, "UpperArmL", rx_deg=48.0 * s - 28.0, ry_deg=16.0)
-        set_bone_char_rot(arm, "ForearmL", rx_deg=-96.0 - 14.0 * s)
-        set_bone_char_rot(arm, "UpperArmR", rx_deg=-48.0 * s - 28.0, ry_deg=-16.0)
-        set_bone_char_rot(arm, "ForearmR", rx_deg=-96.0 + 14.0 * s)
+        set_arm_pose_anatomical(arm, "L", pitch_deg=48.0 * s - 28.0, abduct_deg=12.0, twist_deg=8.0, elbow_bend_deg=96.0 + 14.0 * s, forearm_in_deg=10.0)
+        set_arm_pose_anatomical(arm, "R", pitch_deg=-48.0 * s - 28.0, abduct_deg=12.0, twist_deg=8.0, elbow_bend_deg=96.0 - 14.0 * s, forearm_in_deg=10.0)
         for tag, ph in (("L", a), ("R", a + math.pi)):
             sp = math.sin(ph)
             cp = math.cos(ph)
@@ -1720,11 +1816,11 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     bm_add_box(bm, (0.078, 0.124, 0.135), center=(0.186, 0.015, 0.98), rot_euler=(0.0, -0.10, 0.0), mat_idx=4)
     bm_add_box(bm, (0.024, 0.032, 0.026), center=(0.224, 0.015, 0.99), mat_idx=6)
 
-    # Athletic proportional A-pose arms (tall lean-broad silhouette matching user!)
-    sh_x, sh_z = 0.192, 1.435
-    el_l = Vector((0.378, 0.022, 1.225))
-    wr_l = Vector((0.528, -0.024, 1.028))
-    ht_l = Vector((0.592, -0.046, 0.945))
+    # Athletic proportional relaxed A-pose arms (~22.5 deg splay for minimal LBS shoulder pinch!)
+    sh_x, sh_z = 0.190, 1.435
+    el_l = Vector((0.296, 0.018, 1.178))
+    wr_l = Vector((0.394, -0.018, 0.946))
+    ht_l = Vector((0.436, -0.036, 0.850))
     for sx in (1.0, -1.0):
         _add_apose_arm_and_hand(
             bm,

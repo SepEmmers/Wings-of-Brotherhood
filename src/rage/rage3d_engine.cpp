@@ -170,9 +170,11 @@ void RageEngine3D::find_best_ledge(
         const float dist_sq = dx * dx + dz * dz;
         if (dist_sq > max_d_sq) continue;
 
-        // Facing alignment: player should generally face INTO the ledge (-normal)
+        // Facing alignment: player should generally face INTO the ledge (-normal);
+        // in SWIM mode (2), relax so swimmers alongside a quay wall can grab & climb out effortlessly.
         const float facing_dot = fx * (-l.normal.x) + fz * (-l.normal.z);
-        if (facing_dot <= 0.22f) continue;
+        const float min_facing = (mode == 2) ? -0.25f : 0.22f;
+        if (facing_dot <= min_facing) continue;
 
         // Slightly prefer being in front of the ledge (positive side of outward normal)
         const float side_dot = dx * l.normal.x + dz * l.normal.z;
@@ -358,9 +360,9 @@ void RageEngine3D::step_euphoria_3d(
         tgt_hd_yaw = clamp3d(yaw_rate * 0.065f, -0.18f, 0.18f);
 
         if (!on_floor) {
-            tgt_arm_abd = 0.09f;
-            tgt_arm_l = clamp3d(-vel_y * 0.028f, -0.18f, 0.18f);
-            tgt_arm_r = clamp3d(vel_y * 0.022f, -0.18f, 0.18f);
+            tgt_arm_abd = 0.0f;
+            tgt_arm_l = 0.0f;
+            tgt_arm_r = 0.0f;
         } else if (std::abs(dy_vel) > 1.5f) {
             tgt_pelvis_dy = clamp3d(-std::abs(dy_vel) * 0.01f, -0.05f, 0.0f);
         }

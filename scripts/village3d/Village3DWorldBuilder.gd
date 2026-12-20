@@ -464,10 +464,10 @@ func _build_terrain_and_canal() -> void:
 	_build_sculpted_bank(terrain, "WestTerrainVisual", -162.0, 12.06, -162.0, 162.0, 72, 96, splat_mat)
 	_build_sculpted_bank(terrain, "EastTerrainVisual", 19.94, 162.0, -162.0, 162.0, 60, 96, splat_mat)
 
-	# Canal bed & stone quay walls (cleanly abutting West/East banks with zero overlap!)
-	_add_static_box(terrain, "CanalBed", Vector3(7.6, 0.6, 330.0), Vector3(16.0, -1.75, 0.0), mat_bed)
-	_add_static_box(terrain, "CanalWallWest", Vector3(0.58, 1.72, 328.0), Vector3(12.35, -0.84, 0.0), mat_stone_quay, true)
-	_add_static_box(terrain, "CanalWallEast", Vector3(0.58, 1.72, 328.0), Vector3(19.65, -0.84, 0.0), mat_stone_quay, true)
+	# Canal bed & stone quay walls (deepened to -2.15m top so treading legs hang freely without touching bottom!)
+	_add_static_box(terrain, "CanalBed", Vector3(7.6, 0.6, 330.0), Vector3(16.0, -2.45, 0.0), mat_bed)
+	_add_static_box(terrain, "CanalWallWest", Vector3(0.58, 2.42, 328.0), Vector3(12.35, -1.19, 0.0), mat_stone_quay, true)
+	_add_static_box(terrain, "CanalWallEast", Vector3(0.58, 2.42, 328.0), Vector3(19.65, -1.19, 0.0), mat_stone_quay, true)
 
 	# Coping kerbs with openings at Stone Bridge (Z=0), Timber Footbridge (Z=23.5) & South Lock Bridge (Z=90)
 	var kerb_spans := [

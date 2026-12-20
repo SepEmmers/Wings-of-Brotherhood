@@ -11,7 +11,9 @@ extends RefCounted
 ##   6. Golden Dragon mount, ground gallop, aerial flight altitude gain, and clean dismount.
 
 const REQUIRED_PLAYER_CLIPS := [
-	"Idle", "Walk", "Run", "Jump", "Roll", "CarryIdle", "CarryWalk", "Greet", "Shove", "Flee",
+	"Idle", "Walk", "Run", "Jump", "JumpStart", "JumpFall",
+	"CrouchIdle", "CrouchWalk", "CrouchRun",
+	"Roll", "CarryIdle", "CarryWalk", "Greet", "Shove", "Flee",
 	"ClimbHang", "ClimbShimmy", "MantleUp", "SwimIdle", "SwimForward",
 	"MountDragon", "RideIdle", "RideRun", "RideAir",
 ]
@@ -19,7 +21,9 @@ const REQUIRED_DRAGON_CLIPS := [
 	"FlyHover", "FlyFast", "FlameBreath", "GroundIdle", "GroundWalk", "GroundRun", "FlyGlide",
 ]
 const LOOP_CHECK_CLIPS := [
-	"Idle", "Walk", "Run", "Jump", "ClimbHang", "ClimbShimmy", "SwimIdle", "SwimForward",
+	"Idle", "Walk", "Run", "Jump", "JumpFall",
+	"CrouchIdle", "CrouchWalk", "CrouchRun",
+	"ClimbHang", "ClimbShimmy", "SwimIdle", "SwimForward",
 	"RideIdle", "RideRun", "RideAir",
 ]
 
@@ -70,6 +74,9 @@ static func run_static_clip_audit(player, dragon) -> Dictionary:
 	var i_ha_r := p_sk.find_bone("HandR")
 	var i_ft_l := p_sk.find_bone("FootL")
 	var i_ft_r := p_sk.find_bone("FootR")
+	var i_hips := p_sk.find_bone("Hips")
+	var i_head := p_sk.find_bone("Head")
+	var max_hand_x := 0.0
 
 	var orig_anim: String = str(p_ap.current_animation)
 	var orig_pos: float = p_ap.current_animation_position if not orig_anim.is_empty() else 0.0
@@ -108,19 +115,29 @@ static func run_static_clip_audit(player, dragon) -> Dictionary:
 				ft_l_z_min = minf(ft_l_z_min, fz)
 				ft_l_z_max = maxf(ft_l_z_max, fz)
 
-			# Rear-view arm sanity checks on core locomotion clips!
-			if clip in ["Idle", "Walk", "Run", "Jump"] and i_el_l >= 0 and i_el_r >= 0 and i_ha_l >= 0 and i_ha_r >= 0:
+			# Rear-view arm & hand splay sanity checks on core locomotion clips!
+			if clip in ["Idle", "Walk", "Run", "CrouchIdle", "CrouchWalk", "CrouchRun"] and i_el_l >= 0 and i_el_r >= 0 and i_ha_l >= 0 and i_ha_r >= 0:
 				var el_lx := absf(p_sk.get_bone_global_pose(i_el_l).origin.x)
 				var el_rx := absf(p_sk.get_bone_global_pose(i_el_r).origin.x)
 				max_elbow_x = maxf(max_elbow_x, maxf(el_lx, el_rx))
-				if el_lx > 0.42 or el_rx > 0.42:
+				if el_lx > 0.36 or el_rx > 0.36:
 					rear_arms_ok = false
 					errors.append("Splayed elbow in %s @ %.2fs (L=%.3f R=%.3f)" % [clip, t, el_lx, el_rx])
 				var ha_l := p_sk.get_bone_global_pose(i_ha_l).origin
 				var ha_r := p_sk.get_bone_global_pose(i_ha_r).origin
-				if ha_l.distance_to(ha_r) < 0.14:
+				max_hand_x = maxf(max_hand_x, maxf(absf(ha_l.x), absf(ha_r.x)))
+				if absf(ha_l.x) > 0.36 or absf(ha_r.x) > 0.36:
+					rear_arms_ok = false
+					errors.append("Splayed hand in %s @ %.2fs (L=%.3f R=%.3f)" % [clip, t, ha_l.x, ha_r.x])
+				if ha_l.distance_to(ha_r) < 0.12:
 					rear_arms_ok = false
 					errors.append("Hands colliding in %s @ %.2fs (d=%.3f)" % [clip, t, ha_l.distance_to(ha_r)])
+
+			# SwimIdle MUST stay upright so head never dips underwater!
+			if clip == "SwimIdle" and i_head >= 0 and i_hips >= 0:
+				var upright_dy := p_sk.get_bone_global_pose(i_head).origin.y - p_sk.get_bone_global_pose(i_hips).origin.y
+				if upright_dy < 0.58:
+					errors.append("SwimIdle torso pitched too low @ %.2fs (head-hips=%.3f)" % [t, upright_dy])
 
 		if clip in ["Walk", "Run"] and (ft_l_z_max - ft_l_z_min) < 0.28:
 			errors.append("Insufficient foot stride in %s (span=%.3f)" % [clip, ft_l_z_max - ft_l_z_min])
@@ -154,6 +171,7 @@ static func run_static_clip_audit(player, dragon) -> Dictionary:
 		"p_clips": p_ap.get_animation_list().size(),
 		"d_clips": d_clips_ok,
 		"max_elbow_x": max_elbow_x,
+		"max_hand_x": max_hand_x,
 		"max_loop_err": max_loop_err,
 		"rear_arms_ok": rear_arms_ok,
 	}

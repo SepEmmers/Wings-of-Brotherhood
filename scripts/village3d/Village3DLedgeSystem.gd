@@ -76,8 +76,8 @@ func build_ledges(world_root: Node3D, world_builder, rage_bridge) -> int:
 	next_id = _reg_box_perimeter(next_id, Vector3(6.2, 0.0, 3.6), Vector2(1.75, 2.85), 1.10, 0.65, 0, 52.0)
 
 	# 7. Timber Footbridge & South Lock bridge parapets
-	next_id = _reg(next_id, Vector3(12.2, 1.18, 22.28), Vector3(19.8, 1.18, 22.28), Vector3(0.0, 0.0, -1.0), 0.40, 2)
-	next_id = _reg(next_id, Vector3(12.2, 1.18, 24.72), Vector3(19.8, 1.18, 24.72), Vector3(0.0, 0.0, 1.0), 0.40, 2)
+	next_id = _reg(next_id, Vector3(13.3, 1.60, 22.28), Vector3(18.7, 1.60, 22.28), Vector3(0.0, 0.0, -1.0), 0.40, 2)
+	next_id = _reg(next_id, Vector3(13.3, 1.60, 24.72), Vector3(18.7, 1.60, 24.72), Vector3(0.0, 0.0, 1.0), 0.40, 2)
 	next_id = _reg(next_id, Vector3(12.2, 1.30, 88.70), Vector3(19.8, 1.30, 88.70), Vector3(0.0, 0.0, -1.0), 0.40, 2)
 	next_id = _reg(next_id, Vector3(12.2, 1.30, 91.30), Vector3(19.8, 1.30, 91.30), Vector3(0.0, 0.0, 1.0), 0.40, 2)
 

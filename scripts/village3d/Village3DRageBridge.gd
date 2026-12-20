@@ -76,7 +76,8 @@ func find_best_ledge(pos: Vector3, fwd: Vector3, mode: int, min_h: float, max_h:
 		if dist > max_dist:
 			continue
 		var dot_f := f2.dot(Vector2(-n.x, -n.z))
-		if dot_f <= 0.22:
+		var min_f := -0.25 if mode == 2 else 0.22
+		if dot_f <= min_f:
 			continue
 		if dist < best_score:
 			best_score = dist
@@ -198,10 +199,12 @@ func apply_pose_layer(skel: Skeleton3D, pose_snap: PackedFloat32Array, climb_ik:
 	_add_bone_local_euler(skel, "Chest", Vector3(ch_pitch, 0.0, ch_roll))
 	_add_bone_local_euler(skel, "Head", Vector3(hd_pitch, hd_yaw, 0.0))
 
-	if absf(arm_abd) > 0.001 or absf(arm_l_p) > 0.001:
-		_add_bone_local_euler(skel, "UpperArmL", Vector3(arm_l_p, 0.0, -arm_abd))
-	if absf(arm_abd) > 0.001 or absf(arm_r_p) > 0.001:
-		_add_bone_local_euler(skel, "UpperArmR", Vector3(arm_r_p, 0.0, arm_abd))
+	# Only layer subtle arm flare during real stumble/impact reactions so normal locomotion arms stay pure!
+	var stumble_w := pose_snap[12]
+	if stumble_w > 0.05 and (absf(arm_abd) > 0.002 or absf(arm_l_p) > 0.002):
+		_add_bone_local_euler(skel, "UpperArmL", Vector3(arm_l_p * 0.5, 0.0, 0.0))
+	if stumble_w > 0.05 and (absf(arm_abd) > 0.002 or absf(arm_r_p) > 0.002):
+		_add_bone_local_euler(skel, "UpperArmR", Vector3(arm_r_p * 0.5, 0.0, 0.0))
 
 	# Exact analytical 3D 2-bone IK clasp when hanging on or mantling up a fixed ledge line!
 	if bool(climb_ik.get("active", false)):

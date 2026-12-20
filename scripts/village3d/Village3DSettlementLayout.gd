@@ -652,16 +652,20 @@ func _build_canal_quay_and_watermill(parent: Node3D) -> void:
 	_add_box(wh, "HoistBeam", Vector3(0.28, 0.28, 2.8), Vector3(0.0, 6.9, 4.1), _mat_timber_dark(), Vector3.ZERO, true)
 	_add_box(wh, "HoistRope", Vector3(0.08, 4.2, 0.08), Vector3(0.0, 4.66, 5.2), _mat_thatch())
 
-	# 15. Timber Canal Footbridge at Z = +23.5 spanning X [12.35 .. 19.65]
+	# 15. Timber Canal Footbridge at Z = +23.5 raised with clear +0.91m swim headroom underneath & bank ramps!
 	var fbridge := Node3D.new()
 	fbridge.name = "Placeholder_TimberFootbridge"
 	fbridge.position = Vector3(16.0, 0.0, 23.5)
 	parent.add_child(fbridge)
-	_add_box(fbridge, "Deck", Vector3(7.9, 0.24, 2.6), Vector3(0.0, 0.14, 0.0), _mat_timber(), Vector3.ZERO, true)
+	_add_box(fbridge, "Deck", Vector3(5.4, 0.22, 2.6), Vector3(0.0, 0.56, 0.0), _mat_timber(), Vector3.ZERO, true)
+	for side in [-1.0, 1.0]:
+		var sx: float = float(side)
+		# Sloped timber ramps connecting raised deck (x=±2.7, y=0.56) smoothly to towpath (x=±4.3, y=0.02)
+		_add_box(fbridge, "ApproachRamp", Vector3(1.85, 0.20, 2.52), Vector3(sx * 3.45, 0.30, 0.0), _mat_timber(), Vector3(0.0, 0.0, -sx * 18.0), true)
 	for sz in [-1.22, 1.22]:
-		_add_box(fbridge, "RailTop", Vector3(7.9, 0.12, 0.14), Vector3(0.0, 1.12, sz), _mat_timber_dark(), Vector3.ZERO, true)
-		for px in [-3.4, -1.7, 0.0, 1.7, 3.4]:
-			_add_box(fbridge, "RailPost", Vector3(0.14, 0.92, 0.14), Vector3(px, 0.62, sz), _mat_timber_dark(), Vector3.ZERO, true)
+		_add_box(fbridge, "RailTop", Vector3(5.4, 0.12, 0.14), Vector3(0.0, 1.54, sz), _mat_timber_dark(), Vector3.ZERO, true)
+		for px in [-2.5, -1.25, 0.0, 1.25, 2.5]:
+			_add_box(fbridge, "RailPost", Vector3(0.14, 0.92, 0.14), Vector3(px, 1.04, sz), _mat_timber_dark(), Vector3.ZERO, true)
 
 	# 5. Canal Watermill (East Canal Bank at (+22.6, y, +33.5)) with rotating COLLIDING wooden wheel!
 	var wm := _add_placeholder_building(parent, "Placeholder_Watermill", Vector2(22.6, 33.5), -90.0, Vector3(8.6, 5.2, 5.8), _mat_brick(), _mat_slate(), 3.6, 1.4, true, false, false)

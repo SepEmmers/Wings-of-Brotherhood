@@ -26,11 +26,15 @@ const MOVE_STATE_NAMES := {
 
 const WALK_SPEED := 4.8
 const SPRINT_SPEED := 8.0
+const CROUCH_WALK_SPEED := 2.45
+const CROUCH_RUN_SPEED := 4.45
 const SWIM_SPEED := 3.4
 const SWIM_SPRINT_SPEED := 5.0
 const JUMP_VEL := 6.2
 const GRAVITY := 18.0
 const WATERLINE_Y := -0.46
+const SWIM_IDLE_OFFSET := -1.48
+const SWIM_FWD_OFFSET := -1.16
 
 var loader
 var visual_root: Node3D
@@ -82,9 +86,15 @@ var _active_ledge: Dictionary = {}
 var _mantle_start_pos: Vector3 = Vector3.ZERO
 var _mantle_end_pos: Vector3 = Vector3.ZERO
 var _mantle_t: float = 0.0
-var _mantle_duration: float = 0.62
+var _mantle_duration: float = 0.56
+var _mantle_body: RigidBody3D = null
+var _mantle_body_was_frozen: bool = false
 var _ledge_cooldown: float = 0.0
 var _climb_ik_state: Dictionary = {"active": false}
+
+# Crouch & Swim smoothing state
+var is_crouching: bool = false
+var _swim_move_blend: float = 0.0
 
 # Dragon mounting transition state
 var _mount_t: float = 0.0
@@ -191,13 +201,15 @@ func _cache_rig_parts() -> void:
 	if _anim_player != null:
 		_anim_player.callback_mode_process = AnimationPlayer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		for loop_clip in [
-			"Idle", "Walk", "Run", "Jump", "CarryIdle", "CarryWalk", "Flee",
+			"Idle", "Walk", "Run", "Jump", "JumpFall",
+			"CrouchIdle", "CrouchWalk", "CrouchRun",
+			"CarryIdle", "CarryWalk", "Flee",
 			"ClimbHang", "ClimbShimmy", "SwimIdle", "SwimForward",
 			"RideIdle", "RideRun", "RideAir",
 		]:
 			if _anim_player.has_animation(loop_clip):
 				_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
-		for oneshot_clip in ["Roll", "Greet", "Shove", "MantleUp", "MountDragon"]:
+		for oneshot_clip in ["Roll", "Greet", "Shove", "MantleUp", "MountDragon", "JumpStart"]:
 			if _anim_player.has_animation(oneshot_clip):
 				_anim_player.get_animation(oneshot_clip).loop_mode = Animation.LOOP_NONE
 		_play_anim("Idle", 0.0, 1.0)
@@ -250,11 +262,64 @@ func _set_move_state(new_state: int) -> void:
 	if move_state == new_state:
 		return
 	move_state = new_state
+	if move_state != MoveState.GROUND:
+		is_crouching = false
+	if move_state != MoveState.SWIM:
+		_swim_move_blend = 0.0
 	if _splash_particles != null:
 		_splash_particles.emitting = (move_state == MoveState.SWIM)
-	if _body_col != null:
-		_body_col.disabled = (move_state == MoveState.RIDING or move_state == MoveState.MOUNTING or move_state == MoveState.CLIMB_HANG or move_state == MoveState.MANTLE)
+	_update_body_collider()
 	move_state_changed.emit(get_move_state_name())
+
+
+func _update_body_collider() -> void:
+	if _body_col == null:
+		return
+	_body_col.disabled = (move_state == MoveState.RIDING or move_state == MoveState.MOUNTING or move_state == MoveState.CLIMB_HANG or move_state == MoveState.MANTLE)
+	var cap := _body_col.shape as CapsuleShape3D
+	if cap == null:
+		return
+	if move_state == MoveState.SWIM:
+		# Compact swim capsule keeps head safely below low bridge undersides!
+		cap.radius = 0.32
+		cap.height = 0.72
+		_body_col.position = Vector3(0.0, 1.18, 0.0)
+	elif move_state == MoveState.GROUND and is_crouching:
+		cap.radius = 0.34
+		cap.height = 1.08
+		_body_col.position = Vector3(0.0, 0.54, 0.0)
+	else:
+		cap.radius = 0.34
+		cap.height = 1.68
+		_body_col.position = Vector3(0.0, 0.84, 0.0)
+
+
+func _can_stand_up() -> bool:
+	if get_world_3d() == null:
+		return true
+	var space := get_world_3d().direct_space_state
+	var offsets := [Vector3.ZERO, Vector3(0.18, 0.0, 0.0), Vector3(-0.18, 0.0, 0.0), Vector3(0.0, 0.0, 0.18), Vector3(0.0, 0.0, -0.18)]
+	for off in offsets:
+		var q := PhysicsRayQueryParameters3D.create(global_position + off + Vector3(0.0, 0.92, 0.0), global_position + off + Vector3(0.0, 1.72, 0.0))
+		q.exclude = [get_rid()]
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			return false
+	return true
+
+
+func set_crouching(enabled: bool) -> bool:
+	if move_state != MoveState.GROUND:
+		return is_crouching
+	if enabled:
+		is_crouching = true
+		_update_body_collider()
+		return true
+	if _can_stand_up():
+		is_crouching = false
+		_update_body_collider()
+		return true
+	return false
 
 
 func _play_anim(clip: String, blend: float = 0.16, speed: float = 1.0, force_restart: bool = false) -> void:
@@ -317,6 +382,9 @@ func handle_input_event(event: InputEvent) -> void:
 					_drop_from_ledge()
 				elif move_state == MoveState.GROUND:
 					_trigger_dodge_roll()
+			elif ke.physical_keycode == KEY_CTRL:
+				if move_state == MoveState.GROUND:
+					set_crouching(not is_crouching)
 			elif ke.physical_keycode == KEY_G:
 				_social_ping(true)
 			elif ke.physical_keycode == KEY_H:
@@ -379,12 +447,16 @@ func dismount_dragon() -> void:
 	global_position = d_pos + side_dir * 1.45 + Vector3(0.0, 0.25, 0.0)
 	velocity = Vector3.ZERO
 	_climb_ik_state = {"active": false}
-	_set_move_state(MoveState.GROUND)
-	_play_anim("Idle", 0.14, 1.0)
+	if is_in_canal_water(global_position):
+		_set_move_state(MoveState.SWIM)
+		_play_anim("SwimIdle", 0.14, 1.0)
+	else:
+		_set_move_state(MoveState.GROUND)
+		_play_anim("Idle", 0.14, 1.0)
 
 
 func try_grab_ledge(search_mode: int = 0) -> bool:
-	if rage_bridge == null or _ledge_cooldown > 0.0:
+	if _ledge_cooldown > 0.0:
 		return false
 	var fwd := visual_root.global_transform.basis.z
 	fwd.y = 0.0
@@ -392,11 +464,27 @@ func try_grab_ledge(search_mode: int = 0) -> bool:
 		fwd = Vector3.BACK
 	else:
 		fwd = fwd.normalized()
-	var min_h := -0.20 if search_mode == 2 else 0.35
-	var max_h := 1.45 if search_mode == 2 else 2.55
-	var max_d := 1.65 if search_mode == 2 else 1.45
-	var res: Dictionary = rage_bridge.find_best_ledge(global_position, fwd, search_mode, min_h, max_h, max_d)
-	if not bool(res.get("found", false)):
+	var min_h := -0.25 if search_mode == 2 else 0.30
+	var max_h := 2.65 if search_mode == 2 else 2.55
+	var max_d := 2.20 if search_mode == 2 else 1.45
+
+	var res_fixed: Dictionary = {"found": false}
+	if rage_bridge != null:
+		res_fixed = rage_bridge.find_best_ledge(global_position, fwd, search_mode, min_h, max_h, max_d)
+	var res_dyn: Dictionary = _probe_dynamic_ledge(fwd, min_h, max_h, max_d)
+
+	var res: Dictionary = {"found": false}
+	var fixed_ok := bool(res_fixed.get("found", false))
+	var dyn_ok := bool(res_dyn.get("found", false))
+	if fixed_ok and dyn_ok:
+		var df := Vector2(global_position.x - (res_fixed["grab"] as Vector3).x, global_position.z - (res_fixed["grab"] as Vector3).z).length()
+		var dd := Vector2(global_position.x - (res_dyn["grab"] as Vector3).x, global_position.z - (res_dyn["grab"] as Vector3).z).length()
+		res = res_dyn if dd < df else res_fixed
+	elif fixed_ok:
+		res = res_fixed
+	elif dyn_ok:
+		res = res_dyn
+	else:
 		return false
 
 	_active_ledge = res
@@ -407,8 +495,8 @@ func try_grab_ledge(search_mode: int = 0) -> bool:
 	visual_root.rotation.y = atan2(-nrm.x, -nrm.z)
 	velocity = Vector3.ZERO
 
-	# Low ledges (<= 1.25m) or water quay climb-outs mantle right up smoothly!
-	if dh <= 1.28 or search_mode == 2:
+	# Low ledges/crates (<= 1.32m) or water quay climb-outs mantle right up smoothly!
+	if dh <= 1.32 or search_mode == 2 or bool(res.get("is_dynamic", false)):
 		_begin_mantle()
 	else:
 		global_position = grab + nrm * 0.36 - Vector3(0.0, 1.62, 0.0)
@@ -418,14 +506,106 @@ func try_grab_ledge(search_mode: int = 0) -> bool:
 	return true
 
 
+func _probe_dynamic_ledge(fwd: Vector3, min_h: float, max_h: float, max_d: float) -> Dictionary:
+	if get_world_3d() == null:
+		return {"found": false}
+	var space := get_world_3d().direct_space_state
+	var excl: Array[RID] = [get_rid()]
+	if is_instance_valid(carried_prop):
+		excl.append(carried_prop.get_rid())
+
+	var ray_dirs := [fwd, fwd.rotated(Vector3.UP, deg_to_rad(18.0)), fwd.rotated(Vector3.UP, deg_to_rad(-18.0))]
+	var heights := [0.42, 0.78, 1.18, 1.65]
+	var probe_len := minf(1.25, max_d)
+	var best: Dictionary = {"found": false}
+	var best_d := 1e9
+
+	for dir in ray_dirs:
+		var dir_v: Vector3 = dir
+		for h in heights:
+			var origin := global_position + Vector3(0.0, h, 0.0)
+			var end := origin + dir_v * probe_len
+			var q := PhysicsRayQueryParameters3D.create(origin, end)
+			q.exclude = excl
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				continue
+			var collider = hit.get("collider")
+			if collider == null or collider is AnimatableBody3D:
+				continue
+			if str(collider.name) == "WorldBounds":
+				continue
+			var h_nrm: Vector3 = hit["normal"]
+			if absf(h_nrm.y) > 0.45:
+				continue
+			var horiz_nrm := Vector3(h_nrm.x, 0.0, h_nrm.z)
+			if horiz_nrm.length_squared() < 0.01:
+				continue
+			horiz_nrm = horiz_nrm.normalized()
+			var h_pos: Vector3 = hit["position"]
+
+			# Probe downward just behind the front lip to locate the exact top walkable surface
+			var top_origin := Vector3(h_pos.x, global_position.y + max_h + 0.35, h_pos.z) - horiz_nrm * 0.26
+			var top_end := Vector3(top_origin.x, global_position.y + min_h - 0.15, top_origin.z)
+			var q_top := PhysicsRayQueryParameters3D.create(top_origin, top_end)
+			q_top.exclude = excl
+			var top_hit := space.intersect_ray(q_top)
+			if top_hit.is_empty():
+				continue
+			var t_nrm: Vector3 = top_hit["normal"]
+			if t_nrm.y < 0.72:
+				continue
+			var top_y: float = (top_hit["position"] as Vector3).y
+			var dh := top_y - global_position.y
+			if dh < min_h or dh > max_h:
+				continue
+
+			var grab := Vector3(h_pos.x, top_y, h_pos.z)
+			var stand := Vector3(top_origin.x, top_y + 0.04, top_origin.z)
+
+			# Ensure clear standing headroom above the target top surface
+			var q_head := PhysicsRayQueryParameters3D.create(stand + Vector3(0.0, 0.15, 0.0), stand + Vector3(0.0, 1.62, 0.0))
+			q_head.exclude = excl
+			if not space.intersect_ray(q_head).is_empty():
+				continue
+
+			var dist := Vector2(global_position.x - grab.x, global_position.z - grab.z).length()
+			if dist < best_d and dist <= max_d:
+				best_d = dist
+				var tang := Vector3(-horiz_nrm.z, 0.0, horiz_nrm.x).normalized()
+				best = {
+					"found": true,
+					"id": -1,
+					"is_dynamic": true,
+					"body": collider,
+					"t": 0.5,
+					"grab": grab,
+					"normal": horiz_nrm,
+					"tangent": tang,
+					"hand_l": grab - tang * 0.20,
+					"hand_r": grab + tang * 0.20,
+					"stand": stand,
+					"kind": 3,
+				}
+	return best
+
+
 func _begin_mantle() -> void:
 	if not bool(_active_ledge.get("found", false)):
 		return
 	_mantle_start_pos = global_position
 	_mantle_end_pos = _active_ledge["stand"]
+	var dh := maxf(0.0, _mantle_end_pos.y - _mantle_start_pos.y)
+	_mantle_duration = 0.42 if dh <= 1.05 else 0.58
 	_mantle_t = 0.0
+	_mantle_body = null
+	var body = _active_ledge.get("body")
+	if body is RigidBody3D and is_instance_valid(body):
+		_mantle_body = body as RigidBody3D
+		_mantle_body_was_frozen = _mantle_body.freeze
+		_mantle_body.freeze = true
 	_set_move_state(MoveState.MANTLE)
-	_play_anim("MantleUp", 0.08, 1.05, true)
+	_play_anim("MantleUp", 0.08, 1.15 if dh <= 1.05 else 1.0, true)
 
 
 func _drop_from_ledge() -> void:
@@ -536,7 +716,7 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 		velocity.x = _roll_dir.x * 10.2
 		velocity.z = _roll_dir.z * 10.2
 	else:
-		var spd := SPRINT_SPEED if is_sprinting else WALK_SPEED
+		var spd := (CROUCH_RUN_SPEED if is_sprinting else CROUCH_WALK_SPEED) if is_crouching else (SPRINT_SPEED if is_sprinting else WALK_SPEED)
 		if wish_dir != Vector3.ZERO:
 			velocity.x = lerpf(velocity.x, wish_dir.x * spd, minf(1.0, delta * 12.0))
 			velocity.z = lerpf(velocity.z, wish_dir.z * spd, minf(1.0, delta * 12.0))
@@ -627,6 +807,9 @@ func _step_mantle(delta: float) -> void:
 
 	if _mantle_t >= 1.0:
 		global_position = _mantle_end_pos
+		if _mantle_body != null and is_instance_valid(_mantle_body):
+			_mantle_body.freeze = _mantle_body_was_frozen
+		_mantle_body = null
 		_active_ledge = {}
 		_climb_ik_state = {"active": false}
 		_ledge_cooldown = 0.28
@@ -664,10 +847,13 @@ func _step_swim(delta: float, move_input: Vector2, is_sprinting: bool, space_pre
 		velocity.x = lerpf(velocity.x, 0.0, minf(1.0, delta * 5.0))
 		velocity.z = lerpf(velocity.z, 0.0, minf(1.0, delta * 5.0))
 
-	# Buoyancy keeping shoulders/head comfortably above canal waterline (-0.46m)
-	var target_y := WATERLINE_Y - 1.16
+	# Buoyancy: upright SwimIdle holds head/neck high above -0.46m; SwimForward skims surface cleanly!
+	var actual_h_speed := Vector2(velocity.x, velocity.z).length()
+	var swim_tgt_blend := 1.0 if actual_h_speed > 0.55 else 0.0
+	_swim_move_blend = lerpf(_swim_move_blend, swim_tgt_blend, minf(1.0, delta * 6.0))
+	var target_y := WATERLINE_Y + lerpf(SWIM_IDLE_OFFSET, SWIM_FWD_OFFSET, _swim_move_blend)
 	var sub_err := target_y - global_position.y
-	velocity.y = lerpf(velocity.y, clampf(sub_err * 8.5, -3.0, 4.0), minf(1.0, delta * 10.0))
+	velocity.y = lerpf(velocity.y, clampf(sub_err * 9.5, -3.5, 4.5), minf(1.0, delta * 11.0))
 
 	move_and_slide()
 	if _splash_particles != null:
@@ -717,7 +903,9 @@ func _apply_camera_rig(delta: float = 0.016) -> void:
 		target_dist = 6.8 if dragon_ref.is_airborne() else 4.9
 		target_pivot_y = 1.85
 	elif move_state == MoveState.SWIM:
-		target_pivot_y = 1.38
+		target_pivot_y = 1.44
+	elif move_state == MoveState.GROUND and is_crouching:
+		target_pivot_y = 1.14
 	camera_pivot.position.y = lerpf(camera_pivot.position.y, target_pivot_y, minf(1.0, delta * 8.0))
 	camera_pivot.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)
 	spring_arm.spring_length = lerpf(spring_arm.spring_length, target_dist, minf(1.0, delta * 10.0))
@@ -767,26 +955,39 @@ func _animate_body(delta: float, is_sprinting: bool) -> void:
 		elif move_state == MoveState.CLIMB_HANG or move_state == MoveState.MANTLE:
 			return  # Driven explicitly by _step_climb_hang / _step_mantle
 		elif move_state == MoveState.SWIM:
-			if h_speed > 0.45:
-				_play_anim("SwimForward", 0.18, clampf(h_speed / 3.2, 0.80, 1.35))
+			if h_speed > 0.55:
+				_play_anim("SwimForward", 0.20, clampf(h_speed / 3.2, 0.80, 1.35))
 			else:
-				_play_anim("SwimIdle", 0.22, 1.0)
+				_play_anim("SwimIdle", 0.24, 1.0)
 		elif _roll_timer > 0.0:
 			_play_anim("Roll", 0.06, 1.20)
 		elif _action_anim_timer > 0.0 and _anim_player.has_animation(_action_anim_name):
 			_play_anim(_action_anim_name, 0.08, 1.05)
 		elif not on_floor:
-			_play_anim("Jump", 0.12, 1.0)
+			if velocity.y > 0.85 and _anim_player.has_animation("JumpStart"):
+				_play_anim("JumpStart", 0.08, 1.05)
+			elif _anim_player.has_animation("JumpFall"):
+				_play_anim("JumpFall", 0.14, 1.0)
+			else:
+				_play_anim("Jump", 0.12, 1.0)
 		elif carry_pose:
 			if h_speed > 0.35:
 				_play_anim("CarryWalk", 0.16, clampf(h_speed / 3.8, 0.75, 1.35))
 			else:
 				_play_anim("CarryIdle", 0.18, 1.0)
+		elif is_crouching:
+			if h_speed > 0.25:
+				if is_sprinting and h_speed > 2.9:
+					_play_anim("CrouchRun", 0.14, clampf(h_speed / 4.2, 0.85, 1.30))
+				else:
+					_play_anim("CrouchWalk", 0.16, clampf(h_speed / 2.2, 0.75, 1.35))
+			else:
+				_play_anim("CrouchIdle", 0.20, 1.0)
 		elif h_speed > 0.35:
 			if is_sprinting and h_speed > 5.4:
-				_play_anim("Run", 0.14, clampf(h_speed / 6.8, 0.85, 1.32))
+				_play_anim("Run", 0.14, clampf(h_speed / 6.6, 0.85, 1.32))
 			else:
-				_play_anim("Walk", 0.16, clampf(h_speed / 3.9, 0.72, 1.42))
+				_play_anim("Walk", 0.16, clampf(h_speed / 3.8, 0.72, 1.42))
 		else:
 			_play_anim("Idle", 0.22, 1.0)
 

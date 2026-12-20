@@ -133,18 +133,21 @@ def set_arm_pose_anatomical(
     pb_up.rotation_euler = (r_rest_up.inverted() @ r_upper_char @ r_rest_up).to_euler("XYZ")
 
     if pb_fo is not None:
-        # Elbow hinge bends cleanly forward (-rx) with slight natural inward carry angle toward chest.
+        # Conjugate elbow flexion by r_adduct so bend happens in the post-adduction sagittal plane!
         bend = max(0.0, elbow_bend_deg)
-        r_fo_char = (
-            Euler((math.radians(-bend), 0.0, 0.0), "XYZ").to_matrix()
-            @ Euler((0.0, math.radians(sx * forearm_roll_deg), math.radians(-sx * forearm_in_deg)), "XYZ").to_matrix()
+        r_fo_post = (
+            Euler((0.0, 0.0, math.radians(-sx * forearm_in_deg)), "XYZ").to_matrix()
+            @ Euler((math.radians(-bend), 0.0, 0.0), "XYZ").to_matrix()
+            @ Euler((0.0, math.radians(sx * forearm_roll_deg), 0.0), "XYZ").to_matrix()
         )
+        r_fo_char = r_adduct.inverted() @ r_fo_post @ r_adduct
         r_rest_fo = pb_fo.bone.matrix_local.to_3x3()
         pb_fo.rotation_mode = "XYZ"
         pb_fo.rotation_euler = (r_rest_fo.inverted() @ r_fo_char @ r_rest_fo).to_euler("XYZ")
 
     if pb_ha is not None and abs(hand_pitch_deg) > 1e-3:
-        r_ha_char = Euler((math.radians(hand_pitch_deg), 0.0, 0.0), "XYZ").to_matrix()
+        r_ha_post = Euler((math.radians(hand_pitch_deg), 0.0, 0.0), "XYZ").to_matrix()
+        r_ha_char = r_adduct.inverted() @ r_ha_post @ r_adduct
         r_rest_ha = pb_ha.bone.matrix_local.to_3x3()
         pb_ha.rotation_mode = "XYZ"
         pb_ha.rotation_euler = (r_rest_ha.inverted() @ r_ha_char @ r_rest_ha).to_euler("XYZ")
