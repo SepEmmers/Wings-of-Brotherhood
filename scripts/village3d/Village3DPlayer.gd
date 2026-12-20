@@ -43,6 +43,7 @@ var spring_arm: SpringArm3D
 var camera: Camera3D
 
 var rage_bridge = null
+var _foot_ik: Village3DFootIK = Village3DFootIK.new()
 var dragon_ref = null
 
 var move_state: int = MoveState.GROUND
@@ -892,6 +893,8 @@ func _process(delta: float) -> void:
 		_anim_player.advance(delta)
 	if rage_bridge != null and _skeleton != null:
 		rage_bridge.apply_pose_layer(_skeleton, _last_pose_snap, _climb_ik_state)
+		if _foot_ik != null:
+			_foot_ik.apply(self, _skeleton, rage_bridge, delta, move_state == MoveState.GROUND and is_on_floor())
 
 
 func _apply_camera_rig(delta: float = 0.016) -> void:

@@ -109,6 +109,7 @@ from blender_rig_utils import (
     set_bone_char_loc,
     set_bone_char_rot,
 )
+from blender_mocap_retarget import bake_mocap_nla_action, load_motion_clip
 
 
 def _srgb(r: float, g: float, b: float, a: float = 1.0) -> tuple[float, float, float, float]:
@@ -1118,17 +1119,62 @@ def _build_humanoid_armature_and_capsules(
     return arm_obj, capsules
 
 
-def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = False) -> None:
-    """Bake 19 fluid, expressive, multi-joint NLA animation clips onto any humanoid Armature!
+def _bake_humanoid_animations(
+    arm_obj: bpy.types.Object,
+    is_watchman: bool = False,
+    char_role: str = "boy",
+) -> None:
+    """Bake 24+ fluid, expressive, multi-joint NLA animation clips onto any humanoid Armature!
 
-    Uses `set_arm_pose_anatomical` so arms adduct smoothly down before pitching forward/back,
-    completely eliminating rear-view chicken-wing elbow splay and diagonal twisting.
+    Uses AnimFoundry real 3D mocap / RTX 3070 Ti video-extracted clips (`data/mocap_clips/*.motion.json`)
+    via twist-safe Swing-Twist retargeting (`blender_mocap_retarget.py`) for core human locomotion & social
+    actions, with seamless procedural fallback and character-specific masks (Watchman halberd/lantern carry,
+    Villager skirt-safe stride, CarryWalk crate carry). Also auto-bakes any custom clips in `data/mocap_clips/extra/`.
     Character-space rotation reference (`+X` Left, `-Y` Forward, `+Z` Up):
       - UP bones (Hips/Spine/Chest/Neck/Head): `+rx` leans forward, `-rx` leans back, `+rz` turns right, `-rz` turns left
       - DOWN bones (Legs): `-rx` swings FORWARD, `+rx` swings BACKWARD
     """
     adduct = 31.0  # legacy clips (Carry/Greet/Shove/Flee)
     r_hold_extra = -12.0 if is_watchman else 0.0
+    repo_root = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+    mocap_dir = os.path.join(repo_root, "data", "mocap_clips")
+    arm_mask_both = {
+        "ShoulderL", "UpperArmL", "ForearmL", "HandL",
+        "ShoulderR", "UpperArmR", "ForearmR", "HandR",
+    }
+    stride_scale = 0.78 if char_role == "villager" else 1.0
+
+    def _load_clip(name: str) -> dict | None:
+        return load_motion_clip(os.path.join(mocap_dir, f"{name}.motion.json"))
+
+    def _watchman_arms_overlay(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        arm_s = math.sin(a - 0.18)
+        set_bone_char_rot(arm, "ShoulderL", rz_deg=-2.0 * arm_s)
+        set_bone_char_rot(arm, "ShoulderR", rz_deg=-2.0 * arm_s)
+        set_arm_pose_anatomical(
+            arm, "L",
+            pitch_deg=arm_s * 7.0 - 8.0, abduct_deg=10.0, twist_deg=5.0,
+            elbow_bend_deg=46.0 - 4.0 * arm_s, forearm_in_deg=7.0, hand_pitch_deg=4.0 * arm_s,
+        )
+        set_arm_pose_anatomical(
+            arm, "R",
+            pitch_deg=-arm_s * 6.0 - 12.0, abduct_deg=13.0, twist_deg=5.0,
+            elbow_bend_deg=54.0 + 4.0 * arm_s, forearm_in_deg=7.0, hand_pitch_deg=-4.0 * arm_s,
+        )
+
+    def _carry_arms_overlay(arm: bpy.types.Object, p: float) -> None:
+        a = p * math.tau
+        set_arm_pose_anatomical(
+            arm, "L",
+            pitch_deg=-48.0 + 3.0 * math.cos(a * 2.0), abduct_deg=14.0, twist_deg=12.0,
+            elbow_bend_deg=62.0, forearm_in_deg=14.0,
+        )
+        set_arm_pose_anatomical(
+            arm, "R",
+            pitch_deg=-48.0 + 3.0 * math.cos(a * 2.0), abduct_deg=14.0, twist_deg=12.0,
+            elbow_bend_deg=62.0, forearm_in_deg=14.0,
+        )
 
     def lerp_val(a: float, b: float, t: float) -> float:
         return a + (b - a) * t
@@ -1195,7 +1241,16 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_arm_pose_anatomical(arm, "R", pitch_deg=arm_r_pitch if not is_watchman else (arm_r_pitch * 0.30 - 12.0), abduct_deg=5.5 if not is_watchman else 13.0, twist_deg=5.0, elbow_bend_deg=el_r_bend if not is_watchman else (54.0 + 4.0 * arm_s), forearm_in_deg=7.0, hand_pitch_deg=-6.0 * arm_s)
         set_bone_char_rot(arm, "CoatTail", rx_deg=7.0 + 6.5 * math.sin(a * 2.0 - 0.7), rz_deg=-3.2 * s)
 
-    bake_nla_action(arm_obj, "Walk", 26, pose_walk, fps=30, loop=True, step=2)
+    walk_clip_name = "Walk_Watchman" if is_watchman else ("Walk_Villager" if char_role == "villager" else "Walk")
+    walk_mc = _load_clip(walk_clip_name) or _load_clip("Walk")
+    if walk_mc is not None:
+        bake_mocap_nla_action(
+            arm_obj, "Walk", walk_mc, loop=True, stride_scale=stride_scale,
+            mask_bones=arm_mask_both if is_watchman else None,
+            overlay_callback=_watchman_arms_overlay if is_watchman else None,
+        )
+    else:
+        bake_nla_action(arm_obj, "Walk", 26, pose_walk, fps=30, loop=True, step=2)
 
     # 3. RUN (0.60s loop = 18 frames): athletic sprint with flight phase, high heel kick & tucked straight arm pump!
     def pose_run(arm: bpy.types.Object, p: float) -> None:
@@ -1232,7 +1287,15 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_arm_pose_anatomical(arm, "R", pitch_deg=(-36.0 * arm_s + 2.0) if not is_watchman else (-22.0 * arm_s - 12.0), abduct_deg=5.2 if not is_watchman else 13.0, twist_deg=12.0, elbow_bend_deg=(76.0 + 14.0 * arm_s) if not is_watchman else 68.0, forearm_in_deg=12.0)
         set_bone_char_rot(arm, "CoatTail", rx_deg=26.0 + 12.0 * math.sin(a * 2.0 - 0.6), rz_deg=-6.0 * s)
 
-    bake_nla_action(arm_obj, "Run", 18, pose_run, fps=30, loop=True, step=1)
+    run_mc = _load_clip("Run")
+    if run_mc is not None:
+        bake_mocap_nla_action(
+            arm_obj, "Run", run_mc, loop=True, stride_scale=stride_scale,
+            mask_bones=arm_mask_both if is_watchman else None,
+            overlay_callback=_watchman_arms_overlay if is_watchman else None,
+        )
+    else:
+        bake_nla_action(arm_obj, "Run", 18, pose_run, fps=30, loop=True, step=1)
 
     # 4a. JUMP_START (0.37s one-shot = 11 frames): explosive push-off & upward arm drive!
     def pose_jump_start(arm: bpy.types.Object, p: float) -> None:
@@ -1319,7 +1382,11 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_arm_pose_anatomical(arm, "R", pitch_deg=-22.0 - 18.0 * s, abduct_deg=6.5, twist_deg=10.0, elbow_bend_deg=64.0 + 8.0 * max(0.0, s), forearm_in_deg=10.0)
         set_bone_char_rot(arm, "CoatTail", rx_deg=26.0 + 5.0 * math.sin(a * 2.0))
 
-    bake_nla_action(arm_obj, "CrouchWalk", 28, pose_crouch_walk, fps=30, loop=True, step=2)
+    cw_mc = _load_clip("CrouchWalk")
+    if cw_mc is not None:
+        bake_mocap_nla_action(arm_obj, "CrouchWalk", cw_mc, loop=True, stride_scale=stride_scale)
+    else:
+        bake_nla_action(arm_obj, "CrouchWalk", 28, pose_crouch_walk, fps=30, loop=True, step=2)
 
     # 4e. CROUCH_RUN (0.60s loop = 18 frames): urgent hunched tactical crouch-sprint!
     def pose_crouch_run(arm: bpy.types.Object, p: float) -> None:
@@ -1345,7 +1412,11 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_arm_pose_anatomical(arm, "R", pitch_deg=-34.0 * arm_s - 12.0, abduct_deg=6.0, twist_deg=12.0, elbow_bend_deg=86.0 + 10.0 * arm_s, forearm_in_deg=12.0)
         set_bone_char_rot(arm, "CoatTail", rx_deg=32.0 + 10.0 * math.sin(a * 2.0 - 0.5))
 
-    bake_nla_action(arm_obj, "CrouchRun", 18, pose_crouch_run, fps=30, loop=True, step=1)
+    cr_mc = _load_clip("CrouchRun")
+    if cr_mc is not None:
+        bake_mocap_nla_action(arm_obj, "CrouchRun", cr_mc, loop=True, stride_scale=stride_scale)
+    else:
+        bake_nla_action(arm_obj, "CrouchRun", 18, pose_crouch_run, fps=30, loop=True, step=1)
 
     # 11. CLIMB_HANG (1.20s loop = 36 frames): overhead ledge clasp with subtle breathing sway & wall-braced knees
     def pose_climb_hang(arm: bpy.types.Object, p: float) -> None:
@@ -1619,7 +1690,15 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_arm_pose_anatomical(arm, "R", pitch_deg=-48.0 + 3.0 * math.cos(a * 2.0), abduct_deg=14.0, twist_deg=12.0, elbow_bend_deg=62.0, forearm_in_deg=14.0)
         set_bone_char_rot(arm, "CoatTail", rx_deg=6.0 + 5.0 * math.sin(a * 2.0 - 0.5))
 
-    bake_nla_action(arm_obj, "CarryWalk", 28, pose_carry_walk, fps=30, loop=True, step=2)
+    if walk_mc is not None:
+        bake_mocap_nla_action(
+            arm_obj, "CarryWalk", walk_mc, loop=True, stride_scale=0.85 * stride_scale,
+            hip_z_offset=-0.03,
+            mask_bones=arm_mask_both,
+            overlay_callback=_carry_arms_overlay,
+        )
+    else:
+        bake_nla_action(arm_obj, "CarryWalk", 28, pose_carry_walk, fps=30, loop=True, step=2)
 
     # 8. GREET (0.87s one-shot = 26 frames): friendly raised wave + warm head nod!
     def pose_greet(arm: bpy.types.Object, p: float) -> None:
@@ -1636,7 +1715,11 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_bone_char_rot(arm, "ForearmR", rx_deg=-68.0 * env, ry_deg=26.0 * wave)
         set_bone_char_rot(arm, "HandR", ry_deg=18.0 * wave)
 
-    bake_nla_action(arm_obj, "Greet", 26, pose_greet, fps=30, loop=False, step=2)
+    greet_mc = _load_clip("Greet")
+    if greet_mc is not None and not is_watchman:
+        bake_mocap_nla_action(arm_obj, "Greet", greet_mc, loop=False, stride_scale=stride_scale)
+    else:
+        bake_nla_action(arm_obj, "Greet", 26, pose_greet, fps=30, loop=False, step=2)
 
     # 9. SHOVE (0.67s one-shot = 20 frames): wind-up & decisive forward lunge shove / halberd thrust!
     def pose_shove(arm: bpy.types.Object, p: float) -> None:
@@ -1662,7 +1745,11 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
         set_bone_char_rot(arm, "ThighR", rx_deg=26.0 * max(0.0, lunge))
         set_bone_char_rot(arm, "ShinR", rx_deg=18.0 * max(0.0, lunge))
 
-    bake_nla_action(arm_obj, "Shove", 20, pose_shove, fps=30, loop=False, step=1)
+    shove_mc = _load_clip("Shove")
+    if shove_mc is not None and not is_watchman:
+        bake_mocap_nla_action(arm_obj, "Shove", shove_mc, loop=False, stride_scale=stride_scale)
+    else:
+        bake_nla_action(arm_obj, "Shove", 20, pose_shove, fps=30, loop=False, step=1)
 
     # 10. FLEE (0.53s loop = 16 frames): panicked villager run with hunched shoulders & frantic high arms!
     def pose_flee(arm: bpy.types.Object, p: float) -> None:
@@ -1685,7 +1772,31 @@ def _bake_humanoid_animations(arm_obj: bpy.types.Object, is_watchman: bool = Fal
             set_bone_char_rot(arm, f"Foot{tag}", rx_deg=-14.0 * max(0.0, sp) + 22.0 * max(0.0, -sp))
         set_bone_char_rot(arm, "CoatTail", rx_deg=26.0 + 10.0 * math.sin(a * 2.0))
 
-    bake_nla_action(arm_obj, "Flee", 16, pose_flee, fps=30, loop=True, step=1)
+    flee_mc = _load_clip("Flee")
+    if flee_mc is not None:
+        bake_mocap_nla_action(
+            arm_obj, "Flee", flee_mc, loop=True, stride_scale=stride_scale,
+            mask_bones=arm_mask_both if is_watchman else None,
+            overlay_callback=_watchman_arms_overlay if is_watchman else None,
+        )
+    else:
+        bake_nla_action(arm_obj, "Flee", 16, pose_flee, fps=30, loop=True, step=1)
+
+    # Auto-bake any extra custom AnimFoundry clips (e.g. RTX 3070 Ti video-extracted moves!)
+    extra_dir = os.path.join(mocap_dir, "extra")
+    if char_role == "boy" and os.path.isdir(extra_dir):
+        existing_tracks = {t.name for t in arm_obj.animation_data.nla_tracks} if arm_obj.animation_data else set()
+        for fn in sorted(os.listdir(extra_dir)):
+            if not fn.endswith(".motion.json"):
+                continue
+            mc = load_motion_clip(os.path.join(extra_dir, fn))
+            if mc is None:
+                continue
+            cname = str(mc.get("clip_name") or fn[:-12])
+            if cname in existing_tracks:
+                continue
+            bake_mocap_nla_action(arm_obj, cname, mc, loop=bool(mc.get("loop", True)))
+            existing_tracks.add(cname)
 
 
 # ---------------------------------------------------------------------------
@@ -1875,7 +1986,7 @@ def build_char_boy(mats: dict[str, bpy.types.Material]) -> bpy.types.Collection:
     rigid_map = {9: "Head", 10: "Head", 11: "Head", 12: "Head", 13: "Head"}
     assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map)
     _build_boy_crew_hair_cards(col, mats["hair_card_crew"], arm_obj, capsules, head_z=1.695, s=1.02)
-    _bake_humanoid_animations(arm_obj, is_watchman=False)
+    _bake_humanoid_animations(arm_obj, is_watchman=False, char_role="boy")
     return col
 
 
@@ -2022,7 +2133,7 @@ def build_char_villager(mats: dict[str, bpy.types.Material]) -> bpy.types.Collec
         return None
     assign_smooth_bone_weights(obj, arm_obj, capsules, max_influences=4, rigid_material_map=rigid_map, custom_vertex_rule=villager_rule)
     _build_villager_hair_cards(col, mats["hair_card_brunette"], arm_obj, capsules, head_z=1.535, s=0.98)
-    _bake_humanoid_animations(arm_obj, is_watchman=False)
+    _bake_humanoid_animations(arm_obj, is_watchman=False, char_role="villager")
     return col
 
 
@@ -2265,7 +2376,7 @@ def build_char_watchman(mats: dict[str, bpy.types.Material]) -> bpy.types.Collec
         return {"HandL": 1.0} if co.x > 0.0 else {"HandR": 1.0}
     assign_smooth_bone_weights(gear_obj, arm_obj, capsules, max_influences=1, custom_vertex_rule=gear_rule)
     _build_watchman_hair_cards(col, mats["hair_card_beard"], arm_obj, capsules, head_z=1.645, s=1.04)
-    _bake_humanoid_animations(arm_obj, is_watchman=True)
+    _bake_humanoid_animations(arm_obj, is_watchman=True, char_role="watchman")
     return col
 
 

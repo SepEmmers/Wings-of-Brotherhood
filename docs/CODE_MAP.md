@@ -214,16 +214,17 @@
 - `TitleScreenPanel.gd` (505L) — fns: `setup_panel, apply_post_theme_fixes, show_main_menu`
 - `WorldRealmChartDraw.gd` (609L) — `WorldRealmChartDraw` — Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
 
-## `scripts/village3d/` (15)
+## `scripts/village3d/` (16)
 - `Village3DAnimAudit.gd` (213L) — `Village3DAnimAudit` — Smart automated biomechanical & gameplay animation audit for the Full-3D
 - `Village3DAssetLoader.gd` (160L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
 - `Village3DCollisionAudit.gd` (147L) — `Village3DCollisionAudit` — Automated solid-object collision coverage auditor for the Full-3D Villag
 - `Village3DDragon.gd` (646L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
 - `Village3DDroneCamera.gd` (186L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
 - `Village3DFoliageSystem.gd` (746L) — `Village3DFoliageSystem` — Spatially-chunked (12x12 grid, ~24.7m cells) dense 3D groundcover & crop
+- `Village3DFootIK.gd` (138L) — `Village3DFootIK` — RDR2-style runtime Grounded Foot / Terrain Adaptation IK for Full-3D Vil
 - `Village3DLedgeSystem.gd` (171L) — `Village3DLedgeSystem` — Registers fixed GTA 6-style graspable ledge lines across the 3D Medieval
 - `Village3DNpcAI.gd` (360L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
-- `Village3DPlayer.gd` (1161L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
+- `Village3DPlayer.gd` (1164L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
 - `Village3DPoCMain.gd` (1073L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
 - `Village3DProceduralTrees.gd` (936L) — `Village3DProceduralTrees` — Procedural multi-species Medieval Flanders tree & bush generator for God
 - `Village3DRageBridge.gd` (290L) — `Village3DRageBridge` — GDScript bridge to the native C++20 `RageEngine3D` GDExtension class

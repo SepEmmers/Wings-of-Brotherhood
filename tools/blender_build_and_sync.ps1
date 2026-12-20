@@ -10,11 +10,15 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Push-Location $RepoRoot
 
-# 1. Auto-discover Blender executable (prefer 4.5, else latest installed, else PATH)
+# 1. Auto-discover Blender executable (prefer 4.5, else local portable tools/blender_bin, else latest installed, else PATH)
 $BlenderExe = $null
 $Preferred = "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
+$LocalPortable = Get-ChildItem (Join-Path $RepoRoot "tools\blender_bin\*\blender.exe") -ErrorAction SilentlyContinue |
+    Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
 if (Test-Path $Preferred) {
     $BlenderExe = $Preferred
+} elseif ($LocalPortable) {
+    $BlenderExe = $LocalPortable
 } else {
     $Found = Get-ChildItem "C:\Program Files\Blender Foundation\*\blender.exe" -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName

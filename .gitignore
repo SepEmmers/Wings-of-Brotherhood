@@ -13,3 +13,7 @@ Thumbs.db
 .DS_Store
 tools/w64devkit/
 src/rage/build/
+tools/blender_bin/
+tools/anim_foundry/.venv/
+tools/anim_foundry/cache/
+tools/anim_foundry/outputs/
