@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://wwnfbaem0nko"
+path="res://.godot/imported/timber_shed_slate_limestone_dressed_rough.png-fec9836388415410c1976af4b9e3a8d4.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "af40baa70deb421618cd1db8b6e50210"
+}
+
+[deps]
+
+source_file="res://assets/models/village_poc/timber_shed_slate_limestone_dressed_rough.png"
+dest_files=["res://.godot/imported/timber_shed_slate_limestone_dressed_rough.png-fec9836388415410c1976af4b9e3a8d4.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1
