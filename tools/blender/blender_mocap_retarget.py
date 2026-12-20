@@ -95,12 +95,19 @@ def _compute_target_bone_matrix(
         # Dampen Neck tilt (35%) & keep upright so Neck+Head never double-pitch into the chest!
         d_tgt = _safe_norm(d_rest.lerp(d_tgt, 0.35), d_rest)
     elif bname == "Head":
-        # Keep head naturally upright looking ahead (clamp extreme downward monocular pitch noise)
-        d_tgt = Vector((
-            max(-0.28, min(0.28, d_tgt.x)),
-            max(-0.26, min(0.26, d_tgt.y)),
-            max(0.88, d_tgt.z),
-        )).normalized()
+        # Keep Head level and upright (blend 25% of mocap tilt) so hair/skull stays natural and crisp
+        d_tgt = _safe_norm(d_rest.lerp(d_tgt, 0.25), d_rest)
+    elif bname in ("FootL", "FootR"):
+        # Enforce strict physiological human ankle ROM relative to the Shin (prevents broken/weird ankles on ANY clip!)
+        side = "L" if bname.endswith("L") else "R"
+        shin_d = _safe_norm(pts[f"Ankle{side}"] - pts[f"Knee{side}"], Vector((0.0, 0.0, -1.0)))
+        # Neutral 90-deg foot forward axis perpendicular to shin in sagittal plane (+X Left)
+        foot_neutral = _safe_norm(shin_d.cross(Vector((1.0, 0.0, 0.0))), Vector((0.0, -1.0, 0.0)))
+        # Measure sagittal pitch angle of d_tgt relative to foot_neutral around +X
+        # (positive = plantarflexion toes-down, negative = dorsiflexion toes-up)
+        pitch = _signed_angle_around_axis(foot_neutral, d_tgt, Vector((1.0, 0.0, 0.0)))
+        pitch_clamped = max(math.radians(-20.0), min(math.radians(46.0), pitch))
+        d_tgt = (Quaternion(Vector((1.0, 0.0, 0.0)), pitch_clamped) @ foot_neutral).normalized()
 
     # Minimal-arc swing from rest bone direction onto target bone direction (NEVER flips 180 deg!)
     q_swing = d_rest.rotation_difference(d_tgt)

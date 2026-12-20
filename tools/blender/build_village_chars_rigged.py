@@ -1229,7 +1229,15 @@ def _bake_humanoid_animations(
         set_bone_char_rot(arm, "ShinR", rx_deg=4.5 - 1.5 * w1)
         set_bone_char_rot(arm, "CoatTail", rx_deg=2.5 * w2)
 
-    bake_nla_action(arm_obj, "Idle", 72, pose_idle, fps=30, loop=True, step=3)
+    idle_mc = _load_clip("Idle")
+    if idle_mc is not None:
+        bake_mocap_nla_action(
+            arm_obj, "Idle", idle_mc, loop=True, stride_scale=stride_scale,
+            mask_bones=arm_mask_both if is_watchman else None,
+            overlay_callback=_watchman_arms_overlay if is_watchman else None,
+        )
+    else:
+        bake_nla_action(arm_obj, "Idle", 72, pose_idle, fps=30, loop=True, step=3)
 
     # 2. WALK (0.87s loop = 26 frames): natural asymmetric contact -> down -> passing -> up gait!
     def pose_walk(arm: bpy.types.Object, p: float) -> None:
@@ -1345,7 +1353,11 @@ def _bake_humanoid_animations(
         set_bone_char_rot(arm, "FootR", rx_deg=lerp_val(-10.0, 30.0, e))
         set_bone_char_rot(arm, "CoatTail", rx_deg=lerp_val(12.0, 38.0, e))
 
-    bake_nla_action(arm_obj, "JumpStart", 11, pose_jump_start, fps=30, loop=False, step=1)
+    js_mc = _load_clip("JumpStart")
+    if js_mc is not None and not is_watchman:
+        bake_mocap_nla_action(arm_obj, "JumpStart", js_mc, loop=False, stride_scale=stride_scale)
+    else:
+        bake_nla_action(arm_obj, "JumpStart", 11, pose_jump_start, fps=30, loop=False, step=1)
 
     # 4b. JUMP_FALL (0.60s loop = 18 frames): balanced airborne hang/descent ready to absorb landing!
     def pose_jump_fall(arm: bpy.types.Object, p: float) -> None:
@@ -1365,9 +1377,14 @@ def _bake_humanoid_animations(
         set_bone_char_rot(arm, "FootR", rx_deg=22.0)
         set_bone_char_rot(arm, "CoatTail", rx_deg=40.0 + 6.0 * w)
 
-    bake_nla_action(arm_obj, "JumpFall", 18, pose_jump_fall, fps=30, loop=True, step=2)
-    # Backward-compatible Jump clip matches JumpFall
-    bake_nla_action(arm_obj, "Jump", 18, pose_jump_fall, fps=30, loop=True, step=2)
+    jf_mc = _load_clip("JumpFall")
+    if jf_mc is not None and not is_watchman:
+        bake_mocap_nla_action(arm_obj, "JumpFall", jf_mc, loop=True, stride_scale=stride_scale)
+        bake_mocap_nla_action(arm_obj, "Jump", jf_mc, loop=True, stride_scale=stride_scale)
+    else:
+        bake_nla_action(arm_obj, "JumpFall", 18, pose_jump_fall, fps=30, loop=True, step=2)
+        # Backward-compatible Jump clip matches JumpFall
+        bake_nla_action(arm_obj, "Jump", 18, pose_jump_fall, fps=30, loop=True, step=2)
 
     # 4c. CROUCH_IDLE (2.0s loop = 60 frames): low stealthy ready crouch with subtle breathing
     def pose_crouch_idle(arm: bpy.types.Object, p: float) -> None:
@@ -1387,7 +1404,11 @@ def _bake_humanoid_animations(
         set_bone_char_rot(arm, "FootR", rx_deg=-36.0)
         set_bone_char_rot(arm, "CoatTail", rx_deg=24.0 + 2.0 * w)
 
-    bake_nla_action(arm_obj, "CrouchIdle", 60, pose_crouch_idle, fps=30, loop=True, step=4)
+    ci_mc = _load_clip("CrouchIdle")
+    if ci_mc is not None:
+        bake_mocap_nla_action(arm_obj, "CrouchIdle", ci_mc, loop=True, stride_scale=stride_scale)
+    else:
+        bake_nla_action(arm_obj, "CrouchIdle", 60, pose_crouch_idle, fps=30, loop=True, step=4)
 
     # 4d. CROUCH_WALK (0.93s loop = 28 frames): quiet low stalking walk
     def pose_crouch_walk(arm: bpy.types.Object, p: float) -> None:
@@ -1698,7 +1719,15 @@ def _bake_humanoid_animations(
         set_bone_char_rot(arm, "ThighR", rx_deg=-10.0)
         set_bone_char_rot(arm, "ShinR", rx_deg=16.0)
 
-    bake_nla_action(arm_obj, "CarryIdle", 60, pose_carry_idle, fps=30, loop=True, step=4)
+    if idle_mc is not None:
+        bake_mocap_nla_action(
+            arm_obj, "CarryIdle", idle_mc, loop=True, stride_scale=stride_scale,
+            hip_z_offset=-0.03,
+            mask_bones=arm_mask_both,
+            overlay_callback=_carry_arms_overlay,
+        )
+    else:
+        bake_nla_action(arm_obj, "CarryIdle", 60, pose_carry_idle, fps=30, loop=True, step=4)
 
     # 7. CARRY WALK (0.93s loop = 28 frames): steady weighted footsteps while cradling prop!
     def pose_carry_walk(arm: bpy.types.Object, p: float) -> None:

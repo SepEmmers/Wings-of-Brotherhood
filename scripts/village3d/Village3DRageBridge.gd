@@ -195,12 +195,14 @@ func apply_pose_layer(skel: Skeleton3D, pose_snap: PackedFloat32Array, climb_ik:
 		var hp := skel.get_bone_pose_position(idx_hips)
 		skel.set_bone_pose_position(idx_hips, hp + Vector3(0.0, pelvis_dy, 0.0))
 
-	_add_bone_local_euler(skel, "Spine", Vector3(sp_pitch, sp_yaw, sp_roll))
-	_add_bone_local_euler(skel, "Chest", Vector3(ch_pitch, 0.0, ch_roll))
+	# Keep spine/chest strictly upright during normal camera steering; only apply roll on real impact stumbles!
+	var stumble_w := pose_snap[12]
+	var roll_scale := 1.0 if stumble_w > 0.05 else 0.0
+	_add_bone_local_euler(skel, "Spine", Vector3(sp_pitch, sp_yaw, sp_roll * roll_scale))
+	_add_bone_local_euler(skel, "Chest", Vector3(ch_pitch, 0.0, ch_roll * roll_scale))
 	_add_bone_local_euler(skel, "Head", Vector3(hd_pitch, hd_yaw, 0.0))
 
 	# Only layer subtle arm flare during real stumble/impact reactions so normal locomotion arms stay pure!
-	var stumble_w := pose_snap[12]
 	if stumble_w > 0.05 and (absf(arm_abd) > 0.002 or absf(arm_l_p) > 0.002):
 		_add_bone_local_euler(skel, "UpperArmL", Vector3(arm_l_p * 0.5, 0.0, 0.0))
 	if stumble_w > 0.05 and (absf(arm_abd) > 0.002 or absf(arm_r_p) > 0.002):

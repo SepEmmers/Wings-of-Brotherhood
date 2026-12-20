@@ -139,6 +139,18 @@ def stabilize_in_place(
         for k in out:
             out[k][:, :2] -= origin_xy
 
+    # 2b. Remove mean lateral torso tilt (prevents camera roll in source videos from leaning the character sideways!)
+    mean_torso_dx = float(np.mean(out["Chest"][:, 0] - out["Hips"][:, 0]))
+    if abs(mean_torso_dx) > 0.003:
+        mean_torso_dz = max(0.25, float(np.mean(out["Chest"][:, 2] - out["Hips"][:, 2])))
+        roll_corr = math.atan2(mean_torso_dx, mean_torso_dz)
+        cr, sr = math.cos(roll_corr), math.sin(roll_corr)
+        # Rotate around Y axis to level X tilt back to vertical +Z
+        Ry = np.array([[cr, 0.0, -sr], [0.0, 1.0, 0.0], [sr, 0.0, cr]], dtype=np.float64)
+        hips_mean = np.mean(out["Hips"], axis=0)
+        for k in out:
+            out[k] = (out[k] - hips_mean) @ Ry.T + hips_mean
+
     # 3. Ground floor so lowest stance sole sits at z = 0
     foot_z = np.minimum(
         np.minimum(out["AnkleL"][:, 2] - 0.06, out["AnkleR"][:, 2] - 0.06),
@@ -189,6 +201,80 @@ def close_loop(joints: dict[str, np.ndarray], blend_frac: float = 0.18) -> dict[
     return out
 
 
+def apply_biomechanical_foot_roll(joints: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Compute realistic ankle/foot pitch from shin orientation + gait phase (eliminates flat skis & broken run ankles!).
+
+    - Trailing push-off (ankle behind hips, near ground): heel lifts cleanly (+28..+40 deg plantarflexion).
+    - Mid-swing / running heel-kickback (ankle lifted off ground): foot follows shin plane with natural toes-down trail.
+    - Leading heel-strike (ankle forward of hips, descending): gentle -12 deg dorsiflexion (toes slightly up).
+    """
+    out = _copy_joints(joints)
+    T = out["Hips"].shape[0]
+    world_left = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+
+    for side in ("L", "R"):
+        kn = out[f"Knee{side}"]
+        ank = out[f"Ankle{side}"]
+        hips = out["Hips"]
+        ank_floor = float(np.percentile(ank[:, 2], 12.0))
+
+        for t in range(T):
+            shin_v = ank[t] - kn[t]
+            shin_len = max(float(np.linalg.norm(shin_v)), 1e-6)
+            shin_u = shin_v / shin_len  # points downward from knee -> ankle
+
+            # Foot forward vector perpendicular to shin in the sagittal plane (shin_u x world_left = -Y when shin is -Z!)
+            # Check: (0, 0, -1) x (1, 0, 0) = (0, -1, 0) = -Y Forward!
+            foot_perp = np.cross(shin_u, world_left)
+            fn = float(np.linalg.norm(foot_perp))
+            foot_perp = (foot_perp / fn) if fn > 1e-5 else np.array([0.0, -1.0, 0.0], dtype=np.float64)
+
+            # World-horizontal forward vector
+            foot_flat = np.array([0.0, -1.0, 0.0], dtype=np.float64)
+
+            # Gait phase features:
+            # rel_y > 0 -> ankle is BEHIND hips (+Y is back); rel_y < 0 -> ankle is IN FRONT of hips (-Y is forward)
+            rel_y = float(ank[t, 1] - hips[t, 1])
+            lift = max(0.0, float(ank[t, 2] - ank_floor))
+            # Shin backward tilt (sin of angle from vertical down)
+            shin_back = max(0.0, float(shin_u[1]))  # >0 when ankle is behind knee (push-off / running heel kick)
+
+            if lift > 0.07:
+                # Lifted swing / running kickback: follow shin frame with natural relaxed toes-down plantarflexion (+22 deg)!
+                w_shin = min(1.0, (lift - 0.04) / 0.14)
+                base_dir = (1.0 - w_shin) * foot_flat + w_shin * foot_perp
+                base_dir /= max(float(np.linalg.norm(base_dir)), 1e-6)
+                # Rotate around +X (plantarflexion = toes pitch DOWN = +rx in +X Left, -Y Fwd, +Z Up?
+                # Wait: Rx(a) * (0, -1, 0) = (0, -cos a, -sin a) -> +a pitches -Y DOWN toward -Z! YES!)
+                extra_rad = math.radians(16.0 + 18.0 * shin_back) * w_shin
+            elif rel_y > 0.015:
+                # Trailing push-off near ground: heel lifts cleanly off cobblestone (+20..+38 deg toes-down!)
+                push_t = min(1.0, (rel_y - 0.010) / 0.14)
+                base_dir = foot_flat
+                extra_rad = math.radians(38.0 * push_t)
+            elif rel_y < -0.10:
+                # Leading heel strike: toes tilt gently UP (-10 deg dorsiflexion)
+                strike_t = min(1.0, (-rel_y - 0.10) / 0.22)
+                base_dir = foot_flat
+                extra_rad = math.radians(-11.0 * strike_t)
+            else:
+                # Flat mid-stance planted solidly on ground
+                base_dir = foot_flat
+                extra_rad = 0.0
+
+            ca, sa = math.cos(extra_rad), math.sin(extra_rad)
+            # Rotate base_dir around +X by extra_rad
+            fd = np.array([
+                base_dir[0],
+                base_dir[1] * ca - base_dir[2] * sa,
+                base_dir[1] * sa + base_dir[2] * ca,
+            ], dtype=np.float64)
+            fd /= max(float(np.linalg.norm(fd)), 1e-6)
+            out[f"Toe{side}"][t] = ank[t] + fd * 0.165
+
+    return out
+
+
 def sanitize_locomotion_corridor(
     joints: dict[str, np.ndarray],
     max_elbow_x: float = 0.30,
@@ -196,18 +282,44 @@ def sanitize_locomotion_corridor(
     min_hand_sep: float = 0.18,
     min_stride_y: Optional[float] = None,
 ) -> dict[str, np.ndarray]:
-    """Ensure arms stay naturally tucked (no chicken-wing splay) and stride meets game requirements."""
+    """Ensure arms stay tucked, legs track in clean parallel hip tracks (ZERO inward knock-knees/clipping!), and stride is full."""
     out = _copy_joints(joints)
     T = out["Hips"].shape[0]
 
     for t in range(T):
-        # Clamp lateral arm splay relative to torso centerline
+        hx = out["Hips"][t, 0]
+
+        # 0. Keep upper-body spine column balanced upright over pelvis (kills monocular side-view lateral lean!)
+        for j_mid, max_lat in (("Spine", 0.016), ("Chest", 0.022), ("Neck", 0.024), ("Head", 0.026)):
+            dx = out[j_mid][t, 0] - hx
+            clamped_dx = max(-max_lat, min(max_lat, dx * 0.45))
+            if abs(clamped_dx - dx) > 1e-6:
+                shift_x = clamped_dx - dx
+                out[j_mid][t, 0] += shift_x
+                if j_mid == "Chest":
+                    for s_arm in ("ShoulderL", "ElbowL", "WristL", "HandTipL", "ShoulderR", "ElbowR", "WristR", "HandTipR"):
+                        out[s_arm][t, 0] += shift_x
+        # Dampen extreme shoulder/hip lateral tilt (Z-difference) so character never looks skewed from behind
+        sh_dz = out["ShoulderL"][t, 2] - out["ShoulderR"][t, 2]
+        if abs(sh_dz) > 0.026:
+            mid_z = 0.5 * (out["ShoulderL"][t, 2] + out["ShoulderR"][t, 2])
+            tgt_half = math.copysign(0.013, sh_dz)
+            out["ShoulderL"][t, 2] = mid_z + tgt_half
+            out["ShoulderR"][t, 2] = mid_z - tgt_half
+        hip_dz = out["HipL"][t, 2] - out["HipR"][t, 2]
+        if abs(hip_dz) > 0.024:
+            mid_hz = 0.5 * (out["HipL"][t, 2] + out["HipR"][t, 2])
+            tgt_hh = math.copysign(0.012, hip_dz)
+            out["HipL"][t, 2] = mid_hz + tgt_hh
+            out["HipR"][t, 2] = mid_hz - tgt_hh
+
         cx = out["Chest"][t, 0]
+
+        # 1. Arm lateral corridor (no chicken-wing splay, no hand collisions)
         for side, sgn in (("L", 1.0), ("R", -1.0)):
             el = out[f"Elbow{side}"][t]
             wr = out[f"Wrist{side}"][t]
             ht = out[f"HandTip{side}"][t]
-            # Keep left arm on +X side and right arm on -X side within corridor
             el_dx = el[0] - cx
             if sgn * el_dx > max_elbow_x:
                 shift = (cx + sgn * max_elbow_x) - el[0]
@@ -220,7 +332,6 @@ def sanitize_locomotion_corridor(
                 wr[0] += shift
                 ht[0] += shift * 0.9
 
-        # Prevent left/right hands colliding across centerline
         sep = out["WristL"][t, 0] - out["WristR"][t, 0]
         if sep < min_hand_sep:
             push = 0.5 * (min_hand_sep - sep)
@@ -228,6 +339,23 @@ def sanitize_locomotion_corridor(
             out["HandTipL"][t, 0] += push
             out["WristR"][t, 0] -= push
             out["HandTipR"][t, 0] -= push
+
+        # 2. Lower-body sagittal leg-track corridor (eliminates monocular side-view knock-knees & boot clipping!)
+        for side, sgn in (("L", 1.0), ("R", -1.0)):
+            hip_x = hx + sgn * 0.100
+            out[f"Hip{side}"][t, 0] = hip_x
+            # Keep Knee and Ankle cleanly in straight parallel hip tracks (0.096m..0.128m from pelvis centerline)
+            kn_dx = out[f"Knee{side}"][t, 0] - hx
+            ank_dx = out[f"Ankle{side}"][t, 0] - hx
+            kn_val = max(0.098, min(0.128, sgn * kn_dx if sgn * kn_dx > 0.03 else 0.104))
+            ank_val = max(0.094, min(0.124, sgn * ank_dx if sgn * ank_dx > 0.03 else 0.100))
+            # Prevent inward knee bulge / valgus angle (ankle & knee stay tightly aligned along hip column!)
+            if abs(ank_val - kn_val) > 0.018:
+                ank_val = kn_val + max(-0.018, min(0.018, ank_val - kn_val))
+            toe_off_x = out[f"Toe{side}"][t, 0] - out[f"Ankle{side}"][t, 0]
+            out[f"Knee{side}"][t, 0] = hx + sgn * kn_val
+            out[f"Ankle{side}"][t, 0] = hx + sgn * ank_val
+            out[f"Toe{side}"][t, 0] = out[f"Ankle{side}"][t, 0] + max(-0.018, min(0.018, toe_off_x))
 
     if min_stride_y is not None:
         span_l = float(np.max(out["AnkleL"][:, 1]) - np.min(out["AnkleL"][:, 1]))
@@ -326,6 +454,7 @@ def make_crouch_variant(
         out["KneeR"][t] = _solve_2bone_knee(out["HipR"][t], out["AnkleR"][t], len_u_r, len_l_r, fwd_r)
 
     out = sanitize_locomotion_corridor(out, max_elbow_x=0.29, max_wrist_x=0.27, min_hand_sep=0.18)
+    out = apply_biomechanical_foot_roll(out)
     out = close_loop(out)
     return out
 

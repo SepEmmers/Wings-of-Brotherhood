@@ -224,10 +224,10 @@
 - `Village3DFootIK.gd` (138L) — `Village3DFootIK` — RDR2-style runtime Grounded Foot / Terrain Adaptation IK for Full-3D Vil
 - `Village3DLedgeSystem.gd` (171L) — `Village3DLedgeSystem` — Registers fixed GTA 6-style graspable ledge lines across the 3D Medieval
 - `Village3DNpcAI.gd` (360L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
-- `Village3DPlayer.gd` (1164L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
-- `Village3DPoCMain.gd` (1073L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
+- `Village3DPlayer.gd` (1162L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
+- `Village3DPoCMain.gd` (1086L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
 - `Village3DProceduralTrees.gd` (936L) — `Village3DProceduralTrees` — Procedural multi-species Medieval Flanders tree & bush generator for God
-- `Village3DRageBridge.gd` (290L) — `Village3DRageBridge` — GDScript bridge to the native C++20 `RageEngine3D` GDExtension class
+- `Village3DRageBridge.gd` (292L) — `Village3DRageBridge` — GDScript bridge to the native C++20 `RageEngine3D` GDExtension class
 - `Village3DSettlementLayout.gd` (784L) — `Village3DSettlementLayout` — Builds the expanded 304m x 304m Medieval Flanders countryside valley
 - `Village3DWorldBuilder.gd` (861L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
 - `Village3DZFightAudit.gd` (383L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC

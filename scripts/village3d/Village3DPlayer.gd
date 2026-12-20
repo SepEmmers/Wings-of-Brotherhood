@@ -670,8 +670,8 @@ func _physics_process(delta: float) -> void:
 
 	_apply_camera_rig(delta)
 
-	# Step native C++20 3D RAGE Euphoria physics springs
-	var yaw_rate := wrapf(visual_root.rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
+	# Step native C++20 3D RAGE Euphoria physics springs (zero yaw_rate when grounded so character never leans with camera!)
+	var yaw_rate := 0.0 if move_state == MoveState.GROUND else (wrapf(visual_root.rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001))
 	_prev_yaw = visual_root.rotation.y
 	if rage_bridge != null:
 		var g_nrm := get_floor_normal() if is_on_floor() else Vector3.UP
@@ -934,10 +934,8 @@ func _animate_body(delta: float, is_sprinting: bool) -> void:
 		_land_squash = maxf(0.0, _land_squash - delta * 6.5)
 		var sq := sin(_land_squash * PI) * 0.09
 		visual_root.scale = Vector3(1.0 + sq * 0.65, 1.0 - sq, 1.0 + sq * 0.65)
-		var yaw_delta := wrapf(visual_root.rotation.y - _prev_yaw, -PI, PI)
-		var target_bank := clampf(yaw_delta * 1.4 * clampf(h_speed / SPRINT_SPEED, 0.0, 1.0), -0.10, 0.10)
-		_turn_bank = lerpf(_turn_bank, target_bank, minf(1.0, delta * 10.0))
-		visual_root.rotation.z = _turn_bank
+		_turn_bank = 0.0
+		visual_root.rotation.z = 0.0
 	else:
 		visual_root.scale = visual_root.scale.lerp(Vector3.ONE, minf(1.0, delta * 12.0))
 		visual_root.rotation.z = lerpf(visual_root.rotation.z, 0.0, minf(1.0, delta * 10.0))

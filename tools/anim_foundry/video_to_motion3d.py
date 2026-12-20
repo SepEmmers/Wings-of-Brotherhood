@@ -455,6 +455,7 @@ def run_video_to_motion3d(
 ) -> dict:
     from bvh_parser import export_canonical_to_bvh
     from motion_cleanup import (
+        apply_biomechanical_foot_roll,
         close_loop,
         extract_best_cycle,
         lock_stance_feet,
@@ -506,6 +507,7 @@ def run_video_to_motion3d(
     joints = sanitize_locomotion_corridor(
         joints, max_elbow_x=0.23, max_wrist_x=0.21, min_hand_sep=0.20, min_stride_y=min_stride_y
     )
+    joints = apply_biomechanical_foot_roll(joints)
     if loop:
         joints = close_loop(joints)
 

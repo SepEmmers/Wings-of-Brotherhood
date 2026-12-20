@@ -911,7 +911,9 @@ func _setup_anim_capture_shots() -> void:
 		{"name": "anim_climb_water_quay.png", "kind": "climb_quay"},
 		{"name": "anim_climb_crate.png", "kind": "climb_crate"},
 		{"name": "anim_dragon_ride_ground.png", "kind": "ride_ground"},
+		{"name": "anim_dragon_ride_ground_pov.png", "kind": "ride_ground_pov"},
 		{"name": "anim_dragon_ride_air.png", "kind": "ride_air"},
+		{"name": "anim_dragon_ride_air_pov.png", "kind": "ride_air_pov"},
 	]
 	_test_frame = 0
 	_capture_idx = 0
@@ -1023,28 +1025,34 @@ func _step_anim_capture_mode() -> void:
 				})
 				_capture_cam.global_position = cp + Vector3(2.25, 1.45, 2.25)
 				_capture_cam.look_at(cp + Vector3(0.0, 0.65, 0.15), Vector3.UP)
-		elif kind == "ride_ground" or kind == "ride_air":
+		elif kind == "ride_ground" or kind == "ride_air" or kind == "ride_ground_pov" or kind == "ride_air_pov":
 			dragon.visible = true
 			dragon.stage = 2
 			dragon._cur_scale = float(DragonScript.STAGE_SCALES[2])
 			dragon.scale = Vector3.ONE * dragon._cur_scale
-			if kind == "ride_ground":
+			if kind == "ride_ground" or kind == "ride_ground_pov":
 				dragon.global_position = Vector3(-1.5, 0.05, 3.0)
-				dragon.rotation.y = 0.65
+				dragon.rotation.y = 0.65 if kind == "ride_ground" else 0.0
 				dragon.force_update_transform()
-				dragon._play_anim("GroundRun", 0.0, 1.0, true)
+				dragon._play_anim("GroundRun" if kind == "ride_ground" else "GroundIdle", 0.0, 1.0, true)
 				dragon._anim_player.seek(0.18, true)
 				dragon._anim_player.advance(0.0)
 				player.global_position = dragon.get_saddle_global_transform().origin
 				player.visual_root.rotation.y = dragon.rotation.y
-				p_ap.play("RideRun", 0.0)
+				p_ap.play("RideRun" if kind == "ride_ground" else "RideIdle", 0.0)
 				p_ap.seek(0.18, true)
 				p_ap.advance(0.0)
-				_capture_cam.global_position = dragon.global_position + Vector3(3.6, 1.85, 2.2)
-				_capture_cam.look_at(dragon.global_position + Vector3(0.0, 0.95, 0.0), Vector3.UP)
+				if kind == "ride_ground":
+					_capture_cam.global_position = dragon.global_position + Vector3(3.6, 1.85, 2.2)
+					_capture_cam.look_at(dragon.global_position + Vector3(0.0, 0.95, 0.0), Vector3.UP)
+				else:
+					# True behind-the-dragon player-POV camera looking straight over rider & dragon neck!
+					var back_dir: Vector3 = -dragon.global_transform.basis.z
+					_capture_cam.global_position = dragon.global_position + back_dir * 3.15 + Vector3(0.0, 2.05, 0.0)
+					_capture_cam.look_at(dragon.global_position + dragon.global_transform.basis.z * 0.45 + Vector3(0.0, 1.15, 0.0), Vector3.UP)
 			else:
 				dragon.global_position = Vector3(-1.5, 8.5, 2.0)
-				dragon.rotation.y = 0.72
+				dragon.rotation.y = 0.72 if kind == "ride_air" else 0.0
 				dragon.force_update_transform()
 				dragon._play_anim("FlyGlide", 0.0, 1.0, true)
 				dragon._anim_player.seek(0.25, true)
@@ -1054,8 +1062,13 @@ func _step_anim_capture_mode() -> void:
 				p_ap.play("RideAir", 0.0)
 				p_ap.seek(0.25, true)
 				p_ap.advance(0.0)
-				_capture_cam.global_position = dragon.global_position + Vector3(4.8, 1.4, 2.8)
-				_capture_cam.look_at(dragon.global_position + Vector3(0.0, 0.85, 0.0), Vector3.UP)
+				if kind == "ride_air":
+					_capture_cam.global_position = dragon.global_position + Vector3(4.8, 1.4, 2.8)
+					_capture_cam.look_at(dragon.global_position + Vector3(0.0, 0.85, 0.0), Vector3.UP)
+				else:
+					var back_dir_air: Vector3 = -dragon.global_transform.basis.z
+					_capture_cam.global_position = dragon.global_position + back_dir_air * 3.85 + Vector3(0.0, 1.85, 0.0)
+					_capture_cam.look_at(dragon.global_position + dragon.global_transform.basis.z * 0.65 + Vector3(0.0, 1.05, 0.0), Vector3.UP)
 		elif kind == "windmill":
 			dragon.visible = false
 			var wp: Vector3 = world_builder.settlement_layout.windmill_sails_pivot.global_position
