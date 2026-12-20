@@ -36,8 +36,10 @@ $zfSumMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_ZFIGHT_SUMMA
 $zfHitMatches = @(Select-String -Path $LogSmoke -Pattern "ZFIGHT_HIT")
 $colSumMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_COLLISION_SUMMARY|VILLAGE3D_COLLISION_MISSING")
 $animSumMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_ANIM_AUDIT_PASS")
+$folSumMatches = @(Select-String -Path $LogSmoke -Pattern "VILLAGE3D_FOLIAGE_SUMMARY")
 foreach ($zm in $zfSumMatches) { Write-Host $zm.Line -ForegroundColor Cyan }
 foreach ($cm in $colSumMatches) { Write-Host $cm.Line -ForegroundColor Cyan }
+foreach ($fm in $folSumMatches) { Write-Host $fm.Line -ForegroundColor Green }
 foreach ($am in $animSumMatches) { Write-Host $am.Line -ForegroundColor Green }
 foreach ($zh in $zfHitMatches) { Write-Host ("  " + $zh.Line) -ForegroundColor Yellow }
 

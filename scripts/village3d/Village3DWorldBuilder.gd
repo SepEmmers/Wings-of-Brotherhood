@@ -7,10 +7,14 @@ extends RefCounted
 ## Delegates district massing, existing GLB placement, and placeholder landmarks to Village3DSettlementLayout.
 
 const SettlementLayoutScript := preload("res://scripts/village3d/Village3DSettlementLayout.gd")
+const ProceduralTreesScript := preload("res://scripts/village3d/Village3DProceduralTrees.gd")
+const FoliageSystemScript := preload("res://scripts/village3d/Village3DFoliageSystem.gd")
 
 var loader
 var world_root: Node3D
 var settlement_layout
+var tree_generator
+var foliage_system
 var sun_light: DirectionalLight3D
 var world_env: WorldEnvironment
 var sky_mat: ProceduralSkyMaterial
@@ -32,6 +36,8 @@ func build(parent_root: Node3D, asset_loader) -> void:
 	_prop_spawns.clear()
 
 	_setup_lighting_and_sky()
+	tree_generator = ProceduralTreesScript.new()
+	foliage_system = FoliageSystemScript.new()
 	_build_terrain_and_canal()
 	_build_distant_flanders_horizon()
 	_build_perimeter_bounds()
@@ -41,6 +47,11 @@ func build(parent_root: Node3D, asset_loader) -> void:
 
 	_spawn_physics_props()
 	set_time_mood("afternoon")
+
+
+func update_foliage_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float) -> void:
+	if foliage_system != null:
+		foliage_system.update_actors(player_pos, dragon_pos, dragon_scale)
 
 
 func reload_settlement_layout() -> int:
@@ -608,7 +619,7 @@ func _build_distant_flanders_horizon() -> void:
 			var hu := _sample_flanders_hill_y(x, z + eps, r_inner, r_outer)
 			var nrm := Vector3(hl - hr, 2.0 * eps, hd - hu).normalized()
 			var patch := 0.5 + 0.5 * sin(x * 0.025 + z * 0.020)
-			var col := Color(0.84, 0.90, 0.72).lerp(Color(1.06, 1.00, 0.76), patch)
+			var col := Color(0.56, 0.68, 0.44).lerp(Color(0.76, 0.76, 0.50), patch)
 			row.append([Vector3(x, y, z), Vector2(x * 0.05, z * 0.05), col, nrm])
 		pts.append(row)
 
@@ -635,22 +646,8 @@ func _build_distant_flanders_horizon() -> void:
 	hills_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	horizon.add_child(hills_mesh)
 
-	# Distant oak tree-line framing the 304m valley skyline
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 90421
-	for i in range(64):
-		var ang := (float(i) / 64.0) * TAU + rng.randf_range(-0.05, 0.05)
-		var rad := rng.randf_range(166.0, 238.0)
-		var tx := cos(ang) * rad
-		var tz := sin(ang) * rad
-		if absf(tx - 16.0) < 10.0:
-			continue
-		var ty := _sample_flanders_hill_y(tx, tz, r_inner, r_outer) - 0.15
-		var tree: Node3D = loader.instantiate_glb("stylized_oak_tree")
-		tree.position = Vector3(tx, ty, tz)
-		tree.rotation_degrees = Vector3(0.0, rng.randf_range(0.0, 360.0), 0.0)
-		tree.scale = Vector3.ONE * rng.randf_range(1.6, 2.5)
-		horizon.add_child(tree)
+	# Distant procedural Flanders treeline groves (oaks, poplars, birches batched into LOD1 MultiMesh!)
+	tree_generator.spawn_horizon_forest(horizon, self, r_inner, r_outer)
 
 
 func _build_perimeter_bounds() -> void:

@@ -40,7 +40,6 @@ func build_settlement(wb, root: Node3D, asset_loader) -> void:
 	_build_garden_plots(_static_landmarks_root)
 	_build_windmill_landmark(_static_landmarks_root)
 	_build_farm_and_gate_landmarks(_static_landmarks_root)
-	_scatter_ground_dressing()
 
 	reload_from_json()
 
@@ -140,24 +139,8 @@ func reload_from_json() -> int:
 			bool(fc.get("skip_end", false)),
 		)
 
-	for tr in data.get("trees", []):
-		var tx := float(tr[0])
-		var tz := float(tr[1])
-		var tn: Node3D = loader.instantiate_glb("stylized_oak_tree")
-		tn.position = Vector3(tx, _y(tx, tz), tz)
-		tn.rotation_degrees = Vector3(0.0, float(tr[2]), 0.0)
-		tn.scale = Vector3.ONE * float(tr[3])
-		loader.ensure_static_collider(tn, Vector3(1.1, 3.2, 1.1), Vector3(0.0, 1.6, 0.0))
-		_layout_root.add_child(tn)
-
-	for bs in data.get("bushes", []):
-		var bx := float(bs[0])
-		var bz := float(bs[1])
-		var bn: Node3D = loader.instantiate_glb("stylized_bush")
-		bn.position = Vector3(bx, _y(bx, bz), bz)
-		bn.rotation_degrees = Vector3(0.0, float(bs[2]), 0.0)
-		bn.scale = Vector3.ONE * float(bs[3])
-		_layout_root.add_child(bn)
+	var tree_stats: Dictionary = world_builder.tree_generator.spawn_valley_trees_and_bushes(_layout_root, data, self)
+	world_builder.foliage_system.build_groundcover(world_root, self, data, tree_stats.get("tree_positions", []))
 
 	for lt in data.get("lanterns", []):
 		var lx := float(lt[0])
@@ -799,95 +782,3 @@ func _build_farm_and_gate_landmarks(parent: Node3D) -> void:
 	for li in range(2):
 		var lx_off := 0.23 + float(li) * 0.46
 		_add_cyl(parent, "LogPileTop", 0.19, 0.20, 2.0, 8, Vector3(79.0 + lx_off, _y(79.0 + lx_off, 83.2) + 0.52, 83.2), _mat_timber_dark(), Vector3(90.0, 18.0, 0.0), true)
-
-
-func _scatter_ground_dressing() -> void:
-	var dressing := Node3D.new()
-	dressing.name = "GroundDressing"
-	world_root.add_child(dressing)
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 424242
-
-	var tuft_positions: Array[Transform3D] = []
-	var tuft_colors: Array[Color] = []
-	for _i in range(2400):
-		var x := rng.randf_range(-148.0, 148.0)
-		var z := rng.randf_range(-148.0, 148.0)
-		if x > 11.2 and x < 20.8:
-			continue
-		var in_sq := absf(x + 1.8) < 12.6 and absf(z) < 11.8
-		var in_kerk := absf(x + 2.0) < 4.5 and z > -46.0 and z < -10.0
-		var in_road := absf(z) < 3.0 and (x > -24.0 and x < 34.0)
-		if in_sq or in_kerk or in_road:
-			continue
-		var s := rng.randf_range(0.90, 1.85)
-		var yaw := rng.randf_range(0.0, TAU)
-		var y := _y(x, z) - 0.01
-		tuft_positions.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * rng.randf_range(0.85, 1.25), s)), Vector3(x, y, z)))
-		var tint := rng.randf_range(0.86, 1.15)
-		tuft_colors.append(Color(tint, tint * rng.randf_range(0.96, 1.05), tint * 0.90))
-
-	var grass_sh := Shader.new()
-	grass_sh.code = """
-shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_disabled;
-void vertex() {
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float sway = sin(TIME * 1.9 + wp.x * 0.65 + wp.z * 0.45) * 0.08 * clamp(VERTEX.y * 2.2, 0.0, 1.0);
-	VERTEX.x += sway;
-	VERTEX.z += sway * 0.55;
-}
-void fragment() {
-	ALBEDO = COLOR.rgb;
-	ROUGHNESS = 0.88;
-	METALLIC = 0.0;
-}
-"""
-	var grass_mat := ShaderMaterial.new()
-	grass_mat.shader = grass_sh
-
-	var mm_grass := MultiMesh.new()
-	mm_grass.transform_format = MultiMesh.TRANSFORM_3D
-	mm_grass.use_colors = true
-	mm_grass.mesh = world_builder._build_grass_tuft_mesh()
-	mm_grass.instance_count = tuft_positions.size()
-	for k in range(tuft_positions.size()):
-		mm_grass.set_instance_transform(k, tuft_positions[k])
-		mm_grass.set_instance_color(k, tuft_colors[k])
-	var mmi_grass := MultiMeshInstance3D.new()
-	mmi_grass.name = "InstancedGrassTufts"
-	mmi_grass.multimesh = mm_grass
-	mmi_grass.material_override = grass_mat
-	mmi_grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	dressing.add_child(mmi_grass)
-
-	# Canal water lily pads extending across the 324m canal
-	var mm_lily := MultiMesh.new()
-	mm_lily.transform_format = MultiMesh.TRANSFORM_3D
-	var lily_mesh := CylinderMesh.new()
-	lily_mesh.top_radius = 0.24
-	lily_mesh.bottom_radius = 0.24
-	lily_mesh.height = 0.02
-	lily_mesh.radial_segments = 9
-	var lily_mat := StandardMaterial3D.new()
-	lily_mat.albedo_color = Color(0.18, 0.30, 0.13)
-	lily_mat.roughness = 0.72
-	lily_mesh.material = lily_mat
-	mm_lily.mesh = lily_mesh
-	var lily_tfs: Array[Transform3D] = []
-	for _l in range(120):
-		var lz := rng.randf_range(-135.0, 135.0)
-		if absf(lz) < 4.0 or absf(lz - 23.5) < 2.8 or absf(lz - 90.0) < 4.2:
-			continue
-		var lx := rng.randf_range(12.85, 13.75) if rng.randf() < 0.5 else rng.randf_range(18.25, 19.15)
-		var ls := rng.randf_range(0.65, 1.35)
-		lily_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(ls, 1.0, ls)), Vector3(lx, -0.44, lz)))
-	mm_lily.instance_count = lily_tfs.size()
-	for k in range(lily_tfs.size()):
-		mm_lily.set_instance_transform(k, lily_tfs[k])
-	var mmi_lily := MultiMeshInstance3D.new()
-	mmi_lily.name = "CanalLilyPads"
-	mmi_lily.multimesh = mm_lily
-	mmi_lily.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	dressing.add_child(mmi_lily)

@@ -349,6 +349,9 @@ func _exit_tree() -> void:
 	if world_builder != null and world_builder.settlement_layout != null:
 		world_builder.settlement_layout.world_builder = null
 		world_builder.settlement_layout = null
+	if world_builder != null:
+		world_builder.tree_generator = null
+		world_builder.foliage_system = null
 	if player != null:
 		player.rage_bridge = null
 		player.dragon_ref = null
@@ -508,6 +511,8 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	world_builder.update_ambient_motion(Time.get_ticks_msec() * 0.001)
+	if player != null and dragon != null:
+		world_builder.update_foliage_actors(player.global_position, dragon.global_position, dragon.scale.x)
 	if drone_cam != null and drone_cam.active and _status_label != null and not _smoke_mode and not _capture_mode and not _capture_anim_mode:
 		_status_label.text = drone_cam.get_hud_text()
 
@@ -700,6 +705,16 @@ func _step_smoke_test(_delta: float) -> void:
 			push_error("VILLAGE3D_SMOKE_FAIL player=%s props=%d alert=%s p_anims=%d d_anims=%d drone_ok=%s" % [str(player.global_position), world_builder.physics_props.size(), str(any_alert), p_anims, d_anims, str(_drone_smoke_ok)])
 			get_tree().quit(1)
 			return
+		var f_st: Dictionary = world_builder.foliage_system.get_stats() if world_builder.foliage_system != null else {}
+		print("VILLAGE3D_FOLIAGE_SUMMARY grass=%d sedge=%d wheat=%d reeds=%d flowers=%d ferns=%d batches=%d" % [
+			int(f_st.get("grass", 0)),
+			int(f_st.get("sedge", 0)),
+			int(f_st.get("wheat", 0)),
+			int(f_st.get("reeds", 0)),
+			int(f_st.get("flowers", 0)),
+			int(f_st.get("ferns", 0)),
+			int(f_st.get("batches", 0)),
+		])
 		print("VILLAGE3D_SMOKE_PASS props=%d npcs=%d stage=%d mood=%s p_anims=%d d_anims=%d drone_ok=%d zfight_h=%d zfight_v=%d rage3d=%s ledges=%d" % [
 			world_builder.physics_props.size(),
 			npcs.size(),
@@ -823,6 +838,20 @@ func _setup_capture_shots() -> void:
 			"stage": 2,
 			"pos": Vector3(-88.0, 5.8, 30.5),
 			"target": Vector3(-98.0, 3.6, 16.5),
+		},
+		{
+			"name": "village_poc_foliage_meadow.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(31.5, 2.5, 48.0),
+			"target": Vector3(14.0, 2.0, 74.0),
+		},
+		{
+			"name": "village_poc_foliage_farm_wheat.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(-60.0, 3.2, 58.0),
+			"target": Vector3(-92.0, 2.4, 38.0),
 		},
 	]
 	_test_frame = 0
