@@ -30,8 +30,9 @@
 - `WorldCaperDirector.gd` (385L) — `WorldCaperDirector` — Canonical Open-World Main Story & Optional Side-Caper Director
 - `WorldClockWeather.gd` (426L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
-## `scripts/tools/` (1)
+## `scripts/tools/` (2)
 - `Main3DSmokeRunner.gd` (333L) — `Main3DSmokeRunner` — Automated headless smoke verifier (`--smoke-3d-main`) and visual capture
+- `ToonVisualSlice.gd` (600L) — Real-Time Godot 4.3 Stylized Painterly 3D Visual Slice ("Port of Bruges
 
 ## `scripts/ui/` (21)
 - `BootLoadingOverlay.gd` (194L) — `BootLoadingOverlay` — Animated obsidian-and-gold medieval boot loading screen shown immediatel
