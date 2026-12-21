@@ -22,6 +22,8 @@ const EMBER_SEEDS := [
 var live_3d_backdrop: bool = true
 var _assets
 var _backdrop: Control
+var _live_vignette_top: TextureRect
+var _live_vignette_bot: TextureRect
 var _title_block: VBoxContainer
 var _crest_rect: TextureRect
 var _menu_anchor: Control
@@ -84,6 +86,12 @@ func setup_panel(assets_ref) -> void:
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(_backdrop)
+
+	# Smooth hardware-interpolated vignette gradients (zero horizontal banding on live 3D!)
+	_live_vignette_top = _make_vignette_rect(true, 0.28, 0.56, 0.0)
+	add_child(_live_vignette_top)
+	_live_vignette_bot = _make_vignette_rect(false, 0.44, 0.0, 0.78)
+	add_child(_live_vignette_bot)
 
 	_build_title_crest()
 	_build_main_menu()
@@ -348,21 +356,11 @@ func _draw_diorama(canvas: Control) -> void:
 	if sz.x <= 1.0 or sz.y <= 1.0:
 		return
 	if live_3d_backdrop:
-		# Subtle dark atmospheric vignette framing the live 3D Heverlee Valley camera
-		const T_STEPS := 10
-		for i in range(T_STEPS):
-			var t := float(i) / float(T_STEPS)
-			var band_h := sz.y * 0.24 / float(T_STEPS)
-			var a := pow(1.0 - t, 1.8) * 0.50
-			canvas.draw_rect(Rect2(0.0, float(i) * band_h, sz.x, band_h + 1.0), Color(0.02, 0.02, 0.04, a))
-		const B_STEPS := 16
-		var b_top := sz.y * 0.56
-		var b_h := (sz.y - b_top) / float(B_STEPS)
-		for i in range(B_STEPS):
-			var t := float(i) / float(B_STEPS)
-			var a := pow(t, 1.4) * 0.72
-			canvas.draw_rect(Rect2(0.0, b_top + float(i) * b_h, sz.x, b_h + 1.0), Color(0.02, 0.02, 0.03, a))
-		# Sparse rising golden ember motes
+		if _live_vignette_top != null:
+			_live_vignette_top.visible = true
+		if _live_vignette_bot != null:
+			_live_vignette_bot.visible = true
+		# Sparse rising golden ember motes over live 3D backdrop
 		for em in EMBER_SEEDS:
 			var life: float = fmod(_anim_t * 0.18 + float(em["ph"]), 1.0)
 			var ex: float = (float(em["x"]) / 130.0) * sz.x * 0.6 + sz.x * 0.2 + sin(_anim_t * 1.4 + float(em["ph"]) * 4.0) * 18.0
@@ -370,6 +368,10 @@ func _draw_diorama(canvas: Control) -> void:
 			var ea: float = sin(life * PI) * 0.55
 			canvas.draw_rect(Rect2(ex, ey, 3.0, 3.0), Color(0.98, 0.84, 0.42, ea))
 		return
+	if _live_vignette_top != null:
+		_live_vignette_top.visible = false
+	if _live_vignette_bot != null:
+		_live_vignette_bot.visible = false
 	var sc: float = maxf(sz.x / SCENE_SIZE.x, sz.y / SCENE_SIZE.y)
 	var dest_sz: Vector2 = SCENE_SIZE * sc
 	var org: Vector2 = (sz - dest_sz) * 0.5
@@ -520,6 +522,36 @@ func is_name_entry_visible() -> bool:
 func refresh_status() -> void:
 	# Intentionally serene without clutter text; playtest & settings retain their own buttons/hotkeys.
 	pass
+
+
+func _make_vignette_rect(from_top: bool, frac_height: float, alpha_top: float, alpha_bot: float) -> TextureRect:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.02, 0.024, 0.04, alpha_top))
+	grad.set_color(1, Color(0.02, 0.024, 0.04, alpha_bot))
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = grad
+	gtex.fill = GradientTexture2D.FILL_LINEAR
+	gtex.fill_from = Vector2(0.5, 0.0)
+	gtex.fill_to = Vector2(0.5, 1.0)
+	gtex.width = 4
+	gtex.height = 128
+	var tr := TextureRect.new()
+	tr.texture = gtex
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if from_top:
+		tr.anchor_left = 0.0
+		tr.anchor_right = 1.0
+		tr.anchor_top = 0.0
+		tr.anchor_bottom = frac_height
+	else:
+		tr.anchor_left = 0.0
+		tr.anchor_right = 1.0
+		tr.anchor_top = 1.0 - frac_height
+		tr.anchor_bottom = 1.0
+	return tr
 
 
 func _submit_name(raw_name: String) -> void:

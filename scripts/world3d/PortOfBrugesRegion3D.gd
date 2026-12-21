@@ -52,6 +52,8 @@ var npc_anna = null
 var npc_rider_l = null
 var npc_rider_r = null
 var virelai_node: Node3D = null
+var _virelai_anim: AnimationPlayer = null
+var _dawn_cones: Array[MeshInstance3D] = []
 
 # Subtle bottom-center diegetic interact prompt pill (keybinds stay in HUD, never in dialogue!)
 var _prompt_layer: CanvasLayer = null
@@ -142,7 +144,7 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 
 	GameState.current_region_id = region_id
 	var beat := str(opts.get("beat", "ch1_ship_arrival"))
-	apply_beat(beat, bool(opts.get("skip_intro", false)))
+	apply_beat(beat, bool(opts.get("skip_intro", true)))
 
 
 func _exit_tree() -> void:
@@ -218,18 +220,18 @@ func _make_npc(p_name: String, is_w: bool, pos: Vector3, yaw_deg: float, tint: C
 
 
 func _spawn_chapter1_npcs() -> void:
-	npc_hendrick = _make_npc("Shipmaster Hendrik", false, Vector3(-16.2, 0.72, 1.2), 18.0, Color(0.32, 0.36, 0.44))
-	npc_vos = _make_npc("Quartermaster Vos", false, Vector3(-2.4, 0.08, -10.8), 16.0, Color(0.50, 0.34, 0.24))
-	npc_clara_rope = _make_npc("Clara", false, Vector3(17.5, 0.08, -11.4), -12.0, Color(0.46, 0.30, 0.42))
-	npc_baker = _make_npc("Baker Pieter", false, Vector3(6.2, 0.08, 8.6), 175.0, Color(0.76, 0.66, 0.50))
-	npc_herald = _make_npc("Church Inquisitor", true, Vector3(8.8, 0.72, -2.5), -90.0, Color(0.28, 0.16, 0.18))
+	npc_hendrick = _make_npc("Shipmaster Hendrik", false, Vector3(-16.2, 0.72, 1.2), 18.0, Color.WHITE, [], "char_hendrick_3d")
+	npc_vos = _make_npc("Quartermaster Vos", false, Vector3(-2.4, 0.08, -10.8), 16.0, Color.WHITE, [], "char_vos_3d")
+	npc_clara_rope = _make_npc("Clara", false, Vector3(17.5, 0.08, -11.4), -12.0, Color.WHITE, [], "char_clara_3d")
+	npc_baker = _make_npc("Baker Pieter", false, Vector3(6.2, 0.08, 8.6), 175.0, Color.WHITE, [], "char_baker_3d")
+	npc_herald = _make_npc("Church Inquisitor", true, Vector3(8.8, 0.72, -2.5), -90.0, Color.WHITE, [], "char_inquisitor_3d")
 	npc_herald.patrol_enabled = false
-	npc_jan = _make_npc("Dockhand Jan", false, Vector3(-8.4, 0.08, 12.2), 95.0, Color(0.38, 0.48, 0.38))
-	npc_piet = _make_npc("Dockhand Piet", false, Vector3(-5.8, 0.08, 4.2), 62.0, Color(0.44, 0.40, 0.34))
-	npc_willem = _make_npc("Uncle Willem", false, Vector3(24.6, 0.62, 15.2), -90.0, Color(0.36, 0.34, 0.40))
-	npc_clara_home = _make_npc("Clara", false, Vector3(24.2, 0.62, 17.1), -120.0, Color(0.46, 0.30, 0.42))
+	npc_jan = _make_npc("Dockhand Jan", false, Vector3(-8.4, 0.08, 12.2), 95.0, Color(0.86, 0.94, 0.84), [], "char_dockhand_3d")
+	npc_piet = _make_npc("Dockhand Piet", false, Vector3(-5.8, 0.08, 4.2), 62.0, Color(0.94, 0.88, 0.78), [], "char_dockhand_3d")
+	npc_willem = _make_npc("Uncle Willem", false, Vector3(24.6, 0.62, 15.2), -90.0, Color.WHITE, [], "char_willem_3d")
+	npc_clara_home = _make_npc("Clara", false, Vector3(24.2, 0.62, 17.1), -120.0, Color.WHITE, [], "char_clara_3d")
 
-	# Dawn Church Watchmen (hidden until SNITCH_TO_CHURCH!)
+	# Dawn Church Watchmen (hidden until SNITCH_TO_CHURCH!) with visible ground lantern sight-cones!
 	var w1 = _make_npc("Church Watchman", true, Vector3(2.0, 0.08, 5.2), -90.0, Color(0.22, 0.28, 0.42), [
 		Vector3(2.0, 0.08, 5.2), Vector3(13.5, 0.08, 5.2), Vector3(13.5, 0.08, 11.2), Vector3(2.0, 0.08, 11.2)
 	])
@@ -240,19 +242,38 @@ func _spawn_chapter1_npcs() -> void:
 		Vector3(13.5, 0.08, -8.5), Vector3(5.0, 0.08, -8.5), Vector3(5.0, 0.08, -1.5)
 	])
 	dawn_watchmen = [w1, w2, w3]
+	_dawn_cones.clear()
+	for w in dawn_watchmen:
+		var cone := MeshInstance3D.new()
+		cone.name = "watch_lantern_cone_prop"
+		var cm := PlaneMesh.new()
+		cm.size = Vector2(3.6, 5.6)
+		var cmat := StandardMaterial3D.new()
+		cmat.albedo_color = Color(1.0, 0.78, 0.34, 0.24)
+		cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		cm.material = cmat
+		cone.mesh = cm
+		cone.position = Vector3(0.0, 0.08, 2.8)
+		if w.visual_root != null:
+			w.visual_root.add_child(cone)
+		else:
+			w.add_child(cone)
+		_dawn_cones.append(cone)
 	_set_dawn_watchmen_active(false)
 
 
 func _spawn_ambush_cast_and_virelai() -> void:
-	npc_anna = _make_npc("Captain Anna", false, Vector3(6.8, 0.08, -1.8), 42.0, Color(0.22, 0.34, 0.24))
-	npc_rider_l = _make_npc("Brotherhood Rider", true, Vector3(4.2, 0.08, 0.2), 75.0, Color(0.20, 0.26, 0.22))
-	npc_rider_r = _make_npc("Brotherhood Rider", true, Vector3(8.0, 0.08, 1.4), -125.0, Color(0.20, 0.26, 0.22))
+	npc_anna = _make_npc("Captain Anna", false, Vector3(6.8, 0.08, -1.8), 42.0, Color.WHITE, [], "char_anna_3d")
+	npc_rider_l = _make_npc("Brotherhood Rider", false, Vector3(4.2, 0.08, 0.2), 75.0, Color.WHITE, [], "char_brotherhood_rider_3d")
+	npc_rider_r = _make_npc("Brotherhood Rider", false, Vector3(8.0, 0.08, 1.4), -125.0, Color.WHITE, [], "char_brotherhood_rider_3d")
 	for a in [npc_anna, npc_rider_l, npc_rider_r]:
 		a.patrol_enabled = false
 		a.visible = false
 		a.set_physics_process(false)
 
-	# Emerald-jade dragon *Virelai* (reuses rigged 37-bone dragon_golden_3d.glb tinted deep emerald!)
+	# Emerald-jade dragon *Virelai* (reuses rigged 37-bone dragon_golden_3d.glb tinted luminous emerald-jade + wing-beat loop!)
 	virelai_node = asset_loader.instantiate_glb("dragon_golden_3d")
 	virelai_node.name = "VirelaiDragon"
 	virelai_node.scale = Vector3.ONE * 1.95
@@ -266,9 +287,26 @@ func _spawn_ambush_cast_and_virelai() -> void:
 			var mat := m_inst.get_active_material(s)
 			if mat is StandardMaterial3D:
 				var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-				if dup.albedo_color.r < 0.35:
-					dup.albedo_color = Color(0.11, 0.34, 0.22)
+				var mname := dup.resource_name.to_lower()
+				if "gold" in mname or "brass" in mname or "amber" in mname or "eye" in mname:
+					dup.albedo_color = Color(0.88, 0.74, 0.30)
+					dup.metallic = 0.60
+				else:
+					dup.albedo_texture = null
+					dup.albedo_color = Color(0.11, 0.48, 0.28)
+					dup.roughness = 0.38
+					dup.emission_enabled = true
+					dup.emission = Color(0.03, 0.18, 0.09)
+					dup.emission_energy_multiplier = 0.22
 				m_inst.set_surface_override_material(s, dup)
+	var ap_list := virelai_node.find_children("*", "AnimationPlayer", true, false)
+	if not ap_list.is_empty():
+		_virelai_anim = ap_list[0] as AnimationPlayer
+		for preferred in ["Fly", "Hover", "Glide", "Idle"]:
+			if _virelai_anim.has_animation(preferred):
+				_virelai_anim.get_animation(preferred).loop_mode = Animation.LOOP_LINEAR
+				_virelai_anim.play(preferred)
+				break
 	add_child(virelai_node)
 
 
@@ -278,6 +316,9 @@ func _set_dawn_watchmen_active(active: bool) -> void:
 			w.visible = active
 			w.set_physics_process(active)
 			w.collision_layer = 1 if active else 0
+	for c in _dawn_cones:
+		if is_instance_valid(c):
+			c.visible = active
 
 
 func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
@@ -407,6 +448,8 @@ func step_region(delta: float) -> void:
 			else:
 				SoundManager.set_ambience("amb_dawn_tension" if GameState.current_step >= GameState.QuestStep.DAWN_MISSING_CLARA else "amb_harbor")
 
+	if npc_hendrick != null and is_instance_valid(npc_hendrick) and world_builder != null and world_builder.de_zwaan_root != null:
+		npc_hendrick.global_position = world_builder.de_zwaan_root.global_position + Vector3(0.6, 0.72, -2.8)
 	if _ship_intro_active:
 		_ship_intro_t += delta
 		var prog := clampf(_ship_intro_t / 2.4, 0.0, 1.0)
@@ -587,8 +630,10 @@ func _trigger_brotherhood_ambush(instant_pose: bool = false) -> void:
 func _step_ambush_virelai(delta: float) -> void:
 	if virelai_node == null or not is_instance_valid(virelai_node):
 		return
-	var target_pos := Vector3(11.0, 5.2, -5.8)
+	var t_now := Time.get_ticks_msec() * 0.001
+	var target_pos := Vector3(11.0, 5.2 + sin(t_now * 2.1) * 0.28, -5.8)
 	virelai_node.position = virelai_node.position.lerp(target_pos, minf(1.0, delta * 1.8))
+	virelai_node.rotation_degrees.z = sin(t_now * 1.4) * 3.5
 	if _ambush_stage == 1:
 		_ambush_t += delta
 		if _ambush_t >= 1.65:
@@ -786,7 +831,7 @@ func get_spawn_transform(spawn_id: String = "default") -> Transform3D:
 
 
 func get_camera_orbit_target() -> Vector3:
-	return Vector3(-2.5, 3.2, -2.0)
+	return Vector3(-7.5, 3.8, -4.5)
 
 
 func _on_disturbance_created(world_pos: Vector3, kind: String, severity: float) -> void:

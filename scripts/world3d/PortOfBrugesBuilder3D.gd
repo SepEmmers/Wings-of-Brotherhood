@@ -29,6 +29,8 @@ var herring_crate: RigidBody3D = null
 var shuttle_pouch_node: Node3D = null
 var knot_clue_node: Node3D = null
 var oven_light: OmniLight3D = null
+var mooring_rope_node: MeshInstance3D = null
+var brazier_light: OmniLight3D = null
 var _ship_base_pos := Vector3(-16.8, 0.0, 4.0)
 var _ship_docked := false
 
@@ -73,6 +75,8 @@ func update_ambient_motion(time_sec: float) -> void:
 		knot_clue_node.rotation.y = sin(time_sec * 1.2) * 0.12
 	if oven_light != null and is_instance_valid(oven_light):
 		oven_light.light_energy = 2.0 + sin(time_sec * 10.5) * 0.35
+	if brazier_light != null and is_instance_valid(brazier_light):
+		brazier_light.light_energy = 2.1 + sin(time_sec * 12.2 + 1.4) * 0.42
 
 
 func set_ship_arrival_progress(prog: float) -> void:
@@ -92,6 +96,8 @@ func set_gangplank_deployed(deployed: bool) -> void:
 	gangplank_root.visible = deployed
 	for ch in gangplank_root.find_children("*", "CollisionShape3D", true, false):
 		(ch as CollisionShape3D).disabled = not deployed
+	if mooring_rope_node != null and is_instance_valid(mooring_rope_node):
+		mooring_rope_node.visible = deployed
 
 
 func _setup_lighting_and_sky() -> void:
@@ -181,37 +187,80 @@ func _make_solid_cyl(parent: Node3D, node_name: String, r_top: float, r_bot: flo
 	return body
 
 
+func _load_pbr_tex(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		var t = load(path)
+		if t is Texture2D:
+			return t
+	return null
+
+
+func _make_tiled_mat(albedo_path: String, normal_path: String, rough_path: String, uv_scale: Vector3, tint: Color = Color.WHITE, fallback_col: Color = Color(0.47, 0.45, 0.41), rough_val: float = 0.88) -> StandardMaterial3D:
+	var m := _make_std_mat(fallback_col, rough_val)
+	var alb := _load_pbr_tex(albedo_path)
+	if alb != null:
+		m.albedo_texture = alb
+		m.albedo_color = tint
+		m.uv1_scale = uv_scale
+		var nrm := _load_pbr_tex(normal_path)
+		if nrm != null:
+			m.normal_enabled = true
+			m.normal_texture = nrm
+			m.normal_scale = 1.05
+		var rgh := _load_pbr_tex(rough_path)
+		if rgh != null:
+			m.roughness_texture = rgh
+	return m
+
+
 func _build_ground_and_estuary() -> void:
-	# Cobbled Flemish harbor quay (x: -12.0 .. +46.0, z: -38.0 .. +38.0, top at y = 0.0, bottom at y = -2.4 so zero foundation coplanar hit)
-	var cobble_mat := _make_std_mat(Color(0.47, 0.45, 0.41), 0.90)
-	var cobble_tex_path := "res://assets/textures/village_poc/cobble_albedo.png"
-	if ResourceLoader.exists(cobble_tex_path):
-		var ctex = load(cobble_tex_path)
-		if ctex is Texture2D:
-			cobble_mat.albedo_texture = ctex
-			cobble_mat.uv1_scale = Vector3(18.0, 24.0, 1.0)
-			cobble_mat.albedo_color = Color(0.92, 0.90, 0.86)
+	# Real tiled PBR Flemish cobblestones across the entire harbor quay (x: -12..+46, z: -38..+38)
+	var cobble_mat := _make_tiled_mat(
+		"res://assets/models/village_poc/village_stone_well_cobble_stone_albedo.png",
+		"res://assets/models/village_poc/village_stone_well_cobble_stone_normal.png",
+		"res://assets/models/village_poc/village_stone_well_cobble_stone_rough.png",
+		Vector3(24.0, 32.0, 1.0),
+		Color(0.84, 0.81, 0.76),
+		Color(0.47, 0.45, 0.41),
+		0.84,
+	)
 	_make_solid_box(world_root, "Terrain_BrugesQuay", Vector3(58.0, 2.4, 76.0), Vector3(17.0, -1.2, 0.0), cobble_mat)
 
 	# Dressed granite quay coping lip along the estuary edge (top at y = +0.12, non-coplanar with quay deck!)
-	var coping_mat := _make_std_mat(Color(0.58, 0.56, 0.51), 0.82)
+	var coping_mat := _make_tiled_mat(
+		"res://assets/models/village_poc/canal_watermill_limestone_dressed_albedo.png",
+		"res://assets/models/village_poc/canal_watermill_limestone_dressed_normal.png",
+		"res://assets/models/village_poc/canal_watermill_limestone_dressed_rough.png",
+		Vector3(2.0, 30.0, 1.0),
+		Color(0.86, 0.83, 0.78),
+		Color(0.58, 0.56, 0.51),
+		0.82,
+	)
 	_make_solid_box(world_root, "QuayCopingLip", Vector3(0.55, 0.12, 76.0), Vector3(-11.725, 0.06, 0.0), coping_mat)
 
 	# Brick quay vertical face band (facing -X toward Zwin Estuary, offset -0.05m so zero Z-fight)
-	var brick_wall_mat := _make_std_mat(Color(0.44, 0.27, 0.22), 0.92)
+	var brick_wall_mat := _make_tiled_mat(
+		"res://assets/models/village_poc/canal_watermill_brick_flemish_albedo.png",
+		"res://assets/models/village_poc/canal_watermill_brick_flemish_normal.png",
+		"res://assets/models/village_poc/canal_watermill_brick_flemish_rough.png",
+		Vector3(2.0, 28.0, 1.0),
+		Color(0.82, 0.76, 0.72),
+		Color(0.44, 0.27, 0.22),
+		0.92,
+	)
 	_make_solid_box(world_root, "QuayBrickFace", Vector3(0.18, 2.2, 76.0), Vector3(-12.09, -1.1, 0.0), brick_wall_mat)
 
 	# Dark silt seabed under estuary
-	var bed_mat := _make_std_mat(Color(0.11, 0.14, 0.16), 0.98)
-	_make_solid_box(world_root, "Terrain_EstuaryBed", Vector3(36.0, 0.6, 80.0), Vector3(-30.0, -2.5, 0.0), bed_mat)
+	var bed_mat := _make_std_mat(Color(0.10, 0.13, 0.15), 0.98)
+	_make_solid_box(world_root, "Terrain_EstuaryBed", Vector3(52.0, 0.6, 100.0), Vector3(-38.0, -2.5, 0.0), bed_mat)
 
-	# GLES3-compatible animated estuary water plane
+	# GLES3-compatible animated estuary water extending seamlessly to the misty North Sea horizon!
 	water_mesh = MeshInstance3D.new()
 	water_mesh.name = "Water_ZwinEstuary"
 	var wm := PlaneMesh.new()
-	wm.size = Vector2(36.0, 80.0)
-	wm.subdivide_width = 12
-	wm.subdivide_depth = 20
+	wm.size = Vector2(360.0, 520.0)
+	wm.subdivide_width = 24
+	wm.subdivide_depth = 28
 	water_shader_mat = ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = """
@@ -219,21 +268,78 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back;
 uniform float time_sec = 0.0;
 void vertex() {
-	VERTEX.y += sin(VERTEX.x * 0.65 + time_sec * 1.4) * 0.03 + cos(VERTEX.z * 0.42 + time_sec * 1.1) * 0.03;
+	VERTEX.y += sin(VERTEX.x * 0.45 + time_sec * 1.4) * 0.04 + cos(VERTEX.z * 0.34 + time_sec * 1.1) * 0.04;
 }
 void fragment() {
-	float ripple = sin(UV.x * 38.0 + time_sec * 1.7) * cos(UV.y * 54.0 - time_sec * 1.3);
-	ALBEDO = mix(vec3(0.08, 0.20, 0.25), vec3(0.16, 0.34, 0.38), ripple * 0.28 + 0.45);
-	ROUGHNESS = 0.18;
-	SPECULAR = 0.65;
-	ALPHA = 0.88;
+	float ripple = sin(UV.x * 165.0 + time_sec * 1.7) * cos(UV.y * 230.0 - time_sec * 1.3);
+	float wave = sin(UV.x * 48.0 - time_sec * 0.9 + UV.y * 32.0);
+	vec3 deep = vec3(0.03, 0.09, 0.14);
+	vec3 shallow = vec3(0.08, 0.20, 0.25);
+	ALBEDO = mix(deep, shallow, clamp(ripple * 0.22 + wave * 0.18 + 0.45, 0.0, 1.0));
+	ROUGHNESS = 0.24;
+	SPECULAR = 0.52;
+	ALPHA = 0.94;
 }
 """
 	water_shader_mat.shader = sh
 	wm.material = water_shader_mat
 	water_mesh.mesh = wm
-	water_mesh.position = Vector3(-30.1, WATERLINE_Y, 0.0)
+	water_mesh.position = Vector3(-192.1, WATERLINE_Y, 0.0)
 	world_root.add_child(water_mesh)
+
+	# Distant low misty Flemish headland & stone lighthouse beacon across the Zwin channel
+	var dune_mat := _make_std_mat(Color(0.22, 0.27, 0.20), 0.98)
+	var beacon_root := Node3D.new()
+	beacon_root.name = "DistantZwinDunes_prop"
+	beacon_root.position = Vector3(-135.0, -3.2, -72.0)
+	world_root.add_child(beacon_root)
+	for dd in [
+		[Vector3(64.0, 9.0, 96.0), Vector3(0.0, 1.0, 0.0)],
+		[Vector3(48.0, 11.5, 72.0), Vector3(-18.0, 1.5, 66.0)],
+		[Vector3(54.0, 8.2, 84.0), Vector3(-12.0, 0.8, -68.0)],
+	]:
+		var dmi := MeshInstance3D.new()
+		var dsm := SphereMesh.new()
+		dsm.radius = 1.0
+		dsm.height = 2.0
+		dsm.radial_segments = 16
+		dsm.rings = 10
+		dsm.material = dune_mat
+		dmi.mesh = dsm
+		dmi.scale = (dd[0] as Vector3) * 0.5
+		dmi.position = dd[1]
+		beacon_root.add_child(dmi)
+	# Distant weathered stone sea-beacon tower with slate cap on the headland
+	var bt := MeshInstance3D.new()
+	var bcm := CylinderMesh.new()
+	bcm.top_radius = 1.2
+	bcm.bottom_radius = 2.0
+	bcm.height = 16.0
+	bcm.material = _make_std_mat(Color(0.38, 0.35, 0.32), 0.94)
+	bt.mesh = bcm
+	bt.position = Vector3(2.0, 11.0, 14.0)
+	beacon_root.add_child(bt)
+	var bcap := MeshInstance3D.new()
+	var capm := CylinderMesh.new()
+	capm.top_radius = 0.0
+	capm.bottom_radius = 2.0
+	capm.height = 2.4
+	capm.material = _make_std_mat(Color(0.18, 0.20, 0.24), 0.85)
+	bcap.mesh = capm
+	bcap.position = Vector3(2.0, 21.8, 14.0)
+	beacon_root.add_child(bcap)
+	var bf := MeshInstance3D.new()
+	var bsm := SphereMesh.new()
+	bsm.radius = 0.95
+	var bf_mat := StandardMaterial3D.new()
+	bf_mat.albedo_color = Color(1.0, 0.78, 0.38)
+	bf_mat.emission_enabled = true
+	bf_mat.emission = Color(1.0, 0.68, 0.28)
+	bf_mat.emission_energy_multiplier = 3.6
+	bsm.material = bf_mat
+	bf.mesh = bsm
+	bf.position = Vector3(2.0, 19.6, 14.0)
+	beacon_root.add_child(bf)
 
 
 func _build_perimeter_bounds() -> void:
@@ -261,38 +367,23 @@ func _build_de_zwaan_cog() -> void:
 	de_zwaan_root.position = _ship_base_pos
 	world_root.add_child(de_zwaan_root)
 
+	# Handcrafted Blender PBR Hanseatic Merchant Cog (curved clinker hull, swan figurehead, rigging, furled sail!)
+	var cog_glb: Node3D = loader.instantiate_glb("cog_de_zwaan")
+	if cog_glb != null:
+		cog_glb.name = "CogDeZwaanGLB"
+		de_zwaan_root.add_child(cog_glb)
+		_ensure_collider_on_glb(cog_glb, Vector3(4.8, 1.4, 13.4))
+
 	var dark_oak := _make_std_mat(Color(0.24, 0.16, 0.10), 0.86)
-	var deck_oak := _make_std_mat(Color(0.38, 0.27, 0.17), 0.84)
-	var trim_gold := _make_std_mat(Color(0.76, 0.60, 0.24), 0.45, 0.55)
-	var sail_mat := _make_std_mat(Color(0.88, 0.84, 0.74), 0.94)
-	var banner_mat := _make_std_mat(Color(0.56, 0.14, 0.14), 0.88)
-
-	# Clinker Hull base & deck (top deck at y = 0.65m, width 5.2m, length 14.0m)
-	_make_solid_box(de_zwaan_root, "CogHullLower", Vector3(4.8, 1.5, 13.6), Vector3(0.0, -0.35, 0.0), dark_oak)
-	_make_solid_box(de_zwaan_root, "CogDeck", Vector3(5.2, 0.25, 14.2), Vector3(0.0, 0.525, 0.0), deck_oak)
-
-	# Bow & stern tapered timber beaks
-	_make_solid_box(de_zwaan_root, "CogBowProw", Vector3(3.4, 1.4, 2.2), Vector3(0.0, 0.25, -7.8), dark_oak)
-	_make_solid_box(de_zwaan_root, "CogSternTransom", Vector3(4.6, 1.6, 1.8), Vector3(0.0, 0.35, 7.6), dark_oak)
-
-	# Port & Starboard bulwark rails (gap on starboard side at z = -1.2..+1.2 for gangplank!)
-	_make_solid_box(de_zwaan_root, "CogRailPort", Vector3(0.26, 0.88, 14.2), Vector3(-2.47, 1.09, 0.0), dark_oak)
-	_make_solid_box(de_zwaan_root, "CogRailStbdFwd", Vector3(0.26, 0.88, 5.6), Vector3(2.47, 1.09, -4.3), dark_oak)
-	_make_solid_box(de_zwaan_root, "CogRailStbdAft", Vector3(0.26, 0.88, 5.6), Vector3(2.47, 1.09, 4.3), dark_oak)
-
-	# Raised Forecastle & Sterncastle platforms (narrowed inside rails so zero coplanar faces with bulwark rails)
-	_make_solid_box(de_zwaan_root, "CogForecastle", Vector3(4.52, 0.95, 3.2), Vector3(0.0, 1.135, -5.4), dark_oak)
-	_make_solid_box(de_zwaan_root, "CogSterncastle", Vector3(4.52, 1.25, 3.4), Vector3(0.0, 1.285, 5.3), dark_oak)
-	_make_solid_box(de_zwaan_root, "CogSternTrim", Vector3(4.62, 0.14, 0.16), Vector3(0.0, 1.98, 7.02), trim_gold)
-
-	# Central oak mainmast, yardarm, furled square sail & Flemish pennant
-	_make_solid_cyl(de_zwaan_root, "CogMainmast", 0.24, 0.34, 11.4, Vector3(0.0, 6.35, -0.4), dark_oak, 12)
-	_make_solid_box(de_zwaan_root, "CogYardarm", Vector3(7.6, 0.22, 0.22), Vector3(0.0, 8.6, -0.05), dark_oak)
-	_make_solid_cyl(de_zwaan_root, "CogFurledSail", 0.36, 0.36, 6.8, Vector3(0.0, 8.15, 0.05), sail_mat, 10).rotation_degrees = Vector3(0.0, 0.0, 90.0)
-	_make_solid_box(de_zwaan_root, "CogPennant", Vector3(0.06, 0.55, 2.2), Vector3(0.0, 11.7, 0.8), banner_mat)
-
-	# Starboard bow mooring cleat
-	_make_solid_cyl(de_zwaan_root, "CogBowCleat", 0.16, 0.20, 0.65, Vector3(2.35, 1.38, -2.0), trim_gold, 8)
+	var deck_oak := _make_tiled_mat(
+		"res://assets/models/village_poc/canal_watermill_wood_planks_albedo.png",
+		"res://assets/models/village_poc/canal_watermill_wood_planks_normal.png",
+		"res://assets/models/village_poc/canal_watermill_wood_planks_rough.png",
+		Vector3(2.0, 2.0, 1.0),
+		Color(0.86, 0.78, 0.68),
+		Color(0.38, 0.27, 0.17),
+		0.84,
+	)
 
 	# Deployable oak Gangplank (bridges ship deck x=-14.2 y=0.65 to quay coping x=-11.45 y=0.12)
 	gangplank_root = Node3D.new()
@@ -303,6 +394,24 @@ func _build_de_zwaan_cog() -> void:
 	_make_solid_box(gangplank_root, "GangplankDeck", Vector3(3.6, 0.14, 1.85), Vector3.ZERO, deck_oak)
 	_make_solid_box(gangplank_root, "GangplankRailN", Vector3(3.6, 0.18, 0.12), Vector3(0.0, 0.42, -0.88), dark_oak)
 	_make_solid_box(gangplank_root, "GangplankRailS", Vector3(3.6, 0.18, 0.12), Vector3(0.0, 0.42, 0.88), dark_oak)
+
+	# Visible taut hemp mooring rope from bow cleat to wharf bollard (shown once moored!)
+	mooring_rope_node = MeshInstance3D.new()
+	mooring_rope_node.name = "rope_mooring_bow"
+	var rc := CylinderMesh.new()
+	rc.top_radius = 0.038
+	rc.bottom_radius = 0.038
+	var p0 := Vector3(-14.45, 1.66, 2.0)
+	var p1 := Vector3(-10.85, 0.72, 2.0)
+	rc.height = p0.distance_to(p1)
+	rc.material = _make_std_mat(Color(0.68, 0.56, 0.36), 0.94)
+	mooring_rope_node.mesh = rc
+	mooring_rope_node.position = (p0 + p1) * 0.5
+	var dir := (p1 - p0).normalized()
+	mooring_rope_node.basis = Basis(Quaternion(Vector3.UP, dir))
+	mooring_rope_node.visible = false
+	world_root.add_child(mooring_rope_node)
+
 	set_gangplank_deployed(false)
 
 	# Carryable Salt-Herring Cargo Crate on deck
@@ -345,28 +454,32 @@ func _build_harbor_props_and_landmarks() -> void:
 	shuttle_pouch_node.add_child(pm)
 	world_root.add_child(shuttle_pouch_node)
 
-	# Harbor Noticeboard
-	var nb := Node3D.new()
+	# Handcrafted Harbor Noticeboard (custom inked decree texture, wax seal & pinned Louvain note!)
+	var nb: Node3D = loader.instantiate_glb("bruges_noticeboard")
 	nb.name = "HarborNoticeboard"
 	nb.position = Vector3(-5.2, 0.0, -7.2)
 	nb.rotation_degrees = Vector3(0.0, -28.0, 0.0)
 	world_root.add_child(nb)
-	_make_solid_box(nb, "NoticePostL", Vector3(0.16, 2.2, 0.16), Vector3(-0.78, 1.1, 0.0), dark_oak)
-	_make_solid_box(nb, "NoticePostR", Vector3(0.16, 2.2, 0.16), Vector3(0.78, 1.1, 0.0), dark_oak)
-	_make_solid_box(nb, "NoticeBack", Vector3(1.75, 1.25, 0.12), Vector3(0.0, 1.55, 0.0), dark_oak)
-	_make_solid_box(nb, "NoticeSheet", Vector3(1.38, 0.92, 0.04), Vector3(0.0, 1.55, 0.08), parchment_mat)
-	_make_solid_cyl(nb, "NoticeSeal", 0.10, 0.10, 0.04, Vector3(0.42, 1.22, 0.12), wax_mat, 10).rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	_make_solid_box(nb, "NoticeRoof", Vector3(2.1, 0.14, 0.65), Vector3(0.0, 2.26, 0.0), dark_oak)
+	var nb_decree := nb.find_child("noticeboard_decree", true, false) as Node3D
+	if nb_decree != null:
+		nb_decree.position.z += 0.045
+	_ensure_collider_on_glb(nb, Vector3(2.1, 2.5, 0.65))
 
-	# Church Inquisitor Preaching Pulpit in Harbor Square
-	var pulp := Node3D.new()
+	# Handcrafted Church Inquisitor Preaching Pulpit (carved oak, steps, lectern, brazier & heraldic banner!)
+	var pulp: Node3D = loader.instantiate_glb("church_pulpit")
 	pulp.name = "ChurchPulpit"
 	pulp.position = Vector3(9.5, 0.0, -2.5)
 	pulp.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 	world_root.add_child(pulp)
-	_make_solid_box(pulp, "PulpitBase", Vector3(2.6, 0.65, 2.2), Vector3(0.0, 0.325, 0.0), dark_oak)
-	_make_solid_box(pulp, "PulpitFront", Vector3(2.6, 1.05, 0.18), Vector3(0.0, 1.175, 1.01), dark_oak)
-	_make_solid_box(pulp, "PulpitBanner", Vector3(0.85, 0.88, 0.05), Vector3(0.0, 1.18, 1.13), wax_mat)
+	_ensure_collider_on_glb(pulp, Vector3(2.8, 1.85, 2.5))
+
+	brazier_light = OmniLight3D.new()
+	brazier_light.light_color = Color(1.0, 0.56, 0.20)
+	brazier_light.light_energy = 2.1
+	brazier_light.omni_range = 8.0
+	brazier_light.shadow_enabled = false
+	brazier_light.position = Vector3(8.5, 1.85, -4.3)
+	world_root.add_child(brazier_light)
 
 	# Ropewalk stretching posts & taut hemp strands (decorative exempt names)
 	for rx in [12.0, 23.0]:
@@ -469,13 +582,17 @@ func _build_buildings() -> void:
 		world_root.add_child(inst)
 		_ensure_collider_on_glb(inst, p[4])
 
-	# Hero Landmark: Uncle Willem & Clara's Walk-In Cottage (reuses furnished player_house_hero.glb with split door -colonly!)
+	# Hero Landmark: Uncle Willem & Clara's Walk-In Cottage (reuses furnished player_house_hero.glb + Ch1 interior storytelling props!)
 	var willem_house: Node3D = loader.instantiate_glb("player_house_hero")
 	willem_house.name = "Hero_WillemCottage"
 	willem_house.position = Vector3(24.0, 0.0, 16.0)
 	willem_house.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 	world_root.add_child(willem_house)
-	# Ensure every visual mesh inherits or has a collider via existing GLB -colonly or fallback check
+	var wc_props: Node3D = loader.instantiate_glb("willem_cottage_props")
+	if wc_props != null:
+		wc_props.name = "WillemCottageProps_prop"
+		wc_props.position.y = 0.05
+		willem_house.add_child(wc_props)
 	_ensure_collider_on_glb(willem_house, Vector3(7.4, 5.5, 5.6))
 
 	# Warm bakery oven glow

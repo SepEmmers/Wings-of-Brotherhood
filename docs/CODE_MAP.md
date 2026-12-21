@@ -7,7 +7,7 @@
 - `GameState.gd` (1093L) — Global story, non-linear quest flags, knot progression, and bestiary sta
 - `GameUI.gd` (903L) — Centralized medieval parchment UI coordinator owning HUD, Title Prompt
 - `KnotMinigame.gd` (482L) — `KnotMinigame` — Interactive 2-stage Mouse-Only Medieval Knotting Minigame
-- `Main.gd` (559L) — Native Full-3D Main Game Director for Wings of the Brotherhood
+- `Main.gd` (561L) — Native Full-3D Main Game Director for Wings of the Brotherhood
 - `PixelAssets.gd` (814L) — Shared palette-locked pixel-art texture cache, 9-slice medieval UI style
 - `SoundManager.gd` (683L) — Autoload audio manager that loads 44.1 kHz 16-bit PCM .wav files directl
 
@@ -31,7 +31,7 @@
 - `WorldClockWeather.gd` (426L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
 ## `scripts/tools/` (1)
-- `Main3DSmokeRunner.gd` (329L) — `Main3DSmokeRunner` — Automated headless smoke verifier (`--smoke-3d-main`) and visual capture
+- `Main3DSmokeRunner.gd` (333L) — `Main3DSmokeRunner` — Automated headless smoke verifier (`--smoke-3d-main`) and visual capture
 
 ## `scripts/ui/` (21)
 - `BootLoadingOverlay.gd` (194L) — `BootLoadingOverlay` — Animated obsidian-and-gold medieval boot loading screen shown immediatel
@@ -53,7 +53,7 @@
 - `PlaytestMenuPanel.gd` (647L) — [F1] Chapter-Split Playtest & Debug Menu driven by PlaytestPresets
 - `SettingsPanel.gd` (895L) — fns: `setup_panel, open_settings, close_settings`
 - `TimeSkipPanel.gd` (126L) — Non-blocking floating era stamp overlay for animated time-skip montage s
-- `TitleScreenPanel.gd` (529L) — fns: `setup_panel, apply_post_theme_fixes, show_main_menu`
+- `TitleScreenPanel.gd` (561L) — fns: `setup_panel, apply_post_theme_fixes, show_main_menu`
 - `WorldRealmChartDraw.gd` (537L) — `WorldRealmChartDraw` — Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
 
 ## `scripts/village3d/` (16)
@@ -78,8 +78,8 @@
 - `FarmAndHoard3D.gd` (293L) — `FarmAndHoard3D` — West Farmstead 3D Crop Beds & Growing Physical 3D Dragon Shiny Hoard Mou
 - `HeverleeValleyRegion3D.gd` (302L) — `HeverleeValleyRegion3D` — Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
 - `InteriorManager3D.gd` (282L) — `InteriorManager3D` — Manages seamless walk-in 3D interiors & GTA-style walk-through PushDoor3
-- `PortOfBrugesBuilder3D.gd` (547L) — `PortOfBrugesBuilder3D` — Full-3D Chapter 1 Environment Builder: Port of Bruges (Zwin Estuary & Ha
-- `PortOfBrugesRegion3D.gd` (832L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
+- `PortOfBrugesBuilder3D.gd` (664L) — `PortOfBrugesBuilder3D` — Full-3D Chapter 1 Environment Builder: Port of Bruges (Zwin Estuary & Ha
+- `PortOfBrugesRegion3D.gd` (877L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
 - `PushDoor3D.gd` (205L) — `PushDoor3D` — GTA-style walk-through hinged oak physics door
 - `SandboxPhysics3D.gd` (365L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
 - `TitheCaper3D.gd` (229L) — `TitheCaper3D` — First Multi-Approach Full-3D Open-World Caper

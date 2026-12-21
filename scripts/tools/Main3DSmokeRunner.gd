@@ -298,6 +298,8 @@ func _step_capture() -> void:
 				var d = region.interior_mgr.get_door_by_id("willem_cottage")
 				var fwd: Vector3 = d.global_transform.basis.z if d != null else Vector3.LEFT
 				var right: Vector3 = d.global_transform.basis.x if d != null else Vector3.BACK
+				if region.player != null:
+					region.player.global_position = c + Vector3(0.0, 0.1, 0.0)
 				_cap_cam.global_position = c + fwd * 1.55 - right * 1.85 + Vector3(0.0, 1.45, 0.0)
 				_cap_cam.look_at(c - fwd * 1.1 + right * 0.8 + Vector3(0.0, 0.85, 0.0), Vector3.UP)
 			elif m == "bruges_dawn":
@@ -316,6 +318,8 @@ func _step_capture() -> void:
 				var d = region.interior_mgr.get_door_by_id("boys_cottage")
 				var fwd: Vector3 = d.global_transform.basis.z if d != null else Vector3.BACK
 				var right: Vector3 = d.global_transform.basis.x if d != null else Vector3.RIGHT
+				if region.player != null:
+					region.player.global_position = c + Vector3(0.0, 0.1, 0.0)
 				_cap_cam.global_position = c + fwd * 1.55 - right * 1.85 + Vector3(0.0, 1.45, 0.0)
 				_cap_cam.look_at(c - fwd * 1.1 + right * 0.8 + Vector3(0.0, 0.85, 0.0), Vector3.UP)
 	elif step_f == 20:

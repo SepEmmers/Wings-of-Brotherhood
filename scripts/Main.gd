@@ -140,6 +140,10 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 		active_region = null
 
 	current_region_id = region_id
+	_status_timer = 0.0
+	if _status_toast != null:
+		_status_toast.text = ""
+		_status_toast.visible = false
 	match region_id:
 		"port_of_bruges":
 			active_region = PortOfBrugesScript.new()
@@ -455,10 +459,8 @@ func embark_from_title(boy_name: String = "Bram") -> void:
 		SoundManager.set_ambience("amb_harbor")
 		if active_region != null and active_region.has_method("apply_beat"):
 			active_region.apply_beat("ch1_ship_arrival", false)
-		show_toast("Port of Bruges — Chapter I")
 	else:
 		SoundManager.set_ambience("amb_sanctuary")
-		show_toast("Heverlee Mill-Crossroads")
 	_sync_mouse_and_controls()
 
 
