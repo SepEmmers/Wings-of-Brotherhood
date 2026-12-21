@@ -34,6 +34,8 @@ var _action_anim_name: String = ""
 var player_ref = null
 var watchmen_ref: Array = []
 var _investigate_pos: Vector3 = Vector3.ZERO
+var patrol_enabled: bool = true
+var custom_interact_cb: Callable = Callable()
 
 
 func setup(
@@ -43,6 +45,7 @@ func setup(
 	route: Array[Vector3],
 	tunic_tint: Color,
 	owner_player,
+	glb_override: String = "",
 ) -> void:
 	role_name = p_role
 	is_watchman = watchman
@@ -61,7 +64,8 @@ func setup(
 	col.position = Vector3(0.0, 0.86, 0.0)
 	add_child(col)
 
-	visual_root = asset_loader.instantiate_glb("char_watchman_3d" if is_watchman else "char_villager_3d")
+	var model_name := glb_override if not glb_override.is_empty() else ("char_watchman_3d" if is_watchman else "char_villager_3d")
+	visual_root = asset_loader.instantiate_glb(model_name)
 	add_child(visual_root)
 	_anim_player = _find_animation_player(visual_root)
 	if _anim_player != null:
@@ -96,6 +100,8 @@ func setup(
 	speech_label.pixel_size = 0.006
 	speech_label.font_size = 34
 	speech_label.outline_size = 6
+	speech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	speech_label.width = 460.0
 	speech_label.modulate = Color(1.0, 0.94, 0.78)
 	speech_label.outline_modulate = Color(0.08, 0.06, 0.05)
 	speech_label.visible = false
@@ -105,7 +111,8 @@ func setup(
 func say(line: String, duration: float = 3.2) -> void:
 	if speech_label == null:
 		return
-	speech_label.text = "%s: \"%s\"" % [role_name, line]
+	# Never prepend speaker/role names in floating speech text
+	speech_label.text = line
 	speech_label.visible = true
 	_speech_timer = duration
 
@@ -228,7 +235,7 @@ func _physics_process(delta: float) -> void:
 				# Head straight through the Golden Goose Tavern PushDoor3D!
 				target = Vector3(-11.2, 0.72, -10.8)
 				move_spd = 2.6
-			elif not waypoints.is_empty():
+			elif patrol_enabled and not waypoints.is_empty():
 				target = waypoints[_wp_idx]
 				if Vector2(global_position.x - target.x, global_position.z - target.z).length() < 0.7:
 					_wp_idx = (_wp_idx + 1) % waypoints.size()

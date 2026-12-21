@@ -8,6 +8,7 @@ extends Node3D
 const PixelAssetsScript := preload("res://scripts/PixelAssets.gd")
 const GameUIScript := preload("res://scripts/GameUI.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
+const PortOfBrugesScript := preload("res://scripts/world3d/PortOfBrugesRegion3D.gd")
 const HeverleeValleyScript := preload("res://scripts/world3d/HeverleeValleyRegion3D.gd")
 
 var assets
@@ -140,6 +141,8 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 
 	current_region_id = region_id
 	match region_id:
+		"port_of_bruges":
+			active_region = PortOfBrugesScript.new()
 		"heverlee_valley", _:
 			active_region = HeverleeValleyScript.new()
 	add_child(active_region)
@@ -179,6 +182,86 @@ func _update_title_camera(delta: float) -> void:
 	_title_cam.look_at(target, Vector3.UP)
 
 
+func _input(event: InputEvent) -> void:
+	if not _boot_ready or ui == null:
+		return
+	if ui.is_title_visible():
+		return
+
+	# 1. Dialogue, Cutscene, Parchment & Banner modal inputs
+	if ui.dialogue_active:
+		if event is InputEventKey and event.pressed and not event.echo:
+			var ke := event as InputEventKey
+			if ui.has_dialogue_choices():
+				if ke.physical_keycode >= KEY_1 and ke.physical_keycode <= KEY_4:
+					if ui.select_dialogue_choice(int(ke.physical_keycode - KEY_1)):
+						get_viewport().set_input_as_handled()
+						return
+			elif ke.physical_keycode in [KEY_E, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+				ui.advance_dialogue()
+				get_viewport().set_input_as_handled()
+				return
+		elif event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and not ui.has_dialogue_choices():
+				ui.advance_dialogue()
+				get_viewport().set_input_as_handled()
+				return
+		return
+
+	if ui.cutscene_active:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if (event as InputEventKey).physical_keycode in [KEY_E, KEY_SPACE]:
+				if ui.trigger_cutscene_skip():
+					get_viewport().set_input_as_handled()
+		return
+
+	if ui.is_parchment_open():
+		if event is InputEventKey and event.pressed and not event.echo:
+			if (event as InputEventKey).physical_keycode in [KEY_E, KEY_SPACE, KEY_ESCAPE]:
+				ui.dismiss_parchment_note()
+				_sync_mouse_and_controls()
+				get_viewport().set_input_as_handled()
+		return
+
+	if ui.is_item_banner_visible():
+		if event is InputEventKey and event.pressed and not event.echo:
+			if (event as InputEventKey).physical_keycode in [KEY_E, KEY_SPACE, KEY_ESCAPE]:
+				if ui.item_acquire_banner != null and ui.item_acquire_banner.has_method("dismiss"):
+					ui.item_acquire_banner.dismiss()
+				elif ui.item_acquire_banner != null:
+					ui.item_acquire_banner.visible = false
+				_sync_mouse_and_controls()
+				get_viewport().set_input_as_handled()
+		return
+
+	if ui.is_blocking_gameplay():
+		return
+
+	# 2. Re-capture mouse on click when playing in windowed mode
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and DisplayServer.get_name() != "headless":
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+				get_viewport().set_input_as_handled()
+				return
+
+	# 3. Route active camera & gameplay input to Drone Camera or 3D Player
+	if _drone_active and active_region != null and active_region.drone_cam != null:
+		active_region.drone_cam.handle_input_event(event)
+		return
+
+	if active_region != null and active_region.player != null:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if (event as InputEventKey).physical_keycode == KEY_E:
+				if active_region.has_method("try_interact") and active_region.try_interact():
+					_sync_mouse_and_controls()
+					get_viewport().set_input_as_handled()
+					return
+		active_region.player.handle_input_event(event)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _boot_ready or ui == null:
 		return
@@ -193,14 +276,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				ui.hide_all_overlays()
 				_sync_mouse_and_controls()
 			else:
-				ui.open_pause()
+				ui.toggle_pause_menu(active_region.region_display_name if active_region != null else "")
 				_sync_mouse_and_controls()
 			get_viewport().set_input_as_handled()
 		elif k == KEY_F1:
-			if ui.playtest_panel != null and ui.playtest_panel.visible:
-				ui.hide_all_overlays()
-			else:
-				ui.open_playtest_menu()
+			ui.toggle_playtest_menu()
 			_sync_mouse_and_controls()
 			get_viewport().set_input_as_handled()
 		elif k == KEY_F8:
@@ -220,7 +300,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 		elif k == KEY_J or k == KEY_TAB:
 			if not ui.is_blocking_gameplay():
-				ui.open_journal()
+				ui.toggle_journal()
 				_sync_mouse_and_controls()
 				get_viewport().set_input_as_handled()
 			elif ui.journal_panel != null and ui.journal_panel.visible:
@@ -286,32 +366,34 @@ func _try_greet_nearest_npc() -> void:
 	if npc == null:
 		return
 	var bname := GameState.player_name
-	var rname: String = npc.role_name if "role_name" in npc else "Villager"
-	if ui != null and ui.dialogue_panel != null and ui.dialogue_panel.has_method("start_dialogue"):
-		ui.dialogue_panel.start_dialogue([
-			{"speaker": rname, "text": "Morning, %s. Keep that scaled shadow off my roof tiles." % bname},
-			{"speaker": bname, "text": "No promises. He likes the warm chimney smoke."},
+	var is_w: bool = bool(npc.is_watchman) if "is_watchman" in npc else false
+	var port: String = "portrait_watchman.png" if is_w else "portrait_uncle.png"
+	if ui != null:
+		if npc.has_method("on_player_social"):
+			npc.on_player_social(true, active_region.player.global_position)
+		ui.show_dialogue([
+			{"speaker": str(npc.role_name) if "role_name" in npc else "Villager", "portrait": port, "text": "Morning, %s. Keep that scaled shadow off my roof tiles." % bname},
+			{"speaker": bname, "portrait": "portrait_boy_neutral.png", "text": "No promises. He likes the warm chimney smoke."},
 		])
 		_sync_mouse_and_controls()
-	else:
-		show_toast("%s nods warmly." % rname)
 
 
 func _try_antagonize_nearest_npc() -> void:
 	var npc = _find_nearest_npc()
 	if npc == null:
 		return
-	var rname: String = npc.role_name if "role_name" in npc else "Villager"
-	if npc.has_method("notify_disturbance"):
-		npc.notify_disturbance(active_region.player.global_position, "shove", 0.85)
-	show_toast("%s glares back and reaches for the watch!" % rname)
+	if npc.has_method("on_player_social"):
+		npc.on_player_social(false, active_region.player.global_position)
+	elif npc.has_method("on_disturbance"):
+		npc.on_disturbance(active_region.player.global_position, "shove", 0.85, active_region.player.global_position)
 
 
 func _open_realm_map() -> void:
 	if ui == null or active_region == null:
 		return
 	var kpos: Vector2 = active_region.get_player_kingdom_xz()
-	ui.open_map(current_region_id, kpos)
+	ui.update_world_map_state(current_region_id, kpos)
+	ui.toggle_map()
 	_sync_mouse_and_controls()
 
 
@@ -369,9 +451,15 @@ func embark_from_title(boy_name: String = "Bram") -> void:
 		ui.set_hud_visible(true)
 	if active_region != null and active_region.player != null and active_region.player.camera != null:
 		active_region.player.camera.current = true
-	SoundManager.set_ambience("amb_sanctuary")
+	if current_region_id == "port_of_bruges":
+		SoundManager.set_ambience("amb_harbor")
+		if active_region != null and active_region.has_method("apply_beat"):
+			active_region.apply_beat("ch1_ship_arrival", false)
+		show_toast("Port of Bruges — Chapter I")
+	else:
+		SoundManager.set_ambience("amb_sanctuary")
+		show_toast("Heverlee Mill-Crossroads")
 	_sync_mouse_and_controls()
-	show_toast("Heverlee Mill-Crossroads")
 
 
 func _on_start_game_requested(boy_name: String) -> void:
@@ -382,10 +470,19 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 	if ui != null:
 		ui.hide_all_overlays()
 		ui.set_hud_visible(true)
+	_drone_active = false
+	if preset_id.begins_with("ch1_"):
+		if current_region_id != "port_of_bruges":
+			load_region("port_of_bruges", {"beat": preset_id, "skip_intro": true})
+		elif active_region != null and active_region.has_method("apply_beat"):
+			active_region.apply_beat(preset_id, preset_id != "ch1_ship_arrival")
+		_sync_mouse_and_controls()
+		return
+	if current_region_id != "heverlee_valley":
+		load_region("heverlee_valley")
 	if active_region == null:
 		_sync_mouse_and_controls()
 		return
-	_drone_active = false
 	match preset_id:
 		"heverlee_square":
 			active_region.teleport_player("default")
@@ -436,8 +533,11 @@ func _on_quit_requested() -> void:
 
 func _on_fast_travel_requested(region_id: String) -> void:
 	if WorldAtlas3DScript.is_playable(region_id):
+		if region_id != current_region_id:
+			load_region(region_id, {"skip_intro": true})
 		if ui != null:
 			ui.hide_all_overlays()
+			ui.set_hud_visible(true)
 		_sync_mouse_and_controls()
 	else:
 		show_toast("%s — Coming in future 3D expansion" % WorldAtlas3DScript.get_region_name(region_id))

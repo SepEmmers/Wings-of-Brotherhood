@@ -127,6 +127,7 @@ var override_descend: bool = false
 var input_enabled: bool = true
 var world_props_ref: Array[RigidBody3D] = []
 var npcs_ref: Array = []
+var water_check_cb: Callable = Callable()
 
 
 func setup(asset_loader, spawn_pos: Vector3) -> void:
@@ -352,17 +353,29 @@ func add_camera_shake(strength: float, duration: float) -> void:
 	_shake_timer = maxf(_shake_timer, duration)
 
 
+func set_camera_angles(yaw: float, pitch: float = -0.24) -> void:
+	_cam_yaw = yaw
+	_cam_pitch = clampf(pitch, -1.22, 0.72)
+	if camera_pivot != null:
+		camera_pivot.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)
+
+
 func is_in_canal_water(pos: Vector3) -> bool:
+	if water_check_cb.is_valid():
+		return bool(water_check_cb.call(pos))
 	return pos.x > 12.38 and pos.x < 19.62 and pos.y < (WATERLINE_Y + 0.05)
 
 
 func handle_input_event(event: InputEvent) -> void:
 	if not input_enabled:
 		return
-	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		var mm := event as InputEventMouseMotion
-		_cam_yaw -= mm.relative.x * 0.0032
-		_cam_pitch = clampf(_cam_pitch - mm.relative.y * 0.0028, -1.10, 0.55)
+	if event is InputEventMouseMotion:
+		var captured := (Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED)
+		var rmb_drag := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		if captured or rmb_drag or DisplayServer.get_name() == "headless":
+			var mm := event as InputEventMouseMotion
+			_cam_yaw -= mm.relative.x * 0.0032
+			_cam_pitch = clampf(_cam_pitch - mm.relative.y * 0.0028, -1.22, 0.72)
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -702,8 +715,13 @@ func _physics_process(delta: float) -> void:
 func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_pressed: bool) -> void:
 	_climb_ik_state = {"active": false}
 
-	# Check canal water entry
-	if global_position.x > 12.42 and global_position.x < 19.58 and global_position.y < (WATERLINE_Y - 0.52):
+	# Check canal / estuary water entry
+	var in_water := false
+	if water_check_cb.is_valid():
+		in_water = bool(water_check_cb.call(global_position + Vector3(0.0, 0.55, 0.0)))
+	else:
+		in_water = (global_position.x > 12.42 and global_position.x < 19.58 and global_position.y < (WATERLINE_Y - 0.52))
+	if in_water:
 		velocity.y = maxf(velocity.y * 0.35, -1.5)
 		_set_move_state(MoveState.SWIM)
 		return

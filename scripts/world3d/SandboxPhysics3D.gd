@@ -29,7 +29,7 @@ var _shiny_pickups: Array[Dictionary] = []
 var _elapsed: float = 0.0
 
 
-func setup(p_region, p_player, p_wb, p_interior_mgr = null) -> void:
+func setup(p_region, p_player, p_wb, p_interior_mgr = null, spawn_default_trinkets: bool = true) -> void:
 	name = "SandboxPhysics3D"
 	region = p_region
 	player = p_player
@@ -54,7 +54,8 @@ func setup(p_region, p_player, p_wb, p_interior_mgr = null) -> void:
 	_pending_marker.visible = false
 	add_child(_pending_marker)
 
-	_spawn_shiny_trinkets()
+	if spawn_default_trinkets:
+		_spawn_shiny_trinkets()
 
 
 func _spawn_shiny_trinkets() -> void:

@@ -108,20 +108,23 @@ func setup(assets_ref) -> void:
 	speaker_label.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.05, 0.92))
 	speaker_label.add_theme_constant_override("shadow_offset_x", 1)
 	speaker_label.add_theme_constant_override("shadow_offset_y", 2)
+	speaker_label.visible = false
 	dlg_box.add_child(speaker_label)
 
 	_header_rule = ColorRect.new()
 	_header_rule.custom_minimum_size = Vector2(0, 1)
 	_header_rule.color = Color(0.76, 0.62, 0.34, 0.45)
+	_header_rule.visible = false
 	dlg_box.add_child(_header_rule)
 
 	dialogue_label = Label.new()
 	dialogue_label.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dialogue_label.custom_minimum_size = Vector2(0, 54)
+	dialogue_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dialogue_label.custom_minimum_size = Vector2(0, 56)
 	dialogue_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dialogue_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	dialogue_label.add_theme_font_size_override("font_size", 15)
+	dialogue_label.add_theme_font_size_override("font_size", 16)
 	dialogue_label.add_theme_color_override("font_color", Color(0.94, 0.92, 0.88))
 	dialogue_label.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 0.88))
 	dialogue_label.add_theme_constant_override("shadow_offset_x", 1)
@@ -163,17 +166,17 @@ func _make_chrome_style(tex_name: String, m: float, ph: float, pv: float, fb_bg:
 func _apply_box_bounds(telepathic: bool, text_str: String = "", choice_count: int = 0) -> void:
 	var half_w := 335.0 if telepathic else 350.0
 	var bot_pad := -28.0 if telepathic else -26.0
-	var min_h := 146.0 if telepathic else 140.0
-	var needed_text_h := 58.0
+	var min_h := 124.0 if telepathic else 118.0
+	var needed_text_h := 56.0
 	if not text_str.is_empty() and dialogue_label != null:
 		var ui_font: Font = dialogue_label.get_theme_font("font")
 		if ui_font != null:
 			var avail_w := (half_w * 2.0) - 166.0
-			var sz := ui_font.get_multiline_string_size(text_str, HORIZONTAL_ALIGNMENT_LEFT, avail_w, 15)
-			needed_text_h = maxf(58.0, ceilf(sz.y) + 8.0)
+			var sz := ui_font.get_multiline_string_size(text_str, HORIZONTAL_ALIGNMENT_LEFT, avail_w, 16)
+			needed_text_h = maxf(56.0, ceilf(sz.y) + 8.0)
 	var choice_h := float(choice_count) * 34.0
-	var max_h := 340.0 if choice_count > 0 else 240.0
-	var box_h := clampf(88.0 + needed_text_h + choice_h, min_h, max_h)
+	var max_h := 320.0 if choice_count > 0 else 220.0
+	var box_h := clampf(66.0 + needed_text_h + choice_h, min_h, max_h)
 	offset_left = -half_w
 	offset_right = half_w
 	offset_top = bot_pad - box_h
@@ -435,7 +438,11 @@ func _load_current_line() -> void:
 	var entry: Dictionary = DialogueOverridesScript.apply_line_override(dialogue_queue[dialogue_index])
 	var spk: String = entry.get("speaker", "")
 	_line_telepathic = bool(entry.get("telepathic", false)) or ("Hatchling" in spk) or ("Golden Dragon" in spk)
-	speaker_label.text = ("%s  ✦  Mind-Voice" % spk) if _line_telepathic else spk
+	# Never show speaker names as text in NPC dialogue (portrait & voice convey who speaks)
+	speaker_label.text = ""
+	speaker_label.visible = false
+	if _header_rule != null:
+		_header_rule.visible = false
 	var p_key: String = entry.get("portrait", "portrait_boy_neutral.png")
 	if p_key == "portrait_boy_neutral.png":
 		p_key = GameState.get_boy_portrait(false)
@@ -464,7 +471,7 @@ func _load_current_line() -> void:
 		choices_box.visible = false
 		for ch in choices_box.get_children():
 			ch.queue_free()
-	dialogue_full_text = entry.get("text", "")
+	dialogue_full_text = _strip_speaker_prefix(str(entry.get("text", "")), spk)
 	_apply_box_bounds(_line_telepathic, dialogue_full_text, _current_choices.size())
 	dialogue_visible_chars = 0.0
 	dialogue_label.text = ""
@@ -498,6 +505,17 @@ func _step_portrait_reaction(delta: float) -> void:
 			_blink_cycle += 1
 			_blink_wait_t = 2.6 + float((_blink_cycle * 7) % 5) * 0.35
 			portrait_rect.texture = _portrait_blink_tex
+
+
+func _strip_speaker_prefix(raw_text: String, spk: String) -> String:
+	var txt := raw_text.strip_edges()
+	var prefixes := ["Guard: ", "Watchman: "]
+	if not spk.is_empty():
+		prefixes.push_front("%s: " % spk)
+	for pf in prefixes:
+		if txt.begins_with(pf):
+			return txt.substr(pf.length()).strip_edges()
+	return txt
 
 
 func _apply_line_visual_mode() -> void:

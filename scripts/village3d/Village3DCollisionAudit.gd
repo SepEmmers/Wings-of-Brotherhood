@@ -14,7 +14,7 @@ const EXEMPT_NAME_SUBSTRINGS := [
 ]
 
 const EXEMPT_ANCESTOR_SUBSTRINGS := [
-	"playerboy3d", "goldendragon3d", "flandershorizon", "grounddressing",
+	"playerboy3d", "goldendragon3d", "virelaidragon", "flandershorizon", "grounddressing",
 	"npcs", "watchman", "villager", "ledgedebug",
 	"pushdoor_", "dragonhoardmound", "sandboxphysics3d",
 ]

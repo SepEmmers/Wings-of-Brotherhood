@@ -5,10 +5,17 @@ extends RefCounted
 
 const CHAPTERS: Array = [
 	{
+		"id": "ch1_bruges",
+		"row": 0,
+		"tab_label": "Ch. 1: Port of Bruges",
+		"title": "Chapter I — Port of Bruges & The Missing Night",
+		"subtitle": "Arrive aboard De Zwaan, work the Zwin quays, sup with Uncle Willem & Clara, and face the dawn Brotherhood ambush.",
+	},
+	{
 		"id": "heverlee",
 		"row": 0,
 		"tab_label": "Heverlee Valley",
-		"title": "Heverlee Mill-Crossroads — Full-3D Main Slice",
+		"title": "Heverlee Mill-Crossroads — Full-3D Sandbox",
 		"subtitle": "Seamless walk-in interiors, living day/night routines, West Farmstead & The Tithe-Cart Heist.",
 	},
 	{
@@ -21,6 +28,66 @@ const CHAPTERS: Array = [
 ]
 
 const PRESETS: Array = [
+	{
+		"id": "ch1_ship_arrival",
+		"chapter": "ch1_bruges",
+		"kind": "scene",
+		"tag": "1.1",
+		"title": "Arrival Aboard De Zwaan",
+		"label": "1.1: De Zwaan Arrival",
+		"region": "port_of_bruges",
+		"location": "Zwin Estuary Berth",
+		"summary": "Sail alongside the Bruges brick quay, tie the Clove Hitch bow line, and haul the salt-herring crate ashore.",
+		"kit": "Ship • Mooring • Cargo",
+	},
+	{
+		"id": "ch1_harbor_errands",
+		"chapter": "ch1_bruges",
+		"kind": "scene",
+		"tag": "1.2",
+		"title": "Harbor Errands & Ropewalk",
+		"label": "1.2: Harbor Errands",
+		"region": "port_of_bruges",
+		"location": "Bruges Wharf & Square",
+		"summary": "Explore the docks, read the Inquisition noticeboard, salvage Clara's brass shuttle, and hear the Inquisitor's sermon.",
+		"kit": "Errands • Noticeboard • Swim",
+	},
+	{
+		"id": "ch1_willem_cottage",
+		"chapter": "ch1_bruges",
+		"kind": "scene",
+		"tag": "1.3",
+		"title": "Uncle Willem & Clara's Cottage",
+		"label": "1.3: Willem's Cottage",
+		"region": "port_of_bruges",
+		"location": "Harbor Cottage Hearth",
+		"summary": "Push through the oak door into the hearth-lit cottage for evening supper before resting on your straw pallet.",
+		"kit": "Walk-In • Supper • Sleep",
+	},
+	{
+		"id": "ch1_dawn_missing_clara",
+		"chapter": "ch1_bruges",
+		"kind": "scene",
+		"tag": "1.4",
+		"title": "Misty Dawn — Missing Clara",
+		"label": "1.4: Missing Clara",
+		"region": "port_of_bruges",
+		"location": "Cottage Threshold (Dawn)",
+		"summary": "Clara is gone at dawn. Inspect the snapped dragon-leather strap and slip past lantern Watchmen toward the square.",
+		"kit": "Dawn • Clue • Stealth",
+	},
+	{
+		"id": "ch1_brotherhood_ambush",
+		"chapter": "ch1_bruges",
+		"kind": "scene",
+		"tag": "1.5",
+		"title": "Brotherhood Ambush & Virelai",
+		"label": "1.5: Virelai Ambush",
+		"region": "port_of_bruges",
+		"location": "Harbor Square Pulpit",
+		"summary": "Intercepted by hooded riders and Captain Anna as emerald Virelai swoops over the misty Bruges harbor.",
+		"kit": "Cutscene • Virelai • Finale",
+	},
 	{
 		"id": "heverlee_square",
 		"chapter": "heverlee",
@@ -155,8 +222,8 @@ static func get_preset(preset_id: String) -> Dictionary:
 
 
 static func get_active_chapter_id() -> String:
-	return "heverlee"
+	return "ch1_bruges"
 
 
 static func get_active_preset_id() -> String:
-	return "heverlee_square"
+	return "ch1_ship_arrival"

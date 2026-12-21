@@ -7,7 +7,7 @@ extends RefCounted
 ## slot so future seamless 3D regions plug directly into this atlas without rebuilding coordinates.
 
 const WORLD_SIZE_M := Vector2(2400.0, 1600.0)
-const ACTIVE_REGION_ID := "heverlee_valley"
+const ACTIVE_REGION_ID := "port_of_bruges"
 
 const REGIONS: Dictionary = {
 	"heverlee_valley": {
@@ -33,13 +33,19 @@ const REGIONS: Dictionary = {
 	"port_of_bruges": {
 		"id": "port_of_bruges",
 		"name": "Port of Bruges",
-		"subtitle": "Zwin Estuary & Hanseatic Quays",
+		"subtitle": "Chapter I • Playable 3D Harbor",
 		"world_origin": Vector3(260.0, 0.0, 380.0),
-		"bounds_m": Vector2(320.0, 260.0),
-		"playable": false,
+		"bounds_m": Vector2(120.0, 120.0),
+		"playable": true,
 		"biome": "coastal_harbor",
-		"map_color": Color(0.42, 0.52, 0.62, 0.72),
-		"landmarks": [],
+		"map_color": Color(0.38, 0.56, 0.72, 1.0),
+		"landmarks": [
+			{"id": "de_zwaan", "name": "De Zwaan Berth", "local": Vector2(-16.8, 4.0), "icon": "ship"},
+			{"id": "vos_warehouse", "name": "Vos's Warehouse", "local": Vector2(-2.0, -15.5), "icon": "warehouse"},
+			{"id": "ropewalk", "name": "Bruges Ropewalk", "local": Vector2(17.5, -18.5), "icon": "ropewalk"},
+			{"id": "harbor_square", "name": "Harbor Square", "local": Vector2(8.0, 3.0), "icon": "square"},
+			{"id": "willem_cottage", "name": "Uncle Willem's Cottage", "local": Vector2(24.0, 16.0), "icon": "house"},
+		],
 	},
 	"bruges_city": {
 		"id": "bruges_city",
@@ -188,6 +194,8 @@ const OVERWORLD_REGION_ORDER: Array[String] = [
 	"heverlee_valley", "louvain_city", "old_heverlee_woods", "meuse_crossroads",
 ]
 const BORDERLAND_LANDMARKS: Array = [
+	{"id": "de_zwaan", "name": "De Zwaan Berth", "region": "port_of_bruges", "global": Vector2(243.2, 384.0)},
+	{"id": "willem_cottage", "name": "Uncle Willem's Cottage", "region": "port_of_bruges", "global": Vector2(284.0, 396.0)},
 	{"id": "heverlee_square", "name": "Heverlee Square", "region": "heverlee_valley", "global": Vector2(1340.0, 820.0)},
 	{"id": "player_house", "name": "Boy's Cottage", "region": "heverlee_valley", "global": Vector2(1367.0, 801.5)},
 	{"id": "tavern", "name": "The Golden Goose", "region": "heverlee_valley", "global": Vector2(1324.5, 817.5)},

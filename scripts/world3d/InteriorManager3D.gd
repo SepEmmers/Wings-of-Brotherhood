@@ -29,6 +29,13 @@ func build_interiors(wb) -> void:
 		_spawn_door_and_interior(d)
 
 
+func build_custom_interiors(wb, door_defs: Array) -> void:
+	name = "InteriorManager3D"
+	world_builder = wb
+	for d in door_defs:
+		_spawn_door_and_interior(d)
+
+
 func _load_push_door_defs() -> Array:
 	if FileAccess.file_exists(LAYOUT_JSON_PATH):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_JSON_PATH))
@@ -110,15 +117,15 @@ func _spawn_door_and_interior(d: Dictionary) -> void:
 	hlight.omni_attenuation = 1.15
 	hlight.shadow_enabled = false
 	add_child(hlight)
-	hlight.global_position = hearth_pos + Vector3(0.0, 0.35, 0.0)
+	hlight.global_position = hearth_pos + b_xf.basis.z * 0.62 + Vector3(0.0, 0.35, 0.0)
 
 	# Soft warm overhead bounce light so oak floors/bar/tables read clearly inside
 	var fill_light := OmniLight3D.new()
 	fill_light.name = "InteriorFill_%s" % bid
-	fill_light.light_color = Color(1.0, 0.80, 0.56)
-	fill_light.light_energy = 2.6
-	fill_light.omni_range = 10.5
-	fill_light.omni_attenuation = 1.2
+	fill_light.light_color = Color(1.0, 0.78, 0.50)
+	fill_light.light_energy = 3.1
+	fill_light.omni_range = 11.0
+	fill_light.omni_attenuation = 1.15
 	fill_light.shadow_enabled = false
 	add_child(fill_light)
 	fill_light.global_position = room_world_center + Vector3(0.0, 0.45, 0.0)

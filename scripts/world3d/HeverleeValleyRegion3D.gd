@@ -124,6 +124,7 @@ func _on_tithe_caper_completed() -> void:
 func set_controls_enabled(enabled: bool) -> void:
 	_controls_enabled = enabled
 	if player != null and is_instance_valid(player):
+		player.input_enabled = enabled
 		player.set_physics_process(enabled)
 		player.set_process_unhandled_input(enabled)
 		player.set_process_input(enabled)
@@ -242,9 +243,10 @@ func _spawn_npcs() -> void:
 
 
 func _on_disturbance_created(world_pos: Vector3, kind: String, severity: float) -> void:
+	var ppos: Vector3 = player.global_position if (player != null and is_instance_valid(player)) else world_pos
 	for npc in npcs:
-		if is_instance_valid(npc) and npc.has_method("notify_disturbance"):
-			npc.notify_disturbance(world_pos, kind, severity)
+		if is_instance_valid(npc) and npc.has_method("on_disturbance"):
+			npc.on_disturbance(world_pos, kind, severity, ppos)
 	if kind == "flame" or kind == "blast":
 		_emit_status("Witnesses alerted!")
 

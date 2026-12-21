@@ -7,7 +7,7 @@
 - `GameState.gd` (1093L) — Global story, non-linear quest flags, knot progression, and bestiary sta
 - `GameUI.gd` (903L) — Centralized medieval parchment UI coordinator owning HUD, Title Prompt
 - `KnotMinigame.gd` (482L) — `KnotMinigame` — Interactive 2-stage Mouse-Only Medieval Knotting Minigame
-- `Main.gd` (459L) — Native Full-3D Main Game Director for Wings of the Brotherhood
+- `Main.gd` (559L) — Native Full-3D Main Game Director for Wings of the Brotherhood
 - `PixelAssets.gd` (814L) — Shared palette-locked pixel-art texture cache, 9-slice medieval UI style
 - `SoundManager.gd` (683L) — Autoload audio manager that loads 44.1 kHz 16-bit PCM .wav files directl
 
@@ -18,7 +18,7 @@
 - `ItemCatalog.gd` (197L) — `ItemCatalog` — Canonical metadata catalog (16x16 pixel icon, category badge, lore & eff
 - `JournalLoreData.gd` (269L) — `JournalLoreData` — Narrative formatting helpers for the Boy's Diary, Field Bestiary, and Kn
 - `KnotCatalog.gd` (70L) — `KnotCatalog` — Canonical knot progression order, gameplay parameters, and pegboard geom
-- `PlaytestPresets.gd` (162L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Jump Menu (Full-3D Main Gam
+- `PlaytestPresets.gd` (229L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Jump Menu (Full-3D Main Gam
 - `PlaytestPresetsBook2.gd` (689L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
 - `SettingsConfig.gd` (333L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
@@ -31,7 +31,7 @@
 - `WorldClockWeather.gd` (426L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
 ## `scripts/tools/` (1)
-- `Main3DSmokeRunner.gd` (249L) — `Main3DSmokeRunner` — Automated headless smoke verifier (`--smoke-3d-main`) and visual capture
+- `Main3DSmokeRunner.gd` (329L) — `Main3DSmokeRunner` — Automated headless smoke verifier (`--smoke-3d-main`) and visual capture
 
 ## `scripts/ui/` (21)
 - `BootLoadingOverlay.gd` (194L) — `BootLoadingOverlay` — Animated obsidian-and-gold medieval boot loading screen shown immediatel
@@ -39,7 +39,7 @@
 - `ButcherMinigamePanel.gd` (473L) — `ButcherMinigamePanel` — Physical Mouse Meat-Slicing Butcher Minigame (Phase 2/3 Sanctuary feedin
 - `CampfirePanel.gd` (174L) — `CampfirePanel` — Overland Campfire Rest, Hatchling Feed (via ButcherMinigamePanel) & Kest
 - `CharacterInventoryPanel.gd` (479L) — Character sheet & 12-slot oilskin satchel grid tab inside JournalModal
-- `DialogueBox.gd` (560L) — Compact stylized medieval portrait dialogue box with ethereal Mind-Voice
+- `DialogueBox.gd` (578L) — Compact stylized medieval portrait dialogue box with ethereal Mind-Voice
 - `DragonNamePanel.gd` (116L) — `DragonNamePanel` — Compact parchment modal for naming the Golden Hatchling upon emergence
 - `FailureScreenPanel.gd` (189L) — Dedicated modal screen for Combat/Fatal Defeat ("YOU DIED") and Stealth/
 - `FarmBuildPanel.gd` (1182L) — `FarmBuildPanel` — Brabant Mill Farmstead Homestead Ledger UI (Milestones F1 & F2 — Polishe
@@ -65,8 +65,8 @@
 - `Village3DFoliageSystem.gd` (746L) — `Village3DFoliageSystem` — Spatially-chunked (12x12 grid, ~24.7m cells) dense 3D groundcover & crop
 - `Village3DFootIK.gd` (138L) — `Village3DFootIK` — RDR2-style runtime Grounded Foot / Terrain Adaptation IK for Full-3D Vil
 - `Village3DLedgeSystem.gd` (171L) — `Village3DLedgeSystem` — Registers fixed GTA 6-style graspable ledge lines across the 3D Medieval
-- `Village3DNpcAI.gd` (384L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
-- `Village3DPlayer.gd` (1175L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
+- `Village3DNpcAI.gd` (391L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
+- `Village3DPlayer.gd` (1193L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
 - `Village3DPoCMain.gd` (1086L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
 - `Village3DProceduralTrees.gd` (936L) — `Village3DProceduralTrees` — Procedural multi-species Medieval Flanders tree & bush generator for God
 - `Village3DRageBridge.gd` (292L) — `Village3DRageBridge` — GDScript bridge to the native C++20 `RageEngine3D` GDExtension class
@@ -74,13 +74,15 @@
 - `Village3DWorldBuilder.gd` (861L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
 - `Village3DZFightAudit.gd` (383L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
 
-## `scripts/world3d/` (9)
+## `scripts/world3d/` (11)
 - `FarmAndHoard3D.gd` (293L) — `FarmAndHoard3D` — West Farmstead 3D Crop Beds & Growing Physical 3D Dragon Shiny Hoard Mou
-- `HeverleeValleyRegion3D.gd` (300L) — `HeverleeValleyRegion3D` — Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
-- `InteriorManager3D.gd` (260L) — `InteriorManager3D` — Manages seamless walk-in 3D interiors & GTA-style walk-through PushDoor3
+- `HeverleeValleyRegion3D.gd` (302L) — `HeverleeValleyRegion3D` — Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
+- `InteriorManager3D.gd` (282L) — `InteriorManager3D` — Manages seamless walk-in 3D interiors & GTA-style walk-through PushDoor3
+- `PortOfBrugesBuilder3D.gd` (547L) — `PortOfBrugesBuilder3D` — Full-3D Chapter 1 Environment Builder: Port of Bruges (Zwin Estuary & Ha
+- `PortOfBrugesRegion3D.gd` (832L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
 - `PushDoor3D.gd` (205L) — `PushDoor3D` — GTA-style walk-through hinged oak physics door
-- `SandboxPhysics3D.gd` (364L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
+- `SandboxPhysics3D.gd` (365L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
 - `TitheCaper3D.gd` (229L) — `TitheCaper3D` — First Multi-Approach Full-3D Open-World Caper
-- `WorldAtlas3D.gd` (236L) — `WorldAtlas3D` — Canonical Full-3D Kingdom World Atlas for Medieval Flanders, Brabant & M
+- `WorldAtlas3D.gd` (244L) — `WorldAtlas3D` — Canonical Full-3D Kingdom World Atlas for Medieval Flanders, Brabant & M
 - `WorldClock3D.gd` (133L) — `WorldClock3D` — Living 24-hour 3D Day/Night Clock & Flemish Rain Atmosphere synced to Ga
 - `WorldRegion3D.gd` (63L) — `WorldRegion3D` — Base class for modular native Full-3D Kingdom regions (`heverlee_valley`
