@@ -9,12 +9,14 @@ extends RefCounted
 const SettlementLayoutScript := preload("res://scripts/village3d/Village3DSettlementLayout.gd")
 const ProceduralTreesScript := preload("res://scripts/village3d/Village3DProceduralTrees.gd")
 const FoliageSystemScript := preload("res://scripts/village3d/Village3DFoliageSystem.gd")
+const GoldenHourEnvScript := preload("res://scripts/3d/golden_hour_environment.gd")
 
 var loader
 var world_root: Node3D
 var settlement_layout
 var tree_generator
 var foliage_system
+var golden_env
 var sun_light: DirectionalLight3D
 var world_env: WorldEnvironment
 var sky_mat: ProceduralSkyMaterial
@@ -125,87 +127,24 @@ func update_ambient_motion(time_sec: float) -> void:
 
 
 func _setup_lighting_and_sky() -> void:
-	sky_mat = ProceduralSkyMaterial.new()
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.42
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.96
-	env.tonemap_white = 2.2
-	env.glow_enabled = true
-	env.glow_intensity = 0.32
-	env.glow_bloom = 0.04
-	env.glow_hdr_threshold = 1.75
-	env.fog_enabled = true
-	env.fog_density = 0.0014
-	env.fog_sky_affect = 0.35
-	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.07
-	env.adjustment_saturation = 1.06
-
-	world_env = WorldEnvironment.new()
-	world_env.name = "VillageEnvironment"
-	world_env.environment = env
-	world_root.add_child(world_env)
-
-	sun_light = DirectionalLight3D.new()
-	sun_light.name = "SunLight"
-	sun_light.shadow_enabled = true
-	sun_light.directional_shadow_max_distance = 220.0
-	sun_light.directional_shadow_fade_start = 0.82
-	sun_light.shadow_bias = 0.03
-	sun_light.shadow_normal_bias = 1.4
-	sun_light.shadow_blur = 1.5
-	world_root.add_child(sun_light)
+	golden_env = GoldenHourEnvScript.new()
+	golden_env.build(world_root)
+	world_env = golden_env.world_env
+	sky_mat = golden_env.sky_mat
+	sun_light = golden_env.sun_light
 
 
 func set_time_mood(mood: String) -> void:
 	current_mood = mood
-	var env := world_env.environment
-	match mood:
+	if golden_env != null:
+		golden_env.apply_mood(mood)
+		current_mood = golden_env.current_mood
+	match current_mood:
 		"sunset":
-			sky_mat.sky_top_color = Color(0.22, 0.28, 0.48)
-			sky_mat.sky_horizon_color = Color(0.94, 0.58, 0.30)
-			sky_mat.ground_horizon_color = Color(0.46, 0.34, 0.22)
-			sky_mat.ground_bottom_color = Color(0.18, 0.14, 0.10)
-			sky_mat.sun_angle_max = 18.0
-			sun_light.rotation_degrees = Vector3(-16.0, 44.0, 0.0)
-			sun_light.light_color = Color(1.0, 0.68, 0.40)
-			sun_light.light_energy = 1.40
-			env.ambient_light_energy = 0.38
-			env.fog_light_color = Color(0.86, 0.58, 0.38)
-			env.fog_density = 0.0020
 			_set_lantern_energy(2.9)
 		"night":
-			sky_mat.sky_top_color = Color(0.03, 0.05, 0.13)
-			sky_mat.sky_horizon_color = Color(0.11, 0.16, 0.29)
-			sky_mat.ground_horizon_color = Color(0.05, 0.07, 0.12)
-			sky_mat.ground_bottom_color = Color(0.03, 0.04, 0.07)
-			sun_light.rotation_degrees = Vector3(-44.0, -35.0, 0.0)
-			sun_light.light_color = Color(0.56, 0.70, 0.98)
-			sun_light.light_energy = 0.48
-			env.ambient_light_energy = 0.30
-			env.fog_light_color = Color(0.08, 0.12, 0.22)
-			env.fog_density = 0.0028
 			_set_lantern_energy(4.6)
 		_:
-			current_mood = "afternoon"
-			sky_mat.sky_top_color = Color(0.32, 0.55, 0.80)
-			sky_mat.sky_horizon_color = Color(0.92, 0.85, 0.70)
-			sky_mat.ground_horizon_color = Color(0.45, 0.48, 0.32)
-			sky_mat.ground_bottom_color = Color(0.18, 0.24, 0.13)
-			sky_mat.sun_angle_max = 14.0
-			sun_light.rotation_degrees = Vector3(-27.0, 38.0, 0.0)
-			sun_light.light_color = Color(1.0, 0.89, 0.72)
-			sun_light.light_energy = 1.42
-			env.ambient_light_energy = 0.44
-			env.fog_light_color = Color(0.88, 0.81, 0.67)
-			env.fog_density = 0.0014
 			_set_lantern_energy(1.35)
 
 
@@ -369,8 +308,15 @@ void fragment() {
 	vec3 d_nrm = texture(tex_dirt_nrm, uv_d).rgb;
 	vec3 g_nrm = texture(tex_grass_nrm, uv_g).rgb;
 
+	// Subtle cobblestone mortar cavity darkening & organic warm stone variation
+	float cobble_luma = dot(c_alb, vec3(0.299, 0.587, 0.114));
+	float cobble_cavity = smoothstep(0.18, 0.48, cobble_luma);
+	float cobble_warmth = fbm(wp * 0.48 + 3.7);
+	c_alb *= mix(vec3(0.84, 0.80, 0.76), vec3(1.06, 1.01, 0.95), cobble_warmth);
+	c_alb *= mix(0.76, 1.04, cobble_cavity);
+
 	vec3 alb = c_alb * c_final + d_alb * d_final + g_alb * g_final;
-	alb *= (0.85 + n_macro * 0.30);
+	alb *= (0.86 + n_macro * 0.28);
 
 	// Harvest gold grain fields & tilled loam patches around West Farmstead & Windmill Ridge (zero extra geometry!)
 	float d_crop1 = sd_round_box(wp - vec2(-118.0, -4.0), vec2(15.0, 11.0), 2.2);
@@ -393,8 +339,8 @@ void fragment() {
 
 	ALBEDO = alb;
 	NORMAL_MAP = normalize(c_nrm * c_final + d_nrm * d_final + g_nrm * g_final);
-	NORMAL_MAP_DEPTH = mix(0.85, 1.35, c_final);
-	ROUGHNESS = c_final * 0.78 + d_final * 0.92 + g_final * 0.90;
+	NORMAL_MAP_DEPTH = mix(0.90, 1.45, c_final);
+	ROUGHNESS = c_final * mix(0.86, 0.72, cobble_cavity) + d_final * 0.92 + g_final * 0.90;
 	METALLIC = 0.0;
 }
 """
@@ -448,6 +394,7 @@ func _build_sculpted_bank(parent: Node3D, bname: String, x0: float, x1: float, z
 				st.set_uv(v[1])
 				st.add_vertex(v[0])
 
+	st.generate_tangents()
 	var mi := MeshInstance3D.new()
 	mi.name = bname
 	mi.mesh = st.commit()
@@ -636,6 +583,7 @@ func _build_distant_flanders_horizon() -> void:
 				st.set_uv(tri_v[1])
 				st.add_vertex(tri_v[0])
 
+	st.generate_tangents()
 	var hills_mesh := MeshInstance3D.new()
 	hills_mesh.name = "RollingFlandersHills"
 	hills_mesh.mesh = st.commit()

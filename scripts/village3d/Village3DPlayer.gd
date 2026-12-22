@@ -49,7 +49,9 @@ var spring_arm: SpringArm3D
 var camera: Camera3D
 
 const FootIKScript := preload("res://scripts/village3d/Village3DFootIK.gd")
+const RigWrapperScript := preload("res://scripts/3d/character_rig_wrapper.gd")
 
+var rig_wrapper = null
 var rage_bridge = null
 var sandbox_physics_ref = null
 var _foot_ik = FootIKScript.new()
@@ -143,7 +145,8 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 	_body_col.position = Vector3(0.0, 0.84, 0.0)
 	add_child(_body_col)
 
-	visual_root = loader.instantiate_glb("char_boy_3d")
+	rig_wrapper = RigWrapperScript.new()
+	visual_root = rig_wrapper.load_character(loader, "boy_protagonist", "char_boy_3d")
 	add_child(visual_root)
 	_cache_rig_parts()
 

@@ -60,7 +60,7 @@ if (-not $SkipCapture) {
     $capArg = if ($AnimShots) { "--capture-anim-audit" } else { "--capture-village-poc" }
     Write-Host ("Capturing in-Godot 3D Village PoC screenshots ($capArg)...") -ForegroundColor Cyan
     $capProc = Start-Process -FilePath $GodotGui `
-        -ArgumentList @("--path", ".", "--quit-after", "300", "--log-file", $LogCap, "res://scenes/Village3DPoC.tscn", "--", $capArg) `
+        -ArgumentList @("--rendering-method", "forward_plus", "--path", ".", "--quit-after", "300", "--log-file", $LogCap, "res://scenes/Village3DPoC.tscn", "--", $capArg) `
         -Wait -PassThru -NoNewWindow
     Start-Sleep -Milliseconds 300
     if (Test-Path $LogCap) {

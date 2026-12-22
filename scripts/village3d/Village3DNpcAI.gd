@@ -7,9 +7,11 @@ extends CharacterBody3D
 enum State { PATROL, CURIOUS, FLEE_TO_WATCH, PURSUE, SEARCH_COOLDOWN }
 
 const GRAVITY := 18.0
+const RigWrapperScript := preload("res://scripts/3d/character_rig_wrapper.gd")
 
 var role_name: String = "Villager"
 var is_watchman: bool = false
+var rig_wrapper = null
 var state: int = State.PATROL
 var waypoints: Array[Vector3] = []
 var _wp_idx: int = 0
@@ -46,6 +48,7 @@ func setup(
 	tunic_tint: Color,
 	owner_player,
 	glb_override: String = "",
+	ai_slug: String = "",
 ) -> void:
 	role_name = p_role
 	is_watchman = watchman
@@ -65,7 +68,11 @@ func setup(
 	add_child(col)
 
 	var model_name := glb_override if not glb_override.is_empty() else ("char_watchman_3d" if is_watchman else "char_villager_3d")
-	visual_root = asset_loader.instantiate_glb(model_name)
+	var resolved_slug := ai_slug
+	if resolved_slug.is_empty() and p_role == "Farmer Willem":
+		resolved_slug = "villager_mentor"
+	rig_wrapper = RigWrapperScript.new()
+	visual_root = rig_wrapper.load_character(asset_loader, resolved_slug, model_name)
 	add_child(visual_root)
 	_anim_player = _find_animation_player(visual_root)
 	if _anim_player != null:

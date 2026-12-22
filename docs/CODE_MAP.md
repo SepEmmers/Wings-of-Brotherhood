@@ -11,6 +11,11 @@
 - `PixelAssets.gd` (814L) — Shared palette-locked pixel-art texture cache, 9-slice medieval UI style
 - `SoundManager.gd` (683L) — Autoload audio manager that loads 44.1 kHz 16-bit PCM .wav files directl
 
+## `scripts/3d/` (3)
+- `character_rig_wrapper.gd` (237L) — `CharacterRigWrapper3D` — Modular 3D Character & Prop Loader with graceful procedural fallback and
+- `golden_hour_environment.gd` (170L) — `GoldenHourEnvironment` — Reusable Forward+ Golden-Hour WorldEnvironment & DirectionalLight3D rig
+- `procedural_materials.gd` (352L) — `ProceduralMaterials3D` — Reusable PBR Material Library for procedural code-generated Flemish arch
+
 ## `scripts/data/` (10)
 - `BurnoutDialogueData.gd` (273L) — `BurnoutDialogueData` — Satirical "Burnout / Intrusive Thought" dialogue choices (Book I -> Leuv
 - `DialogueOverrides.gd` (90L) — `DialogueOverrides` — Runtime dialogue override loader for edits made in the In-Browser Dialog
@@ -32,7 +37,7 @@
 
 ## `scripts/tools/` (2)
 - `Main3DSmokeRunner.gd` (333L) — `Main3DSmokeRunner` — Automated headless smoke verifier (`--smoke-3d-main`) and visual capture
-- `ToonVisualSlice.gd` (600L) — Real-Time Godot 4.3 Stylized Painterly 3D Visual Slice ("Port of Bruges
+- `ToonVisualSlice.gd` (645L) — Real-Time Godot 4.3 Stylized Painterly 3D Visual Slice ("Port of Bruges
 
 ## `scripts/ui/` (21)
 - `BootLoadingOverlay.gd` (194L) — `BootLoadingOverlay` — Animated obsidian-and-gold medieval boot loading screen shown immediatel
@@ -59,20 +64,20 @@
 
 ## `scripts/village3d/` (16)
 - `Village3DAnimAudit.gd` (213L) — `Village3DAnimAudit` — Smart automated biomechanical & gameplay animation audit for the Full-3D
-- `Village3DAssetLoader.gd` (160L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
+- `Village3DAssetLoader.gd` (177L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
 - `Village3DCollisionAudit.gd` (148L) — `Village3DCollisionAudit` — Automated solid-object collision coverage auditor for the Full-3D Villag
 - `Village3DDragon.gd` (722L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
 - `Village3DDroneCamera.gd` (186L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
 - `Village3DFoliageSystem.gd` (746L) — `Village3DFoliageSystem` — Spatially-chunked (12x12 grid, ~24.7m cells) dense 3D groundcover & crop
 - `Village3DFootIK.gd` (138L) — `Village3DFootIK` — RDR2-style runtime Grounded Foot / Terrain Adaptation IK for Full-3D Vil
 - `Village3DLedgeSystem.gd` (171L) — `Village3DLedgeSystem` — Registers fixed GTA 6-style graspable ledge lines across the 3D Medieval
-- `Village3DNpcAI.gd` (391L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
-- `Village3DPlayer.gd` (1193L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
+- `Village3DNpcAI.gd` (398L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
+- `Village3DPlayer.gd` (1196L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
 - `Village3DPoCMain.gd` (1086L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
 - `Village3DProceduralTrees.gd` (936L) — `Village3DProceduralTrees` — Procedural multi-species Medieval Flanders tree & bush generator for God
 - `Village3DRageBridge.gd` (292L) — `Village3DRageBridge` — GDScript bridge to the native C++20 `RageEngine3D` GDExtension class
-- `Village3DSettlementLayout.gd` (784L) — `Village3DSettlementLayout` — Builds the expanded 304m x 304m Medieval Flanders countryside valley
-- `Village3DWorldBuilder.gd` (861L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
+- `Village3DSettlementLayout.gd` (795L) — `Village3DSettlementLayout` — Builds the expanded 304m x 304m Medieval Flanders countryside valley
+- `Village3DWorldBuilder.gd` (809L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
 - `Village3DZFightAudit.gd` (383L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
 
 ## `scripts/world3d/` (11)

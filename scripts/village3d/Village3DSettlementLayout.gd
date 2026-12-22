@@ -7,10 +7,12 @@ extends RefCounted
 ## NW Toll-Gate, and SE Woodlot with clean, Z-fighting-free blockout landmarks.
 
 const LAYOUT_JSON_PATH := "res://data/village_poc_layout.json"
+const ProceduralMaterialsScript := preload("res://scripts/3d/procedural_materials.gd")
 
 var world_builder
 var world_root: Node3D
 var loader
+var proc_materials
 
 var _mat_cache: Dictionary = {}
 var _layout_root: Node3D = null
@@ -26,6 +28,7 @@ func build_settlement(wb, root: Node3D, asset_loader) -> void:
 	world_builder = wb
 	world_root = root
 	loader = asset_loader
+	proc_materials = ProceduralMaterialsScript.new(asset_loader)
 
 	_static_landmarks_root = Node3D.new()
 	_static_landmarks_root.name = "SettlementPlaceholders"
@@ -182,48 +185,50 @@ func _mat(key: String, col: Color, rough: float = 0.86, metal: float = 0.0) -> S
 	return m
 
 
+func _pbr_mat(mat_name: String) -> StandardMaterial3D:
+	if proc_materials == null:
+		proc_materials = ProceduralMaterialsScript.new(loader)
+	return proc_materials.get_material(mat_name)
+
+
 func _mat_limestone() -> StandardMaterial3D:
-	return _mat("limestone", Color(0.76, 0.72, 0.64), 0.88)
+	return _pbr_mat("limestone")
 
 func _mat_limestone_trim() -> StandardMaterial3D:
-	return _mat("limestone_trim", Color(0.66, 0.62, 0.54), 0.85)
+	return _pbr_mat("limestone_trim")
 
 func _mat_brick() -> StandardMaterial3D:
-	return _mat("brick", Color(0.56, 0.30, 0.22), 0.86)
+	return _pbr_mat("brick")
 
 func _mat_plaster() -> StandardMaterial3D:
-	return _mat("plaster", Color(0.82, 0.77, 0.68), 0.90)
+	return _pbr_mat("plaster")
 
 func _mat_slate() -> StandardMaterial3D:
-	return _mat("slate", Color(0.22, 0.25, 0.31), 0.76)
+	return _pbr_mat("slate")
 
 func _mat_terra() -> StandardMaterial3D:
-	return _mat("terra", Color(0.60, 0.29, 0.19), 0.82)
+	return _pbr_mat("terra")
 
 func _mat_thatch() -> StandardMaterial3D:
-	return _mat("thatch", Color(0.62, 0.52, 0.29), 0.95)
+	return _pbr_mat("thatch")
 
 func _mat_timber() -> StandardMaterial3D:
-	return _mat("timber", Color(0.32, 0.23, 0.15), 0.88)
+	return _pbr_mat("timber")
 
 func _mat_timber_dark() -> StandardMaterial3D:
-	return _mat("timber_dark", Color(0.22, 0.16, 0.11), 0.90)
+	return _pbr_mat("timber_dark")
 
 func _mat_door() -> StandardMaterial3D:
-	return _mat("door", Color(0.20, 0.13, 0.08), 0.86)
+	return _pbr_mat("door")
 
 func _mat_window() -> StandardMaterial3D:
-	var m := _mat("window", Color(0.86, 0.70, 0.42), 0.35)
-	m.emission_enabled = true
-	m.emission = Color(0.95, 0.72, 0.34)
-	m.emission_energy_multiplier = 0.28
-	return m
+	return _pbr_mat("window")
 
 func _mat_sail() -> StandardMaterial3D:
-	return _mat("sail", Color(0.89, 0.85, 0.76), 0.92)
+	return _pbr_mat("sail")
 
 func _mat_soil() -> StandardMaterial3D:
-	return _mat("soil", Color(0.28, 0.21, 0.14), 0.96)
+	return _pbr_mat("soil")
 
 
 func _add_box(parent: Node3D, bname: String, size: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO, with_col: bool = false, cast_sh: bool = true) -> MeshInstance3D:
@@ -319,16 +324,22 @@ func _add_pitched_roof(parent: Node3D, w: float, d: float, eave_y: float, ridge_
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var hw := w * 0.5
 		var p_top := ridge_h + 0.02
-		# West gable (-X)
-		st.set_normal(Vector3(-1, 0, 0))
+		# West gable (-X) with meter-scaled UVs
+		st.set_uv(Vector2(0.0, 0.0))
 		st.add_vertex(Vector3(-hw, eave_y, -half_d))
+		st.set_uv(Vector2(half_d, p_top))
 		st.add_vertex(Vector3(-hw, eave_y + p_top, 0.0))
+		st.set_uv(Vector2(d, 0.0))
 		st.add_vertex(Vector3(-hw, eave_y, half_d))
-		# East gable (+X)
-		st.set_normal(Vector3(1, 0, 0))
+		# East gable (+X) with meter-scaled UVs
+		st.set_uv(Vector2(0.0, 0.0))
 		st.add_vertex(Vector3(hw, eave_y, half_d))
+		st.set_uv(Vector2(half_d, p_top))
 		st.add_vertex(Vector3(hw, eave_y + p_top, 0.0))
+		st.set_uv(Vector2(d, 0.0))
 		st.add_vertex(Vector3(hw, eave_y, -half_d))
+		st.generate_normals()
+		st.generate_tangents()
 		var gmi := MeshInstance3D.new()
 		gmi.name = "GableEnds"
 		gmi.mesh = st.commit()
