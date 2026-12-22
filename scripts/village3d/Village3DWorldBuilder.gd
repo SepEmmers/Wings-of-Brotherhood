@@ -296,7 +296,7 @@ void fragment() {
 	d_final /= w_sum;
 	g_final /= w_sum;
 
-	vec2 uv_c = wp * 0.42;
+	vec2 uv_c = wp * 0.21;
 	vec2 uv_d = wp * 0.25;
 	vec2 uv_g = wp * 0.20;
 
@@ -308,12 +308,12 @@ void fragment() {
 	vec3 d_nrm = texture(tex_dirt_nrm, uv_d).rgb;
 	vec3 g_nrm = texture(tex_grass_nrm, uv_g).rgb;
 
-	// Warm sun-baked Flemish cobblestone palette with mortar cavity darkening
+	// Larger warm golden-tan sandstone cobbles with soft mortar contrast so cast shadows pop
 	float cobble_luma = dot(c_alb, vec3(0.299, 0.587, 0.114));
-	float cobble_cavity = smoothstep(0.18, 0.48, cobble_luma);
-	float cobble_warmth = fbm(wp * 0.48 + 3.7);
-	c_alb *= mix(vec3(0.94, 0.82, 0.70), vec3(1.16, 1.02, 0.86), cobble_warmth);
-	c_alb *= mix(0.72, 1.04, cobble_cavity);
+	float cobble_cavity = smoothstep(0.16, 0.48, cobble_luma);
+	float cobble_warmth = fbm(wp * 0.30 + 3.7);
+	c_alb *= mix(vec3(0.98, 0.86, 0.74), vec3(1.16, 1.03, 0.88), cobble_warmth);
+	c_alb *= mix(0.80, 1.05, cobble_cavity);
 
 	vec3 alb = c_alb * c_final + d_alb * d_final + g_alb * g_final;
 	alb *= (0.86 + n_macro * 0.28);
@@ -340,7 +340,8 @@ void fragment() {
 	ALBEDO = alb;
 	NORMAL_MAP = normalize(c_nrm * c_final + d_nrm * d_final + g_nrm * g_final);
 	NORMAL_MAP_DEPTH = mix(0.90, 1.45, c_final);
-	ROUGHNESS = c_final * mix(0.86, 0.72, cobble_cavity) + d_final * 0.92 + g_final * 0.90;
+	ROUGHNESS = c_final * mix(0.80, 0.60, cobble_cavity) + d_final * 0.92 + g_final * 0.90;
+	SPECULAR = mix(0.32, 0.38, c_final * cobble_cavity);
 	METALLIC = 0.0;
 }
 """

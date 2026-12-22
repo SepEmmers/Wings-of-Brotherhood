@@ -82,26 +82,95 @@ func _configure_mesh_materials(mi: MeshInstance3D) -> void:
 
 		# Ensure alpha-cutout foliage & realistic hair cards use crisp alpha scissor & double-sided rendering
 		var mname := bmat.resource_name.to_lower()
-		var is_metal := (
-			mname.find("metal") != -1 or mname.find("iron") != -1 or mname.find("brass") != -1
-			or mname.find("gold") != -1 or mname.find("steel") != -1 or mname.find("blade") != -1
-			or mname.find("buckle") != -1 or mname.find("ring") != -1 or mname.find("chain") != -1
+		var is_dragon_gold := mname.find("dragon") != -1 and (mname.find("gold") != -1 or mname.find("ember") != -1)
+		var is_dragon_body := (not is_dragon_gold) and (
+			mname.find("dragon") != -1 or mname.find("scale") != -1 or mname.find("obsidian") != -1
+			or mname.find("horn") != -1 or mname.find("claw") != -1 or mname.find("membrane") != -1
+			or mname.find("ventral") != -1
+		)
+		var is_dark_iron := (not is_dragon_body) and (not is_dragon_gold) and (
+			mname.find("iron") != -1 or mname.find("lantern") != -1 or mname.find("hoop") != -1
+			or mname.find("bracket") != -1 or mname.find("hinge") != -1 or mname.find("anchor") != -1
+			or mname.find("chain") != -1 or mname.find("forge") != -1
+		)
+		var is_steel_or_brass := (not is_dragon_body) and (not is_dragon_gold) and (not is_dark_iron) and (
+			mname.find("metal") != -1 or mname.find("steel") != -1 or mname.find("blade") != -1
+			or mname.find("armor") != -1 or mname.find("helm") != -1 or mname.find("brass") != -1
+			or mname.find("gold") != -1 or mname.find("buckle") != -1 or mname.find("ring") != -1
 		)
 		var is_glass_or_water := (
 			mname.find("glass") != -1 or mname.find("window") != -1 or mname.find("water") != -1
-			or mname.find("eye") != -1 or mname.find("lantern") != -1
+			or mname.find("eye") != -1
 		)
-		# Prevent legacy gl_compatibility GLB materials from acting like wet mirrors under Forward+ Sky/SDFGI reflections
-		if not is_metal and not is_glass_or_water:
-			bmat.metallic = minf(bmat.metallic, 0.05)
-			bmat.roughness = maxf(bmat.roughness, 0.76)
-			bmat.metallic_specular = minf(bmat.metallic_specular, 0.24)
-		elif is_metal:
-			bmat.roughness = maxf(bmat.roughness, 0.42)
+		# IMPORTANT: Legacy glTF ORM textures (roughness_texture / metallic_texture) multiply against
+		# bmat.roughness & bmat.metallic, causing mirror-white IBL blowouts in Forward+. Clear packed
+		# ORM maps on blown-out metallic/dragon/iron surfaces so our stylized PBR values take effect!
+		if is_dragon_body:
+			# Canon Golden Dragon: deep matte-satin obsidian scales & dark wing leather (zero cool-sky Fresnel!)
+			bmat.albedo_texture = null
+			bmat.metallic_texture = null
+			bmat.roughness_texture = null
+			bmat.albedo_color = Color(0.04, 0.042, 0.05) if mname.find("wing") == -1 else Color(0.06, 0.052, 0.045)
+			bmat.metallic = 0.06
+			bmat.roughness = 0.72
+			bmat.metallic_specular = 0.14
+			bmat.emission_enabled = false
+		elif is_dragon_gold:
+			# Antique royal-gold filigree & wing spars (warm metallic gold, never self-lit canary yellow)
+			bmat.albedo_texture = null
+			bmat.metallic_texture = null
+			bmat.roughness_texture = null
+			bmat.albedo_color = Color(0.72, 0.52, 0.14)
+			bmat.metallic = 0.48
+			bmat.roughness = 0.44
+			bmat.metallic_specular = 0.30
+			bmat.emission_enabled = false
+		elif is_dark_iron:
+			# Unified dark charcoal matte wrought iron (lantern post + cap, hoops, crate brackets, wall anchors)
+			bmat.albedo_texture = null
+			bmat.metallic_texture = null
+			bmat.roughness_texture = null
+			bmat.albedo_color = Color(0.07, 0.072, 0.08)
+			bmat.metallic = 0.18
+			bmat.roughness = 0.68
+			bmat.metallic_specular = 0.16
+			if mname.find("glow") != -1 and bmat.emission_enabled:
+				bmat.albedo_color = Color(0.92, 0.78, 0.44)
+				bmat.emission = Color(0.95, 0.74, 0.34)
+				bmat.emission_energy_multiplier = 0.35
+		elif is_steel_or_brass:
+			# Watchman helmet, halberd, buckles: weathered warm-grey steel / brass (zero cool-blue chrome!)
+			bmat.albedo_texture = null
+			bmat.metallic_texture = null
+			bmat.roughness_texture = null
+			if mname.find("brass") != -1 or mname.find("gold") != -1 or mname.find("buckle") != -1:
+				bmat.albedo_color = Color(0.58, 0.44, 0.18)
+				bmat.metallic = 0.42
+				bmat.roughness = 0.50
+			else:
+				bmat.albedo_color = Color(0.24, 0.24, 0.25)
+				bmat.metallic = 0.28
+				bmat.roughness = 0.58
+			bmat.metallic_specular = 0.20
+		elif not is_glass_or_water:
+			# Also catch any unnamed high-metallic surface from Blender exports
+			if bmat.metallic > 0.35:
+				bmat.metallic_texture = null
+				bmat.roughness_texture = null
+				bmat.metallic = 0.30
+				bmat.roughness = maxf(bmat.roughness, 0.58)
+				bmat.albedo_color = bmat.albedo_color.darkened(0.35)
+			else:
+				bmat.metallic = 0.0
+				bmat.roughness = maxf(bmat.roughness, 0.78)
+				bmat.metallic_specular = minf(bmat.metallic_specular, 0.22)
 		if mname.find("roof") != -1 or mname.find("slate") != -1 or mname.find("shingle") != -1 or mname.find("thatch") != -1:
+			bmat.metallic_texture = null
 			bmat.metallic = 0.0
-			bmat.roughness = maxf(bmat.roughness, 0.84)
-			bmat.metallic_specular = minf(bmat.metallic_specular, 0.18)
+			bmat.roughness = maxf(bmat.roughness, 0.86)
+			bmat.metallic_specular = minf(bmat.metallic_specular, 0.16)
+		if bmat.emission_enabled and mname.find("window") == -1 and mname.find("flame") == -1 and mname.find("ember") == -1:
+			bmat.emission_energy_multiplier = minf(bmat.emission_energy_multiplier, 0.55)
 		if mname.find("haircard") != -1 or mname.find("hair_card") != -1:
 			bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			bmat.alpha_scissor_threshold = 0.34
@@ -132,9 +201,13 @@ func _configure_mesh_materials(mi: MeshInstance3D) -> void:
 				smat_s.subsurf_scatter_enabled = true
 				smat_s.subsurf_scatter_strength = 0.24
 				smat_s.subsurf_scatter_skin_mode = true
-		# Clamp accidental over-bright window emissions so ACES never blows out to pure white
-		if mname.find("window") != -1 and bmat.emission_enabled:
-			bmat.emission_energy_multiplier = minf(bmat.emission_energy_multiplier, 0.55)
+		# Daytime windows: dark recessed leaded glass (never blazing cream/white bulbs!)
+		if mname.find("window") != -1:
+			bmat.albedo_color = Color(0.11, 0.09, 0.08)
+			bmat.roughness = 0.36
+			bmat.metallic = 0.0
+			bmat.metallic_specular = 0.20
+			bmat.emission_enabled = false
 
 
 func has_static_collider(root: Node) -> bool:
