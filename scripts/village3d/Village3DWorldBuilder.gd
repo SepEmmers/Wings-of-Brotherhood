@@ -308,12 +308,12 @@ void fragment() {
 	vec3 d_nrm = texture(tex_dirt_nrm, uv_d).rgb;
 	vec3 g_nrm = texture(tex_grass_nrm, uv_g).rgb;
 
-	// Subtle cobblestone mortar cavity darkening & organic warm stone variation
+	// Warm sun-baked Flemish cobblestone palette with mortar cavity darkening
 	float cobble_luma = dot(c_alb, vec3(0.299, 0.587, 0.114));
 	float cobble_cavity = smoothstep(0.18, 0.48, cobble_luma);
 	float cobble_warmth = fbm(wp * 0.48 + 3.7);
-	c_alb *= mix(vec3(0.84, 0.80, 0.76), vec3(1.06, 1.01, 0.95), cobble_warmth);
-	c_alb *= mix(0.76, 1.04, cobble_cavity);
+	c_alb *= mix(vec3(0.94, 0.82, 0.70), vec3(1.16, 1.02, 0.86), cobble_warmth);
+	c_alb *= mix(0.72, 1.04, cobble_cavity);
 
 	vec3 alb = c_alb * c_final + d_alb * d_final + g_alb * g_final;
 	alb *= (0.86 + n_macro * 0.28);
