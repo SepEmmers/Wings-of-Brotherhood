@@ -76,27 +76,29 @@ func get_material(mat_name: String) -> StandardMaterial3D:
 		"limestone":
 			mat = _build_textured_or_noise(
 				"stone_masonry",
-				Color(0.88, 0.85, 0.79),
-				0.86,
-				0.95,
+				Color(0.54, 0.50, 0.44),
+				0.90,
+				0.85,
 				Vector3(0.40, 0.40, 0.40),
 				301,
 				0.028,
 				FastNoiseLite.TYPE_PERLIN,
-				3.5
+				3.0
 			)
+			mat.metallic_specular = 0.08
 		"limestone_trim":
 			mat = _build_textured_or_noise(
 				"stone_masonry",
-				Color(0.76, 0.73, 0.67),
-				0.84,
-				1.05,
+				Color(0.48, 0.44, 0.39),
+				0.90,
+				0.90,
 				Vector3(0.45, 0.45, 0.45),
 				302,
 				0.032,
 				FastNoiseLite.TYPE_PERLIN,
-				4.0
+				3.4
 			)
+			mat.metallic_specular = 0.08
 		"cobble":
 			mat = _build_textured_or_noise(
 				"cobble_stone",
@@ -222,8 +224,9 @@ func _build_textured_or_noise(
 ) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = tint
-	mat.roughness = rough_val
+	mat.roughness = maxf(rough_val, 0.86)
 	mat.metallic = 0.0
+	mat.metallic_specular = 0.10
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = uv_scale
@@ -233,7 +236,6 @@ func _build_textured_or_noise(
 	if _loader != null:
 		var alb: Texture2D = _loader.load_texture(tex_prefix + "_albedo.png")
 		var nrm: Texture2D = _loader.load_texture(tex_prefix + "_normal.png")
-		var rgh: Texture2D = _loader.load_texture(tex_prefix + "_rough.png")
 		if alb != null:
 			mat.albedo_texture = alb
 			has_external = true
@@ -241,9 +243,6 @@ func _build_textured_or_noise(
 			mat.normal_enabled = true
 			mat.normal_texture = nrm
 			mat.normal_scale = normal_scale
-		if rgh != null:
-			mat.roughness_texture = rgh
-			mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 
 	if not has_external:
 		mat.albedo_texture = _make_noise_albedo(tex_prefix, seed_val, freq, noise_type, tint, tint.darkened(0.16))
@@ -251,9 +250,6 @@ func _build_textured_or_noise(
 		mat.normal_enabled = true
 		mat.normal_texture = _make_noise_normal(tex_prefix, seed_val, freq, noise_type, bump_strength)
 		mat.normal_scale = normal_scale
-	if mat.roughness_texture == null:
-		mat.roughness_texture = _make_noise_roughness(tex_prefix, seed_val + 17, freq * 1.15, noise_type)
-		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 
 	return mat
 

@@ -8,20 +8,115 @@ extends RefCounted
 
 const LAYOUT_JSON_PATH := "res://data/village_poc_layout.json"
 const ProceduralMaterialsScript := preload("res://scripts/3d/procedural_materials.gd")
+const CORE_SYNC_RADIUS := 19.0
+const SPAWN_XZ := Vector2(-3.4, 3.6)
 
 var world_builder
 var world_root: Node3D
 var loader
 var proc_materials
+var defer_outer_districts: bool = false
 
 var _mat_cache: Dictionary = {}
 var _layout_root: Node3D = null
 var _static_landmarks_root: Node3D = null
 var _json_lanterns: Array[Node3D] = []
+var _deferred_queue: Array[Dictionary] = []
+var _requested_paths: Dictionary = {}
 var windmill_sails_pivot: AnimatableBody3D = null
 var watermill_wheel_pivot: AnimatableBody3D = null
 var moored_boat_north: Node3D = null
 var moored_boat_south: Node3D = null
+
+
+func get_pending_deferred_count() -> int:
+	return _deferred_queue.size()
+
+
+func _should_defer(pos_xz: Vector2, glb_name: String) -> bool:
+	if not defer_outer_districts:
+		return false
+	if loader != null and loader._scene_cache.has(glb_name):
+		return false
+	return pos_xz.distance_to(SPAWN_XZ) > CORE_SYNC_RADIUS
+
+
+func _attach_glb_instance(parent: Node3D, node: Node3D, spec: Dictionary) -> void:
+	if parent == null or not is_instance_valid(parent) or node == null:
+		return
+	node.name = str(spec.get("name", "Building"))
+	node.position = spec["pos"] as Vector3
+	node.rotation_degrees = Vector3(0.0, float(spec.get("yaw", 0.0)), 0.0)
+	node.scale = Vector3.ONE * float(spec.get("scale", 1.0))
+	var col_sz: Vector3 = spec.get("col_size", Vector3.ZERO)
+	if col_sz.length_squared() > 0.001:
+		var col_off: Vector3 = spec.get("col_offset", Vector3(0.0, col_sz.y * 0.5, 0.0))
+		loader.ensure_static_collider(node, col_sz, col_off)
+	parent.add_child(node)
+	if bool(spec.get("smoke", false)):
+		var sp: Vector3 = spec.get("smoke_pos", Vector3(1.4, 6.2, -0.4))
+		world_builder._add_chimney_smoke(node, sp)
+	var post_cb: Callable = spec.get("post_cb", Callable())
+	if post_cb.is_valid():
+		post_cb.call(node)
+
+
+func _queue_or_spawn_glb(parent: Node3D, spec: Dictionary) -> void:
+	var glb := str(spec.get("glb", ""))
+	var pos: Vector3 = spec["pos"] as Vector3
+	var pos_xz := Vector2(pos.x, pos.z)
+	if not _should_defer(pos_xz, glb):
+		var node: Node3D = loader.instantiate_glb(glb)
+		_attach_glb_instance(parent, node, spec)
+		return
+	var res_path := "res://assets/models/village_poc/" + glb + ".glb"
+	if ResourceLoader.exists(res_path) and not _requested_paths.has(res_path):
+		ResourceLoader.load_threaded_request(res_path, "PackedScene")
+		_requested_paths[res_path] = true
+	_deferred_queue.append({
+		"parent": parent,
+		"spec": spec,
+		"glb": glb,
+		"res_path": res_path,
+		"dist": pos_xz.distance_to(SPAWN_XZ),
+	})
+
+
+func step_deferred_loads(max_per_frame: int = 1) -> int:
+	if _deferred_queue.is_empty():
+		return 0
+	var spawned := 0
+	var idx := 0
+	while idx < _deferred_queue.size() and spawned < max_per_frame:
+		var item: Dictionary = _deferred_queue[idx]
+		var parent: Node3D = item["parent"] as Node3D
+		if parent == null or not is_instance_valid(parent):
+			_deferred_queue.remove_at(idx)
+			continue
+		var glb := str(item["glb"])
+		var res_path := str(item["res_path"])
+		var ready_packed: PackedScene = null
+		var should_spawn := false
+		if loader._scene_cache.has(glb):
+			ready_packed = loader._scene_cache[glb] as PackedScene
+			should_spawn = true
+		elif _requested_paths.has(res_path):
+			var st := ResourceLoader.load_threaded_get_status(res_path)
+			if st == ResourceLoader.THREAD_LOAD_LOADED:
+				ready_packed = ResourceLoader.load_threaded_get(res_path) as PackedScene
+				should_spawn = true
+			elif st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+				should_spawn = true
+		else:
+			should_spawn = true
+		if should_spawn:
+			var node: Node3D = loader.instantiate_packed(glb, ready_packed) if ready_packed != null else loader.instantiate_glb(glb)
+			_attach_glb_instance(parent, node, item["spec"] as Dictionary)
+			_deferred_queue.remove_at(idx)
+			spawned += 1
+		else:
+			idx += 1
+	return spawned
 
 
 func build_settlement(wb, root: Node3D, asset_loader) -> void:
@@ -45,6 +140,8 @@ func build_settlement(wb, root: Node3D, asset_loader) -> void:
 	_build_farm_and_gate_landmarks(_static_landmarks_root)
 
 	reload_from_json()
+	if _deferred_queue.size() > 1:
+		_deferred_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["dist"]) < float(b["dist"]))
 
 
 func _mat_by_name(mname: String) -> Material:
@@ -98,20 +195,21 @@ func reload_from_json() -> int:
 		var yaw := float(b.get("yaw", 0.0))
 		var py := _y(px, pz)
 		if not glb.is_empty():
-			var node: Node3D = loader.instantiate_glb(glb)
-			node.name = bid
-			node.position = Vector3(px, py, pz)
-			node.rotation_degrees = Vector3(0.0, yaw, 0.0)
-			var sc := float(b.get("scale", 1.0))
-			node.scale = Vector3.ONE * sc
+			var col_sz := Vector3.ZERO
 			var cs_arr: Array = b.get("col_size", [])
 			if cs_arr.size() == 3:
-				var col_sz := Vector3(float(cs_arr[0]), float(cs_arr[1]), float(cs_arr[2]))
-				loader.ensure_static_collider(node, col_sz, Vector3(0.0, col_sz.y * 0.5, 0.0))
-			_layout_root.add_child(node)
-			if bool(b.get("smoke", false)):
-				var sp_arr: Array = b.get("smoke_pos", [1.4, 6.2, -0.4])
-				world_builder._add_chimney_smoke(node, Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2])))
+				col_sz = Vector3(float(cs_arr[0]), float(cs_arr[1]), float(cs_arr[2]))
+			var sp_arr: Array = b.get("smoke_pos", [1.4, 6.2, -0.4])
+			_queue_or_spawn_glb(_layout_root, {
+				"glb": glb,
+				"name": bid,
+				"pos": Vector3(px, py, pz),
+				"yaw": yaw,
+				"scale": float(b.get("scale", 1.0)),
+				"col_size": col_sz,
+				"smoke": bool(b.get("smoke", false)),
+				"smoke_pos": Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2])),
+			})
 		else:
 			var sz_arr: Array = b.get("size", [6.0, 4.0, 5.0])
 			_add_placeholder_building(
@@ -142,8 +240,12 @@ func reload_from_json() -> int:
 			bool(fc.get("skip_end", false)),
 		)
 
+	var t_l0 := Time.get_ticks_msec()
 	var tree_stats: Dictionary = world_builder.tree_generator.spawn_valley_trees_and_bushes(_layout_root, data, self)
+	var t_l1 := Time.get_ticks_msec()
 	world_builder.foliage_system.build_groundcover(world_root, self, data, tree_stats.get("tree_positions", []))
+	var t_l2 := Time.get_ticks_msec()
+	print("VILLAGE3D_LAYOUT_TIMING: trees=%dms foliage=%dms" % [t_l1 - t_l0, t_l2 - t_l1])
 
 	for lt in data.get("lanterns", []):
 		var lx := float(lt[0])
@@ -540,11 +642,13 @@ func _build_kerkplein_landmarks(parent: Node3D) -> void:
 	var cx := -16.0
 	var cz := -117.0
 	var cy := _y(cx, cz)
-	var church: Node3D = loader.instantiate_glb("parish_church")
-	church.name = "Hero_ParishChurch"
-	church.position = Vector3(cx, cy, cz)
-	loader.ensure_static_collider(church, Vector3(23.6, 12.0, 11.4), Vector3(2.1, 6.0, 0.0))
-	parent.add_child(church)
+	_queue_or_spawn_glb(parent, {
+		"glb": "parish_church",
+		"name": "Hero_ParishChurch",
+		"pos": Vector3(cx, cy, cz),
+		"col_size": Vector3(23.6, 12.0, 11.4),
+		"col_offset": Vector3(2.1, 6.0, 0.0),
+	})
 
 	# Walled Hilltop Graveyard perimeter (X in [-33..+1], Z in [-126..-97], south gate opening at X=-16)
 	var wall_y_n := _y(-16.0, -126.0)
@@ -561,10 +665,11 @@ func _build_kerkplein_landmarks(parent: Node3D) -> void:
 		_add_box(parent, "GravePier", Vector3(0.90, 2.55, 0.90), Vector3(pier.x, _y(pier.x, pier.y) + 0.42, pier.y), _mat_limestone(), Vector3.ZERO, true)
 
 	# Timber-and-Slate Lychgate arch at south graveyard entrance
-	var lg: Node3D = loader.instantiate_glb("church_lychgate")
-	lg.name = "ChurchyardLychgate"
-	lg.position = Vector3(-16.0, _y(-16.0, -97.0), -97.0)
-	parent.add_child(lg)
+	_queue_or_spawn_glb(parent, {
+		"glb": "church_lychgate",
+		"name": "ChurchyardLychgate",
+		"pos": Vector3(-16.0, _y(-16.0, -97.0), -97.0),
+	})
 
 	# Weathered limestone gravestones & stone crosses in staggered rows
 	var rng := RandomNumberGenerator.new()
@@ -621,12 +726,13 @@ func _build_market_landmarks(parent: Node3D) -> void:
 
 func _build_canal_quay_and_watermill(parent: Node3D) -> void:
 	# 4. Quay Warehouse & Timber Hoist Crane (West Quay facing canal)
-	var wh: Node3D = loader.instantiate_glb("quay_warehouse_crane")
-	wh.name = "Hero_QuayWarehouse"
-	wh.position = Vector3(7.2, _y(7.2, 22.5), 22.5)
-	wh.rotation_degrees = Vector3(0.0, 90.0, 0.0)
-	loader.ensure_static_collider(wh, Vector3(9.6, 6.4, 6.2), Vector3(0.0, 3.2, 0.0))
-	parent.add_child(wh)
+	_queue_or_spawn_glb(parent, {
+		"glb": "quay_warehouse_crane",
+		"name": "Hero_QuayWarehouse",
+		"pos": Vector3(7.2, _y(7.2, 22.5), 22.5),
+		"yaw": 90.0,
+		"col_size": Vector3(9.6, 6.4, 6.2),
+	})
 
 	# 15. Timber Canal Footbridge at Z = +23.5 raised with clear +0.91m swim headroom underneath & bank ramps!
 	var fbridge := Node3D.new()
@@ -644,13 +750,19 @@ func _build_canal_quay_and_watermill(parent: Node3D) -> void:
 			_add_box(fbridge, "RailPost", Vector3(0.14, 0.92, 0.14), Vector3(px, 1.04, sz), _mat_timber_dark(), Vector3.ZERO, true)
 
 	# 5. Canal Watermill (East Canal Bank at (+22.6, y, +33.5)) with rotating COLLIDING wooden wheel!
-	var wm: Node3D = loader.instantiate_glb("canal_watermill")
-	wm.name = "Hero_Watermill"
-	wm.position = Vector3(22.6, _y(22.6, 33.5), 33.5)
-	wm.rotation_degrees = Vector3(0.0, -90.0, 0.0)
-	loader.ensure_static_collider(wm, Vector3(8.6, 5.6, 5.8), Vector3(0.0, 2.8, 0.0))
-	parent.add_child(wm)
-	world_builder._add_chimney_smoke(wm, Vector3(2.8, 10.6, 0.35))
+	_queue_or_spawn_glb(parent, {
+		"glb": "canal_watermill",
+		"name": "Hero_Watermill",
+		"pos": Vector3(22.6, _y(22.6, 33.5), 33.5),
+		"yaw": -90.0,
+		"col_size": Vector3(8.6, 5.6, 5.8),
+		"smoke": true,
+		"smoke_pos": Vector3(2.8, 10.6, 0.35),
+		"post_cb": Callable(self, "_attach_watermill_wheel"),
+	})
+
+
+func _attach_watermill_wheel(wm: Node3D) -> void:
 	watermill_wheel_pivot = AnimatableBody3D.new()
 	watermill_wheel_pivot.name = "WatermillWheelPivot"
 	watermill_wheel_pivot.sync_to_physics = true
@@ -723,13 +835,17 @@ func _build_windmill_landmark(parent: Node3D) -> void:
 	# Iconic Hilltop Flemish Post-Windmill (Standaardmolen) atop +8.5m eastern Molenberg ridge!
 	var wx := 112.0
 	var wz := -24.0
-	var mill: Node3D = loader.instantiate_glb("post_windmill")
-	mill.name = "Hero_PostWindmill"
-	mill.position = Vector3(wx, _y(wx, wz), wz)
-	mill.rotation_degrees = Vector3(0.0, -68.0, 0.0)
-	loader.ensure_static_collider(mill, Vector3(5.2, 10.8, 6.0), Vector3(0.0, 5.4, 0.0))
-	parent.add_child(mill)
+	_queue_or_spawn_glb(parent, {
+		"glb": "post_windmill",
+		"name": "Hero_PostWindmill",
+		"pos": Vector3(wx, _y(wx, wz), wz),
+		"yaw": -68.0,
+		"col_size": Vector3(5.2, 10.8, 6.0),
+		"post_cb": Callable(self, "_attach_windmill_sails"),
+	})
 
+
+func _attach_windmill_sails(mill: Node3D) -> void:
 	windmill_sails_pivot = AnimatableBody3D.new()
 	windmill_sails_pivot.name = "WindmillSailsPivot"
 	windmill_sails_pivot.sync_to_physics = true
@@ -769,20 +885,22 @@ func _build_farm_and_gate_landmarks(parent: Node3D) -> void:
 	# Outer North-West Timber Toll-Gate & Stone Wayside Shrine on Steenweg approach
 	var gx := -82.0
 	var gz := -88.0
-	var gate: Node3D = loader.instantiate_glb("nw_toll_gate")
-	gate.name = "Hero_NWTollGate"
-	gate.position = Vector3(gx, _y(gx, gz), gz)
-	gate.rotation_degrees = Vector3(0.0, 42.0, 0.0)
-	parent.add_child(gate)
+	_queue_or_spawn_glb(parent, {
+		"glb": "nw_toll_gate",
+		"name": "Hero_NWTollGate",
+		"pos": Vector3(gx, _y(gx, gz), gz),
+		"yaw": 42.0,
+	})
 
 	# Stone Wayside Shrine just south-east of the outer toll-gate
 	var sx := -75.0
 	var sz := -81.0
-	var shrine: Node3D = loader.instantiate_glb("wayside_shrine")
-	shrine.name = "Hero_WaysideShrine"
-	shrine.position = Vector3(sx, _y(sx, sz), sz)
-	shrine.rotation_degrees = Vector3(0.0, 32.0, 0.0)
-	parent.add_child(shrine)
+	_queue_or_spawn_glb(parent, {
+		"glb": "wayside_shrine",
+		"name": "Hero_WaysideShrine",
+		"pos": Vector3(sx, _y(sx, sz), sz),
+		"yaw": 32.0,
+	})
 
 	# SE Woodcutter's Camp stacked firewood logs & chopping stump
 	var wy := _y(80.5, 80.5)

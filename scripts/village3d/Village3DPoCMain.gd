@@ -64,13 +64,17 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_title("Wings of the Brotherhood — 3D Village Proof of Concept")
 
+	var t_ready0 := Time.get_ticks_msec()
+	var interactive_stream := not _smoke_mode and not _capture_mode and not _capture_anim_mode and DisplayServer.get_name() != "headless"
 	asset_loader = AssetLoaderScript.new()
 	world_builder = WorldBuilderScript.new()
-	world_builder.build(self, asset_loader)
+	world_builder.build(self, asset_loader, interactive_stream)
+	var t_wb := Time.get_ticks_msec()
 
 	rage_bridge = RageBridgeScript.new()
 	ledge_system = LedgeSystemScript.new()
 	ledge_system.build_ledges(self, world_builder, rage_bridge)
+	var t_ledge := Time.get_ticks_msec()
 
 	player = PlayerScript.new()
 	player.rage_bridge = rage_bridge
@@ -92,6 +96,10 @@ func _ready() -> void:
 	drone_cam.hud_visibility_toggled.connect(_on_drone_hud_toggled)
 
 	_spawn_npcs()
+	var t_actors := Time.get_ticks_msec()
+	print("VILLAGE3D_BOOT_TIMING: world=%dms ledges=%dms actors=%dms ready_total=%dms" % [
+		t_wb - t_ready0, t_ledge - t_wb, t_actors - t_ledge, t_actors - t_ready0
+	])
 
 	player.world_props_ref = world_builder.physics_props
 	player.npcs_ref = npcs
@@ -510,6 +518,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	world_builder.step_deferred_loads(2)
 	world_builder.update_ambient_motion(Time.get_ticks_msec() * 0.001)
 	if player != null and dragon != null:
 		world_builder.update_foliage_actors(player.global_position, dragon.global_position, dragon.scale.x)
@@ -790,6 +799,22 @@ func _setup_capture_shots() -> void:
 			"target": Vector3(-4.5, 2.2, -5.0),
 		},
 		{
+			"name": "village_poc_player_pov_canal.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(8.5, 2.05, 7.2),
+			"target": Vector3(20.5, 1.05, -3.5),
+			"player_pos": Vector3(10.8, 0.0, 4.2),
+		},
+		{
+			"name": "village_poc_player_pov_square.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(1.2, 1.72, 6.2),
+			"target": Vector3(-5.2, 1.65, -4.5),
+			"player_pos": Vector3(-1.0, 0.0, 2.8),
+		},
+		{
 			"name": "village_poc_sunset_dragon.png",
 			"mood": "sunset",
 			"stage": 2,
@@ -872,8 +897,9 @@ func _step_capture_mode() -> void:
 		_capture_cam.look_at(shot["target"], Vector3.UP)
 		if shot.has("player_pos"):
 			player.global_position = shot["player_pos"]
+			player.velocity = Vector3.ZERO
 			player.force_update_transform()
-	elif _test_frame == 6:
+	elif _test_frame == 12:
 		var out_dir := ProjectSettings.globalize_path("res://tools/audit_shots")
 		DirAccess.make_dir_recursive_absolute(out_dir)
 		var out_path := out_dir.path_join(shot["name"])

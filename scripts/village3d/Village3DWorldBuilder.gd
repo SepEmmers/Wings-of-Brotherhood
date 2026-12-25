@@ -30,7 +30,8 @@ var _prop_spawns: Array[Dictionary] = []
 var current_mood: String = "afternoon"
 
 
-func build(parent_root: Node3D, asset_loader) -> void:
+func build(parent_root: Node3D, asset_loader, defer_outer_districts: bool = false) -> void:
+	var t0 := Time.get_ticks_msec()
 	world_root = parent_root
 	loader = asset_loader
 	lantern_lights.clear()
@@ -38,17 +39,33 @@ func build(parent_root: Node3D, asset_loader) -> void:
 	_prop_spawns.clear()
 
 	_setup_lighting_and_sky()
+	var t_env := Time.get_ticks_msec()
 	tree_generator = ProceduralTreesScript.new()
 	foliage_system = FoliageSystemScript.new()
 	_build_terrain_and_canal()
+	var t_terr := Time.get_ticks_msec()
 	_build_distant_flanders_horizon()
+	var t_hor := Time.get_ticks_msec()
 	_build_perimeter_bounds()
 
 	settlement_layout = SettlementLayoutScript.new()
+	settlement_layout.defer_outer_districts = defer_outer_districts
 	settlement_layout.build_settlement(self, world_root, loader)
+	var t_set := Time.get_ticks_msec()
 
 	_spawn_physics_props()
 	set_time_mood("afternoon")
+	var t_end := Time.get_ticks_msec()
+	print("VILLAGE3D_WORLD_TIMING: env=%dms terrain=%dms horizon=%dms settlement=%dms props=%dms total=%dms deferred=%d" % [
+		t_env - t0, t_terr - t_env, t_hor - t_terr, t_set - t_hor, t_end - t_set, t_end - t0,
+		settlement_layout.get_pending_deferred_count()
+	])
+
+
+func step_deferred_loads(max_per_frame: int = 1) -> int:
+	if settlement_layout == null:
+		return 0
+	return settlement_layout.step_deferred_loads(max_per_frame)
 
 
 func update_foliage_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float) -> void:
@@ -145,7 +162,7 @@ func set_time_mood(mood: String) -> void:
 		"night":
 			_set_lantern_energy(4.6)
 		_:
-			_set_lantern_energy(1.35)
+			_set_lantern_energy(2.20)
 
 
 func _set_lantern_energy(energy: float) -> void:
@@ -308,15 +325,20 @@ void fragment() {
 	vec3 d_nrm = texture(tex_dirt_nrm, uv_d).rgb;
 	vec3 g_nrm = texture(tex_grass_nrm, uv_g).rgb;
 
-	// Larger warm golden-tan sandstone cobbles with soft mortar contrast so cast shadows pop
+	// Multi-toned Flanders sandstone, muted terracotta & cool slate-grey pavers with soft mortar
 	float cobble_luma = dot(c_alb, vec3(0.299, 0.587, 0.114));
-	float cobble_cavity = smoothstep(0.16, 0.48, cobble_luma);
-	float cobble_warmth = fbm(wp * 0.30 + 3.7);
-	c_alb *= mix(vec3(0.98, 0.86, 0.74), vec3(1.16, 1.03, 0.88), cobble_warmth);
-	c_alb *= mix(0.80, 1.05, cobble_cavity);
+	float cobble_cavity = smoothstep(0.15, 0.48, cobble_luma);
+	float cobble_warmth = fbm(wp * 0.36 + 3.7);
+	float stone_var = hash21(floor(wp * 1.85));
+	vec3 stone_base = mix(vec3(cobble_luma), c_alb, 0.45);
+	vec3 warm_tint = mix(vec3(1.26, 1.15, 1.04), vec3(1.64, 1.44, 1.20), cobble_warmth);
+	// Mix subtle cool slate-grey stones alongside warm sandstone & terracotta pavers (matches reference!)
+	warm_tint *= mix(vec3(0.86, 0.88, 0.94), vec3(1.14, 0.98, 0.86), stone_var);
+	c_alb = stone_base * warm_tint;
+	c_alb *= mix(0.66, 1.14, cobble_cavity);
 
 	vec3 alb = c_alb * c_final + d_alb * d_final + g_alb * g_final;
-	alb *= (0.86 + n_macro * 0.28);
+	alb *= (0.93 + n_macro * 0.14);
 
 	// Harvest gold grain fields & tilled loam patches around West Farmstead & Windmill Ridge (zero extra geometry!)
 	float d_crop1 = sd_round_box(wp - vec2(-118.0, -4.0), vec2(15.0, 11.0), 2.2);
@@ -339,9 +361,10 @@ void fragment() {
 
 	ALBEDO = alb;
 	NORMAL_MAP = normalize(c_nrm * c_final + d_nrm * d_final + g_nrm * g_final);
-	NORMAL_MAP_DEPTH = mix(0.90, 1.45, c_final);
-	ROUGHNESS = c_final * mix(0.80, 0.60, cobble_cavity) + d_final * 0.92 + g_final * 0.90;
-	SPECULAR = mix(0.32, 0.38, c_final * cobble_cavity);
+	NORMAL_MAP_DEPTH = mix(0.85, 1.25, c_final);
+	// Worn stone tops catch gentle golden-hour grazing glaze (0.48) while mortar stays dead matte (0.92)
+	ROUGHNESS = c_final * mix(0.92, 0.48, cobble_cavity) + d_final * 0.94 + g_final * 0.92;
+	SPECULAR = mix(0.14, 0.42, c_final * cobble_cavity);
 	METALLIC = 0.0;
 }
 """
@@ -411,11 +434,14 @@ func _build_terrain_and_canal() -> void:
 	world_root.add_child(terrain)
 
 	var splat_mat := _make_terrain_splatmap_material()
-	var mat_stone_quay: StandardMaterial3D = loader.make_pbr_material("stone_masonry", Vector3(0.45, 0.45, 0.45), 0.84, 1.25)
+	var mat_stone_quay: StandardMaterial3D = loader.make_pbr_material("stone_masonry", Vector3(0.45, 0.45, 0.45), 0.86, 1.05)
 	mat_stone_quay.uv1_triplanar = true
-	var mat_capstone: StandardMaterial3D = loader.make_pbr_material("stone_masonry", Vector3(0.42, 0.42, 0.42), 0.78, 1.0)
+	mat_stone_quay.albedo_color = Color(0.46, 0.43, 0.38)
+	mat_stone_quay.metallic_specular = 0.14
+	var mat_capstone: StandardMaterial3D = loader.make_pbr_material("stone_masonry", Vector3(0.42, 0.42, 0.42), 0.90, 0.85)
 	mat_capstone.uv1_triplanar = true
-	mat_capstone.albedo_color = Color(0.84, 0.86, 0.88)
+	mat_capstone.albedo_color = Color(0.56, 0.51, 0.45)
+	mat_capstone.metallic_specular = 0.08
 	var mat_bed: StandardMaterial3D = loader.make_pbr_material("cobble_stone", Vector3(4.0, 32.0, 1.0), 0.92, 0.8)
 	mat_bed.albedo_color = Color(0.24, 0.30, 0.28)
 
@@ -467,46 +493,75 @@ func _build_terrain_and_canal() -> void:
 			sb_post.add_child(cs_post)
 			terrain.add_child(sb_post)
 
-	# Reflective olive-teal Flanders canal water plane
+	# Deep reflective olive-charcoal Flanders canal water with crisp multi-scale organic ripples (zero milky blobs!)
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
-render_mode blend_mix, cull_disabled, depth_draw_opaque;
-uniform vec3 deep_col : source_color = vec3(0.09, 0.19, 0.19);
-uniform vec3 shallow_col : source_color = vec3(0.17, 0.28, 0.24);
-uniform vec3 sky_refl : source_color = vec3(0.76, 0.82, 0.76);
-uniform vec3 foam_col : source_color = vec3(0.74, 0.79, 0.74);
+render_mode cull_disabled;
+uniform vec3 deep_col : source_color = vec3(0.007, 0.022, 0.020);
+uniform vec3 shallow_col : source_color = vec3(0.022, 0.044, 0.032);
+uniform vec3 sky_refl : source_color = vec3(0.075, 0.090, 0.078);
+uniform vec3 foam_col : source_color = vec3(0.32, 0.30, 0.25);
 
 varying vec3 v_wp;
+
+float w_hash(vec2 p) {
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 34.5);
+	return fract(p.x * p.y);
+}
+
+float w_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(w_hash(i), w_hash(i + vec2(1.0, 0.0)), u.x),
+		mix(w_hash(i + vec2(0.0, 1.0)), w_hash(i + vec2(1.0, 1.0)), u.x),
+		u.y
+	);
+}
+
+float water_height(vec2 p, float t) {
+	float h = w_noise(p * 0.55 + vec2(t * 0.16, t * 0.28)) * 0.38;
+	h += w_noise(p * 1.45 + vec2(-t * 0.26, t * 0.20) + 11.3) * 0.28;
+	h += w_noise(p * 3.60 + vec2(t * 0.34, -t * 0.38) + 27.1) * 0.20;
+	h += w_noise(p * 7.80 + vec2(-t * 0.45, -t * 0.30) + 53.7) * 0.14;
+	return h;
+}
 
 void vertex() {
 	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
-	float t = TIME * 0.72;
+	float t = TIME * 0.65;
 	vec2 p = v_wp.xz;
-	float w1 = sin(dot(p, vec2(1.45, 0.62)) + t * 1.1);
-	float w2 = sin(dot(p, vec2(-0.88, 1.72)) - t * 1.35 + w1 * 0.45);
-	float w3 = sin(dot(p, vec2(2.35, -1.85)) + t * 0.95);
-	float w4 = sin(dot(p, vec2(-2.90, -2.40)) - t * 1.65 + w2 * 0.35);
-	float wave_h = w1 * 0.34 + w2 * 0.30 + w3 * 0.20 + w4 * 0.16;
+	float eps = 0.07;
+	float h0 = water_height(p, t);
+	float hx = water_height(p + vec2(eps, 0.0), t);
+	float hz = water_height(p + vec2(0.0, eps), t);
+
+	float nx = (h0 - hx) * 1.15;
+	float nz = (h0 - hz) * 1.15;
+	vec3 view_n = normalize(NORMAL + TANGENT * nx + BINORMAL * nz);
 
 	float edge_d = min(UV.x, 1.0 - UV.x);
-	float shore_foam = (1.0 - smoothstep(0.008, 0.068, edge_d)) * smoothstep(-0.20, 0.60, wave_h + 0.30);
+	float shore_ao = smoothstep(0.0, 0.20, edge_d);
+	float shore_foam = (1.0 - smoothstep(0.005, 0.038, edge_d)) * smoothstep(0.48, 0.76, h0);
 
-	float fresnel = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 2.8);
-	vec3 water_col = mix(deep_col, shallow_col, smoothstep(0.18, 0.0, edge_d) * 0.65 + clamp(wave_h * 0.18 + 0.22, 0.0, 0.45));
-	water_col = mix(water_col, sky_refl, fresnel * 0.62);
-	water_col = mix(water_col, foam_col, shore_foam * 0.46);
+	float fresnel = pow(1.0 - clamp(dot(view_n, normalize(VIEW)), 0.0, 1.0), 4.6);
+	vec3 water_col = mix(deep_col, shallow_col, (1.0 - shore_ao) * 0.55 + (h0 - 0.5) * 0.30);
+	// Deep wet dark waterline absorption right against stone quay walls & bridge piers
+	water_col *= mix(0.24, 1.0, smoothstep(0.0, 0.16, edge_d));
+	water_col = mix(water_col, sky_refl, fresnel * 0.22);
+	water_col = mix(water_col, foam_col, shore_foam * 0.20);
 
 	ALBEDO = water_col;
-	ROUGHNESS = mix(0.11, 0.44, shore_foam);
-	METALLIC = 0.06;
-	ALPHA = 0.90;
-	float nx = (w1 * 0.045 - w2 * 0.035 + w3 * 0.035 - w4 * 0.025);
-	float nz = (w1 * 0.020 + w2 * 0.050 - w3 * 0.030 - w4 * 0.025);
-	NORMAL = normalize(vec3(nx, 1.0, nz));
+	ROUGHNESS = mix(0.16, 0.42, shore_foam);
+	SPECULAR = 0.34;
+	METALLIC = 0.0;
+	NORMAL = view_n;
 }
 """
 	water_shader_mat = ShaderMaterial.new()
@@ -519,6 +574,8 @@ void fragment() {
 	pm.subdivide_depth = 140
 	water_mesh.mesh = pm
 	water_mesh.material_override = water_shader_mat
+	# Critical: disable self shadow-casting so flat water receives bridge shadows cleanly with ZERO diagonal shadow-acne stripes!
+	water_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water_mesh.position = Vector3(16.0, -0.46, 0.0)
 	terrain.add_child(water_mesh)
 

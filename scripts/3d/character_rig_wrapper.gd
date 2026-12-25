@@ -165,12 +165,14 @@ func _upgrade_character_materials(root: Node) -> void:
 					smat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 					var mname := smat.resource_name.to_lower()
 					if mname.find("skin") != -1 or mname.find("face") != -1 or mname.find("head") != -1:
-						smat.roughness = clampf(smat.roughness, 0.62, 0.76)
+						smat.roughness_texture = null
+						smat.metallic_texture = null
+						smat.roughness = 0.74
 						smat.metallic = 0.0
-						smat.metallic_specular = 0.30
+						smat.metallic_specular = 0.16
 						if has_rd:
 							smat.subsurf_scatter_enabled = true
-							smat.subsurf_scatter_strength = 0.25
+							smat.subsurf_scatter_strength = 0.22
 							smat.subsurf_scatter_skin_mode = true
 					elif mname.find("cloth") != -1 or mname.find("tunic") != -1 or mname.find("coat") != -1 or mname.find("cloak") != -1 or mname.find("shirt") != -1:
 						smat.roughness = maxf(smat.roughness, 0.84)
