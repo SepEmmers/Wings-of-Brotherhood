@@ -434,14 +434,9 @@ func _build_terrain_and_canal() -> void:
 	world_root.add_child(terrain)
 
 	var splat_mat := _make_terrain_splatmap_material()
-	var mat_stone_quay: StandardMaterial3D = loader.make_pbr_material("stone_masonry", Vector3(0.45, 0.45, 0.45), 0.86, 1.05)
-	mat_stone_quay.uv1_triplanar = true
-	mat_stone_quay.albedo_color = Color(0.46, 0.43, 0.38)
-	mat_stone_quay.metallic_specular = 0.14
-	var mat_capstone: StandardMaterial3D = loader.make_pbr_material("stone_masonry", Vector3(0.42, 0.42, 0.42), 0.90, 0.85)
-	mat_capstone.uv1_triplanar = true
-	mat_capstone.albedo_color = Color(0.56, 0.51, 0.45)
-	mat_capstone.metallic_specular = 0.08
+	# Shared world-space horizontal-ashlar Flanders sandstone shader (100% identical to stone_canal_bridge!)
+	var mat_stone_quay: Material = loader.get_canal_stone_material()
+	var mat_capstone: Material = mat_stone_quay
 	var mat_bed: StandardMaterial3D = loader.make_pbr_material("cobble_stone", Vector3(4.0, 32.0, 1.0), 0.92, 0.8)
 	mat_bed.albedo_color = Color(0.24, 0.30, 0.28)
 
@@ -493,41 +488,53 @@ func _build_terrain_and_canal() -> void:
 			sb_post.add_child(cs_post)
 			terrain.add_child(sb_post)
 
-	# Deep reflective olive-charcoal Flanders canal water with crisp multi-scale organic ripples (zero milky blobs!)
+	# Stylized painterly Flanders canal water (anisotropic 6:1 canal-flow painterly brushstrokes,
+	# slender warm-gold glints, deep vault-occluded bridge shadows & dark grounded stone waterlines!)
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
-render_mode cull_disabled;
-uniform vec3 deep_col : source_color = vec3(0.007, 0.022, 0.020);
-uniform vec3 shallow_col : source_color = vec3(0.022, 0.044, 0.032);
-uniform vec3 sky_refl : source_color = vec3(0.075, 0.090, 0.078);
-uniform vec3 foam_col : source_color = vec3(0.32, 0.30, 0.25);
+render_mode blend_mix, depth_draw_opaque, cull_disabled, ambient_light_disabled;
+
+uniform sampler2D depth_texture : hint_depth_texture, filter_linear_mipmap;
+
+uniform vec3 shallow_col : source_color = vec3(0.048, 0.120, 0.102);
+uniform vec3 mid_col : source_color = vec3(0.022, 0.076, 0.082);
+uniform vec3 deep_col : source_color = vec3(0.010, 0.042, 0.056);
+uniform vec3 facet_hi_col : source_color = vec3(0.088, 0.158, 0.146);
+uniform vec3 sky_warm_col : source_color = vec3(0.32, 0.26, 0.19);
+uniform vec3 foam_col : source_color = vec3(0.58, 0.54, 0.44);
+uniform vec3 gold_glint_col : source_color = vec3(0.96, 0.56, 0.12);
 
 varying vec3 v_wp;
+varying float v_sparkle;
+varying float v_foam;
+varying float v_vault_ao;
 
-float w_hash(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 34.5);
+float h21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
 	return fract(p.x * p.y);
 }
 
-float w_noise(vec2 p) {
+float snoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	vec2 u = f * f * (3.0 - 2.0 * f);
 	return mix(
-		mix(w_hash(i), w_hash(i + vec2(1.0, 0.0)), u.x),
-		mix(w_hash(i + vec2(0.0, 1.0)), w_hash(i + vec2(1.0, 1.0)), u.x),
+		mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
+		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x),
 		u.y
 	);
 }
 
-float water_height(vec2 p, float t) {
-	float h = w_noise(p * 0.55 + vec2(t * 0.16, t * 0.28)) * 0.38;
-	h += w_noise(p * 1.45 + vec2(-t * 0.26, t * 0.20) + 11.3) * 0.28;
-	h += w_noise(p * 3.60 + vec2(t * 0.34, -t * 0.38) + 27.1) * 0.20;
-	h += w_noise(p * 7.80 + vec2(-t * 0.45, -t * 0.30) + 53.7) * 0.14;
-	return h;
+// Strongly flow-aligned (6:1 anisotropic along canal Z, +/-11 deg non-axis-aligned) painterly strokes
+float painterly_wave(vec2 p, float t) {
+	vec2 r1 = mat2(vec2(0.98, -0.19), vec2(0.19, 0.98)) * p;
+	vec2 r2 = mat2(vec2(0.98, 0.21), vec2(-0.21, 0.98)) * p;
+	float w1 = snoise(r1 * vec2(2.60, 0.44) + vec2(t * 0.06, -t * 0.28));
+	float w2 = snoise(r2 * vec2(4.20, 0.72) + vec2(-t * 0.08, -t * 0.22) + 17.3);
+	float w3 = snoise(r1 * vec2(7.00, 1.25) + vec2(t * 0.12, -t * 0.34) + 41.9);
+	return w1 * 0.46 + w2 * 0.34 + w3 * 0.20;
 }
 
 void vertex() {
@@ -535,33 +542,99 @@ void vertex() {
 }
 
 void fragment() {
-	float t = TIME * 0.65;
+	float t = TIME * 0.58;
 	vec2 p = v_wp.xz;
-	float eps = 0.07;
-	float h0 = water_height(p, t);
-	float hx = water_height(p + vec2(eps, 0.0), t);
-	float hz = water_height(p + vec2(0.0, eps), t);
 
-	float nx = (h0 - hx) * 1.15;
-	float nz = (h0 - hz) * 1.15;
+	// 1. Godot 4.3 Forward+ Reverse-Z scene depth reconstruction (quay walls, bridge piers & rowboat!)
+	float raw_depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
+	vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, raw_depth);
+	vec4 view_pos = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+	view_pos.xyz /= max(view_pos.w, 0.0001);
+	float ray_depth = max(VERTEX.z - view_pos.z, 0.0);
+
+	vec4 world_behind = INV_VIEW_MATRIX * vec4(view_pos.xyz, 1.0);
+	float vert_depth = max(v_wp.y - world_behind.y, 0.0);
+	float edge_d = min(UV.x, 1.0 - UV.x);
+	float wall_m = edge_d * 6.72;
+	float obstacle_depth = min(ray_depth * 0.62, vert_depth * 1.10);
+	float water_depth = min(obstacle_depth, wall_m * 0.96);
+
+	// 2. Anisotropic canal-flow painterly ripple height & calm surface normal
+	float eps = 0.10;
+	float h0 = painterly_wave(p, t);
+	float hx = painterly_wave(p + vec2(eps, 0.0), t);
+	float hz = painterly_wave(p + vec2(0.0, eps), t);
+
+	float nx = (h0 - hx) * 0.52;
+	float nz = (h0 - hz) * 0.32;
 	vec3 view_n = normalize(NORMAL + TANGENT * nx + BINORMAL * nz);
 
-	float edge_d = min(UV.x, 1.0 - UV.x);
-	float shore_ao = smoothstep(0.0, 0.20, edge_d);
-	float shore_foam = (1.0 - smoothstep(0.005, 0.038, edge_d)) * smoothstep(0.48, 0.76, h0);
+	// 3. Base depth color (dark, quiet — used for shadowed water emission so bright ripples NEVER glow in shadow!)
+	float depth_t = clamp((water_depth + (h0 - 0.5) * 0.24) / 1.45, 0.0, 1.0);
+	float band_1 = smoothstep(0.16, 0.28, depth_t);
+	float band_2 = smoothstep(0.48, 0.64, depth_t);
+	vec3 depth_col = mix(shallow_col, mid_col, band_1);
+	depth_col = mix(depth_col, deep_col, band_2);
+
+	// Grounded dark wet-stone ambient-occlusion rim right along stone quay walls & bridge piers
+	float wall_ao = mix(0.38, 1.0, smoothstep(0.0, 0.32, water_depth));
+	// Natural sky-dome occlusion beneath the enclosed Stone Canal Bridge vault (Z=0, half-width ~2.12m)
+	// and Timber Footbridge (Z=23.5, half-width ~1.2m) so bridge vaults anchor deeply into the canal!
+	float stone_bridge_ao = mix(0.38, 1.0, smoothstep(1.35, 2.95, abs(p.y)));
+	float timber_bridge_ao = mix(0.55, 1.0, smoothstep(0.75, 1.85, abs(p.y - 23.5)));
+	v_vault_ao = min(stone_bridge_ao, timber_bridge_ao);
+
+	// Lit painterly water surface: crisp elongated flow-aligned brushstrokes + subtle warm grazing sky tint
+	float facet_step_1 = smoothstep(0.50, 0.57, h0) * 0.42;
+	float facet_step_2 = smoothstep(0.65, 0.72, h0) * 0.54;
+	vec3 lit_col = mix(depth_col, facet_hi_col, clamp(facet_step_1 + facet_step_2, 0.0, 0.76) * mix(0.88, 0.56, band_2));
+	lit_col *= wall_ao;
 
 	float fresnel = pow(1.0 - clamp(dot(view_n, normalize(VIEW)), 0.0, 1.0), 4.6);
-	vec3 water_col = mix(deep_col, shallow_col, (1.0 - shore_ao) * 0.55 + (h0 - 0.5) * 0.30);
-	// Deep wet dark waterline absorption right against stone quay walls & bridge piers
-	water_col *= mix(0.24, 1.0, smoothstep(0.0, 0.16, edge_d));
-	water_col = mix(water_col, sky_refl, fresnel * 0.22);
-	water_col = mix(water_col, foam_col, shore_foam * 0.20);
+	lit_col = mix(lit_col, sky_warm_col, fresnel * 0.14 * wall_ao * v_vault_ao);
 
-	ALBEDO = water_col;
-	ROUGHNESS = mix(0.16, 0.42, shore_foam);
-	SPECULAR = 0.34;
+	// 4. Sparse, organic sunlit lap wisps ONLY
+	vec2 fp1 = mat2(vec2(0.96, -0.28), vec2(0.28, 0.96)) * p;
+	vec2 fp2 = mat2(vec2(0.95, 0.31), vec2(-0.31, 0.95)) * p;
+	float fn1 = snoise(fp1 * vec2(2.8, 0.75) + vec2(0.0, -t * 0.42));
+	float fn2 = snoise(fp2 * vec2(5.2, 1.15) + vec2(t * 0.18, -t * 0.48) + 9.4);
+	float wisp_noise = fn1 * 0.55 + fn2 * 0.45;
+	float near_shore = 1.0 - smoothstep(0.01, 0.14, water_depth);
+	v_foam = near_shore * smoothstep(0.64, 0.78, wisp_noise);
+
+	// Fine slender flow-aligned golden-glint flecks (high-frequency anisotropic streaks, ZERO chunky white blobs!)
+	float fine_glint = snoise(fp2 * vec2(9.5, 1.8) + vec2(-t * 0.14, -t * 0.38) + 23.1);
+	float glint_cut = snoise(fp1 * vec2(5.8, 2.6) + vec2(t * 0.10, -t * 0.24) + 5.7);
+	v_sparkle = smoothstep(0.62, 0.80, fine_glint) * smoothstep(0.42, 0.70, glint_cut);
+
+	// Shadow base uses ONLY dark depth_col * wall_ao * vault_ao (zero bright facets or fresnel leaking into shadow!)
+	EMISSION = depth_col * wall_ao * v_vault_ao * vec3(0.11, 0.16, 0.21);
+	ALBEDO = lit_col;
+	ROUGHNESS = 0.26;
+	SPECULAR = 0.20;
 	METALLIC = 0.0;
 	NORMAL = view_n;
+	ALPHA = clamp(mix(0.94, 0.99, smoothstep(0.0, 0.20, water_depth)), 0.0, 1.0);
+}
+
+void light() {
+	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	// Crisp directional shadow contrast matching the sharp grounded shadows on the cobblestones!
+	float shadow_att = LIGHT_IS_DIRECTIONAL ? smoothstep(0.20, 0.50, ATTENUATION) : ATTENUATION;
+	bool is_key_sun = LIGHT_IS_DIRECTIONAL && length(LIGHT_COLOR) >= 1.35;
+	float fill_scale = is_key_sun ? 1.0 : (LIGHT_IS_DIRECTIONAL ? 0.12 : 0.85);
+
+	vec3 lit_albedo = mix(ALBEDO, foam_col, v_foam * (is_key_sun ? shadow_att * 0.58 : 0.0));
+	DIFFUSE_LIGHT += lit_albedo * LIGHT_COLOR * ndl * shadow_att * fill_scale * 1.24;
+
+	// Slender warm-amber golden glints capped strictly below white clipping & gated by cast shadows + vault AO!
+	if (is_key_sun) {
+		vec3 half_vec = normalize(LIGHT + VIEW);
+		float ndh = clamp(dot(NORMAL, half_vec), 0.0, 1.0);
+		float strict_lit = step(0.50, ATTENUATION) * shadow_att * smoothstep(0.55, 0.90, v_vault_ao);
+		float glint = smoothstep(0.76, 0.96, ndh) * v_sparkle * strict_lit;
+		SPECULAR_LIGHT += gold_glint_col * min(glint * 0.26, 0.26);
+	}
 }
 """
 	water_shader_mat = ShaderMaterial.new()

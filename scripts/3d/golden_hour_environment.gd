@@ -109,25 +109,27 @@ func build(parent_root: Node3D) -> void:
 	sun_light.shadow_enabled = true
 	sun_light.shadow_opacity = 0.84
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun_light.directional_shadow_split_1 = 0.08
-	sun_light.directional_shadow_split_2 = 0.22
-	sun_light.directional_shadow_split_3 = 0.50
-	sun_light.directional_shadow_max_distance = 72.0
+	sun_light.directional_shadow_blend_splits = true
+	sun_light.directional_shadow_split_1 = 0.14
+	sun_light.directional_shadow_split_2 = 0.34
+	sun_light.directional_shadow_split_3 = 0.64
+	sun_light.directional_shadow_max_distance = 66.0
 	sun_light.directional_shadow_fade_start = 0.84
-	sun_light.shadow_bias = 0.012
-	sun_light.shadow_normal_bias = 0.18
-	sun_light.shadow_blur = 1.25
+	sun_light.directional_shadow_pancake_size = 16.0
+	sun_light.shadow_bias = 0.024
+	sun_light.shadow_normal_bias = 0.85
+	sun_light.shadow_blur = 1.50
 	parent_root.add_child(sun_light)
 
-	# Dedicated shadowless warm counter-bounce fill light: simulates sunlit cobblestone & plaster bounce
-	# into shadowed building facades, well masonry, wooden crates & market stall undersides (zero black pits!)
+	# Dedicated shadowless warm counter-bounce fill light: pitched slightly downward (-12 deg) so it fills
+	# shadowed facades & characters horizontally WITHOUT shining upward from below into bridge arch undersides!
 	bounce_light = DirectionalLight3D.new()
 	bounce_light.name = "WarmBounceFill"
 	bounce_light.light_color = Color(1.0, 0.86, 0.68)
-	bounce_light.light_energy = 0.76
+	bounce_light.light_energy = 0.56
 	bounce_light.shadow_enabled = false
-	bounce_light.light_specular = 0.22
-	bounce_light.rotation_degrees = Vector3(16.0, -146.0, 0.0)
+	bounce_light.light_specular = 0.18
+	bounce_light.rotation_degrees = Vector3(-12.0, -146.0, 0.0)
 	parent_root.add_child(bounce_light)
 
 	apply_mood("afternoon")
@@ -193,9 +195,9 @@ func apply_mood(mood: String) -> void:
 			sun_light.light_energy = 2.65
 			sun_light.shadow_opacity = 0.84
 			if bounce_light != null:
-				bounce_light.rotation_degrees = Vector3(16.0, -146.0, 0.0)
+				bounce_light.rotation_degrees = Vector3(-12.0, -146.0, 0.0)
 				bounce_light.light_color = Color(1.0, 0.86, 0.68)
-				bounce_light.light_energy = 0.76
+				bounce_light.light_energy = 0.56
 			environment.ambient_light_color = Color(0.78, 0.82, 0.92)
 			environment.ambient_light_sky_contribution = 0.36
 			environment.ambient_light_energy = 0.82

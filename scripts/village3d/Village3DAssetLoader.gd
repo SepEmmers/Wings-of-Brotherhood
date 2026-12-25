@@ -11,6 +11,73 @@ const TEX_DIR := "res://assets/models/village_poc/textures/"
 var _scene_cache: Dictionary = {}
 var _tex_cache: Dictionary = {}
 var _contact_decal_tex: GradientTexture2D = null
+var _canal_stone_mat: ShaderMaterial = null
+
+
+func get_canal_stone_material() -> ShaderMaterial:
+	if _canal_stone_mat != null:
+		return _canal_stone_mat
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back;
+
+uniform sampler2D tex_alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 stone_tint : source_color = vec3(0.92, 0.86, 0.80);
+uniform vec3 coping_tint : source_color = vec3(1.04, 0.99, 0.92);
+
+varying vec3 v_wp;
+varying vec3 v_wn;
+
+void vertex() {
+	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+void fragment() {
+	// True world-space horizontal ashlar triplanar: X-facing quay walls AND Z-facing bridge walls
+	// sample the exact same horizontal 2:1 course aspect ratio (0.38 horiz x 0.64 vert) with zero 90-deg rotation!
+	vec3 w = pow(abs(v_wn), vec3(6.0));
+	w /= max(w.x + w.y + w.z, 0.0001);
+
+	vec2 uv_x = vec2(v_wp.z * 0.38, -v_wp.y * 0.64);
+	vec2 uv_z = vec2(v_wp.x * 0.38, -v_wp.y * 0.64);
+	vec2 uv_y = vec2(v_wp.x * 0.44, v_wp.z * 0.44);
+
+	vec3 alb = texture(tex_alb, uv_x).rgb * w.x
+		+ texture(tex_alb, uv_y).rgb * w.y
+		+ texture(tex_alb, uv_z).rgb * w.z;
+	vec3 nrm = texture(tex_nrm, uv_x).rgb * w.x
+		+ texture(tex_nrm, uv_y).rgb * w.y
+		+ texture(tex_nrm, uv_z).rgb * w.z;
+
+	// Calm olive-moss green excess so sunlit bridge spandrels and shadowed quay walls read as one unified sandstone!
+	alb.g = min(alb.g, (alb.r + alb.b) * 0.505);
+	// Subtle weathered coping cap lift on upward-facing top ledges (both quay kerbs & bridge parapet crests)
+	vec3 tint = mix(stone_tint, coping_tint, smoothstep(0.55, 0.90, v_wn.y));
+	// Gentle damp waterline darkening right above canal surface (Y = -0.46)
+	float wet_band = 1.0 - smoothstep(-0.48, -0.06, v_wp.y);
+	alb *= tint * mix(1.0, 0.68, wet_band);
+
+	ALBEDO = alb;
+	NORMAL_MAP = normalize(nrm);
+	NORMAL_MAP_DEPTH = 0.95;
+	ROUGHNESS = mix(0.88, 0.56, wet_band);
+	SPECULAR = mix(0.12, 0.28, wet_band);
+	METALLIC = 0.0;
+}
+"""
+	var smat := ShaderMaterial.new()
+	smat.shader = sh
+	var t_alb := load_texture("stone_masonry_albedo.png")
+	var t_nrm := load_texture("stone_masonry_normal.png")
+	if t_alb != null:
+		smat.set_shader_parameter("tex_alb", t_alb)
+	if t_nrm != null:
+		smat.set_shader_parameter("tex_nrm", t_nrm)
+	_canal_stone_mat = smat
+	return _canal_stone_mat
 
 
 func attach_contact_shadow(parent: Node3D, diameter: float = 0.95, opacity: float = 0.48) -> Decal:
@@ -49,7 +116,7 @@ func instantiate_packed(asset_name: String, packed: PackedScene) -> Node3D:
 		_scene_cache[asset_name] = packed
 		var inst := packed.instantiate() as Node3D
 		if inst != null:
-			_configure_meshes(inst)
+			_configure_meshes(inst, asset_name)
 			return inst
 	return instantiate_glb(asset_name)
 
@@ -83,11 +150,12 @@ func instantiate_glb(asset_name: String) -> Node3D:
 		fallback.add_child(mi)
 		instance = fallback
 
-	_configure_meshes(instance)
+	_configure_meshes(instance, asset_name)
 	return instance
 
 
-func _configure_meshes(root: Node) -> void:
+func _configure_meshes(root: Node, asset_name: String = "") -> void:
+	var is_bridge := asset_name == "stone_canal_bridge"
 	for child in root.get_children():
 		if child is MeshInstance3D:
 			var mi := child as MeshInstance3D
@@ -95,27 +163,39 @@ func _configure_meshes(root: Node) -> void:
 			if str(mi.name).to_lower().ends_with("-colonly"):
 				mi.visible = false
 				continue
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			_configure_mesh_materials(mi)
-		_configure_meshes(child)
+			# Double-sided shadow casting on arched bridges eliminates underside light leaks & thin-joint gaps
+			mi.cast_shadow = (
+				GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+				if is_bridge
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			)
+			_configure_mesh_materials(mi, asset_name)
+		_configure_meshes(child, asset_name)
 
 
-func _configure_mesh_materials(mi: MeshInstance3D) -> void:
+func _configure_mesh_materials(mi: MeshInstance3D, asset_name: String = "") -> void:
 	var mesh := mi.mesh
 	if mesh == null:
 		return
+	var is_bridge := asset_name == "stone_canal_bridge"
 	var scount := mesh.get_surface_count()
 	for s in range(scount):
 		var mat := mi.get_active_material(s)
 		if not (mat is BaseMaterial3D):
 			continue
 		var bmat := mat as BaseMaterial3D
-		# Enable glTF Vertex Color AO multiply whenever the surface carries vertex colors
+		# Enable glTF Vertex Color AO multiply whenever the surface carries vertex colors.
+		# Exception: stone_canal_bridge has overlapping arched box segments whose baked Blender vertex AO
+		# swings from 0.0 to 1.0 (causing dark blotches on inner walls & a pitch-black cobble roadway);
+		# letting Forward+ SSAO + directional shadows shade it produces consistent Flanders masonry!
 		var has_vcol := false
 		if mesh is ArrayMesh:
 			var fmt := (mesh as ArrayMesh).surface_get_format(s)
 			has_vcol = (fmt & Mesh.ARRAY_FORMAT_COLOR) != 0
-		if has_vcol:
+		if is_bridge:
+			bmat.vertex_color_use_as_albedo = false
+			bmat.vertex_color_is_srgb = false
+		elif has_vcol:
 			bmat.vertex_color_use_as_albedo = true
 			bmat.vertex_color_is_srgb = true
 
@@ -326,8 +406,23 @@ func _configure_mesh_materials(mi: MeshInstance3D) -> void:
 			if bmat.albedo_texture != null and bmat.albedo_color.is_equal_approx(Color.WHITE):
 				bmat.albedo_color = Color(1.42, 1.32, 1.20)
 		elif mname.find("stone_masonry") != -1 or mname.find("cobble") != -1:
-			if bmat.albedo_texture != null and bmat.albedo_color.is_equal_approx(Color.WHITE):
-				bmat.albedo_color = Color(1.44, 1.36, 1.26)
+			if is_bridge:
+				# World-space triplanar UVs tuned so bridge parapet stone, piers, roadway & quay walls match!
+				bmat.uv1_triplanar = true
+				bmat.uv1_world_triplanar = true
+				if mname.find("cobble") != -1:
+					bmat.uv1_scale = Vector3(0.21, 0.21, 0.21)
+					# Match the rich warm golden-brown sandstone contrast of the adjoining plaza cobbles
+					bmat.albedo_color = Color(0.84, 0.71, 0.56)
+					bmat.roughness = 0.66
+					bmat.metallic_specular = 0.28
+					bmat.normal_scale = 1.35
+				else:
+					# Share the exact horizontal-ashlar world-triplanar shader with CanalWallWest/East & QuayCap
+					# so bridge parapet, lower piers, coping & quay walls match 100% in scale, orientation & color!
+					mi.set_surface_override_material(s, get_canal_stone_material())
+			elif bmat.albedo_texture != null and bmat.albedo_color.is_equal_approx(Color.WHITE):
+				bmat.albedo_color = Color(1.26, 1.19, 1.10)
 		elif mname.find("brick") != -1:
 			if bmat.albedo_texture != null and bmat.albedo_color.is_equal_approx(Color.WHITE):
 				# Subtle russet desaturation so brick reads weathered Venetian clay instead of loud tomato-red
