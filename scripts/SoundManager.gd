@@ -1,10 +1,12 @@
 extends Node
 
-## Autoload audio manager that loads 44.1 kHz 16-bit PCM .wav files directly from disk,
-## supports smooth crossfading across 5 contextual medieval music/ambience loops,
-## surface-aware footsteps, expressive character dialogue voices, and pooled polyphonic SFX.
+## Autoload audio manager supporting Godot AudioStreamRandomizer banks (.tres),
+## multi-variation neural foley WAVs (44.1 kHz 16-bit stereo PCM), smooth crossfading
+## across contextual medieval ambience loops, surface-aware footsteps, dialogue voices,
+## and pooled polyphonic 2D/3D SFX.
 
 var sfx_streams: Dictionary = {}
+var sfx_randomizers: Dictionary = {}
 var sfx_pool: Array[AudioStreamPlayer] = []
 var sfx_pool_idx: int = 0
 var blip_player: AudioStreamPlayer
@@ -65,12 +67,29 @@ const SFX_FILES: Array[String] = [
 	"sfx_chime.wav", "sfx_splash.wav",
 	"sfx_crate_pickup.wav", "sfx_door.wav", "sfx_journal.wav", "sfx_ui_click.wav",
 	"sfx_ship_bell.wav", "sfx_dragon_purr.wav", "sfx_dragon_cry.wav", "sfx_campfire_warm.wav",
-	"sfx_slash.wav", "sfx_dodge.wav", "sfx_wing_beat.wav",
+	"sfx_slash.wav", "sfx_swing.wav", "sfx_dodge.wav", "sfx_wing_beat.wav",
 	"sfx_ballista.wav", "sfx_bolt.wav", "sfx_hit_thud.wav", "sfx_alert_horn.wav",
 	"sfx_egg_crack.wav", "sfx_hatch_chirp.wav", "sfx_cage_break.wav",
 	"sfx_butcher_chop.wav", "sfx_dragon_chomp.wav",
 	"sfx_church_bell.wav", "sfx_oven_crackle.wav",
 	"sfx_hatch_rumble.wav", "sfx_hatch_awakening.wav",
+]
+
+const RANDOMIZER_IDS: Array[String] = [
+	"sfx_step_cobble", "sfx_step_wood", "sfx_step_grass", "sfx_step",
+	"sfx_blip", "sfx_voice_boy", "sfx_voice_female", "sfx_voice_gruff",
+	"sfx_voice_stern", "sfx_voice_dragon",
+	"sfx_rope", "sfx_rope_winch",
+	"sfx_knot_peg", "sfx_knot_snag", "sfx_knot_fail", "sfx_knot_cinch",
+	"sfx_chime", "sfx_splash",
+	"sfx_crate_pickup", "sfx_door", "sfx_journal", "sfx_ui_click",
+	"sfx_ship_bell", "sfx_dragon_purr", "sfx_dragon_cry", "sfx_campfire_warm",
+	"sfx_slash", "sfx_swing", "sfx_dodge", "sfx_wing_beat",
+	"sfx_ballista", "sfx_bolt", "sfx_hit_thud", "sfx_alert_horn",
+	"sfx_egg_crack", "sfx_hatch_chirp", "sfx_cage_break",
+	"sfx_butcher_chop", "sfx_dragon_chomp",
+	"sfx_church_bell", "sfx_oven_crackle",
+	"sfx_hatch_rumble", "sfx_hatch_awakening",
 ]
 
 var _audio_loaded: bool = false
@@ -81,7 +100,7 @@ var _pending_wav_total: int = 0
 func _ready() -> void:
 	_ensure_audio_buses()
 
-	for _i in range(5):
+	for _i in range(12):
 		var p := AudioStreamPlayer.new()
 		p.bus = "SFX"
 		p.volume_db = -4.0
@@ -151,6 +170,7 @@ func _exit_tree() -> void:
 		blip_player.stop()
 		blip_player.stream = null
 	sfx_streams.clear()
+	sfx_randomizers.clear()
 	amb_players.clear()
 	sfx_pool.clear()
 
@@ -218,11 +238,13 @@ func begin_chunked_audio_load() -> void:
 	if not _pending_wav_queue.is_empty():
 		return
 	for fname in AMBIENCE_FILES:
-		_pending_wav_queue.append({"fname": fname, "loop": true})
+		_pending_wav_queue.append({"kind": "wav", "fname": fname, "loop": true})
 	for fname in MOTIF_FILES:
-		_pending_wav_queue.append({"fname": fname, "loop": false})
+		_pending_wav_queue.append({"kind": "wav", "fname": fname, "loop": false})
 	for fname in SFX_FILES:
-		_pending_wav_queue.append({"fname": fname, "loop": false})
+		_pending_wav_queue.append({"kind": "wav", "fname": fname, "loop": false})
+	for rid in RANDOMIZER_IDS:
+		_pending_wav_queue.append({"kind": "rand", "id": rid})
 	_pending_wav_total = maxi(1, _pending_wav_queue.size())
 
 
@@ -234,11 +256,18 @@ func step_chunked_audio_load(batch_size: int = 8) -> float:
 	var count := 0
 	while count < batch_size and not _pending_wav_queue.is_empty():
 		var item: Dictionary = _pending_wav_queue.pop_front()
-		var fname := str(item.get("fname", ""))
-		if not sfx_streams.has(fname):
-			var stream := _load_wav_direct("res://assets/audio/" + fname, bool(item.get("loop", false)))
-			if stream != null:
-				sfx_streams[fname] = stream
+		if str(item.get("kind", "wav")) == "rand":
+			var rid := str(item.get("id", ""))
+			if not rid.is_empty() and not sfx_randomizers.has(rid):
+				var rstream := _load_randomizer_bank(rid)
+				if rstream != null:
+					sfx_randomizers[rid] = rstream
+		else:
+			var fname := str(item.get("fname", ""))
+			if not sfx_streams.has(fname):
+				var stream := _load_wav_direct("res://assets/audio/" + fname, bool(item.get("loop", false)))
+				if stream != null:
+					sfx_streams[fname] = stream
 		count += 1
 	if _pending_wav_queue.is_empty():
 		_audio_loaded = true
@@ -270,8 +299,50 @@ func _load_all_wavs() -> void:
 			var stream := _load_wav_direct("res://assets/audio/" + fname, false)
 			if stream != null:
 				sfx_streams[fname] = stream
+	for rid in RANDOMIZER_IDS:
+		if not sfx_randomizers.has(rid):
+			var rstream := _load_randomizer_bank(rid)
+			if rstream != null:
+				sfx_randomizers[rid] = rstream
 	_pending_wav_queue.clear()
 	_audio_loaded = true
+
+
+## Loads a native Godot AudioStreamRandomizer .tres from assets/audio/randomizers/,
+## or builds one directly from variation WAVs in assets/audio/sfx/<sound_id>/ if not yet imported.
+func _load_randomizer_bank(sound_id: String) -> AudioStreamRandomizer:
+	var tres_path := "res://assets/audio/randomizers/%s.tres" % sound_id
+	if ResourceLoader.exists(tres_path):
+		var loaded := ResourceLoader.load(tres_path)
+		if loaded is AudioStreamRandomizer and (loaded as AudioStreamRandomizer).streams_count > 0:
+			return loaded as AudioStreamRandomizer
+
+	var var_dir_res := "res://assets/audio/sfx/%s" % sound_id
+	var var_dir_abs := ProjectSettings.globalize_path(var_dir_res)
+	if not DirAccess.dir_exists_absolute(var_dir_abs):
+		return null
+
+	var rand_stream := AudioStreamRandomizer.new()
+	rand_stream.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	rand_stream.random_pitch = 1.08
+	rand_stream.random_volume_offset_db = 1.5
+
+	var idx := 0
+	for v in range(1, 9):
+		var v_path := "%s/%s_%02d.wav" % [var_dir_res, sound_id, v]
+		var wav := _load_wav_direct(v_path, false)
+		if wav != null:
+			rand_stream.add_stream(idx, wav, 1.0)
+			idx += 1
+	return rand_stream if idx > 0 else null
+
+
+func _resolve_sfx_stream(key: String) -> AudioStream:
+	var base_id := key.trim_suffix(".wav")
+	if sfx_randomizers.has(base_id):
+		return sfx_randomizers[base_id] as AudioStream
+	var fname := key if key.ends_with(".wav") else (key + ".wav")
+	return sfx_streams.get(fname) as AudioStream
 
 
 func _load_wav_direct(res_path: String, loop: bool) -> AudioStreamWAV:
@@ -386,35 +457,45 @@ func _play_sfx(fname: String, volume_db: float = -4.0, pitch_min: float = 1.0, p
 	if _is_headless():
 		return
 	ensure_audio_loaded()
-	var stream: AudioStreamWAV = sfx_streams.get(fname)
+	var stream: AudioStream = _resolve_sfx_stream(fname)
 	if stream == null:
 		return
 	var p := sfx_pool[sfx_pool_idx]
 	sfx_pool_idx = (sfx_pool_idx + 1) % sfx_pool.size()
 	p.stream = stream
 	p.volume_db = volume_db
-	p.pitch_scale = randf_range(pitch_min, pitch_max) if not is_equal_approx(pitch_min, pitch_max) else pitch_min
+	if stream is AudioStreamRandomizer:
+		# Let AudioStreamRandomizer handle natural pitch/volume jitter; preserve intentional pitch shifts (e.g. dive whoosh/thunder)
+		p.pitch_scale = 0.5 * (pitch_min + pitch_max)
+	else:
+		p.pitch_scale = randf_range(pitch_min, pitch_max) if not is_equal_approx(pitch_min, pitch_max) else pitch_min
 	p.play()
 
 
 func play_step(sprinting: bool = false, surface_override: String = "") -> void:
 	if _is_headless() or step_cooldown > 0.0:
 		return
+	ensure_audio_loaded()
 	var surf := current_surface if surface_override.is_empty() else surface_override
-	var variant := randi_range(1, 3)
-	var fname := "sfx_step_%s_%d.wav" % [surf, variant]
-	if not sfx_streams.has(fname):
-		fname = "sfx_step.wav"
+	var bank_id := "sfx_step_%s" % surf
 	var vol := -9.5 if sprinting else -12.0
 	if surf == "grass":
 		vol -= 1.5
-	_play_sfx(fname, vol, 0.94, 1.09)
+	if sfx_randomizers.has(bank_id):
+		_play_sfx(bank_id, vol, 1.0, 1.0)
+	else:
+		var variant := randi_range(1, 3)
+		var fname := "sfx_step_%s_%d.wav" % [surf, variant]
+		if not sfx_streams.has(fname):
+			fname = "sfx_step.wav"
+		_play_sfx(fname, vol, 0.94, 1.09)
 	step_cooldown = 0.23 if sprinting else 0.34
 
 
 func play_voice_blip(voice_kind: String = "default", pitch: float = 1.0) -> void:
 	if _is_headless():
 		return
+	ensure_audio_loaded()
 	var fname := "sfx_blip.wav"
 	match voice_kind:
 		"boy": fname = "sfx_voice_boy.wav"
@@ -422,12 +503,12 @@ func play_voice_blip(voice_kind: String = "default", pitch: float = 1.0) -> void
 		"gruff": fname = "sfx_voice_gruff.wav"
 		"stern": fname = "sfx_voice_stern.wav"
 		"dragon": fname = "sfx_voice_dragon.wav"
-	if not sfx_streams.has(fname):
-		fname = "sfx_blip.wav"
-	var stream: AudioStreamWAV = sfx_streams.get(fname)
+	var stream: AudioStream = _resolve_sfx_stream(fname)
+	if stream == null:
+		stream = _resolve_sfx_stream("sfx_blip.wav")
 	if stream != null:
 		blip_player.stream = stream
-		blip_player.pitch_scale = pitch * randf_range(0.95, 1.05)
+		blip_player.pitch_scale = pitch if (stream is AudioStreamRandomizer) else (pitch * randf_range(0.95, 1.05))
 		blip_player.volume_db = -8.0 if voice_kind == "dragon" else -11.0
 		blip_player.play()
 
@@ -506,6 +587,13 @@ func play_slash(pitch_scale: float = -1.0) -> void:
 		_play_sfx("sfx_slash.wav", -3.5, pitch_scale - 0.02, pitch_scale + 0.02)
 	else:
 		_play_sfx("sfx_slash.wav", -3.5, 0.94, 1.08)
+
+
+func play_swing() -> void:
+	if _resolve_sfx_stream("sfx_swing") != null:
+		_play_sfx("sfx_swing", -4.0, 0.95, 1.05)
+	else:
+		_play_sfx("sfx_rope.wav", -4.0, 0.92, 1.04)
 
 
 func play_dodge() -> void:
@@ -662,12 +750,12 @@ func stop_cutscene_motif(fade_sec: float = 0.5) -> void:
 	_motif_fading = true
 
 
-## Plays any loaded .wav stream from sfx_streams at a 3D world position using an auto-freeing AudioStreamPlayer3D.
+## Plays any loaded AudioStreamRandomizer bank or .wav stream at a 3D world position using an auto-freeing AudioStreamPlayer3D.
 func play_sfx_3d(key: String, world_pos: Vector3, parent: Node3D, volume_db: float = -4.0, max_distance: float = 28.0, pitch_scale: float = 1.0) -> void:
 	if _is_headless() or parent == null or not is_instance_valid(parent):
 		return
-	var fname := key if key.ends_with(".wav") else (key + ".wav")
-	var stream: AudioStreamWAV = sfx_streams.get(fname)
+	ensure_audio_loaded()
+	var stream: AudioStream = _resolve_sfx_stream(key)
 	if stream == null:
 		return
 	var p3d := AudioStreamPlayer3D.new()
