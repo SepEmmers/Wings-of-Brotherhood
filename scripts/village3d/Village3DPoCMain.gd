@@ -115,6 +115,10 @@ func _ready() -> void:
 		_setup_capture_shots()
 	elif not _smoke_mode and DisplayServer.get_name() != "headless":
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		# Turn on village audio (ambience + SFX banks)
+		if SoundManager != null:
+			SoundManager.ensure_audio_loaded()
+			SoundManager.set_ambience("amb_hearth", 1.0)
 
 
 func _spawn_npcs() -> void:
@@ -281,11 +285,18 @@ func _build_hud() -> void:
 
 	# Pause Overlay
 	_pause_panel = PanelContainer.new()
-	_pause_panel.anchors_preset = Control.PRESET_CENTER
+	_pause_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_pause_panel.anchor_left = 0.5
+	_pause_panel.anchor_right = 0.5
+	_pause_panel.anchor_top = 0.5
+	_pause_panel.anchor_bottom = 0.5
 	_pause_panel.offset_left = -190
 	_pause_panel.offset_right = 190
-	_pause_panel.offset_top = -150
-	_pause_panel.offset_bottom = 150
+	_pause_panel.offset_top = -190
+	_pause_panel.offset_bottom = 190
+	_pause_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_pause_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_pause_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_panel.add_theme_stylebox_override("panel", style.duplicate())
 	_pause_panel.visible = false
 	_hud_layer.add_child(_pause_panel)
