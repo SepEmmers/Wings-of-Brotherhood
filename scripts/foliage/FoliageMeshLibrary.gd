@@ -12,7 +12,8 @@ extends RefCounted
 
 const VARIANT_BLADE_SHORT := 0
 const VARIANT_BLADE_TALL := 1
-const VARIANT_GRASS_TUFT := 2
+const VARIANT_CLOVER_PATCH := 2
+const VARIANT_GRASS_TUFT := 2 # Alias kept for backwards compatibility
 const VARIANT_WILDFLOWER := 3
 
 static var _cached_merged_grass: ArrayMesh = null
@@ -23,14 +24,17 @@ static var _cached_silhouette_tex: Dictionary = {}
 static var _cached_top_crown_tex: Dictionary = {}
 
 
-## Returns a single merged ArrayMesh containing 4 foliage variants (short tapered 5-vert blade,
-## tall curved 7-vert blade, 3-blade meadow tuft, and 3D wildflower).
+## Returns a single merged ArrayMesh containing 4 dense foliage variants:
+## - Variant 0 (UV2.x = 0): Lush 6-blade interlocking meadow grass carpet tuft
+## - Variant 1 (UV2.x = 1): Tall 5-blade arching pasture grass / sedge fan
+## - Variant 2 (UV2.x = 2): Ground-hugging 3-leaf clover carpet with companion grass & clover blooms
+## - Variant 3 (UV2.x = 3): Multi-stem wildflower bouquet (3-4 blossoms w/ golden centers + base grass)
 ## Vertex layout:
-## - UV.x: 0..1 across blade width (drives curved cross-section specular normal)
-## - UV.y: 0..1 from root to tip (drives terrain color blend, root AO, wind bend, BACKLIGHT)
+## - UV.x: 0..1 across blade/leaflet width (curved cross-section specular normal)
+## - UV.y: 0..1 root to tip (terrain color blend, root AO, wind bend, BACKLIGHT)
 ## - UV2.x: variant ID (0..3) matched against INSTANCE_CUSTOM.a for single-draw-call selection
-## - UV2.y: petal mask (1.0 on flower petals for vibrant tint + UV flutter, 0.0 on blades/stems)
-## - NORMAL: blade local cross-width axis so multi-blade clusters curve accurately in world space
+## - UV2.y: surface mask (0.0 = grass/stem/clover leaf, 0.55 = warm flower center, 1.0 = vibrant petals)
+## - NORMAL: blade/leaflet local cross-width axis for curved specular lighting
 static func get_merged_grass_flower_mesh() -> ArrayMesh:
 	if _cached_merged_grass != null:
 		return _cached_merged_grass
@@ -38,24 +42,68 @@ static func get_merged_grass_flower_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	# Variant 0: Narrow tapered 5-vertex grass blade (3 triangles)
-	_append_tapered_blade_5v(st, Vector3.ZERO, Vector2(0.0, 1.0), 0.072, 0.36, 0.12, VARIANT_BLADE_SHORT, 0.0)
-
-	# Variant 1: Curved tapered 7-vertex tall pasture blade (5 triangles)
-	_append_curved_blade_7v(st, Vector3.ZERO, Vector2(0.0, 1.0), 0.068, 0.58, 0.24, VARIANT_BLADE_TALL, 0.0)
-
-	# Variant 2: Dense 4-blade meadow tuft (four angled 5-vertex narrow blades = 12 triangles)
-	for i in range(4):
-		var ang := (float(i) / 4.0) * TAU + 0.35 + float(i % 2) * 0.22
+	# Variant 0: Dense 6-blade interlocking meadow carpet fan (18 triangles, zero alpha overdraw)
+	for i in range(6):
+		var ang := (float(i) / 6.0) * TAU + float(i % 2) * 0.28 + 0.14
 		var dir := Vector2(cos(ang), sin(ang))
-		var base := Vector3(dir.x * 0.055, 0.0, dir.y * 0.055)
-		var h := 0.34 + float(i % 3) * 0.06
-		var bend := 0.16 + float(i % 2) * 0.08
-		_append_tapered_blade_5v(st, base, dir, 0.082, h, bend, VARIANT_GRASS_TUFT, 0.0)
+		var r_off := 0.05 + float(i % 3) * 0.065
+		var base := Vector3(dir.x * r_off, 0.0, dir.y * r_off)
+		var h := 0.27 + float((i * 5) % 4) * 0.052
+		var bend := 0.14 + float(i % 2) * 0.095
+		var w := 0.076 + float(i % 2) * 0.014
+		_append_tapered_blade_5v(st, base, dir, w, h, bend, VARIANT_BLADE_SHORT, 0.0)
 
-	# Variant 3: Wildflower — slender 5-vertex stem + 5 angled 3D diamond petals
-	_append_tapered_blade_5v(st, Vector3.ZERO, Vector2(0.0, 1.0), 0.026, 0.38, 0.08, VARIANT_WILDFLOWER, 0.0)
-	_append_wildflower_head(st, Vector3(0.0, 0.37, 0.075), 0.095, VARIANT_WILDFLOWER)
+	# Variant 1: Tall 5-blade arching pasture grass / sedge plume (25 triangles)
+	for i in range(5):
+		var ang := (float(i) / 5.0) * TAU + 0.22 + float(i % 2) * 0.19
+		var dir := Vector2(cos(ang), sin(ang))
+		var r_off := 0.04 + float(i % 2) * 0.07
+		var base := Vector3(dir.x * r_off, 0.0, dir.y * r_off)
+		var h := 0.46 + float(i % 3) * 0.11
+		var bend := 0.24 + float(i % 2) * 0.11
+		_append_curved_blade_7v(st, base, dir, 0.070, h, bend, VARIANT_BLADE_TALL, 0.0)
+
+	# Variant 2: Lush 3-leaf Clover Carpet (5 shamrock sprigs + 2 soft clover blooms + 4 base grass blades)
+	var clover_spots := [
+		[Vector2(0.0, 0.0), 0.17, 0.0],
+		[Vector2(0.18, 0.11), 0.14, 1.15],
+		[Vector2(-0.17, 0.13), 0.15, 2.35],
+		[Vector2(-0.14, -0.16), 0.13, 3.85],
+		[Vector2(0.16, -0.14), 0.16, 5.10],
+	]
+	for cs in clover_spots:
+		var pos2: Vector2 = cs[0]
+		_append_clover_sprig(st, Vector3(pos2.x, 0.0, pos2.y), float(cs[1]), 0.082, float(cs[2]), VARIANT_CLOVER_PATCH)
+	# Two round pom-pom clover blossoms peeking above the shamrock leaves
+	_append_clover_bloom(st, Vector3(0.06, 0.22, -0.04), 0.042, VARIANT_CLOVER_PATCH)
+	_append_clover_bloom(st, Vector3(-0.11, 0.19, 0.09), 0.036, VARIANT_CLOVER_PATCH)
+	# Four fine grass blades weaving through the clover bed so edges blend naturally
+	for i in range(4):
+		var ang := (float(i) / 4.0) * TAU + 0.52
+		var dir := Vector2(cos(ang), sin(ang))
+		_append_tapered_blade_5v(st, Vector3(dir.x * 0.19, 0.0, dir.y * 0.19), dir, 0.062, 0.25 + float(i % 2) * 0.06, 0.14, VARIANT_CLOVER_PATCH, 0.0)
+
+	# Variant 3: Multi-Stem Wildflower Bouquet (3 staggered blossoms w/ golden centers + 5 lush base blades)
+	var flower_stems := [
+		[Vector2(0.0, 0.02), Vector2(0.15, 0.98), 0.42, 0.095, 0.112],
+		[Vector2(0.16, -0.10), Vector2(0.86, -0.50), 0.35, 0.110, 0.098],
+		[Vector2(-0.15, -0.08), Vector2(-0.82, -0.56), 0.31, 0.105, 0.092],
+	]
+	for fs in flower_stems:
+		var b2: Vector2 = fs[0]
+		var d2: Vector2 = (fs[1] as Vector2).normalized()
+		var fh: float = float(fs[2])
+		var fb: float = float(fs[3])
+		var fr: float = float(fs[4])
+		var b3 := Vector3(b2.x, 0.0, b2.y)
+		_append_tapered_blade_5v(st, b3, d2, 0.028, fh, fb, VARIANT_WILDFLOWER, 0.0)
+		var head_pos := b3 + Vector3(d2.x * fb, fh - 0.01, d2.y * fb)
+		_append_wildflower_head(st, head_pos, fr, VARIANT_WILDFLOWER)
+	# Companion meadow blades grounding the flower bouquet
+	for i in range(5):
+		var ang := (float(i) / 5.0) * TAU + 0.38
+		var dir := Vector2(cos(ang), sin(ang))
+		_append_tapered_blade_5v(st, Vector3(dir.x * 0.12, 0.0, dir.y * 0.12), dir, 0.068, 0.26 + float(i % 3) * 0.05, 0.15, VARIANT_WILDFLOWER, 0.0)
 
 	_cached_merged_grass = st.commit()
 	return _cached_merged_grass
@@ -556,17 +604,73 @@ static func _append_curved_blade_7v(
 		st.add_vertex(v[0])
 
 
-static func _append_wildflower_head(st: SurfaceTool, center: Vector3, radius: float, variant_id: int) -> void:
+static func _append_clover_sprig(
+	st: SurfaceTool,
+	base_pos: Vector3,
+	stem_h: float,
+	leaf_len: float,
+	yaw_offset: float,
+	variant_id: int
+) -> void:
+	# Short slender clover petiole stem
+	_append_tapered_blade_5v(st, base_pos, Vector2(cos(yaw_offset), sin(yaw_offset)), 0.018, stem_h, 0.025, variant_id, 0.0)
+	var top := base_pos + Vector3(cos(yaw_offset) * 0.02, stem_h, sin(yaw_offset) * 0.02)
+	var uv2 := Vector2(float(variant_id), 0.0)
+
+	# Three broad rounded-diamond clover leaflets at 120-degree intervals
+	for li in range(3):
+		var a := yaw_offset + (float(li) / 3.0) * TAU
+		var dir := Vector3(cos(a), 0.18, sin(a)).normalized()
+		var side := Vector3(-sin(a), 0.0, cos(a))
+		var p_stem := top
+		var p_l := top + dir * (leaf_len * 0.58) - side * (leaf_len * 0.44) + Vector3(0.0, 0.012, 0.0)
+		var p_r := top + dir * (leaf_len * 0.58) + side * (leaf_len * 0.44) + Vector3(0.0, 0.012, 0.0)
+		var p_tip := top + dir * leaf_len + Vector3(0.0, -0.008, 0.0)
+		var tris := [
+			[p_stem, Vector2(0.5, 0.55)], [p_l, Vector2(0.0, 0.80)], [p_tip, Vector2(0.5, 0.96)],
+			[p_stem, Vector2(0.5, 0.55)], [p_tip, Vector2(0.5, 0.96)], [p_r, Vector2(1.0, 0.80)],
+		]
+		for v in tris:
+			st.set_normal(side)
+			st.set_uv(v[1])
+			st.set_uv2(uv2)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+
+
+static func _append_clover_bloom(st: SurfaceTool, center: Vector3, radius: float, variant_id: int) -> void:
+	# Compact 3D tufted clover flower head (crossed diamond florets)
 	var uv2 := Vector2(float(variant_id), 1.0)
-	var petals := 5
+	for i in range(3):
+		var a := (float(i) / 3.0) * PI
+		var side := Vector3(cos(a), 0.0, sin(a))
+		var p_bot := center + Vector3(0.0, -radius * 0.65, 0.0)
+		var p_top := center + Vector3(0.0, radius * 0.85, 0.0)
+		var p_l := center - side * radius
+		var p_r := center + side * radius
+		for v in [
+			[p_bot, Vector2(0.5, 0.72)], [p_l, Vector2(0.0, 0.88)], [p_top, Vector2(0.5, 1.0)],
+			[p_bot, Vector2(0.5, 0.72)], [p_top, Vector2(0.5, 1.0)], [p_r, Vector2(1.0, 0.88)],
+		]:
+			st.set_normal(side)
+			st.set_uv(v[1])
+			st.set_uv2(uv2)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+
+
+static func _append_wildflower_head(st: SurfaceTool, center: Vector3, radius: float, variant_id: int) -> void:
+	var uv2_petal := Vector2(float(variant_id), 1.0)
+	var uv2_center := Vector2(float(variant_id), 0.55)
+	var petals := 6
 	for i in range(petals):
 		var a := (float(i) / float(petals)) * TAU
-		var dir := Vector3(cos(a), 0.24, sin(a)).normalized()
+		var dir := Vector3(cos(a), 0.22, sin(a)).normalized()
 		var side := Vector3(-sin(a), 0.0, cos(a))
 		var p_base := center
-		var p_l := center + dir * (radius * 0.55) - side * (radius * 0.34)
-		var p_r := center + dir * (radius * 0.55) + side * (radius * 0.34)
-		var p_tip := center + dir * radius + Vector3(0.0, radius * 0.14, 0.0)
+		var p_l := center + dir * (radius * 0.58) - side * (radius * 0.33)
+		var p_r := center + dir * (radius * 0.58) + side * (radius * 0.33)
+		var p_tip := center + dir * radius + Vector3(0.0, radius * 0.12, 0.0)
 		var tris := [
 			[p_base, Vector2(0.5, 0.78)], [p_l, Vector2(0.0, 0.90)], [p_tip, Vector2(0.5, 1.0)],
 			[p_base, Vector2(0.5, 0.78)], [p_tip, Vector2(0.5, 1.0)], [p_r, Vector2(1.0, 0.90)],
@@ -574,7 +678,21 @@ static func _append_wildflower_head(st: SurfaceTool, center: Vector3, radius: fl
 		for v in tris:
 			st.set_normal(side)
 			st.set_uv(v[1])
-			st.set_uv2(uv2)
+			st.set_uv2(uv2_petal)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+	# Warm golden pollen center disc raised slightly above the petal base
+	var cr := radius * 0.28
+	var c_top := center + Vector3(0.0, 0.022, 0.0)
+	for i in range(4):
+		var a0 := (float(i) / 4.0) * TAU
+		var a1 := (float(i + 1) / 4.0) * TAU
+		var q0 := center + Vector3(cos(a0) * cr, 0.008, sin(a0) * cr)
+		var q1 := center + Vector3(cos(a1) * cr, 0.008, sin(a1) * cr)
+		for v in [[c_top, Vector2(0.5, 0.95)], [q0, Vector2(0.2, 0.85)], [q1, Vector2(0.8, 0.85)]]:
+			st.set_normal(Vector3(cos(a0), 0.0, sin(a0)))
+			st.set_uv(v[1])
+			st.set_uv2(uv2_center)
 			st.set_color(Color.WHITE)
 			st.add_vertex(v[0])
 

@@ -16,15 +16,16 @@ const SeamlessGrassShader := preload("res://assets/shaders/foliage/seamless_gras
 const FoliageMeshLib := preload("res://scripts/foliage/FoliageMeshLibrary.gd")
 
 @export_group("Grid & Flight Ring")
-@export_range(16, 80, 2) var grid_rows: int = 56
-@export_range(1.6, 8.0, 0.2) var grid_spacing: float = 2.4
+@export_range(16, 96, 2) var grid_rows: int = 64
+@export_range(1.0, 8.0, 0.05) var grid_spacing: float = 1.55
 @export_range(1, 6, 1) var clumps_per_cell: int = 3
 @export_range(1, 8, 1) var blades_per_clump: int = 5
-@export_range(0.4, 2.5, 0.05) var clump_radius: float = 0.92
-@export_range(0.0, 0.4, 0.01) var wildflower_chance: float = 0.075
-@export var max_ring_distance: float = 104.0
-@export var fade_start: float = 74.0
-@export var fade_end: float = 100.0
+@export_range(0.3, 2.5, 0.05) var clump_radius: float = 0.78
+@export_range(0.0, 0.5, 0.01) var wildflower_chance: float = 0.14
+@export_range(0.0, 1.0, 0.02) var clover_patch_density: float = 0.58
+@export var max_ring_distance: float = 72.0
+@export var fade_start: float = 54.0
+@export var fade_end: float = 70.0
 @export var altitude_cutoff_agl: float = 80.0
 @export var use_alpha_hash_fade: bool = false
 
@@ -81,6 +82,7 @@ func configure_ring() -> Dictionary:
 	_proc_mat.set_shader_parameter("blades_per_clump", blades_per_clump)
 	_proc_mat.set_shader_parameter("clump_radius", clump_radius)
 	_proc_mat.set_shader_parameter("wildflower_chance", wildflower_chance)
+	_proc_mat.set_shader_parameter("clover_patch_density", clover_patch_density)
 	_proc_mat.set_shader_parameter("max_ring_distance", max_ring_distance)
 	_proc_mat.set_shader_parameter("altitude_cutoff_agl", altitude_cutoff_agl)
 	_proc_mat.set_shader_parameter("world_bounds", world_bounds)

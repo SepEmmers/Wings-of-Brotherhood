@@ -178,15 +178,16 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 	if use_gpu_ring:
 		_grass_ring = FlightGrassRingScript.new()
 		_grass_ring.name = "FlightGrassRing3D"
-		_grass_ring.grid_rows = int(config.get("gpu_grid_rows", 56))
-		_grass_ring.grid_spacing = float(config.get("gpu_grid_spacing", 2.4))
+		_grass_ring.grid_rows = int(config.get("gpu_grid_rows", 64))
+		_grass_ring.grid_spacing = float(config.get("gpu_grid_spacing", 1.55))
 		_grass_ring.clumps_per_cell = int(config.get("clumps_per_cell", 3))
 		_grass_ring.blades_per_clump = int(config.get("gpu_blades_per_clump", 5))
-		_grass_ring.clump_radius = float(config.get("clump_radius", 0.95))
-		_grass_ring.wildflower_chance = float(config.get("wildflower_chance", 0.075))
-		_grass_ring.max_ring_distance = 104.0
-		_grass_ring.fade_start = 74.0
-		_grass_ring.fade_end = 100.0
+		_grass_ring.clump_radius = float(config.get("clump_radius", 0.78))
+		_grass_ring.wildflower_chance = float(config.get("wildflower_chance", 0.14))
+		_grass_ring.clover_patch_density = float(config.get("clover_patch_density", 0.58))
+		_grass_ring.max_ring_distance = 72.0
+		_grass_ring.fade_start = 52.0
+		_grass_ring.fade_end = 70.0
 		_grass_ring.altitude_cutoff_agl = float(config.get("altitude_cutoff_agl", 80.0))
 		grass_stats = _grass_ring.configure_from_maps(_terrain_maps, sampler.height_cb)
 		_dressing_root.add_child(_grass_ring)
@@ -198,11 +199,12 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 		_grass_spawner.world_bounds_min = Vector2(grid_min, grid_min)
 		_grass_spawner.world_bounds_size = Vector2(grid_max - grid_min, grid_max - grid_min)
 		_grass_spawner.chunk_size = float(config.get("grass_chunk_size", 16.0))
-		_grass_spawner.clump_cell_size = float(config.get("clump_cell_size", 4.8))
+		_grass_spawner.clump_cell_size = float(config.get("clump_cell_size", 3.2))
 		_grass_spawner.clumps_per_cell = int(config.get("clumps_per_cell", 3))
-		_grass_spawner.instances_per_clump = int(config.get("instances_per_clump", 10))
-		_grass_spawner.clump_radius = float(config.get("clump_radius", 1.32))
-		_grass_spawner.wildflower_chance = float(config.get("wildflower_chance", 0.072))
+		_grass_spawner.instances_per_clump = int(config.get("instances_per_clump", 9))
+		_grass_spawner.clump_radius = float(config.get("clump_radius", 0.96))
+		_grass_spawner.wildflower_chance = float(config.get("wildflower_chance", 0.14))
+		_grass_spawner.clover_patch_density = float(config.get("clover_patch_density", 0.56))
 		_grass_spawner.scatter_seed = int(config.get("seed", 424299))
 		_grass_spawner.fade_start = 76.0
 		_grass_spawner.fade_end = 102.0

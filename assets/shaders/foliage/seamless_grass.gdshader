@@ -63,7 +63,8 @@ uniform float u_dragon_radius = 2.4;
 varying vec3 v_world_normal;
 varying vec2 v_terrain_uv;
 varying vec3 v_inst_color;
-varying float v_petal_mask;
+varying float v_surface_mask;
+varying float v_is_clover;
 varying float v_fade_t;
 varying float v_biome_lush;
 
@@ -96,7 +97,8 @@ void vertex() {
 		v_world_normal = vec3(0.0, 1.0, 0.0);
 		v_terrain_uv = vec2(0.5);
 		v_inst_color = vec3(1.0);
-		v_petal_mask = 0.0;
+		v_surface_mask = 0.0;
+		v_is_clover = 0.0;
 		v_fade_t = 1.0;
 		v_biome_lush = 0.5;
 	} else {
@@ -157,9 +159,11 @@ void vertex() {
 		vec2 world_disp = (w_dir * gust + vec2(-w_dir.y, w_dir.x) * micro_gust * 0.22) * wind_strength * h_weight;
 
 		// Optional high-frequency sine-wave UV flutter for flower petals & dense tips
-		v_petal_mask = UV2.y;
+		v_surface_mask = UV2.y;
+		v_is_clover = (use_variant_collapse && abs(round(UV2.x) - 2.0) < 0.25) ? 1.0 : 0.0;
 		if (enable_uv_flutter) {
-			float flutter_w = mix(h_weight * 0.45, 1.0, v_petal_mask);
+			float petal_f = step(0.45, v_surface_mask);
+			float flutter_w = mix(h_weight * 0.45, 1.0, petal_f);
 			float fl = sin(TIME * flutter_speed + rand_phase * 12.566 + UV.x * 3.14159 + inst_world_base.x * 2.1);
 			world_disp += vec2(-w_dir.y, w_dir.x) * fl * flutter_strength * flutter_w;
 			local_v.y += cos(TIME * flutter_speed * 0.85 + rand_phase * 9.42) * flutter_strength * 0.35 * flutter_w;
@@ -223,29 +227,41 @@ void fragment() {
 		ground_col = texture(terrain_albedo_map, v_terrain_uv).rgb;
 	}
 
-	// Godot 4 Forward+: COLOR from MultiMesh instance color is sRGB -> linearize when needed
+	// Godot 4 Forward+: COLOR from MultiMesh/GPUParticles instance color is sRGB -> linearize when needed
 	vec3 inst_lin = OUTPUT_IS_SRGB ? v_inst_color : pow(max(v_inst_color, vec3(0.0)), vec3(2.2));
-	vec3 grass_tip = mix(ground_col * tip_tint, inst_lin * tip_tint, biome_tip_mix);
+	// For clover leaves & flower stems, avoid tinting green leaves with white/red petal colors!
+	float is_foliage_leaf = 1.0 - step(0.35, v_surface_mask);
+	vec3 leaf_tint_src = (v_is_clover > 0.5)
+		? (ground_col * vec3(0.76, 1.18, 0.72)) // Rich emerald-clover leaf tone!
+		: mix(ground_col * tip_tint, inst_lin * tip_tint, biome_tip_mix * is_foliage_leaf);
 	// Slight golden-lush shift driven by biome map A channel
-	grass_tip *= mix(vec3(0.92, 0.96, 0.90), vec3(1.10, 1.06, 0.86), v_biome_lush);
+	leaf_tint_src *= mix(vec3(0.92, 0.96, 0.90), vec3(1.10, 1.06, 0.86), v_biome_lush);
 
 	float h_t = clamp(UV.y, 0.0, 1.0);
-	vec3 blade_col = mix(ground_col, grass_tip, smoothstep(0.0, 1.0, h_t));
+	vec3 blade_col = mix(ground_col, leaf_tint_src, smoothstep(0.0, 1.0, h_t));
 
-	// Flower petals preserve vibrant instance color while their stem melts into the terrain
-	vec3 final_col = mix(blade_col, inst_lin, clamp(v_petal_mask, 0.0, 1.0));
+	// Distinguish 3 surface masks: 0.0 = grass/clover leaf, ~0.55 = pollen flower center, 1.0 = vibrant petals
+	float is_center = smoothstep(0.35, 0.50, v_surface_mask) * (1.0 - smoothstep(0.65, 0.80, v_surface_mask));
+	float is_petal = smoothstep(0.75, 0.92, v_surface_mask);
+	// Red poppies get dark charcoal-velvet centers; daisies/buttercups/cornflowers get warm golden pollen!
+	vec3 center_col = (inst_lin.r > 0.45 && inst_lin.g < 0.12)
+		? vec3(0.05, 0.03, 0.02)
+		: vec3(0.92, 0.58, 0.04);
+
+	vec3 final_col = mix(blade_col, center_col, is_center);
+	final_col = mix(final_col, inst_lin, is_petal);
 
 	// Fake ambient occlusion at the root keeps blades firmly grounded
-	float root_ao = mix(root_ao_darkness, 1.0, smoothstep(0.0, 0.65, h_t));
-	final_col *= root_ao;
+	float root_ao = mix(root_ao_darkness, 1.0, smoothstep(0.0, 0.62, h_t));
+	final_col *= mix(root_ao, 1.0, max(is_petal, is_center) * 0.7);
 
 	ALBEDO = final_col;
 	ROUGHNESS = mix(base_roughness, tip_roughness, h_t);
 	SPECULAR = specular_amount;
 	METALLIC = 0.0;
 
-	// Warm backlit translucency concentrated toward blade tips & flower petals
+	// Warm backlit translucency concentrated toward blade tips, clover leaves & flower petals
 	float tip_glow = pow(h_t, backlight_power);
-	float petal_boost = mix(1.0, 1.35, v_petal_mask);
+	float petal_boost = mix(1.0, 1.45, is_petal);
 	BACKLIGHT = final_col * backlight_tint * backlight_strength * tip_glow * petal_boost;
 }

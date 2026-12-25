@@ -19,11 +19,12 @@ const TerrainSamplerScript := preload("res://scripts/foliage/FoliageTerrainSampl
 @export var world_bounds_min := Vector2(-96.0, -96.0)
 @export var world_bounds_size := Vector2(192.0, 192.0)
 @export_range(8.0, 64.0, 4.0) var chunk_size: float = 16.0
-@export_range(2.0, 16.0, 0.5) var clump_cell_size: float = 4.0
+@export_range(1.5, 16.0, 0.25) var clump_cell_size: float = 2.8
 @export_range(1, 6, 1) var clumps_per_cell: int = 3
 @export_range(1, 32, 1) var instances_per_clump: int = 9
-@export_range(0.25, 3.0, 0.05) var clump_radius: float = 1.05
-@export_range(0.0, 0.45, 0.01) var wildflower_chance: float = 0.07
+@export_range(0.25, 3.0, 0.05) var clump_radius: float = 0.92
+@export_range(0.0, 0.45, 0.01) var wildflower_chance: float = 0.14
+@export_range(0.0, 1.0, 0.02) var clover_patch_density: float = 0.56
 @export var scatter_seed: int = 424299
 
 @export_group("Lookup Maps & Material")
@@ -222,35 +223,52 @@ func bake_from_sampler(
 					var chunk_iz := clampi(int(floor((z - min_z) / chunk_size)), 0, chunks_z - 1)
 					var chunk_idx := chunk_iz * chunks_x + chunk_ix
 
-					var variant_id := FoliageMeshLib.VARIANT_GRASS_TUFT
+					var variant_id := FoliageMeshLib.VARIANT_BLADE_SHORT
 					var inst_col: Color
-					var h_scale := rng.randf_range(0.84, 1.28)
-					var w_scale := rng.randf_range(0.88, 1.32)
+					var h_scale := rng.randf_range(0.92, 1.40)
+					var w_scale := rng.randf_range(0.96, 1.42)
 
-					var spawn_flower := (clump_flower_host and bi < 2) or (rng.randf() < wildflower_chance * 0.45 * lerpf(0.5, 1.5, bio.a))
-					if spawn_flower and cell_center_b.g > 0.30:
+					# Coherent organic botanical patches (matching GPU ring patch noise!)
+					var clover_n := 0.5 + 0.5 * sin(x * 0.13 + 1.4) * cos(z * 0.12 - 0.8)
+					var flower_n := 0.5 + 0.5 * sin(x * 0.11 - 2.1) * cos(z * 0.10 + 1.7)
+					var species_n := 0.5 + 0.5 * sin(x * 0.065 + z * 0.055)
+					var flower_prob := maxf(smoothstep(0.56, 0.84, flower_n) * 0.52 * lerpf(0.65, 1.5, bio.a), wildflower_chance * 0.16)
+					var clover_prob := smoothstep(0.52, 0.80, clover_n) * clover_patch_density * 0.68
+					var roll := rng.randf()
+
+					if cell_center_b.g > 0.24 and roll < flower_prob:
 						variant_id = FoliageMeshLib.VARIANT_WILDFLOWER
 						var near_wheat := has_poppy and bool(poppy_zone_cb.call(x, z))
-						if near_wheat and rng.randf() < 0.58:
-							inst_col = Color(0.92, 0.22, 0.15) # Flanders poppy
-						elif rng.randf() < 0.52:
-							inst_col = Color(0.97, 0.94, 0.84) # Meadow daisy
+						if near_wheat and rng.randf() < 0.62:
+							inst_col = Color(0.90, 0.18, 0.12) # Flanders poppy
+						elif species_n < 0.36:
+							inst_col = Color(0.97, 0.95, 0.88) # Meadow daisy drift
+						elif species_n < 0.68:
+							inst_col = Color(0.98, 0.80, 0.14) # Buttercup drift
+						elif species_n < 0.86:
+							inst_col = Color(0.46, 0.56, 0.94) # Wild cornflower / violet
 						else:
-							inst_col = Color(0.96, 0.79, 0.20) # Buttercup
-						h_scale = rng.randf_range(0.88, 1.28)
-						w_scale = rng.randf_range(0.90, 1.26)
+							inst_col = Color(0.90, 0.18, 0.12) # Flanders poppy
+						h_scale = rng.randf_range(0.88, 1.32)
+						w_scale = rng.randf_range(0.92, 1.28)
 						total_flowers += 1
+					elif roll < flower_prob + clover_prob:
+						variant_id = FoliageMeshLib.VARIANT_CLOVER_PATCH
+						inst_col = Color(0.96, 0.95, 0.88) if rng.randf() < 0.70 else Color(0.92, 0.62, 0.72)
+						h_scale = rng.randf_range(0.88, 1.26)
+						w_scale = rng.randf_range(1.02, 1.40)
+						total_grass += 1
 					elif clump_tall and rng.randf() < 0.55:
 						variant_id = FoliageMeshLib.VARIANT_BLADE_TALL
-						var t_v := rng.randf_range(0.86, 1.14)
-						inst_col = Color(t_v * 0.48, t_v * 0.56, t_v * 0.22)
-						h_scale = rng.randf_range(0.92, 1.35)
+						var t_v := rng.randf_range(0.88, 1.18)
+						inst_col = Color(t_v * 0.48, t_v * 0.58, t_v * 0.22)
+						h_scale = rng.randf_range(0.94, 1.38)
 						total_sedge += 1
 					else:
-						variant_id = FoliageMeshLib.VARIANT_GRASS_TUFT if rng.randf() < 0.62 else FoliageMeshLib.VARIANT_BLADE_SHORT
-						var g_v := rng.randf_range(0.84, 1.15)
-						var warm := lerpf(0.92, 1.10, bio.a)
-						inst_col = Color(g_v * 0.36 * warm, g_v * 0.49, g_v * 0.19)
+						variant_id = FoliageMeshLib.VARIANT_BLADE_SHORT
+						var g_v := rng.randf_range(0.86, 1.18)
+						var warm := lerpf(0.92, 1.12, bio.a)
+						inst_col = Color(g_v * 0.36 * warm, g_v * 0.52, g_v * 0.18)
 						total_grass += 1
 
 					var yaw := rng.randf_range(0.0, TAU)
