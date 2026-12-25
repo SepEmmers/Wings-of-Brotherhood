@@ -4,34 +4,43 @@
 > **Token-saving rule:** Search this map or `Select-String` first to find the exact file, then read only the needed line range (`StartLine`/`EndLine`). Deep subsystem specs remain in `docs/ARCHITECTURE.md`.
 
 ## `scripts/` (6)
-- `GameState.gd` (1093L) — Global story, non-linear quest flags, knot progression, and bestiary sta
+- `GameState.gd` (1552L) — Global story, non-linear quest flags, knot progression, and bestiary sta
 - `GameUI.gd` (903L) — Centralized medieval parchment UI coordinator owning HUD, Title Prompt
 - `KnotMinigame.gd` (482L) — `KnotMinigame` — Interactive 2-stage Mouse-Only Medieval Knotting Minigame
-- `Main.gd` (561L) — Native Full-3D Main Game Director for Wings of the Brotherhood
+- `Main.gd` (564L) — Native Full-3D Main Game Director for Wings of the Brotherhood
 - `PixelAssets.gd` (814L) — Shared palette-locked pixel-art texture cache, 9-slice medieval UI style
-- `SoundManager.gd` (683L) — Autoload audio manager that loads 44.1 kHz 16-bit PCM .wav files directl
+- `SoundManager.gd` (1167L) — Autoload audio manager supporting Godot AudioStreamRandomizer banks (.tr
 
 ## `scripts/3d/` (3)
-- `character_rig_wrapper.gd` (237L) — `CharacterRigWrapper3D` — Modular 3D Character & Prop Loader with graceful procedural fallback and
-- `golden_hour_environment.gd` (170L) — `GoldenHourEnvironment` — Reusable Forward+ Golden-Hour WorldEnvironment & DirectionalLight3D rig
-- `procedural_materials.gd` (352L) — `ProceduralMaterials3D` — Reusable PBR Material Library for procedural code-generated Flemish arch
+- `character_rig_wrapper.gd` (239L) — `CharacterRigWrapper3D` — Modular 3D Character & Prop Loader with graceful procedural fallback and
+- `golden_hour_environment.gd` (214L) — `GoldenHourEnvironment` — Reusable Forward+ Golden-Hour WorldEnvironment & DirectionalLight3D rig
+- `procedural_materials.gd` (348L) — `ProceduralMaterials3D` — Reusable PBR Material Library for procedural code-generated Flemish arch
 
 ## `scripts/data/` (10)
 - `BurnoutDialogueData.gd` (273L) — `BurnoutDialogueData` — Satirical "Burnout / Intrusive Thought" dialogue choices (Book I -> Leuv
 - `DialogueOverrides.gd` (90L) — `DialogueOverrides` — Runtime dialogue override loader for edits made in the In-Browser Dialog
 - `FarmCatalog.gd` (349L) — `FarmCatalog` — Canonical Milestone F1 definitions for Brabant Farmstead hub stations
 - `ItemCatalog.gd` (197L) — `ItemCatalog` — Canonical metadata catalog (16x16 pixel icon, category badge, lore & eff
-- `JournalLoreData.gd` (269L) — `JournalLoreData` — Narrative formatting helpers for the Boy's Diary, Field Bestiary, and Kn
+- `JournalLoreData.gd` (255L) — `JournalLoreData` — Narrative formatting helpers for the Boy's Diary, Field Bestiary, and Kn
 - `KnotCatalog.gd` (70L) — `KnotCatalog` — Canonical knot progression order, gameplay parameters, and pegboard geom
 - `PlaytestPresets.gd` (229L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Jump Menu (Full-3D Main Gam
 - `PlaytestPresetsBook2.gd` (689L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
 - `SettingsConfig.gd` (333L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
 
-## `scripts/systems/` (5)
+## `scripts/foliage/` (6)
+- `ChunkedGrassSpawner3D.gd` (342L) — `ChunkedGrassSpawner3D` — Spatially-chunked MultiMeshInstance3D Grass & Wildflower Spawner (@tool
+- `ChunkedTreeSpawner3D.gd` (419L) — `ChunkedTreeSpawner3D` — Flight-Ready Hierarchical Tree LOD (HLOD) & 6-Triangle Shadow Proxy Spaw
+- `FlightGrassRing3D.gd` (186L) — `FlightGrassRing3D` — Flight-Safe Camera-Following GPU Grass & Wildflower Ring (@tool editor &
+- `FoliageMeshLibrary.gd` (634L) — `FoliageMeshLibrary` — Procedural ArrayMesh & Silhouette Texture Library for the Seamless Folia
+- `FoliagePipelineTest.gd` (272L) — Self-contained Flight-Ready Foliage Pipeline Showcase (Godot 4.3 Forward
+- `FoliageTerrainSampler.gd` (292L) — `FoliageTerrainSampler` — Unified Terrain Height, Normal, Albedo & Biome Sampler + LUT Texture Bak
+
+## `scripts/systems/` (6)
 - `CityHeatHelper.gd` (137L) — `CityHeatHelper` — City Bounty Heat & Concealment Manager (Book II walled towns)
 - `FarmHomesteadManager.gd` (782L) — `FarmHomesteadManager` — Milestone F1 Brabant Farmstead manager: handles persistent crop plot lif
 - `FarmLivestockHoardHelper.gd` (300L) — `FarmLivestockHoardHelper` — Milestone F2 Brabant Farmstead manager: handles fenced livestock pens
+- `SaveManager3D.gd` (91L) — `SaveManager3D` — Full-3D JSON persistence manager for Wings of the Brotherhood
 - `WorldCaperDirector.gd` (385L) — `WorldCaperDirector` — Canonical Open-World Main Story & Optional Side-Caper Director
 - `WorldClockWeather.gd` (426L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
@@ -44,12 +53,12 @@
 - `BorderBannerPanel.gd` (100L) — Non-blocking carved oak & brass archway signboard shown briefly after cr
 - `ButcherMinigamePanel.gd` (473L) — `ButcherMinigamePanel` — Physical Mouse Meat-Slicing Butcher Minigame (Phase 2/3 Sanctuary feedin
 - `CampfirePanel.gd` (174L) — `CampfirePanel` — Overland Campfire Rest, Hatchling Feed (via ButcherMinigamePanel) & Kest
-- `CharacterInventoryPanel.gd` (479L) — Character sheet & 12-slot oilskin satchel grid tab inside JournalModal
+- `CharacterInventoryPanel.gd` (541L) — Character sheet & 12-slot oilskin satchel grid tab inside JournalModal
 - `DialogueBox.gd` (578L) — Compact stylized medieval portrait dialogue box with ethereal Mind-Voice
 - `DragonNamePanel.gd` (116L) — `DragonNamePanel` — Compact parchment modal for naming the Golden Hatchling upon emergence
-- `FailureScreenPanel.gd` (189L) — Dedicated modal screen for Combat/Fatal Defeat ("YOU DIED") and Stealth/
+- `FailureScreenPanel.gd` (191L) — Dedicated modal screen for Combat/Fatal Defeat ("YOU DIED") and Stealth/
 - `FarmBuildPanel.gd` (1182L) — `FarmBuildPanel` — Brabant Mill Farmstead Homestead Ledger UI (Milestones F1 & F2 — Polishe
-- `ForestMapPanel.gd` (897L) — Zelda-Style Unified Open-World Topographic Map, Local/Dungeon Floor Char
+- `ForestMapPanel.gd` (915L) — Zelda-Style Unified Open-World Topographic Map, Local/Dungeon Floor Char
 - `HudOverlay.gd` (553L) — Minimal Zelda-like HUD overlay: top-left crimson pixel hearts (+ context
 - `ItemAcquireBanner.gd` (170L) — `ItemAcquireBanner` — Zelda Ocarina of Time-style item acquisition fanfare banner with rotatin
 - `JournalModal.gd` (108L) — 4-Tab Character Sheet, Satchel Inventory, Boy's Diary, Field Bestiary, &
@@ -60,35 +69,38 @@
 - `SettingsPanel.gd` (895L) — fns: `setup_panel, open_settings, close_settings`
 - `TimeSkipPanel.gd` (126L) — Non-blocking floating era stamp overlay for animated time-skip montage s
 - `TitleScreenPanel.gd` (561L) — fns: `setup_panel, apply_post_theme_fixes, show_main_menu`
-- `WorldRealmChartDraw.gd` (537L) — `WorldRealmChartDraw` — Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
+- `WorldRealmChartDraw.gd` (565L) — `WorldRealmChartDraw` — Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
 
 ## `scripts/village3d/` (16)
 - `Village3DAnimAudit.gd` (213L) — `Village3DAnimAudit` — Smart automated biomechanical & gameplay animation audit for the Full-3D
-- `Village3DAssetLoader.gd` (177L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
+- `Village3DAssetLoader.gd` (498L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
 - `Village3DCollisionAudit.gd` (148L) — `Village3DCollisionAudit` — Automated solid-object collision coverage auditor for the Full-3D Villag
-- `Village3DDragon.gd` (722L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
+- `Village3DDragon.gd` (1184L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
 - `Village3DDroneCamera.gd` (186L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
-- `Village3DFoliageSystem.gd` (746L) — `Village3DFoliageSystem` — Spatially-chunked (12x12 grid, ~24.7m cells) dense 3D groundcover & crop
+- `Village3DFoliageSystem.gd` (856L) — `Village3DFoliageSystem` — Spatially-chunked (16x16m grass/flower cells + 32x32m crop/reed/fern cel
 - `Village3DFootIK.gd` (138L) — `Village3DFootIK` — RDR2-style runtime Grounded Foot / Terrain Adaptation IK for Full-3D Vil
-- `Village3DLedgeSystem.gd` (171L) — `Village3DLedgeSystem` — Registers fixed GTA 6-style graspable ledge lines across the 3D Medieval
-- `Village3DNpcAI.gd` (398L) — `Village3DNpcAI` — Living 3D Villager & Watchman AI with patrol routes, organic sight/earsh
-- `Village3DPlayer.gd` (1196L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
-- `Village3DPoCMain.gd` (1086L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
-- `Village3DProceduralTrees.gd` (936L) — `Village3DProceduralTrees` — Procedural multi-species Medieval Flanders tree & bush generator for God
+- `Village3DLedgeSystem.gd` (244L) — `Village3DLedgeSystem` — Registers fixed GTA 6-style graspable ledge lines across the 3D Medieval
+- `Village3DNpcAI.gd` (901L) — `Village3DNpcAI` — Living 3D Villager, Merchant, Watchman, Smuggler & Inquisitor AI
+- `Village3DPlayer.gd` (1592L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
+- `Village3DPoCMain.gd` (1133L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
+- `Village3DProceduralTrees.gd` (969L) — `Village3DProceduralTrees` — Procedural multi-species Medieval Flanders tree & bush generator for God
 - `Village3DRageBridge.gd` (292L) — `Village3DRageBridge` — GDScript bridge to the native C++20 `RageEngine3D` GDExtension class
-- `Village3DSettlementLayout.gd` (795L) — `Village3DSettlementLayout` — Builds the expanded 304m x 304m Medieval Flanders countryside valley
-- `Village3DWorldBuilder.gd` (809L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
+- `Village3DSettlementLayout.gd` (913L) — `Village3DSettlementLayout` — Builds the expanded 304m x 304m Medieval Flanders countryside valley
+- `Village3DWorldBuilder.gd` (1122L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
 - `Village3DZFightAudit.gd` (383L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
 
-## `scripts/world3d/` (11)
-- `FarmAndHoard3D.gd` (293L) — `FarmAndHoard3D` — West Farmstead 3D Crop Beds & Growing Physical 3D Dragon Shiny Hoard Mou
-- `HeverleeValleyRegion3D.gd` (302L) — `HeverleeValleyRegion3D` — Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
-- `InteriorManager3D.gd` (282L) — `InteriorManager3D` — Manages seamless walk-in 3D interiors & GTA-style walk-through PushDoor3
-- `PortOfBrugesBuilder3D.gd` (664L) — `PortOfBrugesBuilder3D` — Full-3D Chapter 1 Environment Builder: Port of Bruges (Zwin Estuary & Ha
-- `PortOfBrugesRegion3D.gd` (877L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
+## `scripts/world3d/` (14)
+- `FarmAndHoard3D.gd` (295L) — `FarmAndHoard3D` — West Farmstead 3D Crop Beds & Growing Physical 3D Dragon Shiny Hoard Mou
+- `HeverleeValleyRegion3D.gd` (335L) — `HeverleeValleyRegion3D` — Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
+- `InteriorManager3D.gd` (452L) — `InteriorManager3D` — Manages seamless walk-in 3D interiors & GTA-style walk-through PushDoor3
+- `LivingWorld3D.gd` (557L) — `LivingWorld3D` — Region-agnostic Full-3D Living World director
+- `OrganicCrime3D.gd` (676L) — `OrganicCrime3D` — Region-agnostic Full-3D organic crime, heat, and stealth-tool system
+- `PlayerCombat3D.gd` (500L) — `PlayerCombat3D` — Full-3D Player Melee Combat, Stamina, I-Frames, and Procedural Dock Knif
+- `PortOfBrugesBuilder3D.gd` (670L) — `PortOfBrugesBuilder3D` — Full-3D Chapter 1 Environment Builder: Port of Bruges (Zwin Estuary & Ha
+- `PortOfBrugesRegion3D.gd` (887L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
 - `PushDoor3D.gd` (205L) — `PushDoor3D` — GTA-style walk-through hinged oak physics door
-- `SandboxPhysics3D.gd` (365L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
-- `TitheCaper3D.gd` (229L) — `TitheCaper3D` — First Multi-Approach Full-3D Open-World Caper
-- `WorldAtlas3D.gd` (244L) — `WorldAtlas3D` — Canonical Full-3D Kingdom World Atlas for Medieval Flanders, Brabant & M
-- `WorldClock3D.gd` (133L) — `WorldClock3D` — Living 24-hour 3D Day/Night Clock & Flemish Rain Atmosphere synced to Ga
+- `SandboxPhysics3D.gd` (674L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
+- `TitheCaper3D.gd` (231L) — `TitheCaper3D` — First Multi-Approach Full-3D Open-World Caper
+- `WorldAtlas3D.gd` (261L) — `WorldAtlas3D` — Canonical Full-3D Kingdom World Atlas for Medieval Flanders, Brabant & M
+- `WorldClock3D.gd` (542L) — `WorldClock3D` — Living 24-hour 3D Day/Night Clock & Flemish Weather Atmosphere synced to
 - `WorldRegion3D.gd` (63L) — `WorldRegion3D` — Base class for modular native Full-3D Kingdom regions (`heverlee_valley`

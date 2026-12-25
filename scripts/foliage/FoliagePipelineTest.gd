@@ -1,0 +1,300 @@
+extends Node3D
+
+## Self-contained Flight-Ready Foliage Pipeline Showcase (Godot 4.3 Forward+):
+## - Rolling hillside terrain matched 1:1 with GPU heightmap, normal, albedo, biome, and macro canopy AO maps
+## - FlightGrassRing3D (camera-following GPUParticles3D ring, 1 draw call, 3 clumps/cell, 80m AGL cutoff)
+## - ChunkedGrassSpawner3D (16x16m MultiMesh fallback toggleable live via [G])
+## - ChunkedTreeSpawner3D (32m near chunks + 128m HLOD mega-chunks, 6-tri Cross+Cap shadow proxies,
+##   trimmed 8-vertex Hemispherical Octahedral Impostors with coverage-preserving mipmaps)
+## - Controls: WASD + RMB Look | E/Q Up/Down | Shift Fast | [F] Toggle Ground/Aerial Demo Flight
+##   [G] Toggle GPU Ring vs Chunked MultiMesh | [1/2/3] Afternoon/Sunset/Night | [H] Alpha-Hash Fade
+
+const GoldenHourEnvScript := preload("res://scripts/3d/golden_hour_environment.gd")
+const TerrainSamplerScript := preload("res://scripts/foliage/FoliageTerrainSampler.gd")
+const FlightGrassRingScript := preload("res://scripts/foliage/FlightGrassRing3D.gd")
+const ChunkedGrassSpawnerScript := preload("res://scripts/foliage/ChunkedGrassSpawner3D.gd")
+const ChunkedTreeSpawnerScript := preload("res://scripts/foliage/ChunkedTreeSpawner3D.gd")
+
+var _env_rig
+var _sampler
+var _cam: Camera3D
+var _grass_ring
+var _grass_spawner
+var _tree_spawner
+var _stats_label: Label
+var _yaw: float = -0.55
+var _pitch: float = -0.22
+var _use_alpha_hash: bool = false
+var _use_gpu_ring: bool = true
+var _aerial_demo: bool = false
+var _mouse_look: bool = false
+var _base_stats_line: String = ""
+
+
+func _ready() -> void:
+	_env_rig = GoldenHourEnvScript.new()
+	_env_rig.build(self)
+	_env_rig.apply_mood("afternoon")
+
+	_sampler = TerrainSamplerScript.create_rolling_hills_sampler(96.0)
+	var maps: Dictionary = _sampler.bake_terrain_maps(192)
+
+	_tree_spawner = ChunkedTreeSpawnerScript.new()
+	_tree_spawner.name = "ChunkedTreeSpawner3D"
+	_tree_spawner.world_bounds_min = Vector2(-88.0, -88.0)
+	_tree_spawner.world_bounds_size = Vector2(176.0, 176.0)
+	_tree_spawner.chunk_size = 32.0
+	_tree_spawner.mega_chunk_size = 128.0
+	_tree_spawner.scatter_count = 72
+	_tree_spawner.lod0_end = 76.0
+	_tree_spawner.lod1_end = 148.0
+	_tree_spawner.impostor_end = 520.0
+	_tree_spawner.shadow_max_distance = 160.0
+	add_child(_tree_spawner)
+	var t_stats: Dictionary = _tree_spawner.rebuild_editor_forest(_sampler)
+
+	# Collect tree positions to bake Macro Canopy AO directly into the hillside terrain shader
+	var tree_pts: Array[Vector2] = []
+	for ch in _tree_spawner.find_children("TreeNearChunk_*", "Node3D", true, false):
+		tree_pts.append(Vector2((ch as Node3D).position.x, (ch as Node3D).position.z))
+	var canopy_ao: Texture2D = TerrainSamplerScript.bake_canopy_ao_map(
+		tree_pts, _sampler.world_min, _sampler.world_size, 128, 10.5
+	)
+	_build_hillside_terrain(_sampler, maps, canopy_ao)
+
+	_use_gpu_ring = (RenderingServer.get_rendering_device() != null and DisplayServer.get_name() != "headless")
+
+	_grass_ring = FlightGrassRingScript.new()
+	_grass_ring.name = "FlightGrassRing3D"
+	_grass_ring.grid_rows = 56
+	_grass_ring.grid_spacing = 2.4
+	_grass_ring.clumps_per_cell = 3
+	_grass_ring.blades_per_clump = 5
+	_grass_ring.clump_radius = 0.92
+	_grass_ring.wildflower_chance = 0.085
+	_grass_ring.max_ring_distance = 102.0
+	_grass_ring.fade_start = 72.0
+	_grass_ring.fade_end = 98.0
+	_grass_ring.altitude_cutoff_agl = 80.0
+	var r_stats: Dictionary = _grass_ring.configure_from_maps(maps, _sampler.height_cb)
+	add_child(_grass_ring)
+
+	_grass_spawner = ChunkedGrassSpawnerScript.new()
+	_grass_spawner.name = "ChunkedGrassSpawner3D"
+	_grass_spawner.world_bounds_min = Vector2(-92.0, -92.0)
+	_grass_spawner.world_bounds_size = Vector2(184.0, 184.0)
+	_grass_spawner.chunk_size = 16.0
+	_grass_spawner.clump_cell_size = 4.2
+	_grass_spawner.clumps_per_cell = 3
+	_grass_spawner.instances_per_clump = 9
+	_grass_spawner.clump_radius = 1.15
+	_grass_spawner.wildflower_chance = 0.085
+	_grass_spawner.fade_start = 74.0
+	_grass_spawner.fade_end = 100.0
+	_grass_spawner.visibility_range_end = 108.0
+	_grass_spawner.altitude_cutoff_agl = 80.0
+	add_child(_grass_spawner)
+	var g_stats: Dictionary = _grass_spawner.bake_from_sampler(_sampler, Callable(), Callable(), maps)
+
+	_sync_grass_mode()
+
+	_cam = Camera3D.new()
+	_cam.name = "FlightPreviewCamera"
+	_cam.fov = 52.0
+	_cam.far = 900.0
+	_cam.position = Vector3(-16.0, _sampler.sample_height(-16.0, 26.0) + 5.2, 26.0)
+	add_child(_cam)
+	_cam.current = true
+	_apply_camera_rotation()
+
+	_base_stats_line = (
+		"GPU Ring: %d particles (1 draw call) | MultiMesh Fallback: %d inst / %d chunks\n" % [
+			int(r_stats.get("gpu_particles", 0)),
+			int(g_stats.get("total_instances", 0)),
+			int(g_stats.get("chunks", 0)),
+		]
+		+ "HLOD Trees: %d trees | %d near (32m) + %d distant mega-chunks (128m) | %d shadow tris (6/tree)" % [
+			int(t_stats.get("trees", 0)),
+			int(t_stats.get("near_chunks", 0)),
+			int(t_stats.get("hlod_mega_chunks", 0)),
+			int(t_stats.get("shadow_triangles", 0)),
+		]
+	)
+	_build_hud()
+	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	if args.has("--capture-foliage-test"):
+		_run_capture_sequence()
+
+
+func _run_capture_sequence() -> void:
+	for _i in range(6):
+		await get_tree().process_frame
+	var img_ground := get_viewport().get_texture().get_image()
+	img_ground.save_png("tools/audit_shots/foliage_test_ground.png")
+	print("CAPTURED: tools/audit_shots/foliage_test_ground.png")
+
+	# Climb to 145m aerial overflight to verify altitude cutoff, HLOD mega-chunks, & canopy AO
+	_aerial_demo = true
+	_cam.position = Vector3(-18.0, 145.0, 58.0)
+	_pitch = -0.92
+	_yaw = -0.25
+	_apply_camera_rotation()
+	for _i in range(6):
+		await get_tree().process_frame
+	var img_air := get_viewport().get_texture().get_image()
+	img_air.save_png("tools/audit_shots/foliage_test_aerial.png")
+	print("CAPTURED: tools/audit_shots/foliage_test_aerial.png")
+	get_tree().quit(0)
+
+
+func _sync_grass_mode() -> void:
+	if _grass_ring != null:
+		_grass_ring.set_process(_use_gpu_ring)
+		_grass_ring.visible = _use_gpu_ring
+		_grass_ring.emitting = _use_gpu_ring
+	if _grass_spawner != null:
+		_grass_spawner.set_process(not _use_gpu_ring)
+		_grass_spawner.visible = not _use_gpu_ring
+
+
+func _build_hillside_terrain(sampler, maps: Dictionary, canopy_ao: Texture2D) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nx := 72
+	var nz := 72
+	var x0: float = sampler.world_min.x
+	var z0: float = sampler.world_min.y
+	var sx: float = sampler.world_size.x
+	var sz: float = sampler.world_size.y
+
+	var grid: Array = []
+	for iz in range(nz + 1):
+		var vz := float(iz) / float(nz)
+		var z: float = z0 + vz * sz
+		var row: Array = []
+		for ix in range(nx + 1):
+			var ux := float(ix) / float(nx)
+			var x: float = x0 + ux * sx
+			var y: float = sampler.sample_height(x, z)
+			var n: Vector3 = sampler.sample_normal(x, z, 0.55)
+			row.append([Vector3(x, y, z), Vector2(ux, vz), n])
+		grid.append(row)
+
+	for iz in range(nz):
+		for ix in range(nx):
+			var a = grid[iz][ix]
+			var b = grid[iz][ix + 1]
+			var c = grid[iz + 1][ix + 1]
+			var d = grid[iz + 1][ix]
+			for v in [a, b, c, a, c, d]:
+				st.set_normal(v[2])
+				st.set_uv(v[1])
+				st.add_vertex(v[0])
+
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+uniform sampler2D tex_alb : source_color, filter_linear;
+uniform sampler2D tex_ao : filter_linear;
+void fragment() {
+	vec3 col = texture(tex_alb, UV).rgb;
+	float ao = texture(tex_ao, UV).r;
+	ALBEDO = col * mix(1.0, ao, 0.85);
+	ROUGHNESS = 0.92;
+	SPECULAR = 0.14;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("tex_alb", maps["albedo_map"])
+	mat.set_shader_parameter("tex_ao", canopy_ao)
+
+	var mi := MeshInstance3D.new()
+	mi.name = "HillsideTerrain"
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_stats_label = Label.new()
+	_stats_label.position = Vector2(16, 16)
+	_stats_label.add_theme_font_size_override("font_size", 14)
+	_stats_label.add_theme_color_override("font_color", Color(0.98, 0.95, 0.84))
+	_stats_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	_stats_label.add_theme_constant_override("shadow_offset_x", 1)
+	_stats_label.add_theme_constant_override("shadow_offset_y", 1)
+	layer.add_child(_stats_label)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		_mouse_look = event.pressed
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _mouse_look else Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseMotion and _mouse_look:
+		_yaw -= event.relative.x * 0.0032
+		_pitch = clampf(_pitch - event.relative.y * 0.0032, -1.48, 1.35)
+		_apply_camera_rotation()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_1:
+				_env_rig.apply_mood("afternoon")
+			KEY_2:
+				_env_rig.apply_mood("sunset")
+			KEY_3:
+				_env_rig.apply_mood("night")
+			KEY_G:
+				_use_gpu_ring = not _use_gpu_ring
+				_sync_grass_mode()
+			KEY_F:
+				_aerial_demo = not _aerial_demo
+				if _aerial_demo:
+					_cam.position = Vector3(-18.0, 145.0, 58.0)
+					_pitch = -0.92
+					_yaw = -0.25
+				else:
+					_cam.position = Vector3(-16.0, _sampler.sample_height(-16.0, 26.0) + 5.2, 26.0)
+					_pitch = -0.22
+					_yaw = -0.55
+				_apply_camera_rotation()
+			KEY_H:
+				_use_alpha_hash = not _use_alpha_hash
+				var gm: ShaderMaterial = _grass_spawner.get_active_material()
+				if gm != null:
+					gm.set_shader_parameter("use_alpha_hash_fade", _use_alpha_hash)
+				var rm: ShaderMaterial = _grass_ring.get_draw_material()
+				if rm != null:
+					rm.set_shader_parameter("use_alpha_hash_fade", _use_alpha_hash)
+
+
+func _process(delta: float) -> void:
+	if _cam == null:
+		return
+	var dir := Vector3.ZERO
+	if Input.is_key_pressed(KEY_W): dir -= _cam.global_transform.basis.z
+	if Input.is_key_pressed(KEY_S): dir += _cam.global_transform.basis.z
+	if Input.is_key_pressed(KEY_A): dir -= _cam.global_transform.basis.x
+	if Input.is_key_pressed(KEY_D): dir += _cam.global_transform.basis.x
+	if Input.is_key_pressed(KEY_E): dir += Vector3.UP
+	if Input.is_key_pressed(KEY_Q): dir -= Vector3.UP
+	if dir.length_squared() > 0.0001:
+		var spd := 48.0 if Input.is_key_pressed(KEY_SHIFT) else 14.0
+		_cam.position += dir.normalized() * spd * delta
+
+	if _stats_label != null:
+		var gy: float = _sampler.sample_height(_cam.position.x, _cam.position.z)
+		var agl := maxf(0.0, _cam.position.y - gy)
+		var grass_mode := "GPU Particle Ring (1 DC)" if _use_gpu_ring else "Chunked MultiMesh (16m)"
+		var grass_state := "CULLED (>80m AGL)" if agl >= 80.0 else "ACTIVE"
+		_stats_label.text = (
+			"Flight-Ready Foliage Pipeline (Forward+) | AGL: %.1fm | Grass: %s [%s]\n" % [agl, grass_mode, grass_state]
+			+ _base_stats_line + "\n"
+			+ "WASD+RMB Fly | E/Q Alt | Shift Boost | [F] Ground/145m Aerial | [G] Grass Mode | [1/2/3] Mood | [H] Fade"
+		)
+
+
+func _apply_camera_rotation() -> void:
+	_cam.rotation = Vector3(_pitch, _yaw, 0.0)

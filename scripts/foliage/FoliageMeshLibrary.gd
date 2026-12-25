@@ -1,0 +1,634 @@
+@tool
+class_name FoliageMeshLibrary
+extends RefCounted
+
+## Procedural ArrayMesh & Silhouette Texture Library for the Seamless Foliage Pipeline.
+## Provides:
+## - Single-draw-call merged grass & wildflower ArrayMesh (4 variants tagged via UV2.x)
+##   using narrow full-geometry tapered 3D blades (3-7 vertices per blade, zero alpha overdraw)
+## - Upright 2-triangle shadow & distant impostor quad mesh
+## - Species-matched tree silhouette + distant impostor ImageTextures (dappled canopy alpha)
+## - Fallback procedural tree LOD0 / LOD1 meshes with transferred spherical canopy normals
+
+const VARIANT_BLADE_SHORT := 0
+const VARIANT_BLADE_TALL := 1
+const VARIANT_GRASS_TUFT := 2
+const VARIANT_WILDFLOWER := 3
+
+static var _cached_merged_grass: ArrayMesh = null
+static var _cached_impostor_quads: Dictionary = {}
+static var _cached_trimmed_hulls: Dictionary = {}
+static var _cached_shadow_proxies: Dictionary = {}
+static var _cached_silhouette_tex: Dictionary = {}
+static var _cached_top_crown_tex: Dictionary = {}
+
+
+## Returns a single merged ArrayMesh containing 4 foliage variants (short tapered 5-vert blade,
+## tall curved 7-vert blade, 3-blade meadow tuft, and 3D wildflower).
+## Vertex layout:
+## - UV.x: 0..1 across blade width (drives curved cross-section specular normal)
+## - UV.y: 0..1 from root to tip (drives terrain color blend, root AO, wind bend, BACKLIGHT)
+## - UV2.x: variant ID (0..3) matched against INSTANCE_CUSTOM.a for single-draw-call selection
+## - UV2.y: petal mask (1.0 on flower petals for vibrant tint + UV flutter, 0.0 on blades/stems)
+## - NORMAL: blade local cross-width axis so multi-blade clusters curve accurately in world space
+static func get_merged_grass_flower_mesh() -> ArrayMesh:
+	if _cached_merged_grass != null:
+		return _cached_merged_grass
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	# Variant 0: Narrow tapered 5-vertex grass blade (3 triangles)
+	_append_tapered_blade_5v(st, Vector3.ZERO, Vector2(0.0, 1.0), 0.072, 0.36, 0.12, VARIANT_BLADE_SHORT, 0.0)
+
+	# Variant 1: Curved tapered 7-vertex tall pasture blade (5 triangles)
+	_append_curved_blade_7v(st, Vector3.ZERO, Vector2(0.0, 1.0), 0.068, 0.58, 0.24, VARIANT_BLADE_TALL, 0.0)
+
+	# Variant 2: Dense 4-blade meadow tuft (four angled 5-vertex narrow blades = 12 triangles)
+	for i in range(4):
+		var ang := (float(i) / 4.0) * TAU + 0.35 + float(i % 2) * 0.22
+		var dir := Vector2(cos(ang), sin(ang))
+		var base := Vector3(dir.x * 0.055, 0.0, dir.y * 0.055)
+		var h := 0.34 + float(i % 3) * 0.06
+		var bend := 0.16 + float(i % 2) * 0.08
+		_append_tapered_blade_5v(st, base, dir, 0.082, h, bend, VARIANT_GRASS_TUFT, 0.0)
+
+	# Variant 3: Wildflower — slender 5-vertex stem + 5 angled 3D diamond petals
+	_append_tapered_blade_5v(st, Vector3.ZERO, Vector2(0.0, 1.0), 0.026, 0.38, 0.08, VARIANT_WILDFLOWER, 0.0)
+	_append_wildflower_head(st, Vector3(0.0, 0.37, 0.075), 0.095, VARIANT_WILDFLOWER)
+
+	_cached_merged_grass = st.commit()
+	return _cached_merged_grass
+
+
+## Builds a standalone tapered 5-vertex or 7-vertex single grass blade (for custom single-variant layers).
+static func build_single_blade_mesh(width: float = 0.07, height: float = 0.38, bend: float = 0.14, seven_vert: bool = false) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if seven_vert:
+		_append_curved_blade_7v(st, Vector3.ZERO, Vector2(0.0, 1.0), width, height, bend, 0, 0.0)
+	else:
+		_append_tapered_blade_5v(st, Vector3.ZERO, Vector2(0.0, 1.0), width, height, bend, 0, 0.0)
+	return st.commit()
+
+
+## Builds a centered upright 2-triangle quad for shadow impostors and distant tree billboards.
+## UV.y = 1.0 at base (y = y_offset), UV.y = 0.0 at crown top (y = y_offset + height).
+static func get_upright_impostor_quad(width: float = 6.4, height: float = 8.4, y_offset: float = -0.35) -> ArrayMesh:
+	var key := "%d_%d_%d" % [int(round(width * 100.0)), int(round(height * 100.0)), int(round(y_offset * 100.0))]
+	if _cached_impostor_quads.has(key):
+		return _cached_impostor_quads[key] as ArrayMesh
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := width * 0.5
+	var y0 := y_offset
+	var y1 := y_offset + height
+
+	var p_bl := Vector3(-hw, y0, 0.0)
+	var p_br := Vector3(hw, y0, 0.0)
+	var p_tr := Vector3(hw, y1, 0.0)
+	var p_tl := Vector3(-hw, y1, 0.0)
+
+	var verts := [
+		[p_bl, Vector2(0.0, 1.0)],
+		[p_br, Vector2(1.0, 1.0)],
+		[p_tr, Vector2(1.0, 0.0)],
+		[p_bl, Vector2(0.0, 1.0)],
+		[p_tr, Vector2(1.0, 0.0)],
+		[p_tl, Vector2(0.0, 0.0)],
+	]
+	for v in verts:
+		st.set_normal(Vector3(0.0, 0.0, 1.0))
+		st.set_uv(v[1])
+		st.set_color(Color.WHITE)
+		st.add_vertex(v[0])
+
+	var mesh := st.commit()
+	_cached_impostor_quads[key] = mesh
+	return mesh
+
+
+## Builds a GTA 6-style tightly trimmed 8-vertex convex silhouette hull (6 triangles) for distant
+## tree impostors, slashing wasted transparent corner fill-rate during aerial overflight.
+static func get_trimmed_impostor_hull(width: float = 6.8, height: float = 8.6, y_offset: float = -0.35) -> ArrayMesh:
+	var key := "%d_%d_%d" % [int(round(width * 100.0)), int(round(height * 100.0)), int(round(y_offset * 100.0))]
+	if _cached_trimmed_hulls.has(key):
+		return _cached_trimmed_hulls[key] as ArrayMesh
+
+	# 8-vertex rounded octagon silhouette hull in normalized (u, v) where u in [0..1], v=0 top, v=1 bottom:
+	# Trims ~34% empty corner pixels while holding a natural rounded crown silhouette from overhead flight!
+	var ring_uvs: Array[Vector2] = [
+		Vector2(0.24, 0.96), # 0: lower-left base
+		Vector2(0.76, 0.96), # 1: lower-right base
+		Vector2(0.97, 0.66), # 2: lower-right crown hip
+		Vector2(0.97, 0.32), # 3: upper-right crown shoulder
+		Vector2(0.74, 0.04), # 4: top-right crown crest
+		Vector2(0.26, 0.04), # 5: top-left crown crest
+		Vector2(0.03, 0.32), # 6: upper-left crown shoulder
+		Vector2(0.03, 0.66), # 7: lower-left crown hip
+	]
+	var pts: Array[Vector3] = []
+	for uv in ring_uvs:
+		var px := (uv.x - 0.5) * width
+		var py := y_offset + (1.0 - uv.y) * height
+		pts.append(Vector3(px, py, 0.0))
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Triangle fan from vertex 0 -> 6 triangles total, strictly convex
+	for i in range(1, ring_uvs.size() - 1):
+		for vi in [0, i, i + 1]:
+			st.set_normal(Vector3(0.0, 0.0, 1.0))
+			st.set_uv(ring_uvs[vi])
+			st.set_color(Color.WHITE)
+			st.add_vertex(pts[vi])
+
+	var mesh := st.commit()
+	_cached_trimmed_hulls[key] = mesh
+	return mesh
+
+
+## Builds a flight-safe 6-triangle Cross-Card (X-shape) + Horizontal Crown Cap shadow proxy mesh
+## for SHADOW_CASTING_SETTING_SHADOWS_ONLY. Prevents tree shadows thinning into razor lines
+## when viewed from high altitude or under near-noon sun angles!
+## UV2.x = 0.0 on the 2 intersecting vertical cards; UV2.x = 1.0 on the horizontal crown cap.
+static func get_cross_cap_shadow_proxy(width: float = 6.8, height: float = 8.6, y_offset: float = -0.35) -> ArrayMesh:
+	var key := "%d_%d_%d" % [int(round(width * 100.0)), int(round(height * 100.0)), int(round(y_offset * 100.0))]
+	if _cached_shadow_proxies.has(key):
+		return _cached_shadow_proxies[key] as ArrayMesh
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw := width * 0.5
+	var y0 := y_offset
+	var y1 := y_offset + height
+
+	# Card A (along X axis, rotated +45 deg) & Card B (orthogonal -45 deg) -> 4 triangles total
+	for angle_deg in [45.0, -45.0]:
+		var a := deg_to_rad(angle_deg)
+		var rx := cos(a) * hw
+		var rz := sin(a) * hw
+		var p_bl := Vector3(-rx, y0, -rz)
+		var p_br := Vector3(rx, y0, rz)
+		var p_tr := Vector3(rx, y1, rz)
+		var p_tl := Vector3(-rx, y1, -rz)
+		for v in [
+			[p_bl, Vector2(0.0, 1.0)], [p_br, Vector2(1.0, 1.0)], [p_tr, Vector2(1.0, 0.0)],
+			[p_bl, Vector2(0.0, 1.0)], [p_tr, Vector2(1.0, 0.0)], [p_tl, Vector2(0.0, 0.0)],
+		]:
+			st.set_normal(Vector3(0.0, 1.0, 0.0))
+			st.set_uv(v[1])
+			st.set_uv2(Vector2(0.0, 0.0))
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+
+	# Horizontal Crown Cap at 62% height (2 triangles) -> solid round shadow at noon & overhead flight!
+	var cap_y := y0 + height * 0.62
+	var cap_r := hw * 0.88
+	var c0 := Vector3(-cap_r, cap_y, -cap_r)
+	var c1 := Vector3(cap_r, cap_y, -cap_r)
+	var c2 := Vector3(cap_r, cap_y, cap_r)
+	var c3 := Vector3(-cap_r, cap_y, cap_r)
+	for v in [
+		[c0, Vector2(0.0, 0.0)], [c1, Vector2(1.0, 0.0)], [c2, Vector2(1.0, 1.0)],
+		[c0, Vector2(0.0, 0.0)], [c2, Vector2(1.0, 1.0)], [c3, Vector2(0.0, 1.0)],
+	]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(v[1])
+		st.set_uv2(Vector2(1.0, 0.0))
+		st.set_color(Color.WHITE)
+		st.add_vertex(v[0])
+
+	var mesh := st.commit()
+	_cached_shadow_proxies[key] = mesh
+	return mesh
+
+
+## Procedurally bakes a species-matched top-down dappled crown RGBA texture used by the
+## horizontal shadow cap and overhead flyover impostor blend.
+static func get_tree_top_crown_texture(species: String = "oak", tex_size: int = 128) -> ImageTexture:
+	var key := "top_%s_%d" % [species, tex_size]
+	if _cached_top_crown_tex.has(key):
+		return _cached_top_crown_tex[key] as ImageTexture
+
+	var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("top_crown_" + species)
+
+	var leaf_dark := Color(0.11, 0.21, 0.08, 1.0)
+	var leaf_light := Color(0.29, 0.42, 0.14, 1.0)
+	var rad_scale := 0.40
+	match species:
+		"poplar":
+			rad_scale = 0.26
+			leaf_dark = Color(0.10, 0.20, 0.09, 1.0)
+			leaf_light = Color(0.27, 0.40, 0.14, 1.0)
+		"willow":
+			rad_scale = 0.42
+			leaf_dark = Color(0.13, 0.23, 0.10, 1.0)
+			leaf_light = Color(0.31, 0.41, 0.16, 1.0)
+		"birch":
+			rad_scale = 0.34
+			leaf_dark = Color(0.14, 0.25, 0.09, 1.0)
+			leaf_light = Color(0.35, 0.47, 0.16, 1.0)
+
+	var lobes: Array = []
+	for li in range(14):
+		var a := (float(li) / 14.0) * TAU + rng.randf_range(-0.25, 0.25)
+		var r := rng.randf_range(0.12, 0.68) * rad_scale
+		lobes.append([0.5 + cos(a) * r, 0.5 + sin(a) * r, rng.randf_range(0.14, 0.22) * (rad_scale / 0.36)])
+	lobes.append([0.5, 0.5, rad_scale * 0.72])
+
+	for py in range(tex_size):
+		var v := (float(py) + 0.5) / float(tex_size)
+		for px in range(tex_size):
+			var u := (float(px) + 0.5) / float(tex_size)
+			var dens := 0.0
+			for lb in lobes:
+				var dx := (u - float(lb[0])) / float(lb[2])
+				var dy := (v - float(lb[1])) / float(lb[2])
+				var d2 := dx * dx + dy * dy
+				if d2 < 1.0:
+					dens += (1.0 - d2) * (1.0 - d2)
+			var leaf_n := sin(u * 44.0 + cos(v * 34.0) * 1.7) * cos(v * 41.0 - sin(u * 31.0) * 1.5)
+			var a := clampf((dens - 0.22 + leaf_n * 0.13) * 3.1, 0.0, 1.0)
+			if a > 0.35:
+				var dist_c := Vector2(u - 0.5, v - 0.5).length() / maxf(rad_scale, 0.05)
+				var lit := clampf(1.0 - dist_c * 0.45 + (0.5 - v) * 0.25 + leaf_n * 0.14, 0.0, 1.0)
+				var col := leaf_dark.lerp(leaf_light, lit)
+				col.a = a
+				img.set_pixel(px, py, col)
+
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cached_top_crown_tex[key] = tex
+	return tex
+
+
+## Procedurally bakes a crisp species-matched RGBA tree impostor / shadow silhouette ImageTexture.
+## Works immediately for both SHADOWS_ONLY shadow impostors and LOD2 distant impostors.
+static func get_tree_impostor_texture(species: String = "oak", tex_size: int = 128) -> ImageTexture:
+	var key := "%s_%d" % [species, tex_size]
+	if _cached_silhouette_tex.has(key):
+		return _cached_silhouette_tex[key] as ImageTexture
+
+	var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("impostor_" + species)
+
+	# Species silhouette profile parameters (normalized in 0..1 image space, y=0 top, y=1 bottom)
+	var trunk_w := 0.065
+	var trunk_top := 0.58
+	var crown_cy := 0.36
+	var crown_rx := 0.36
+	var crown_ry := 0.30
+	var bark_col := Color(0.28, 0.22, 0.17, 1.0)
+	var leaf_dark := Color(0.16, 0.28, 0.11, 1.0)
+	var leaf_light := Color(0.42, 0.56, 0.22, 1.0)
+	var lobe_count := 14
+
+	match species:
+		"poplar":
+			trunk_w = 0.050
+			trunk_top = 0.72
+			crown_cy = 0.44
+			crown_rx = 0.18
+			crown_ry = 0.40
+			leaf_dark = Color(0.15, 0.27, 0.12, 1.0)
+			leaf_light = Color(0.38, 0.54, 0.21, 1.0)
+			lobe_count = 12
+		"willow":
+			trunk_w = 0.072
+			trunk_top = 0.62
+			crown_cy = 0.44
+			crown_rx = 0.40
+			crown_ry = 0.34
+			leaf_dark = Color(0.19, 0.30, 0.14, 1.0)
+			leaf_light = Color(0.45, 0.55, 0.25, 1.0)
+			lobe_count = 16
+		"birch":
+			trunk_w = 0.044
+			trunk_top = 0.64
+			crown_cy = 0.35
+			crown_rx = 0.28
+			crown_ry = 0.31
+			bark_col = Color(0.76, 0.73, 0.68, 1.0)
+			leaf_dark = Color(0.20, 0.34, 0.13, 1.0)
+			leaf_light = Color(0.50, 0.64, 0.24, 1.0)
+			lobe_count = 13
+
+	# Pre-generate organic foliage lobes for natural dappled tree silhouette
+	var lobes: Array = []
+	for li in range(lobe_count):
+		var a := (float(li) / float(lobe_count)) * TAU + rng.randf_range(-0.22, 0.22)
+		var r_frac := rng.randf_range(0.18, 0.72)
+		var lx := 0.5 + cos(a) * crown_rx * r_frac
+		var ly := crown_cy + sin(a) * crown_ry * r_frac
+		var lr := rng.randf_range(0.12, 0.21) * (crown_rx / 0.34)
+		lobes.append([lx, ly, maxf(lr, 0.075)])
+	# Core crown mass
+	lobes.append([0.5, crown_cy, minf(crown_rx, crown_ry) * 0.78])
+
+	for py in range(tex_size):
+		var v := (float(py) + 0.5) / float(tex_size)
+		for px in range(tex_size):
+			var u := (float(px) + 0.5) / float(tex_size)
+
+			# Flared trunk from bottom (v=0.98) up to trunk_top
+			var in_trunk := false
+			if v >= trunk_top and v <= 0.99:
+				var flare := 1.0 + pow(clampf((v - 0.80) / 0.20, 0.0, 1.0), 2.0) * 0.75
+				var half_tw := trunk_w * 0.5 * flare * lerpf(0.72, 1.0, (v - trunk_top) / maxf(1.0 - trunk_top, 0.01))
+				if absf(u - 0.5) <= half_tw:
+					in_trunk = true
+
+			# Soft metaball-style canopy density from lobes + subtle leaf-gap dithering
+			var density := 0.0
+			for lb in lobes:
+				var dx := (u - float(lb[0])) / float(lb[2])
+				var dy := (v - float(lb[1])) / (float(lb[2]) * (crown_ry / maxf(crown_rx, 0.05)))
+				var d2 := dx * dx + dy * dy
+				if d2 < 1.0:
+					density += (1.0 - d2) * (1.0 - d2)
+
+			# Organic leafy silhouette edge breakup (dappled canopy light)
+			var leaf_n := sin(u * 47.0 + sin(v * 31.0) * 1.8) * cos(v * 43.0 - cos(u * 29.0) * 1.6)
+			var alpha_f := clampf((density - 0.20 + leaf_n * 0.14) * 3.2, 0.0, 1.0)
+
+			if alpha_f > 0.35:
+				var lit := clampf(1.0 - (v - (crown_cy - crown_ry)) / maxf(crown_ry * 2.1, 0.1), 0.0, 1.0)
+				lit = clampf(lit * 0.72 + (0.5 - absf(u - 0.5)) * 0.35 + leaf_n * 0.12, 0.0, 1.0)
+				var col := leaf_dark.lerp(leaf_light, lit)
+				col.a = alpha_f
+				img.set_pixel(px, py, col)
+			elif in_trunk:
+				var shade := 0.78 + 0.22 * (1.0 - absf(u - 0.5) / maxf(trunk_w, 0.01))
+				img.set_pixel(px, py, Color(bark_col.r * shade, bark_col.g * shade, bark_col.b * shade, 1.0))
+
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cached_silhouette_tex[key] = tex
+	return tex
+
+
+## Generates a procedural alpha-scissored leaf cluster texture for standalone fallback test scenes.
+static func get_fallback_leaf_cluster_texture(tex_size: int = 128) -> ImageTexture:
+	var key := "__fallback_leaf_card_%d" % tex_size
+	if _cached_silhouette_tex.has(key):
+		return _cached_silhouette_tex[key] as ImageTexture
+
+	var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 88421
+
+	var leaves: Array = []
+	for _i in range(28):
+		var a := rng.randf_range(0.0, TAU)
+		var r := sqrt(rng.randf()) * 0.36
+		var cx := 0.5 + cos(a) * r
+		var cy := 0.5 + sin(a) * r
+		var rx := rng.randf_range(0.08, 0.15)
+		var ry := rng.randf_range(0.06, 0.11)
+		var rot := rng.randf_range(0.0, TAU)
+		var shade := rng.randf_range(0.78, 1.12)
+		leaves.append([cx, cy, rx, ry, cos(rot), sin(rot), shade])
+
+	for py in range(tex_size):
+		var v := (float(py) + 0.5) / float(tex_size)
+		for px in range(tex_size):
+			var u := (float(px) + 0.5) / float(tex_size)
+			var best_a := 0.0
+			var best_s := 1.0
+			for lf in leaves:
+				var dx := u - float(lf[0])
+				var dy := v - float(lf[1])
+				var ca := float(lf[4])
+				var sa := float(lf[5])
+				var lx := (dx * ca + dy * sa) / float(lf[2])
+				var ly := (-dx * sa + dy * ca) / float(lf[3])
+				var d := lx * lx + ly * ly
+				if d < 1.0:
+					var a := clampf((1.0 - d) * 3.0, 0.0, 1.0)
+					if a > best_a:
+						best_a = a
+						best_s = float(lf[6]) * (0.86 + 0.14 * (1.0 - d))
+			if best_a > 0.05:
+				var c := Color(0.32 * best_s, 0.48 * best_s, 0.17 * best_s, best_a)
+				img.set_pixel(px, py, c)
+
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_cached_silhouette_tex[key] = tex
+	return tex
+
+
+## Builds lightweight procedural tree LOD0 / LOD1 ArrayMeshes (bark + transferred-normal canopy)
+## for fallback / standalone scenes when no Blender GLB tree assets are supplied.
+static func build_fallback_tree_lods(seed_val: int = 101) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+
+	var st_b0 := SurfaceTool.new()
+	st_b0.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_l0 := SurfaceTool.new()
+	st_l0.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_b1 := SurfaceTool.new()
+	st_b1.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_l1 := SurfaceTool.new()
+	st_l1.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var h_trunk := 3.2
+	var r_base := 0.44
+	var crown_center := Vector3(0.0, 5.1, 0.0)
+	var crown_r := 3.3
+
+	# Simple tapered cylinder trunk (LOD0 = 7 segs, LOD1 = 5 segs)
+	_append_simple_trunk(st_b0, h_trunk, r_base, 7)
+	_append_simple_trunk(st_b1, h_trunk + 0.8, r_base * 0.92, 5)
+
+	# 5 main crown sub-clusters with transferred spherical/hemisphere canopy normals
+	var cluster_centers := [
+		Vector3(0.0, 5.6, 0.0),
+		Vector3(1.8, 4.7, 0.9),
+		Vector3(-1.7, 4.9, 1.1),
+		Vector3(0.8, 4.6, -1.8),
+		Vector3(-1.3, 4.5, -1.4),
+	]
+	for cc in cluster_centers:
+		_append_transferred_leaf_cards(st_l0, cc, crown_center, crown_r, 1.85, 14, 1.75, rng)
+		_append_transferred_leaf_cards(st_l1, cc, crown_center, crown_r, 2.20, 6, 2.45, rng)
+
+	st_b0.generate_normals()
+	st_b1.generate_normals()
+
+	return {
+		"lod0_bark": st_b0.commit(),
+		"lod0_leaf": st_l0.commit(),
+		"lod1_bark": st_b1.commit(),
+		"lod1_leaf": st_l1.commit(),
+		"impostor_width": 6.8,
+		"impostor_height": 8.2,
+		"trunk_radius": r_base,
+		"trunk_height": h_trunk,
+	}
+
+
+# ---------------------------------------------------------------------------
+# Private Blade & Foliage Primitives
+# ---------------------------------------------------------------------------
+
+static func _append_tapered_blade_5v(
+	st: SurfaceTool,
+	base_pos: Vector3,
+	dir_xz: Vector2,
+	width: float,
+	height: float,
+	bend: float,
+	variant_id: int,
+	petal_mask: float
+) -> void:
+	var dir := dir_xz.normalized()
+	var perp := Vector3(-dir.y, 0.0, dir.x) # Cross-width normal axis stored in vertex NORMAL
+	var fwd := Vector3(dir.x, 0.0, dir.y)
+	var hw := width * 0.5
+	var uv2 := Vector2(float(variant_id), petal_mask)
+
+	var p0 := base_pos - perp * hw
+	var p1 := base_pos + perp * hw
+	var p2 := base_pos - perp * (hw * 0.58) + fwd * (bend * 0.38) + Vector3(0.0, height * 0.52, 0.0)
+	var p3 := base_pos + perp * (hw * 0.58) + fwd * (bend * 0.38) + Vector3(0.0, height * 0.52, 0.0)
+	var tip := base_pos + fwd * bend + Vector3(0.0, height, 0.0)
+
+	var tris := [
+		[p0, Vector2(0.0, 0.0)], [p1, Vector2(1.0, 0.0)], [p3, Vector2(1.0, 0.52)],
+		[p0, Vector2(0.0, 0.0)], [p3, Vector2(1.0, 0.52)], [p2, Vector2(0.0, 0.52)],
+		[p2, Vector2(0.0, 0.52)], [p3, Vector2(1.0, 0.52)], [tip, Vector2(0.5, 1.0)],
+	]
+	for v in tris:
+		st.set_normal(perp)
+		st.set_uv(v[1])
+		st.set_uv2(uv2)
+		st.set_color(Color.WHITE)
+		st.add_vertex(v[0])
+
+
+static func _append_curved_blade_7v(
+	st: SurfaceTool,
+	base_pos: Vector3,
+	dir_xz: Vector2,
+	width: float,
+	height: float,
+	bend: float,
+	variant_id: int,
+	petal_mask: float
+) -> void:
+	var dir := dir_xz.normalized()
+	var perp := Vector3(-dir.y, 0.0, dir.x)
+	var fwd := Vector3(dir.x, 0.0, dir.y)
+	var hw := width * 0.5
+	var uv2 := Vector2(float(variant_id), petal_mask)
+
+	var p0 := base_pos - perp * hw
+	var p1 := base_pos + perp * hw
+	var p2 := base_pos - perp * (hw * 0.78) + fwd * (bend * 0.22) + Vector3(0.0, height * 0.35, 0.0)
+	var p3 := base_pos + perp * (hw * 0.78) + fwd * (bend * 0.22) + Vector3(0.0, height * 0.35, 0.0)
+	var p4 := base_pos - perp * (hw * 0.42) + fwd * (bend * 0.62) + Vector3(0.0, height * 0.72, 0.0)
+	var p5 := base_pos + perp * (hw * 0.42) + fwd * (bend * 0.62) + Vector3(0.0, height * 0.72, 0.0)
+	var tip := base_pos + fwd * bend + Vector3(0.0, height, 0.0)
+
+	var tris := [
+		[p0, Vector2(0.0, 0.0)], [p1, Vector2(1.0, 0.0)], [p3, Vector2(1.0, 0.35)],
+		[p0, Vector2(0.0, 0.0)], [p3, Vector2(1.0, 0.35)], [p2, Vector2(0.0, 0.35)],
+		[p2, Vector2(0.0, 0.35)], [p3, Vector2(1.0, 0.35)], [p5, Vector2(1.0, 0.72)],
+		[p2, Vector2(0.0, 0.35)], [p5, Vector2(1.0, 0.72)], [p4, Vector2(0.0, 0.72)],
+		[p4, Vector2(0.0, 0.72)], [p5, Vector2(1.0, 0.72)], [tip, Vector2(0.5, 1.0)],
+	]
+	for v in tris:
+		st.set_normal(perp)
+		st.set_uv(v[1])
+		st.set_uv2(uv2)
+		st.set_color(Color.WHITE)
+		st.add_vertex(v[0])
+
+
+static func _append_wildflower_head(st: SurfaceTool, center: Vector3, radius: float, variant_id: int) -> void:
+	var uv2 := Vector2(float(variant_id), 1.0)
+	var petals := 5
+	for i in range(petals):
+		var a := (float(i) / float(petals)) * TAU
+		var dir := Vector3(cos(a), 0.24, sin(a)).normalized()
+		var side := Vector3(-sin(a), 0.0, cos(a))
+		var p_base := center
+		var p_l := center + dir * (radius * 0.55) - side * (radius * 0.34)
+		var p_r := center + dir * (radius * 0.55) + side * (radius * 0.34)
+		var p_tip := center + dir * radius + Vector3(0.0, radius * 0.14, 0.0)
+		var tris := [
+			[p_base, Vector2(0.5, 0.78)], [p_l, Vector2(0.0, 0.90)], [p_tip, Vector2(0.5, 1.0)],
+			[p_base, Vector2(0.5, 0.78)], [p_tip, Vector2(0.5, 1.0)], [p_r, Vector2(1.0, 0.90)],
+		]
+		for v in tris:
+			st.set_normal(side)
+			st.set_uv(v[1])
+			st.set_uv2(uv2)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+
+
+static func _append_simple_trunk(st: SurfaceTool, height: float, r_base: float, segs: int) -> void:
+	var col_b := Color(0.32, 0.24, 0.18)
+	var col_t := Color(0.46, 0.37, 0.28)
+	var r_top := r_base * 0.42
+	for s in range(segs):
+		var a0 := (float(s) / float(segs)) * TAU
+		var a1 := (float(s + 1) / float(segs)) * TAU
+		var p0 := Vector3(cos(a0) * r_base, -0.35, sin(a0) * r_base)
+		var p1 := Vector3(cos(a1) * r_base, -0.35, sin(a1) * r_base)
+		var p2 := Vector3(cos(a1) * r_top, height, sin(a1) * r_top)
+		var p3 := Vector3(cos(a0) * r_top, height, sin(a0) * r_top)
+		for v in [[p0, col_b], [p1, col_b], [p2, col_t], [p0, col_b], [p2, col_t], [p3, col_t]]:
+			st.set_color(v[1])
+			st.add_vertex(v[0])
+
+
+static func _append_transferred_leaf_cards(
+	st: SurfaceTool,
+	center: Vector3,
+	crown_center: Vector3,
+	crown_radius: float,
+	cluster_radius: float,
+	card_count: int,
+	card_size: float,
+	rng: RandomNumberGenerator
+) -> void:
+	var c_in := Color(0.52, 0.62, 0.42)
+	var c_out := Color(0.96, 1.02, 0.78)
+	for _i in range(card_count):
+		var off := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-0.6, 0.8), rng.randf_range(-1.0, 1.0))
+		if off.length() > 1.0:
+			off = off.normalized() * rng.randf_range(0.3, 1.0)
+		var pos := center + off * cluster_radius
+		var out_dir := (pos - crown_center).normalized()
+		var nrm := (out_dir * 0.65 + Vector3.UP * 0.35).normalized()
+		var lit_t := clampf((pos - crown_center).length() / maxf(crown_radius, 0.1) * 0.55 + ((pos.y - crown_center.y) / maxf(crown_radius, 0.1) * 0.5 + 0.5) * 0.45, 0.0, 1.0)
+		var col := c_in.lerp(c_out, lit_t)
+
+		var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)) * Basis(Vector3.RIGHT, rng.randf_range(-0.75, 0.75))
+		var hs := card_size * rng.randf_range(0.78, 1.22) * 0.5
+		var p_bl := pos + basis * Vector3(-hs, -hs, 0.0)
+		var p_br := pos + basis * Vector3(hs, -hs, 0.0)
+		var p_tr := pos + basis * Vector3(hs, hs, 0.0)
+		var p_tl := pos + basis * Vector3(-hs, hs, 0.0)
+
+		for v in [
+			[p_bl, Vector2(0.0, 1.0)], [p_br, Vector2(1.0, 1.0)], [p_tr, Vector2(1.0, 0.0)],
+			[p_bl, Vector2(0.0, 1.0)], [p_tr, Vector2(1.0, 0.0)], [p_tl, Vector2(0.0, 0.0)],
+		]:
+			st.set_normal(nrm)
+			st.set_color(col)
+			st.set_uv(v[1])
+			st.add_vertex(v[0])

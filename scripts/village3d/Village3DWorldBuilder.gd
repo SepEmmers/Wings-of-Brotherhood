@@ -10,6 +10,7 @@ const SettlementLayoutScript := preload("res://scripts/village3d/Village3DSettle
 const ProceduralTreesScript := preload("res://scripts/village3d/Village3DProceduralTrees.gd")
 const FoliageSystemScript := preload("res://scripts/village3d/Village3DFoliageSystem.gd")
 const GoldenHourEnvScript := preload("res://scripts/3d/golden_hour_environment.gd")
+const TerrainSamplerScript := preload("res://scripts/foliage/FoliageTerrainSampler.gd")
 
 var loader
 var world_root: Node3D
@@ -24,6 +25,7 @@ var lantern_lights: Array[OmniLight3D] = []
 var forge_light: OmniLight3D = null
 var water_mesh: MeshInstance3D = null
 var water_shader_mat: ShaderMaterial = null
+var terrain_splat_mat: ShaderMaterial = null
 var moored_boat: Node3D = null
 var physics_props: Array[RigidBody3D] = []
 var _prop_spawns: Array[Dictionary] = []
@@ -73,6 +75,17 @@ func update_foliage_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scal
 		foliage_system.update_actors(player_pos, dragon_pos, dragon_scale)
 
 
+func apply_macro_canopy_ao(tree_positions: Array, world_min := Vector2(-162.0, -162.0), world_size := Vector2(324.0, 324.0)) -> void:
+	if terrain_splat_mat == null or tree_positions.is_empty():
+		return
+	var ao_tex := TerrainSamplerScript.bake_canopy_ao_map(tree_positions, world_min, world_size, 128, 4.8)
+	terrain_splat_mat.set_shader_parameter("tex_canopy_ao", ao_tex)
+	terrain_splat_mat.set_shader_parameter("canopy_ao_bounds", Vector4(
+		world_min.x, world_min.y, 1.0 / maxf(world_size.x, 0.001), 1.0 / maxf(world_size.y, 0.001)
+	))
+	terrain_splat_mat.set_shader_parameter("use_canopy_ao", true)
+
+
 func reload_settlement_layout() -> int:
 	if settlement_layout == null:
 		return 0
@@ -117,6 +130,84 @@ func sample_ground_y(x: float, z: float) -> float:
 	return maxf(0.0, (green_h + church_h + mill_h + farm_h + wood_h + nw_h + meadow_h) * core_mask * canal_mask)
 
 
+static func _sd_round_box_2d(p: Vector2, b: Vector2, r: float) -> float:
+	var q := Vector2(absf(p.x), absf(p.y)) - b + Vector2(r, r)
+	return minf(maxf(q.x, q.y), 0.0) + Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() - r
+
+
+static func _sd_segment_2d(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var pa := p - a
+	var ba := b - a
+	var denom := ba.dot(ba)
+	var h := clampf(pa.dot(ba) / maxf(denom, 0.0001), 0.0, 1.0)
+	return (pa - ba * h).length()
+
+
+## Analytical match to _make_terrain_splatmap_material() so footsteps accurately distinguish
+## cobblestones, packed dirt lanes, and meadow grass across the sculpted terrain banks.
+func sample_surface_type(world_pos: Vector3) -> String:
+	var wp := Vector2(world_pos.x, world_pos.z)
+
+	# 1. Cobblestones: Marktplein, Kerkstraat, North Village Green, NW Steenweg, Bridge approaches, West Quay towpath
+	var d_sq := _sd_round_box_2d(wp - Vector2(-1.8, 0.0), Vector2(12.2, 11.4), 2.4)
+	var d_kerkstraat := _sd_round_box_2d(wp - Vector2(-2.0, -24.0), Vector2(3.1, 14.5), 0.8)
+	var d_north_green := _sd_round_box_2d(wp - Vector2(-2.0, -44.0), Vector2(5.2, 4.4), 1.8)
+	var d_steenweg_near := _sd_segment_2d(wp, Vector2(-11.0, -10.0), Vector2(-42.0, -46.0)) - 2.3
+	var d_bridge_w := _sd_round_box_2d(wp - Vector2(9.8, 0.0), Vector2(3.6, 2.3), 0.8)
+	var d_bridge_e := _sd_round_box_2d(wp - Vector2(25.5, 0.0), Vector2(6.6, 2.2), 0.8)
+	var d_canal_quay := _sd_round_box_2d(wp - Vector2(11.1, 4.0), Vector2(1.6, 30.0), 0.5)
+	var d_cobble := minf(
+		minf(minf(d_sq, d_kerkstraat), minf(d_north_green, d_steenweg_near)),
+		minf(minf(d_bridge_w, d_bridge_e), d_canal_quay)
+	)
+	if d_cobble <= 0.45:
+		return "cobble"
+
+	# 2. Village lanes & winding dirt country roads
+	var d_artisan := _sd_segment_2d(wp, Vector2(-20.5, -15.0), Vector2(-20.5, 29.0)) - 2.3
+	var d_south_lane := _sd_segment_2d(wp, Vector2(-3.0, 11.0), Vector2(-3.0, 46.0)) - 2.2
+	var d_footbridge := _sd_segment_2d(wp, Vector2(-3.0, 23.5), Vector2(24.0, 23.5)) - 1.9
+	var d_core_lanes := minf(minf(d_artisan, d_south_lane), d_footbridge)
+
+	var d_church_net := minf(
+		minf(
+			minf(_sd_segment_2d(wp, Vector2(-2.0, -46.0), Vector2(-6.0, -68.0)) - 2.1,
+				_sd_segment_2d(wp, Vector2(-6.0, -68.0), Vector2(-14.0, -88.0)) - 2.0),
+			minf(_sd_segment_2d(wp, Vector2(-14.0, -88.0), Vector2(-16.0, -98.0)) - 2.1,
+				_sd_segment_2d(wp, Vector2(-14.0, -88.0), Vector2(-40.0, -90.0)) - 1.7)
+		),
+		minf(_sd_segment_2d(wp, Vector2(-10.0, -80.0), Vector2(1.0, -84.0)) - 1.7,
+			_sd_segment_2d(wp, Vector2(-16.0, -97.0), Vector2(-16.0, -113.0)) - 1.4)
+	)
+	var d_farm_net := minf(
+		minf(_sd_segment_2d(wp, Vector2(-20.5, 8.0), Vector2(-48.0, 10.0)) - 2.1,
+			_sd_segment_2d(wp, Vector2(-48.0, 10.0), Vector2(-74.0, 18.0)) - 2.1),
+		minf(_sd_segment_2d(wp, Vector2(-74.0, 18.0), Vector2(-96.0, 24.0)) - 2.2,
+			_sd_round_box_2d(wp - Vector2(-98.0, 24.0), Vector2(12.0, 7.5), 2.5))
+	)
+	var d_mill_net := minf(
+		minf(_sd_segment_2d(wp, Vector2(29.0, 0.0), Vector2(54.0, -4.0)) - 2.1,
+			_sd_segment_2d(wp, Vector2(54.0, -4.0), Vector2(78.0, -12.0)) - 2.0),
+		_sd_segment_2d(wp, Vector2(78.0, -12.0), Vector2(106.0, -23.0)) - 2.1
+	)
+	var d_nw_net := minf(
+		_sd_segment_2d(wp, Vector2(-42.0, -46.0), Vector2(-82.0, -88.0)) - 2.3,
+		_sd_segment_2d(wp, Vector2(-82.0, -88.0), Vector2(-124.0, -126.0)) - 2.2
+	)
+	var d_south_net := minf(
+		minf(_sd_segment_2d(wp, Vector2(11.0, 32.0), Vector2(11.0, 112.0)) - 1.7,
+			_sd_segment_2d(wp, Vector2(24.5, 33.0), Vector2(25.5, 92.0)) - 1.8),
+		minf(_sd_segment_2d(wp, Vector2(25.5, 92.0), Vector2(25.5, 110.0)) - 1.7,
+			minf(_sd_segment_2d(wp, Vector2(25.0, 36.0), Vector2(54.0, 56.0)) - 1.8,
+				_sd_segment_2d(wp, Vector2(54.0, 56.0), Vector2(82.0, 76.0)) - 1.8))
+	)
+	var d_dirt := minf(minf(d_core_lanes, d_church_net), minf(minf(d_farm_net, d_mill_net), minf(d_nw_net, d_south_net)))
+	if d_dirt <= 0.65 or d_cobble <= 2.2:
+		return "dirt"
+
+	return "grass"
+
+
 func update_physics_machinery(time_sec: float) -> void:
 	if settlement_layout != null:
 		if settlement_layout.windmill_sails_pivot != null and is_instance_valid(settlement_layout.windmill_sails_pivot):
@@ -141,6 +232,15 @@ func update_ambient_motion(time_sec: float) -> void:
 			var bs: Node3D = settlement_layout.moored_boat_south
 			bs.position.y = -0.42 + sin(time_sec * 1.18 + 1.1) * 0.025
 			bs.rotation.z = sin(time_sec * 0.96 + 0.7) * 0.024
+
+
+func update_water_swimmer(pos: Vector3, vel: Vector3, in_water: bool, splash_pulse: float = 0.0) -> void:
+	if water_shader_mat == null:
+		return
+	water_shader_mat.set_shader_parameter("swimmer_pos", pos)
+	water_shader_mat.set_shader_parameter("swimmer_vel", Vector2(vel.x, vel.z))
+	water_shader_mat.set_shader_parameter("swimmer_in_water", 1.0 if in_water else 0.0)
+	water_shader_mat.set_shader_parameter("swimmer_splash_t", clampf(splash_pulse, 0.0, 1.0))
 
 
 func _setup_lighting_and_sky() -> void:
@@ -203,6 +303,10 @@ uniform sampler2D tex_dirt_alb : source_color, filter_linear_mipmap, repeat_enab
 uniform sampler2D tex_dirt_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_grass_alb : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex_grass_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex_canopy_ao : filter_linear, repeat_disable;
+uniform bool use_canopy_ao = false;
+uniform vec4 canopy_ao_bounds = vec4(-162.0, -162.0, 0.00308642, 0.00308642);
+uniform float canopy_ao_strength = 0.85;
 
 varying vec3 v_world_pos;
 
@@ -359,6 +463,13 @@ void fragment() {
 	float quay_damp = 1.0 - smoothstep(0.0, 1.5, quay_dist);
 	alb = mix(alb, alb * vec3(0.72, 0.78, 0.66), quay_damp * 0.45);
 
+	// Macro canopy AO keeps forested slopes grounded from high-altitude flight past shadow cutoff
+	if (use_canopy_ao) {
+		vec2 ao_uv = clamp((wp - canopy_ao_bounds.xy) * canopy_ao_bounds.zw, vec2(0.001), vec2(0.999));
+		float canopy_ao = texture(tex_canopy_ao, ao_uv).r;
+		alb *= mix(1.0, canopy_ao, canopy_ao_strength * (0.45 + 0.55 * g_final));
+	}
+
 	ALBEDO = alb;
 	NORMAL_MAP = normalize(c_nrm * c_final + d_nrm * d_final + g_nrm * g_final);
 	NORMAL_MAP_DEPTH = mix(0.85, 1.25, c_final);
@@ -434,6 +545,7 @@ func _build_terrain_and_canal() -> void:
 	world_root.add_child(terrain)
 
 	var splat_mat := _make_terrain_splatmap_material()
+	terrain_splat_mat = splat_mat
 	# Shared world-space horizontal-ashlar Flanders sandstone shader (100% identical to stone_canal_bridge!)
 	var mat_stone_quay: Material = loader.get_canal_stone_material()
 	var mat_capstone: Material = mat_stone_quay
@@ -489,7 +601,8 @@ func _build_terrain_and_canal() -> void:
 			terrain.add_child(sb_post)
 
 	# Stylized painterly Flanders canal water (anisotropic 6:1 canal-flow painterly brushstrokes,
-	# slender warm-gold glints, deep vault-occluded bridge shadows & dark grounded stone waterlines!)
+	# smooth elongated golden wave-crest ribbons, interactive swimmer ripples/V-wake,
+	# deep vault-occluded bridge shadows & dark grounded stone waterlines!)
 	var shader := Shader.new()
 	shader.code = """
 shader_type spatial;
@@ -502,13 +615,20 @@ uniform vec3 mid_col : source_color = vec3(0.022, 0.076, 0.082);
 uniform vec3 deep_col : source_color = vec3(0.010, 0.042, 0.056);
 uniform vec3 facet_hi_col : source_color = vec3(0.088, 0.158, 0.146);
 uniform vec3 sky_warm_col : source_color = vec3(0.32, 0.26, 0.19);
-uniform vec3 foam_col : source_color = vec3(0.58, 0.54, 0.44);
-uniform vec3 gold_glint_col : source_color = vec3(0.96, 0.56, 0.12);
+uniform vec3 foam_col : source_color = vec3(0.62, 0.58, 0.48);
+uniform vec3 gold_glint_col : source_color = vec3(0.96, 0.62, 0.18);
+
+// Live interactive swimmer coupling (concentric ripples, plunge ring & trailing V-wake)
+uniform vec3 swimmer_pos = vec3(0.0, -99.0, 0.0);
+uniform vec2 swimmer_vel = vec2(0.0, 0.0);
+uniform float swimmer_in_water = 0.0;
+uniform float swimmer_splash_t = 0.0;
 
 varying vec3 v_wp;
-varying float v_sparkle;
+varying float v_crest_ribbon;
 varying float v_foam;
 varying float v_vault_ao;
+varying float v_wake_foam;
 
 float h21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -531,10 +651,10 @@ float snoise(vec2 p) {
 float painterly_wave(vec2 p, float t) {
 	vec2 r1 = mat2(vec2(0.98, -0.19), vec2(0.19, 0.98)) * p;
 	vec2 r2 = mat2(vec2(0.98, 0.21), vec2(-0.21, 0.98)) * p;
-	float w1 = snoise(r1 * vec2(2.60, 0.44) + vec2(t * 0.06, -t * 0.28));
-	float w2 = snoise(r2 * vec2(4.20, 0.72) + vec2(-t * 0.08, -t * 0.22) + 17.3);
-	float w3 = snoise(r1 * vec2(7.00, 1.25) + vec2(t * 0.12, -t * 0.34) + 41.9);
-	return w1 * 0.46 + w2 * 0.34 + w3 * 0.20;
+	float w1 = snoise(r1 * vec2(2.40, 0.40) + vec2(t * 0.05, -t * 0.28));
+	float w2 = snoise(r2 * vec2(3.80, 0.66) + vec2(-t * 0.07, -t * 0.22) + 17.3);
+	float w3 = snoise(r1 * vec2(6.20, 1.10) + vec2(t * 0.10, -t * 0.34) + 41.9);
+	return w1 * 0.48 + w2 * 0.34 + w3 * 0.18;
 }
 
 void vertex() {
@@ -560,13 +680,62 @@ void fragment() {
 	float water_depth = min(obstacle_depth, wall_m * 0.96);
 
 	// 2. Anisotropic canal-flow painterly ripple height & calm surface normal
-	float eps = 0.10;
+	float eps = 0.11;
 	float h0 = painterly_wave(p, t);
 	float hx = painterly_wave(p + vec2(eps, 0.0), t);
 	float hz = painterly_wave(p + vec2(0.0, eps), t);
 
-	float nx = (h0 - hx) * 0.52;
-	float nz = (h0 - hz) * 0.32;
+	float nx = (h0 - hx) * 0.48;
+	float nz = (h0 - hz) * 0.30;
+
+	// 2b. Interactive swimmer concentric ripples, plunge splash ring & trailing Kelvin V-wake
+	v_wake_foam = 0.0;
+	if (swimmer_in_water > 0.01) {
+		vec2 d_sw = p - swimmer_pos.xz;
+		float r_sw = length(d_sw);
+		if (r_sw < 5.2) {
+			vec2 r_dir = d_sw / max(r_sw, 0.001);
+			float sw_spd = length(swimmer_vel);
+			float ring_env = exp(-r_sw * 0.95) * smoothstep(0.10, 0.32, r_sw);
+			float ring_wave = sin(r_sw * 9.0 - TIME * 5.8) * ring_env * swimmer_in_water;
+			float ripple_amp = mix(0.28, 0.56, clamp(sw_spd / 4.2, 0.0, 1.0));
+			nx += r_dir.x * ring_wave * ripple_amp;
+			nz += r_dir.y * ring_wave * ripple_amp;
+
+			// Soft stylized collar foam hugging the swimmer's torso & shoulders
+			float collar = smoothstep(0.72, 0.24, r_sw) * (0.45 + 0.55 * sin(r_sw * 11.0 - TIME * 4.8) * 0.5 + 0.25);
+			v_wake_foam = max(v_wake_foam, collar * 0.52 * swimmer_in_water);
+
+			// Expanding plunge-in splash ring when diving/jumping into the canal
+			if (swimmer_splash_t > 0.01) {
+				float splash_age = 1.0 - swimmer_splash_t;
+				float splash_rad = 0.28 + splash_age * 2.85;
+				float ring_band = exp(-pow((r_sw - splash_rad) / 0.24, 2.0)) * swimmer_splash_t;
+				nx += r_dir.x * ring_band * 0.85;
+				nz += r_dir.y * ring_band * 0.85;
+				v_wake_foam = max(v_wake_foam, ring_band * 0.88);
+			}
+
+			// Trailing V-wake foam ribbons behind moving swimmer
+			if (sw_spd > 0.45) {
+				vec2 fwd = swimmer_vel / sw_spd;
+				vec2 side = vec2(-fwd.y, fwd.x);
+				float back_d = dot(d_sw, -fwd);
+				float side_d = abs(dot(d_sw, side));
+				if (back_d > 0.12 && back_d < 4.5) {
+					float wake_arm = abs(side_d - (0.24 + back_d * 0.34));
+					float arm_mask = smoothstep(0.30, 0.04, wake_arm);
+					float trail_fade = smoothstep(4.4, 0.45, back_d) * smoothstep(0.12, 0.55, back_d);
+					float wake_rip = 0.55 + 0.45 * sin(back_d * 7.5 - TIME * 7.0);
+					float wake_v = arm_mask * trail_fade * clamp(sw_spd / 3.8, 0.0, 1.0) * wake_rip * swimmer_in_water;
+					v_wake_foam = max(v_wake_foam, wake_v * 0.72);
+					nx += side.x * sign(dot(d_sw, side)) * wake_v * 0.42;
+					nz += side.y * sign(dot(d_sw, side)) * wake_v * 0.42;
+				}
+			}
+		}
+	}
+
 	vec3 view_n = normalize(NORMAL + TANGENT * nx + BINORMAL * nz);
 
 	// 3. Base depth color (dark, quiet — used for shadowed water emission so bright ripples NEVER glow in shadow!)
@@ -593,25 +762,35 @@ void fragment() {
 	float fresnel = pow(1.0 - clamp(dot(view_n, normalize(VIEW)), 0.0, 1.0), 4.6);
 	lit_col = mix(lit_col, sky_warm_col, fresnel * 0.14 * wall_ao * v_vault_ao);
 
-	// 4. Sparse, organic sunlit lap wisps ONLY
+	// 4. Sparse, organic sunlit lap wisps along masonry edges ONLY
 	vec2 fp1 = mat2(vec2(0.96, -0.28), vec2(0.28, 0.96)) * p;
 	vec2 fp2 = mat2(vec2(0.95, 0.31), vec2(-0.31, 0.95)) * p;
-	float fn1 = snoise(fp1 * vec2(2.8, 0.75) + vec2(0.0, -t * 0.42));
-	float fn2 = snoise(fp2 * vec2(5.2, 1.15) + vec2(t * 0.18, -t * 0.48) + 9.4);
-	float wisp_noise = fn1 * 0.55 + fn2 * 0.45;
+	float fn1 = snoise(fp1 * vec2(2.6, 0.70) + vec2(0.0, -t * 0.42));
+	float fn2 = snoise(fp2 * vec2(4.6, 1.05) + vec2(t * 0.16, -t * 0.46) + 9.4);
+	float wisp_noise = fn1 * 0.58 + fn2 * 0.42;
 	float near_shore = 1.0 - smoothstep(0.01, 0.14, water_depth);
 	v_foam = near_shore * smoothstep(0.64, 0.78, wisp_noise);
 
-	// Fine slender flow-aligned golden-glint flecks (high-frequency anisotropic streaks, ZERO chunky white blobs!)
-	float fine_glint = snoise(fp2 * vec2(9.5, 1.8) + vec2(-t * 0.14, -t * 0.38) + 23.1);
-	float glint_cut = snoise(fp1 * vec2(5.8, 2.6) + vec2(t * 0.10, -t * 0.24) + 5.7);
-	v_sparkle = smoothstep(0.62, 0.80, fine_glint) * smoothstep(0.42, 0.70, glint_cut);
+	// 5. Soft open painterly wave-crest golden highlight ribbons (anisotropic wave PEAKS, zero closed contour loops & zero confetti!)
+	vec2 rp1 = mat2(vec2(0.97, -0.24), vec2(0.24, 0.97)) * p;
+	vec2 rp2 = mat2(vec2(0.97, 0.22), vec2(-0.22, 0.97)) * p;
+	float crest_a = snoise(rp1 * vec2(2.65, 0.52) + vec2(t * 0.05, -t * 0.28) + 3.1);
+	float crest_b = snoise(rp2 * vec2(3.40, 0.68) + vec2(-t * 0.06, -t * 0.22) + 19.7);
+	float swell_mask = snoise(p * vec2(0.75, 0.22) + vec2(0.0, -t * 0.14) + 7.4);
+	// Highlight only the smooth elongated local maxima (open tapered strokes, never closed topographic rings!)
+	float ribbon_primary = smoothstep(0.68, 0.88, crest_a) * smoothstep(0.38, 0.72, swell_mask);
+	float ribbon_secondary = smoothstep(0.72, 0.90, crest_b) * smoothstep(0.46, 0.78, 1.0 - swell_mask);
+	float center_mask = smoothstep(0.08, 0.58, water_depth);
+	float cam_dist = length(CAMERA_POSITION_WORLD - v_wp);
+	float dist_soften = mix(1.0, 0.58, smoothstep(14.0, 62.0, cam_dist));
+	v_crest_ribbon = clamp((ribbon_primary * 0.78 + ribbon_secondary * 0.45) * wall_ao * center_mask * dist_soften, 0.0, 1.0);
 
-	// Shadow base uses ONLY dark depth_col * wall_ao * vault_ao (zero bright facets or fresnel leaking into shadow!)
-	EMISSION = depth_col * wall_ao * v_vault_ao * vec3(0.11, 0.16, 0.21);
+	// Shadow base uses dark depth_col * wall_ao * vault_ao plus subtle cool-tinted swimmer wake rings so swim ripples read clearly in shadow too!
+	vec3 wake_shadow_tint = vec3(0.22, 0.34, 0.32) * v_wake_foam * 0.42;
+	EMISSION = depth_col * wall_ao * v_vault_ao * vec3(0.11, 0.16, 0.21) + wake_shadow_tint;
 	ALBEDO = lit_col;
-	ROUGHNESS = 0.26;
-	SPECULAR = 0.20;
+	ROUGHNESS = 0.28;
+	SPECULAR = 0.18;
 	METALLIC = 0.0;
 	NORMAL = view_n;
 	ALPHA = clamp(mix(0.94, 0.99, smoothstep(0.0, 0.20, water_depth)), 0.0, 1.0);
@@ -624,16 +803,18 @@ void light() {
 	bool is_key_sun = LIGHT_IS_DIRECTIONAL && length(LIGHT_COLOR) >= 1.35;
 	float fill_scale = is_key_sun ? 1.0 : (LIGHT_IS_DIRECTIONAL ? 0.12 : 0.85);
 
-	vec3 lit_albedo = mix(ALBEDO, foam_col, v_foam * (is_key_sun ? shadow_att * 0.58 : 0.0));
+	float total_foam = clamp(v_foam * (is_key_sun ? shadow_att * 0.58 : 0.0) + v_wake_foam * (is_key_sun ? mix(0.28, 0.85, shadow_att) : 0.12), 0.0, 0.92);
+	vec3 lit_albedo = mix(ALBEDO, foam_col, total_foam);
 	DIFFUSE_LIGHT += lit_albedo * LIGHT_COLOR * ndl * shadow_att * fill_scale * 1.24;
 
-	// Slender warm-amber golden glints capped strictly below white clipping & gated by cast shadows + vault AO!
+	// Soft elongated golden wave-crest ribbons strictly gated by cast shadows + vault AO!
 	if (is_key_sun) {
 		vec3 half_vec = normalize(LIGHT + VIEW);
 		float ndh = clamp(dot(NORMAL, half_vec), 0.0, 1.0);
 		float strict_lit = step(0.50, ATTENUATION) * shadow_att * smoothstep(0.55, 0.90, v_vault_ao);
-		float glint = smoothstep(0.76, 0.96, ndh) * v_sparkle * strict_lit;
-		SPECULAR_LIGHT += gold_glint_col * min(glint * 0.26, 0.26);
+		float crest_lobe = smoothstep(0.66, 0.94, ndh);
+		float ribbon_glow = v_crest_ribbon * crest_lobe * strict_lit;
+		SPECULAR_LIGHT += gold_glint_col * min(ribbon_glow * 0.16, 0.16);
 	}
 }
 """

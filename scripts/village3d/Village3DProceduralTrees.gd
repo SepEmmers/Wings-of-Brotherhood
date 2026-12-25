@@ -1,11 +1,16 @@
 class_name Village3DProceduralTrees
 extends RefCounted
 
-## Procedural multi-species Medieval Flanders tree & bush generator for Godot 4.3 (gl_compatibility safe).
+## Procedural multi-species Medieval Flanders tree & bush generator for Godot 4.3 Forward+.
 ## Builds reusable seeded LOD0/LOD1 ArrayMesh pools for Flemish Oaks, Canal Pollard Willows,
 ## Lombardy Poplars, Silver Birches, and Hawthorn Bushes with flared roots, parallel-transport
-## curved branches, hemisphere-normal leaf-cluster cards, and height-weighted wind sway.
-## Spawns valley instances via batched MultiMeshInstance3D + a single StaticBody3D trunk collider set.
+## curved branches, transferred sphere/hemisphere canopy normals, BACKLIGHT translucency, and
+## spatially-chunked (32x32m) MultiMeshInstance3D LOD rings (LOD0 -> LOD1 -> Distant Impostor)
+## paired with 2-triangle SHADOWS_ONLY upright shadow impostors (zero 3D tree shadow raster cost!).
+
+const TreeCanopyShader := preload("res://assets/shaders/foliage/tree_canopy.gdshader")
+const FoliageMeshLib := preload("res://scripts/foliage/FoliageMeshLibrary.gd")
+const ChunkedTreeSpawnerScript := preload("res://scripts/foliage/ChunkedTreeSpawner3D.gd")
 
 const VARIANT_COUNTS := {
 	"oak": 4,
@@ -13,6 +18,13 @@ const VARIANT_COUNTS := {
 	"poplar": 3,
 	"birch": 3,
 	"bush": 3,
+}
+
+const SPECIES_IMPOSTOR_DIMS := {
+	"oak": Vector2(7.6, 8.8),
+	"willow": Vector2(7.8, 7.6),
+	"poplar": Vector2(4.4, 12.6),
+	"birch": Vector2(5.6, 9.8),
 }
 
 var _variant_pool: Dictionary = {}
@@ -85,64 +97,20 @@ func _ensure_materials(loader) -> void:
 
 
 func _make_canopy_shader_material(loader, tex_prefix: String, sway_amp: float, fade_start: float, fade_end: float) -> ShaderMaterial:
-	var sh := Shader.new()
-	sh.code = """
-shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_disabled;
-
-uniform sampler2D tex_alb : source_color, filter_linear_mipmap, repeat_disable;
-uniform float sway_amp = 0.14;
-uniform float fade_start = 420.0;
-uniform float fade_end = 520.0;
-
-varying vec3 v_col;
-
-void vertex() {
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 wp_base = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
-
-	float dist = distance(cam_pos, wp_base);
-	float dist_scale = 1.0 - smoothstep(fade_start, fade_end, dist);
-	VERTEX *= dist_scale;
-
-	float h_w = clamp((VERTEX.y - 0.85) * 0.24, 0.0, 1.0);
-	float gust = sin(TIME * 1.45 + wp.x * 0.12 + wp.z * 0.10);
-	float flutter = sin(TIME * 3.15 + wp.x * 1.15 + wp.z * 0.92 + VERTEX.y * 0.65);
-	float sway = (gust * 0.72 + flutter * 0.28) * sway_amp * h_w;
-	VERTEX.x += sway;
-	VERTEX.z += sway * 0.58;
-	VERTEX.y += flutter * sway_amp * 0.14 * h_w;
-
-	v_col = COLOR.rgb;
-}
-
-void fragment() {
-	if (!FRONT_FACING) {
-		NORMAL = -NORMAL;
-	}
-	vec4 tex = texture(tex_alb, UV);
-	ALPHA = tex.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.36;
-
-	float up_fac = clamp(NORMAL.y * 0.5 + 0.5, 0.0, 1.0);
-	vec3 col = tex.rgb * v_col;
-	// Subtle warm sunlit top lift simulating soft canopy subsurface scattering
-	col *= mix(0.92, 1.24, up_fac);
-
-	ALBEDO = col;
-	ROUGHNESS = 0.80;
-	METALLIC = 0.0;
-}
-"""
 	var smat := ShaderMaterial.new()
-	smat.shader = sh
+	smat.shader = TreeCanopyShader
 	var alb: Texture2D = loader.load_texture(tex_prefix + "_albedo.png")
 	if alb != null:
 		smat.set_shader_parameter("tex_alb", alb)
+	else:
+		smat.set_shader_parameter("tex_alb", FoliageMeshLib.get_fallback_leaf_cluster_texture(128))
+	smat.set_shader_parameter("alpha_scissor_threshold", 0.36)
 	smat.set_shader_parameter("sway_amp", sway_amp)
 	smat.set_shader_parameter("fade_start", fade_start)
 	smat.set_shader_parameter("fade_end", fade_end)
+	smat.set_shader_parameter("backlight_strength", 0.44)
+	smat.set_shader_parameter("backlight_tint", Color(0.94, 1.0, 0.44))
+	smat.set_shader_parameter("enable_uv_flutter", true)
 	return smat
 
 
@@ -150,9 +118,15 @@ void fragment() {
 # Procedural Spawning (Valley Trees, Canal Willows, Windbreaks, Horizon Forest)
 # ---------------------------------------------------------------------------
 
-func classify_species(x: float, z: float, idx: int, explicit_species: String = "") -> String:
+func classify_species(x: float, z: float, idx: int, explicit_species: String = "", use_heverlee_rules: bool = true) -> String:
 	if not explicit_species.is_empty() and _variant_pool.has(explicit_species):
 		return explicit_species
+	if not use_heverlee_rules:
+		if idx % 7 == 0:
+			return "birch"
+		if idx % 5 == 0:
+			return "poplar"
+		return "oak"
 	# Natural canal edges -> iconic Flemish pollard willows (knotwilg)
 	if absf(x - 16.0) < 12.2 and z > 32.0:
 		return "willow"
@@ -217,29 +191,58 @@ func _extra_flanders_trees() -> Array:
 	]
 
 
-func spawn_valley_trees_and_bushes(parent: Node3D, data: Dictionary, layout_owner) -> Dictionary:
+func _sample_y(layout_owner, x: float, z: float) -> float:
+	if layout_owner == null:
+		return 0.0
+	if layout_owner.has_method("sample_ground_y"):
+		return float(layout_owner.sample_ground_y(x, z))
+	if layout_owner.has_method("_y"):
+		return float(layout_owner._y(x, z))
+	return 0.0
+
+
+func spawn_valley_trees_and_bushes(parent: Node3D, data: Dictionary, layout_owner, include_heverlee_extras: bool = true) -> Dictionary:
 	build_variant_pool(layout_owner.loader)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 773311
+	rng.seed = int(data.get("tree_seed", 773311))
+	var use_extras := include_heverlee_extras and not bool(data.get("skip_heverlee_extras", false))
 
 	var foliage_root := Node3D.new()
 	foliage_root.name = "ProceduralTreesAndBushes"
 	parent.add_child(foliage_root)
 
-	var col_body := StaticBody3D.new()
-	col_body.name = "TreeTrunkColliders"
-	foliage_root.add_child(col_body)
-
 	var all_trees: Array = []
 	for tr in data.get("trees", []):
 		all_trees.append(tr)
-	for extra in _extra_flanders_trees():
-		all_trees.append(extra)
+	if use_extras:
+		for extra in _extra_flanders_trees():
+			all_trees.append(extra)
 
-	var buckets: Dictionary = {} # key = "species_idx" -> Array[Transform3D]
-	var color_buckets: Dictionary = {} # key -> Array[Color]
+	var variant_defs: Dictionary = {}
+	for sp in ["oak", "willow", "poplar", "birch"]:
+		var v_list: Array = _variant_pool[sp]
+		var dims: Vector2 = SPECIES_IMPOSTOR_DIMS.get(sp, Vector2(7.0, 8.6))
+		var bark_mat: Material = _bark_mat_birch if sp == "birch" else _bark_mat_std
+		var leaf_mat: Material = _leaf_mat_willow if sp == "willow" else _leaf_mat_oak
+		for vi in range(v_list.size()):
+			var v: Dictionary = v_list[vi]
+			var vkey := "%s_%d" % [sp, vi]
+			variant_defs[vkey] = {
+				"species": sp,
+				"lod0_bark": v["lod0_bark"],
+				"lod0_leaf": v["lod0_leaf"],
+				"lod1_bark": v["lod1_bark"],
+				"lod1_leaf": v["lod1_leaf"],
+				"bark_mat": bark_mat,
+				"leaf_mat": leaf_mat,
+				"impostor_width": dims.x,
+				"impostor_height": dims.y,
+				"trunk_radius": float(v["trunk_radius"]),
+				"trunk_height": float(v["trunk_height"]),
+			}
+
+	var placements: Array = []
 	var spawned_tree_positions: Array[Vector2] = []
-	var tree_count := 0
 
 	for i in range(all_trees.size()):
 		var tr: Array = all_trees[i]
@@ -248,12 +251,11 @@ func spawn_valley_trees_and_bushes(parent: Node3D, data: Dictionary, layout_owne
 		var yaw_deg := float(tr[2])
 		var sc := float(tr[3])
 		var explicit_sp := str(tr[4]) if tr.size() >= 5 else ""
-		var species := classify_species(tx, tz, i, explicit_sp)
+		var species := classify_species(tx, tz, i, explicit_sp, use_extras)
 		var v_list: Array = _variant_pool[species]
 		var vi := posmod(i + int(absf(tx * 1.3 + tz * 0.7)), v_list.size())
-		var variant: Dictionary = v_list[vi]
 
-		var ty: float = layout_owner._y(tx, tz)
+		var ty: float = _sample_y(layout_owner, tx, tz)
 		var tilt_x := rng.randf_range(-0.025, 0.025)
 		var tilt_z := rng.randf_range(-0.025, 0.025)
 		var basis := Basis(Vector3.UP, deg_to_rad(yaw_deg))
@@ -261,67 +263,43 @@ func spawn_valley_trees_and_bushes(parent: Node3D, data: Dictionary, layout_owne
 		basis = basis.scaled(Vector3.ONE * sc)
 		var xf := Transform3D(basis, Vector3(tx, ty, tz))
 
-		var bkey := "%s_%d" % [species, vi]
-		if not buckets.has(bkey):
-			buckets[bkey] = []
-			color_buckets[bkey] = []
-		(buckets[bkey] as Array).append(xf)
 		var tint_v := rng.randf_range(0.90, 1.12)
-		(color_buckets[bkey] as Array).append(Color(tint_v, tint_v * rng.randf_range(0.96, 1.04), tint_v * rng.randf_range(0.92, 1.02)))
-
-		# Solid trunk collider
-		var cs := CollisionShape3D.new()
-		var cyl := CylinderShape3D.new()
-		cyl.radius = float(variant["trunk_radius"]) * sc
-		cyl.height = float(variant["trunk_height"]) * sc
-		cs.shape = cyl
-		cs.position = Vector3(tx, ty + cyl.height * 0.5 - 0.15, tz)
-		col_body.add_child(cs)
-
+		placements.append({
+			"key": "%s_%d" % [species, vi],
+			"species": species,
+			"transform": xf,
+			"scale": sc,
+			"color": Color(tint_v, tint_v * rng.randf_range(0.96, 1.04), tint_v * rng.randf_range(0.92, 1.02)),
+		})
 		spawned_tree_positions.append(Vector2(tx, tz))
-		tree_count += 1
 
-	var batch_count := 0
-	for bkey in buckets.keys():
-		var parts := str(bkey).split("_")
-		var species := parts[0]
-		var vi := int(parts[1])
-		var variant: Dictionary = _variant_pool[species][vi]
-		var tfs: Array = buckets[bkey]
-		if tfs.is_empty():
-			continue
+	var tree_spawner = ChunkedTreeSpawnerScript.new()
+	tree_spawner.name = "ChunkedValleyTrees"
+	tree_spawner.chunk_size = 32.0
+	tree_spawner.mega_chunk_size = 128.0
+	tree_spawner.lod0_end = 82.0
+	tree_spawner.lod1_end = 158.0
+	tree_spawner.impostor_end = 520.0
+	tree_spawner.lod_fade_margin = 8.0
+	tree_spawner.shadow_max_distance = 160.0
+	tree_spawner.visibility_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	tree_spawner.enable_shadow_impostors = true
+	tree_spawner.enable_distant_impostors = true
+	foliage_root.add_child(tree_spawner)
 
-		var bark_mat: Material = _bark_mat_birch if species == "birch" else _bark_mat_std
-		var leaf_mat: Material = _leaf_mat_willow if species == "willow" else _leaf_mat_oak
+	var t_stats := tree_spawner.build_from_placements(placements, variant_defs, true, true)
+	var tree_count := int(t_stats.get("trees", 0))
+	var batch_count := int(t_stats.get("batches", 0))
 
-		# LOD0: Full curved branching bark + lush layered canopy (casts shadows)
-		_create_multimesh_node(
-			foliage_root, "Tree_%s_LOD0_Bark" % bkey, variant["lod0_bark"], bark_mat,
-			tfs, [], true, 0.0, 108.0, 0.0, 6.0
-		)
-		_create_multimesh_node(
-			foliage_root, "Tree_%s_LOD0_Leaf" % bkey, variant["lod0_leaf"], leaf_mat,
-			tfs, [], true, 0.0, 108.0, 0.0, 6.0
-		)
-		# LOD1: Simplified trunk + compact crown (zero shadow cost past 100m!)
-		_create_multimesh_node(
-			foliage_root, "Tree_%s_LOD1_Bark" % bkey, variant["lod1_bark"], bark_mat,
-			tfs, [], false, 98.0, 460.0, 6.0, 0.0
-		)
-		_create_multimesh_node(
-			foliage_root, "Tree_%s_LOD1_Leaf" % bkey, variant["lod1_leaf"], leaf_mat,
-			tfs, [], false, 98.0, 460.0, 6.0, 0.0
-		)
-		batch_count += 4
-
-	# Valley Bushes (batched across 3 procedural hawthorn/bramble variants)
-	var bush_buckets: Array = [[], [], []]
+	# Valley Bushes (spatially chunked 32x32m, cast_shadow = OFF, canopy shader with BACKLIGHT)
+	var bush_chunks: Dictionary = {} # "cix_ciz_vi" -> { "tfs": [], "vi": int, "sum": Vector3 }
 	var bush_count := 0
 	var all_bushes: Array = []
 	for bs in data.get("bushes", []):
 		all_bushes.append(bs)
-	for bi_extra in _extra_hedgerow_bushes():
-		all_bushes.append(bi_extra)
+	if use_extras:
+		for bi_extra in _extra_hedgerow_bushes():
+			all_bushes.append(bi_extra)
 
 	for i in range(all_bushes.size()):
 		var bs: Array = all_bushes[i]
@@ -330,29 +308,45 @@ func spawn_valley_trees_and_bushes(parent: Node3D, data: Dictionary, layout_owne
 		var yaw_deg := float(bs[2])
 		var sc := float(bs[3])
 		var vi := i % 3
-		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)).scaled(Vector3.ONE * sc), Vector3(bx, layout_owner._y(bx, bz) - 0.04, bz))
-		(bush_buckets[vi] as Array).append(xf)
+		var by := _sample_y(layout_owner, bx, bz) - 0.04
+		var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)).scaled(Vector3.ONE * sc), Vector3(bx, by, bz))
+		var bck := "%d_%d_%d" % [int(floor(bx / 32.0)), int(floor(bz / 32.0)), vi]
+		if not bush_chunks.has(bck):
+			bush_chunks[bck] = {"tfs": [], "vi": vi, "sum": Vector3.ZERO}
+		(bush_chunks[bck]["tfs"] as Array).append(xf)
+		bush_chunks[bck]["sum"] = (bush_chunks[bck]["sum"] as Vector3) + Vector3(bx, by, bz)
 		bush_count += 1
 
-	for vi in range(3):
-		var tfs: Array = bush_buckets[vi]
+	for bck in bush_chunks.keys():
+		var entry: Dictionary = bush_chunks[bck]
+		var tfs: Array = entry["tfs"]
 		if tfs.is_empty():
 			continue
+		var vi := int(entry["vi"])
+		var center: Vector3 = (entry["sum"] as Vector3) / float(tfs.size())
+		var local_tfs: Array = []
+		for xf_v in tfs:
+			var w_xf: Transform3D = xf_v
+			local_tfs.append(Transform3D(w_xf.basis, w_xf.origin - center))
 		var v: Dictionary = _variant_pool["bush"][vi]
-		_create_multimesh_node(
-			foliage_root, "Bush_%d_Bark" % vi, v["lod0_bark"], _bark_mat_std,
-			tfs, [], false, 0.0, 118.0, 0.0, 8.0
+		var m_b := _create_multimesh_node(
+			foliage_root, "BushChunk_%s_Bark" % bck, v["lod0_bark"], _bark_mat_std,
+			local_tfs, [], false, 0.0, 118.0, 0.0, 8.0
 		)
-		_create_multimesh_node(
-			foliage_root, "Bush_%d_Leaf" % vi, v["lod0_leaf"], _leaf_mat_bush,
-			tfs, [], false, 0.0, 118.0, 0.0, 8.0
+		m_b.position = center
+		var m_l := _create_multimesh_node(
+			foliage_root, "BushChunk_%s_Leaf" % bck, v["lod0_leaf"], _leaf_mat_bush,
+			local_tfs, [], false, 0.0, 118.0, 0.0, 8.0
 		)
+		m_l.position = center
 		batch_count += 2
 
 	return {
 		"trees": tree_count,
 		"bushes": bush_count,
 		"batches": batch_count,
+		"tree_chunks": int(t_stats.get("chunks", 0)),
+		"shadow_triangles": int(t_stats.get("shadow_triangles", 0)),
 		"tree_positions": spawned_tree_positions,
 	}
 
@@ -373,18 +367,28 @@ func _extra_hedgerow_bushes() -> Array:
 	]
 
 
-func spawn_horizon_forest(horizon_parent: Node3D, world_builder, r_inner: float, r_outer: float) -> Dictionary:
+func spawn_horizon_forest(horizon_parent: Node3D, world_builder, r_inner: float, r_outer: float, opts: Dictionary = {}) -> Dictionary:
 	build_variant_pool(world_builder.loader)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 904210
+	rng.seed = int(opts.get("seed", 904210))
 
-	var buckets: Dictionary = {}
+	var grove_count := int(opts.get("grove_count", 28))
+	var g_rad_min := float(opts.get("inner_radius", 168.0))
+	var g_rad_max := float(opts.get("outer_radius", 286.0))
+	var hard_min := float(opts.get("hard_inner", maxf(g_rad_min - 6.0, 40.0) if opts.has("inner_radius") else 162.0))
+	var hard_max := float(opts.get("hard_outer", g_rad_max + 44.0 if opts.has("outer_radius") else 330.0))
+	var sample_cb: Callable = opts.get("sample_ground_cb", Callable())
+	var exclude_cb: Callable = opts.get("exclude_cb", Callable())
+	var has_sample_cb := sample_cb.is_valid()
+	var has_exclude_cb := exclude_cb.is_valid()
+
+	var horizon_placements: Array = []
 	var count := 0
 
-	# 196 organic clustered Flanders treeline trees (oaks, poplars, birches) across rolling hills
-	for grove_i in range(28):
-		var g_ang := (float(grove_i) / 28.0) * TAU + rng.randf_range(-0.08, 0.08)
-		var g_rad := rng.randf_range(168.0, 286.0)
+	# Organic clustered Flanders treeline trees (oaks, poplars, birches, willows) across rolling hills
+	for grove_i in range(grove_count):
+		var g_ang := (float(grove_i) / float(maxi(1, grove_count))) * TAU + rng.randf_range(-0.08, 0.08)
+		var g_rad := rng.randf_range(g_rad_min, g_rad_max)
 		var gx := cos(g_ang) * g_rad
 		var gz := sin(g_ang) * g_rad
 		var trees_in_grove := rng.randi_range(5, 9)
@@ -398,44 +402,75 @@ func spawn_horizon_forest(horizon_parent: Node3D, world_builder, r_inner: float,
 		for _t in range(trees_in_grove):
 			var tx := gx + rng.randf_range(-20.0, 20.0)
 			var tz := gz + rng.randf_range(-20.0, 20.0)
-			if absf(tx - 16.0) < 11.5:
+			if has_exclude_cb:
+				if bool(exclude_cb.call(tx, tz)):
+					continue
+			elif absf(tx - 16.0) < 11.5:
 				continue
 			var d := sqrt(tx * tx + tz * tz)
-			if d < 162.0 or d > 330.0:
+			if d < hard_min or d > hard_max:
 				continue
-			var ty: float = world_builder._sample_flanders_hill_y(tx, tz, r_inner, r_outer) - 0.35
+			var ty: float
+			if has_sample_cb:
+				ty = float(sample_cb.call(tx, tz)) - 0.35
+			elif world_builder.has_method("_sample_flanders_hill_y"):
+				ty = float(world_builder._sample_flanders_hill_y(tx, tz, r_inner, r_outer)) - 0.35
+			else:
+				ty = _sample_y(world_builder, tx, tz) - 0.35
 			var sc := rng.randf_range(1.45, 2.35)
 			var sp := grove_species if rng.randf() < 0.72 else "oak"
 			var vi := rng.randi() % int(VARIANT_COUNTS[sp])
-			var bkey := "%s_%d" % [sp, vi]
-			if not buckets.has(bkey):
-				buckets[bkey] = []
 			var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * sc), Vector3(tx, ty, tz))
-			(buckets[bkey] as Array).append(xf)
+			var tint_v := rng.randf_range(0.88, 1.08)
+			horizon_placements.append({
+				"key": "%s_%d" % [sp, vi],
+				"species": sp,
+				"transform": xf,
+				"scale": sc,
+				"color": Color(tint_v, tint_v * 1.02, tint_v * 0.92),
+			})
 			count += 1
 
-	var batches := 0
-	for bkey in buckets.keys():
-		var parts := str(bkey).split("_")
-		var sp := parts[0]
-		var vi := int(parts[1])
-		var v: Dictionary = _variant_pool[sp][vi]
-		var tfs: Array = buckets[bkey]
-		if tfs.is_empty():
-			continue
+	var variant_defs: Dictionary = {}
+	for sp in ["oak", "willow", "poplar", "birch"]:
+		var v_list: Array = _variant_pool[sp]
+		var dims: Vector2 = SPECIES_IMPOSTOR_DIMS.get(sp, Vector2(7.0, 8.6))
 		var bark_mat: Material = _bark_mat_birch if sp == "birch" else _bark_mat_std
-		var leaf_mat: Material = _leaf_mat_oak
-		_create_multimesh_node(
-			horizon_parent, "Horizon_%s_Bark" % bkey, v["lod1_bark"], bark_mat,
-			tfs, [], false, 0.0, 520.0, 0.0, 20.0
-		)
-		_create_multimesh_node(
-			horizon_parent, "Horizon_%s_Leaf" % bkey, v["lod1_leaf"], leaf_mat,
-			tfs, [], false, 0.0, 520.0, 0.0, 20.0
-		)
-		batches += 2
+		for vi in range(v_list.size()):
+			var v: Dictionary = v_list[vi]
+			variant_defs["%s_%d" % [sp, vi]] = {
+				"species": sp,
+				"lod0_bark": null,
+				"lod0_leaf": null,
+				"lod1_bark": v["lod1_bark"],
+				"lod1_leaf": v["lod1_leaf"],
+				"bark_mat": bark_mat,
+				"leaf_mat": _leaf_mat_oak,
+				"impostor_width": dims.x,
+				"impostor_height": dims.y,
+				"trunk_radius": 0.0,
+				"trunk_height": 0.0,
+			}
 
-	return {"horizon_trees": count, "horizon_batches": batches}
+	var vis_end := maxf(540.0, hard_max + 220.0)
+	var horizon_spawner = ChunkedTreeSpawnerScript.new()
+	horizon_spawner.name = "HorizonHLODForest"
+	horizon_spawner.chunk_size = 64.0
+	horizon_spawner.mega_chunk_size = 256.0
+	horizon_spawner.lod0_end = 0.0
+	horizon_spawner.lod1_end = 240.0
+	horizon_spawner.impostor_end = vis_end
+	horizon_spawner.lod_fade_margin = 14.0
+	horizon_spawner.enable_shadow_impostors = false
+	horizon_spawner.enable_distant_impostors = true
+	horizon_parent.add_child(horizon_spawner)
+	var h_stats := horizon_spawner.build_from_placements(horizon_placements, variant_defs, false, false)
+
+	return {
+		"horizon_trees": count,
+		"horizon_batches": int(h_stats.get("batches", 0)),
+		"horizon_mega_chunks": int(h_stats.get("hlod_mega_chunks", 0)),
+	}
 
 
 func _create_multimesh_node(
