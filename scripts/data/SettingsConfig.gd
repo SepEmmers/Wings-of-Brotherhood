@@ -272,6 +272,7 @@ static func load_into_state(state) -> void:
 	state.hd2d_mode_enabled = bool(DEFAULTS["hd2d_mode_enabled"])
 	state.hd2d_aa_mode = str(DEFAULTS["hd2d_aa_mode"])
 	state.hd2d_cel_mode = str(DEFAULTS["hd2d_cel_mode"])
+	state.foliage_quality = str(DEFAULTS["foliage_quality"])
 	state.invert_cam_x_arrows = bool(DEFAULTS["invert_cam_x_arrows"])
 	state.invert_cam_y_arrows = bool(DEFAULTS["invert_cam_y_arrows"])
 
@@ -300,6 +301,9 @@ static func load_into_state(state) -> void:
 	var cel_m := str(cfg.get_value("gameplay", "hd2d_cel_mode", state.hd2d_cel_mode))
 	if HD2D_CEL_LABELS.has(cel_m):
 		state.hd2d_cel_mode = cel_m
+	var fol_q := str(cfg.get_value("gameplay", "foliage_quality", state.foliage_quality))
+	if FOLIAGE_QUALITY_LABELS.has(fol_q):
+		state.foliage_quality = fol_q
 	state.invert_cam_x_arrows = bool(cfg.get_value("gameplay", "invert_cam_x_arrows", state.invert_cam_x_arrows))
 	state.invert_cam_y_arrows = bool(cfg.get_value("gameplay", "invert_cam_y_arrows", state.invert_cam_y_arrows))
 
@@ -333,6 +337,7 @@ static func save_from_state(state) -> void:
 	cfg.set_value("gameplay", "hd2d_mode_enabled", state.hd2d_mode_enabled)
 	cfg.set_value("gameplay", "hd2d_aa_mode", state.hd2d_aa_mode)
 	cfg.set_value("gameplay", "hd2d_cel_mode", state.hd2d_cel_mode)
+	cfg.set_value("gameplay", "foliage_quality", state.foliage_quality)
 	cfg.set_value("gameplay", "invert_cam_x_arrows", state.invert_cam_x_arrows)
 	cfg.set_value("gameplay", "invert_cam_y_arrows", state.invert_cam_y_arrows)
 

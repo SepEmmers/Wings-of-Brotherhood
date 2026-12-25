@@ -397,8 +397,9 @@ func _cycle_foliage_quality() -> void:
 	var idx := FOLIAGE_QUALITY_ORDER.find(cur)
 	var next_q := FOLIAGE_QUALITY_ORDER[(idx + 1) % FOLIAGE_QUALITY_ORDER.size()]
 	var st: Dictionary = world_builder.set_foliage_quality(next_q)
-	if GameState != null and GameState.has_method("set_setting"):
-		GameState.set_setting("foliage_quality", next_q)
+	if GameState != null:
+		GameState.foliage_quality = next_q
+		GameState.apply_and_save_settings()
 	_refresh_foliage_quality_button()
 	if _status_label != null:
 		_status_label.text = "Foliage Quality: %s (%dK max tris, %dm reach)" % [

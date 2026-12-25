@@ -207,7 +207,7 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 	if use_gpu_ring:
 		_grass_ring = FlightGrassRingScript.new()
 		_grass_ring.name = "FlightGrassRing3D"
-		var saved_q := str(GameState.get_setting("foliage_quality", "high")) if GameState != null else "high"
+		var saved_q := str(GameState.foliage_quality) if GameState != null else "high"
 		_grass_ring.quality_preset = str(config.get("foliage_quality", saved_q))
 		_grass_ring.grid_rows = int(config.get("gpu_grid_rows", 30))
 		_grass_ring.grid_spacing = float(config.get("gpu_grid_spacing", 1.50))

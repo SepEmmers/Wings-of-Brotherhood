@@ -145,7 +145,10 @@ func set_quality_preset(preset: String) -> Dictionary:
 	if not QUALITY_PRESETS.has(key):
 		key = "high"
 	quality_preset = key
-	return configure_ring()
+	var st := configure_ring()
+	if is_inside_tree():
+		_process(0.0)
+	return st
 
 
 func get_quality_preset() -> String:

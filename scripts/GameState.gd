@@ -49,16 +49,23 @@ var suppress_item_banner: bool = false
 var player_name: String = "Bram"
 var sister_name: String = "Clara"
 var uncle_name: String = "Uncle Willem"
-var current_region_id: String = "heverlee_valley"
+var current_region_id: String = "brabant_fens"
+var active_region_id: String = "brabant_fens"
+var active_saved_pos: Vector3 = Vector3.ZERO
+var has_saved_pos: bool = false
 var dragon_stage: int = 2
 var dragon_max_stage: int = 3
 var dragon_hoard_value: int = 0
+var dragon_posture: String = "assist"
 
 var current_step: int = QuestStep.ON_THE_SHIP
 var inventory: Array[String] = []
 var boy_hp: int = 4
 var boy_max_hp: int = 4
+var player_stamina: float = 100.0
+var active_knot_index: int = 0
 var has_dock_knife: bool = true
+var cloak_dyed_clean: bool = false
 
 # Organic Bruges flags (no rigid hand-holding)
 var ship_docked: bool = false
@@ -135,8 +142,8 @@ var act4_kestrel_escaped: bool = false
 
 # Book II ("The Golden Heir") Companion, Heat, Campfire & Dual-Perspective State
 var active_perspective: String = "boy" # "boy" | "anna"
-var active_companion_stage: int = 0 # 0=Egg, 1=Hatchling, 2=Fledgling, 3=Young Drake, 4=Awakened Golden
-var max_companion_stage: int = 1
+var active_companion_stage: int = 2 # 0=Egg, 1=Hatchling, 2=Fledgling, 3=Young Drake, 4=Awakened Golden
+var max_companion_stage: int = 3
 var _pre_sling_stage: int = 1
 var companion_posture: String = "assist" # "assist" | "stay" | "sling"
 var dragon_bond: int = 0
@@ -144,8 +151,8 @@ var hatchling_fed_count: int = 0
 var gold_dragon_name: String = "Golden Hatchling"
 var city_heat: float = 0.0
 var bounty_posters_torn: int = 0
-var resonance_chimes: int = 0
-var smoke_pellets: int = 0
+var resonance_chimes: int = 3
+var smoke_pellets: int = 3
 var raw_rations: int = 0
 var campfire_rests: int = 0
 var npc_grudges: Dictionary = {}
@@ -155,7 +162,7 @@ var player_coins: int = 12
 var boy_burnout: int = 0
 var post_leuven_flipped: bool = false
 var brabant_farm_claimed: bool = false
-var free_travel_unlocked: bool = false
+var free_travel_unlocked: bool = true
 var anna_dispatches_read: int = 0
 var farm_plots: Array[Dictionary] = []
 var farm_seeds: Dictionary = {}
@@ -166,6 +173,9 @@ var farm_crows_roasted: int = 0
 var farm_crops_harvested: int = 0
 var farm_livestock: Array[Dictionary] = []
 var farm_produce: Dictionary = {}
+var farm_stations: Dictionary = {}
+var farm_defenses_built: Dictionary = {}
+var tax_raids_repelled: int = 0
 var farm_hoard_value: int = 0
 var farm_hoard_items: Array[String] = []
 var farm_towed_livestock: Array[String] = []
@@ -237,6 +247,7 @@ var playtest_speed_mult: float = 1.0
 
 # Persistent player settings (preserved across New Game resets)
 var master_volume: float = 0.90
+var music_volume: float = 0.80
 var ambience_volume: float = 0.80
 var sfx_volume: float = 0.85
 var voices_volume: float = 0.85
@@ -251,6 +262,7 @@ var show_playtest_hud_btn: bool = false
 var hd2d_mode_enabled: bool = true
 var hd2d_aa_mode: String = "msaa4x_fxaa"
 var hd2d_cel_mode: String = "off"
+var foliage_quality: String = "high"
 var invert_cam_x_arrows: bool = false
 var invert_cam_y_arrows: bool = false
 
@@ -265,7 +277,12 @@ func reset_prologue(chosen_name: String) -> void:
 	current_step = QuestStep.ON_THE_SHIP
 	inventory.clear()
 	boy_hp = boy_max_hp
+	player_stamina = 100.0
 	has_dock_knife = true
+	cloak_dyed_clean = false
+	active_knot_index = 0
+	active_saved_pos = Vector3.ZERO
+	has_saved_pos = false
 	ship_docked = false
 	ship_moored = false
 	carrying_crate = false
@@ -347,7 +364,7 @@ func reset_prologue(chosen_name: String) -> void:
 	boy_burnout = 0
 	post_leuven_flipped = false
 	brabant_farm_claimed = false
-	free_travel_unlocked = false
+	free_travel_unlocked = true
 	anna_dispatches_read = 0
 	farm_plots.clear()
 	farm_seeds.clear()
@@ -357,10 +374,16 @@ func reset_prologue(chosen_name: String) -> void:
 	farm_crows_roasted = 0
 	farm_crops_harvested = 0
 	max_companion_stage = 1
+	dragon_max_stage = 1
+	dragon_stage = 0
 	_pre_sling_stage = 1
 	farm_livestock.clear()
 	farm_produce.clear()
+	farm_stations.clear()
+	farm_defenses_built.clear()
+	tax_raids_repelled = 0
 	farm_hoard_value = 0
+	dragon_hoard_value = 0
 	farm_hoard_items.clear()
 	farm_towed_livestock.clear()
 	farm_carried_shinies.clear()
@@ -377,16 +400,19 @@ func reset_prologue(chosen_name: String) -> void:
 func reset_book2_state(from_book1_finale: bool = false) -> void:
 	active_perspective = "boy"
 	active_companion_stage = 1 if from_book1_finale else 0
+	dragon_stage = active_companion_stage
 	max_companion_stage = 1
+	dragon_max_stage = 1
 	_pre_sling_stage = 1
 	companion_posture = "assist"
+	dragon_posture = "assist"
 	dragon_bond = 10 if from_book1_finale else 0
 	hatchling_fed_count = 0
 	gold_dragon_name = "Golden Hatchling"
 	city_heat = 0.0
 	bounty_posters_torn = 0
-	resonance_chimes = 1 if from_book1_finale else 0
-	smoke_pellets = 1 if from_book1_finale else 0
+	resonance_chimes = 3 if from_book1_finale else 0
+	smoke_pellets = 3 if from_book1_finale else 0
 	raw_rations = 1 if from_book1_finale else 0
 	campfire_rests = 0
 	npc_grudges.clear()
@@ -396,7 +422,7 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 	boy_burnout = 0
 	post_leuven_flipped = false
 	brabant_farm_claimed = false
-	free_travel_unlocked = false
+	free_travel_unlocked = true
 	anna_dispatches_read = 0
 	farm_plots.clear()
 	farm_seeds.clear()
@@ -408,7 +434,11 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 	farm_rest_cooldown_t = 0.0
 	farm_livestock.clear()
 	farm_produce.clear()
+	farm_stations.clear()
+	farm_defenses_built.clear()
+	tax_raids_repelled = 0
 	farm_hoard_value = 0
+	dragon_hoard_value = 0
 	farm_hoard_items.clear()
 	farm_towed_livestock.clear()
 	farm_carried_shinies.clear()
@@ -477,6 +507,421 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 		active_companion_stage = 0
 		unlock_all_knots()
 		current_step = QuestStep.BOOK2_BRABANT_FENS
+	emit_signal("state_updated")
+
+
+func reset_for_new_game(chosen_name: String = "Bram") -> void:
+	reset_prologue(chosen_name)
+
+
+func init_brabant_sandbox(chosen_name: String = "") -> void:
+	var trimmed := chosen_name.strip_edges()
+	if not trimmed.is_empty():
+		player_name = trimmed
+	current_region_id = "brabant_fens"
+	active_region_id = "brabant_fens"
+	active_saved_pos = Vector3.ZERO
+	has_saved_pos = false
+	current_step = QuestStep.BOOK2_BRABANT_FENS
+	boy_age = 17
+	boy_max_hp = maxi(boy_max_hp, 4)
+	boy_hp = boy_max_hp
+	player_stamina = 100.0
+	has_dock_knife = true
+	cloak_dyed_clean = false
+	free_travel_unlocked = true
+	post_leuven_flipped = true
+	brabant_farm_claimed = true
+	book2_started = true
+	brabant_hatched = true
+	brabant_feed_intro_done = true
+	brabant_sling_practiced = true
+	active_perspective = "boy"
+	companion_posture = "assist"
+	dragon_posture = "assist"
+	set_dragon_max_stage(3)
+	set_dragon_stage(2)
+	dragon_bond = maxi(dragon_bond, 45)
+	player_coins = maxi(player_coins, 45)
+	resonance_chimes = maxi(resonance_chimes, 3)
+	smoke_pellets = maxi(smoke_pellets, 3)
+	raw_rations = maxi(raw_rations, 3)
+	rope_unlocked = true
+	unlock_all_knots()
+	equipped_knot = "clove_hitch"
+	active_knot_index = 0
+	ensure_farm_initialized()
+	var prev_sup := suppress_item_banner
+	suppress_item_banner = true
+	add_item("Warm Rye Loaf")
+	add_item("Bronze Resonance Chime")
+	add_item("Smoke-Pellet")
+	add_item("Raw River Ration")
+	suppress_item_banner = prev_sup
+	for nid: String in ["bruges_port", "bruges_city", "ghent_city", "brabant_fens", "heverlee_valley", "louvain", "old_heverlee", "hesbaye_uplands"]:
+		if not discovered_realm_nodes.has(nid):
+			discovered_realm_nodes.append(nid)
+	world_clock.enabled = true
+	emit_signal("knot_changed", equipped_knot)
+	emit_signal("state_updated")
+
+
+func set_dragon_stage(stage: int) -> void:
+	var clamped := clampi(stage, 0, 4)
+	dragon_stage = clamped
+	active_companion_stage = clamped
+	if clamped > dragon_max_stage:
+		dragon_max_stage = clamped
+		max_companion_stage = clamped
+	if clamped > 1 and companion_posture == "sling":
+		companion_posture = "assist"
+		dragon_posture = "assist"
+	emit_signal("state_updated")
+
+
+func set_dragon_max_stage(max_stage: int) -> void:
+	var clamped := clampi(max_stage, 1, 4)
+	dragon_max_stage = clamped
+	max_companion_stage = clamped
+	emit_signal("state_updated")
+
+
+func damage_boy(amount: int) -> bool:
+	var dmg := maxi(0, amount)
+	boy_hp = clampi(boy_hp - dmg, 0, boy_max_hp)
+	emit_signal("state_updated")
+	return boy_hp <= 0
+
+
+func heal_boy(amount: int) -> void:
+	var heal := maxi(0, amount)
+	boy_hp = clampi(boy_hp + heal, 0, boy_max_hp)
+	emit_signal("state_updated")
+
+
+func use_inventory_item(item_id: String) -> Dictionary:
+	var raw := item_id.strip_edges()
+	var key := raw.to_lower()
+	if key.is_empty():
+		return {"ok": false, "msg": "No item selected.", "effect": "none"}
+
+	# Healing / Bread / Rations
+	if key in ["bread", "baked_bread"] or "bread" in key or "rye" in key or "loaf" in key:
+		if boy_hp >= boy_max_hp and player_stamina >= 99.0:
+			return {"ok": false, "msg": "Already at full vigor.", "effect": "none"}
+		var prev_hp := boy_hp
+		boy_hp = clampi(boy_hp + 2, 0, boy_max_hp)
+		player_stamina = minf(100.0, player_stamina + 40.0)
+		_consume_named_inventory_item(raw, ["bread", "rye", "loaf"])
+		emit_signal("state_updated")
+		var gained := boy_hp - prev_hp
+		return {
+			"ok": true,
+			"msg": "Ate crusty bread! Restored +%d Heart%s & stamina." % [gained, "s" if gained != 1 else ""],
+			"effect": "heal",
+		}
+
+	if key in ["raw_rations", "ration", "rations"] or "ration" in key or "biscuit" in key:
+		if boy_hp >= boy_max_hp and player_stamina >= 99.0:
+			return {"ok": false, "msg": "Already at full vigor.", "effect": "none"}
+		if raw_rations > 0:
+			raw_rations -= 1
+		if raw_rations <= 0:
+			_consume_named_inventory_item(raw, ["ration", "biscuit"])
+		boy_hp = clampi(boy_hp + 1, 0, boy_max_hp)
+		player_stamina = minf(100.0, player_stamina + 30.0)
+		emit_signal("state_updated")
+		return {"ok": true, "msg": "Ate travel ration! Restored +1 Heart & vigor.", "effect": "heal"}
+
+	if key == "fen_moonshine" or "moonshine" in key:
+		boy_hp = clampi(boy_hp + 2, 0, boy_max_hp)
+		player_stamina = 100.0
+		_consume_named_inventory_item(raw, ["moonshine"])
+		emit_signal("state_updated")
+		return {"ok": true, "msg": "Drank Fen Moonshine! +2 Hearts & full stamina.", "effect": "moonshine"}
+
+	if key == "resonance_chime" or "chime" in key:
+		if resonance_chimes <= 0 and not _has_matching_inventory_item(raw, ["chime"]):
+			return {"ok": false, "msg": "No Resonance Chimes remaining.", "effect": "none"}
+		if resonance_chimes > 0:
+			resonance_chimes -= 1
+		if resonance_chimes <= 0:
+			_consume_named_inventory_item(raw, ["chime"])
+		emit_signal("state_updated")
+		return {"ok": true, "msg": "Primed Resonance Chime (%d left)." % resonance_chimes, "effect": "chime"}
+
+	if key == "smoke_pellet" or "smoke" in key:
+		if smoke_pellets <= 0 and not _has_matching_inventory_item(raw, ["smoke"]):
+			return {"ok": false, "msg": "No Smoke-Pellets remaining.", "effect": "none"}
+		if smoke_pellets > 0:
+			smoke_pellets -= 1
+		if smoke_pellets <= 0:
+			_consume_named_inventory_item(raw, ["smoke"])
+		city_heat = maxf(0.0, city_heat - 12.0)
+		emit_signal("state_updated")
+		return {"ok": true, "msg": "Popped Smoke-Pellet! Soot-fog masks your trail (%d left)." % smoke_pellets, "effect": "smoke"}
+
+	if key == "torch" or "torch" in key:
+		egg_warmth = minf(100.0, egg_warmth + 25.0)
+		emit_signal("state_updated")
+		return {"ok": true, "msg": "Kindled pitch-torch flame.", "effect": "torch"}
+
+	return {"ok": false, "msg": "%s cannot be used directly from the satchel." % raw, "effect": "none"}
+
+
+func _has_matching_inventory_item(exact_name: String, tokens: Array[String]) -> bool:
+	if inventory.has(exact_name):
+		return true
+	for it: String in inventory:
+		var low := it.to_lower()
+		for tk: String in tokens:
+			if tk in low:
+				return true
+	return false
+
+
+func _consume_named_inventory_item(exact_name: String, tokens: Array[String]) -> void:
+	if inventory.has(exact_name):
+		inventory.erase(exact_name)
+		return
+	for i in range(inventory.size()):
+		var low := inventory[i].to_lower()
+		for tk: String in tokens:
+			if tk in low:
+				inventory.remove_at(i)
+				return
+
+
+static func _json_encode_variant(v: Variant) -> Variant:
+	if v is Vector2:
+		var v2 := v as Vector2
+		return {"__v2__": [v2.x, v2.y]}
+	if v is Vector3:
+		var v3 := v as Vector3
+		return {"__v3__": [v3.x, v3.y, v3.z]}
+	if v is Dictionary:
+		var out := {}
+		for k in (v as Dictionary).keys():
+			out[str(k)] = _json_encode_variant((v as Dictionary)[k])
+		return out
+	if v is Array:
+		var arr: Array = []
+		for item in (v as Array):
+			arr.append(_json_encode_variant(item))
+		return arr
+	return v
+
+
+static func _json_decode_variant(v: Variant) -> Variant:
+	if v is Dictionary:
+		var d := v as Dictionary
+		if d.has("__v2__") and d["__v2__"] is Array and (d["__v2__"] as Array).size() >= 2:
+			var a: Array = d["__v2__"]
+			return Vector2(float(a[0]), float(a[1]))
+		if d.has("__v3__") and d["__v3__"] is Array and (d["__v3__"] as Array).size() >= 3:
+			var a3: Array = d["__v3__"]
+			return Vector3(float(a3[0]), float(a3[1]), float(a3[2]))
+		var out := {}
+		for k in d.keys():
+			out[k] = _json_decode_variant(d[k])
+		return out
+	if v is Array:
+		var arr: Array = []
+		for item in (v as Array):
+			arr.append(_json_decode_variant(item))
+		return arr
+	return v
+
+
+func to_save_dict() -> Dictionary:
+	var unified_hoard := maxi(farm_hoard_value, dragon_hoard_value)
+	var wc_dict := {
+		"enabled": bool(world_clock.enabled),
+		"day": int(world_clock.day),
+		"hour": float(world_clock.hour),
+		"weather_kind": int(world_clock.weather_kind),
+		"wetness": float(world_clock.wetness),
+	}
+	return {
+		"player_name": player_name,
+		"dragon_name": gold_dragon_name,
+		"quest_step": int(current_step),
+		"boy_hp": boy_hp,
+		"boy_max_hp": boy_max_hp,
+		"player_stamina": player_stamina,
+		"coins": player_coins,
+		"inventory": inventory.duplicate(),
+		"dragon_stage": dragon_stage,
+		"dragon_max_stage": dragon_max_stage,
+		"dragon_posture": dragon_posture,
+		"dragon_bond": dragon_bond,
+		"dragon_hoard_value": unified_hoard,
+		"farm_hoard_value": unified_hoard,
+		"farm_plots": _json_encode_variant(farm_plots),
+		"farm_seeds": farm_seeds.duplicate(true),
+		"farm_harvest": farm_harvest.duplicate(true),
+		"farm_livestock": _json_encode_variant(farm_livestock),
+		"farm_produce": farm_produce.duplicate(true),
+		"farm_stations": farm_stations.duplicate(true),
+		"farm_defenses_built": farm_defenses_built.duplicate(true),
+		"tax_raids_repelled": tax_raids_repelled,
+		"caper_stage": caper_stage.duplicate(true),
+		"caper_flags": caper_flags.duplicate(true),
+		"city_heat": city_heat,
+		"npc_grudges": npc_grudges.duplicate(true),
+		"confiscated_loot": confiscated_loot.duplicate(),
+		"unlocked_knots": unlocked_knots.duplicate(),
+		"equipped_knot": equipped_knot,
+		"active_knot_index": active_knot_index,
+		"discovered_landmarks": discovered_landmarks.duplicate(),
+		"discovered_realm_nodes": discovered_realm_nodes.duplicate(),
+		"free_travel_unlocked": free_travel_unlocked,
+		"cloak_dyed_clean": cloak_dyed_clean,
+		"world_clock": wc_dict,
+		"active_region_id": active_region_id,
+		"active_saved_pos": [active_saved_pos.x, active_saved_pos.y, active_saved_pos.z],
+		"has_saved_pos": has_saved_pos,
+		"resonance_chimes": resonance_chimes,
+		"smoke_pellets": smoke_pellets,
+		"raw_rations": raw_rations,
+	}
+
+
+func from_save_dict(d: Dictionary) -> void:
+	if d.is_empty():
+		return
+	player_name = str(d.get("player_name", player_name))
+	gold_dragon_name = str(d.get("dragon_name", gold_dragon_name))
+	current_step = int(d.get("quest_step", current_step))
+	boy_max_hp = maxi(1, int(d.get("boy_max_hp", boy_max_hp)))
+	boy_hp = clampi(int(d.get("boy_hp", boy_hp)), 0, boy_max_hp)
+	player_stamina = clampf(float(d.get("player_stamina", 100.0)), 0.0, 100.0)
+	player_coins = maxi(0, int(d.get("coins", player_coins)))
+
+	inventory.clear()
+	var raw_inv: Variant = d.get("inventory", [])
+	if raw_inv is Array:
+		for item in (raw_inv as Array):
+			var s := str(item)
+			if not s.is_empty():
+				inventory.append(s)
+
+	var saved_max := clampi(int(d.get("dragon_max_stage", dragon_max_stage)), 1, 4)
+	var saved_stage := clampi(int(d.get("dragon_stage", dragon_stage)), 0, 4)
+	dragon_max_stage = saved_max
+	max_companion_stage = saved_max
+	dragon_stage = saved_stage
+	active_companion_stage = saved_stage
+	var saved_posture := str(d.get("dragon_posture", "assist"))
+	if saved_posture in ["assist", "stay", "sling"]:
+		dragon_posture = saved_posture
+		companion_posture = saved_posture
+	dragon_bond = clampi(int(d.get("dragon_bond", dragon_bond)), 0, 100)
+	var saved_hoard := maxi(int(d.get("dragon_hoard_value", 0)), int(d.get("farm_hoard_value", 0)))
+	dragon_hoard_value = saved_hoard
+	farm_hoard_value = saved_hoard
+
+	farm_plots.clear()
+	var raw_plots: Variant = _json_decode_variant(d.get("farm_plots", []))
+	if raw_plots is Array:
+		for pl in (raw_plots as Array):
+			if pl is Dictionary:
+				farm_plots.append(pl)
+
+	if d.get("farm_seeds") is Dictionary:
+		farm_seeds = (d["farm_seeds"] as Dictionary).duplicate(true)
+	if d.get("farm_harvest") is Dictionary:
+		farm_harvest = (d["farm_harvest"] as Dictionary).duplicate(true)
+
+	farm_livestock.clear()
+	var raw_liv: Variant = _json_decode_variant(d.get("farm_livestock", []))
+	if raw_liv is Array:
+		for lv in (raw_liv as Array):
+			if lv is Dictionary:
+				farm_livestock.append(lv)
+
+	if d.get("farm_produce") is Dictionary:
+		farm_produce = (d["farm_produce"] as Dictionary).duplicate(true)
+	if d.get("farm_stations") is Dictionary:
+		farm_stations = (d["farm_stations"] as Dictionary).duplicate(true)
+	if d.get("farm_defenses_built") is Dictionary:
+		farm_defenses_built = (d["farm_defenses_built"] as Dictionary).duplicate(true)
+	tax_raids_repelled = maxi(0, int(d.get("tax_raids_repelled", 0)))
+
+	caper_stage.clear()
+	if d.get("caper_stage") is Dictionary:
+		for k in (d["caper_stage"] as Dictionary).keys():
+			caper_stage[str(k)] = int((d["caper_stage"] as Dictionary)[k])
+	caper_flags.clear()
+	if d.get("caper_flags") is Dictionary:
+		for k in (d["caper_flags"] as Dictionary).keys():
+			caper_flags[str(k)] = (d["caper_flags"] as Dictionary)[k]
+
+	city_heat = clampf(float(d.get("city_heat", 0.0)), 0.0, 100.0)
+	npc_grudges.clear()
+	if d.get("npc_grudges") is Dictionary:
+		for k in (d["npc_grudges"] as Dictionary).keys():
+			npc_grudges[str(k)] = float((d["npc_grudges"] as Dictionary)[k])
+
+	confiscated_loot.clear()
+	var raw_conf: Variant = d.get("confiscated_loot", [])
+	if raw_conf is Array:
+		for c_item in (raw_conf as Array):
+			confiscated_loot.append(str(c_item))
+
+	unlocked_knots.clear()
+	var raw_knots: Variant = d.get("unlocked_knots", ["clove_hitch"])
+	if raw_knots is Array:
+		for kn in (raw_knots as Array):
+			var ks := str(kn)
+			if KNOT_DATA.has(ks) and not unlocked_knots.has(ks):
+				unlocked_knots.append(ks)
+	if unlocked_knots.is_empty():
+		unlocked_knots.append("clove_hitch")
+	var eq_k := str(d.get("equipped_knot", unlocked_knots[0]))
+	equipped_knot = eq_k if unlocked_knots.has(eq_k) else unlocked_knots[0]
+	active_knot_index = clampi(int(d.get("active_knot_index", unlocked_knots.find(equipped_knot))), 0, maxi(0, unlocked_knots.size() - 1))
+
+	discovered_landmarks.clear()
+	var raw_dlm: Variant = d.get("discovered_landmarks", [])
+	if raw_dlm is Array:
+		for lid in (raw_dlm as Array):
+			var ls := str(lid)
+			if not ls.is_empty() and not discovered_landmarks.has(ls):
+				discovered_landmarks.append(ls)
+
+	if d.get("discovered_realm_nodes") is Array:
+		discovered_realm_nodes.clear()
+		for nid in (d["discovered_realm_nodes"] as Array):
+			var ns := str(nid)
+			if not ns.is_empty() and not discovered_realm_nodes.has(ns):
+				discovered_realm_nodes.append(ns)
+
+	free_travel_unlocked = bool(d.get("free_travel_unlocked", true))
+	cloak_dyed_clean = bool(d.get("cloak_dyed_clean", false))
+
+	if d.get("world_clock") is Dictionary:
+		var wc: Dictionary = d["world_clock"]
+		world_clock.enabled = bool(wc.get("enabled", true))
+		world_clock.day = maxi(1, int(wc.get("day", 1)))
+		world_clock.hour = fposmod(float(wc.get("hour", 10.5)), 24.0)
+		world_clock.weather_kind = clampi(int(wc.get("weather_kind", 0)), 0, 3)
+		world_clock.wetness = clampf(float(wc.get("wetness", 0.0)), 0.0, 1.0)
+
+	active_region_id = str(d.get("active_region_id", d.get("region_id", "brabant_fens")))
+	current_region_id = active_region_id
+	var raw_pos: Variant = d.get("active_saved_pos", d.get("player_pos", null))
+	if raw_pos is Array and (raw_pos as Array).size() >= 3:
+		var pa: Array = raw_pos
+		active_saved_pos = Vector3(float(pa[0]), float(pa[1]), float(pa[2]))
+	elif raw_pos is Vector3:
+		active_saved_pos = raw_pos
+	has_saved_pos = bool(d.get("has_saved_pos", raw_pos != null))
+	resonance_chimes = maxi(0, int(d.get("resonance_chimes", resonance_chimes)))
+	smoke_pellets = maxi(0, int(d.get("smoke_pellets", smoke_pellets)))
+	raw_rations = maxi(0, int(d.get("raw_rations", raw_rations)))
+
+	emit_signal("knot_changed", equipped_knot)
 	emit_signal("state_updated")
 
 
@@ -720,11 +1165,14 @@ func set_companion_posture(new_posture: String) -> void:
 	if new_posture in ["assist", "stay", "sling"] and companion_posture != new_posture:
 		var prev_posture := companion_posture
 		companion_posture = new_posture
+		dragon_posture = new_posture
 		if companion_posture == "sling" and active_companion_stage > 1:
 			_pre_sling_stage = active_companion_stage
 			active_companion_stage = 1
+			dragon_stage = 1
 		elif prev_posture == "sling" and companion_posture != "sling" and _pre_sling_stage > 1:
 			active_companion_stage = _pre_sling_stage
+			dragon_stage = _pre_sling_stage
 			_pre_sling_stage = 1
 		emit_signal("state_updated")
 
@@ -737,13 +1185,18 @@ func cycle_companion_posture() -> String:
 
 
 func cycle_companion_stage() -> int:
-	if max_companion_stage <= 1:
+	var eff_max := maxi(max_companion_stage, dragon_max_stage)
+	max_companion_stage = eff_max
+	dragon_max_stage = eff_max
+	if eff_max <= 1:
 		return active_companion_stage
 	_pre_sling_stage = 1
-	var next_s := 1 + (active_companion_stage % max_companion_stage)
+	var next_s := 1 + (active_companion_stage % eff_max)
 	active_companion_stage = next_s
+	dragon_stage = next_s
 	if active_companion_stage > 1 and companion_posture == "sling":
 		companion_posture = "assist"
+		dragon_posture = "assist"
 	emit_signal("state_updated")
 	return active_companion_stage
 
@@ -887,20 +1340,27 @@ func ensure_farm_initialized() -> void:
 
 
 func add_hoard_value(amount: int, item_label: String = "") -> Dictionary:
-	farm_hoard_value += maxi(0, amount)
+	var unified := maxi(farm_hoard_value, dragon_hoard_value) + maxi(0, amount)
+	farm_hoard_value = unified
+	dragon_hoard_value = unified
 	if not item_label.is_empty():
 		farm_hoard_items.append(item_label)
-	var new_tier := FarmCatalogScript.get_hoard_tier(farm_hoard_value)
-	var new_max := FarmCatalogScript.get_max_stage_for_hoard(farm_hoard_value)
-	var unlocked_stage := new_max > max_companion_stage
+	var new_tier := FarmCatalogScript.get_hoard_tier(unified)
+	var threshold_stage := 4 if unified >= 260 else (3 if unified >= 120 else (2 if unified >= 40 else 1))
+	var new_max := maxi(threshold_stage, FarmCatalogScript.get_max_stage_for_hoard(unified))
+	var prev_max := maxi(max_companion_stage, dragon_max_stage)
+	var unlocked_stage := new_max > prev_max
 	if unlocked_stage:
 		max_companion_stage = new_max
+		dragon_max_stage = new_max
 		active_companion_stage = new_max
+		dragon_stage = new_max
 		if companion_posture == "sling":
 			companion_posture = "assist"
+			dragon_posture = "assist"
 	dragon_bond = clampi(dragon_bond + 5, 0, 100)
 	emit_signal("state_updated")
-	return {"tier": new_tier, "unlocked_stage": unlocked_stage, "max_stage": max_companion_stage}
+	return {"tier": new_tier, "unlocked_stage": unlocked_stage, "max_stage": dragon_max_stage}
 
 
 func get_hatchling_portrait() -> String:
@@ -975,7 +1435,8 @@ func cycle_knot() -> void:
 	if unlocked_knots.size() <= 1:
 		return
 	var idx := unlocked_knots.find(equipped_knot)
-	equipped_knot = unlocked_knots[(idx + 1) % unlocked_knots.size()]
+	active_knot_index = (idx + 1) % unlocked_knots.size()
+	equipped_knot = unlocked_knots[active_knot_index]
 	SoundManager.play_blip(1.35)
 	emit_signal("knot_changed", equipped_knot)
 	emit_signal("state_updated")
@@ -1018,7 +1479,8 @@ func apply_audio_and_display() -> void:
 			ambience_volume,
 			sfx_volume,
 			voices_volume,
-			audio_muted
+			audio_muted,
+			music_volume
 		)
 	SettingsConfigScript.apply_display_mode(display_mode)
 
@@ -1032,6 +1494,7 @@ func apply_and_save_settings() -> void:
 func _apply_audio_defaults() -> void:
 	var defs: Dictionary = SettingsConfigScript.DEFAULTS
 	master_volume = float(defs["master_volume"])
+	music_volume = float(defs["music_volume"])
 	ambience_volume = float(defs["ambience_volume"])
 	sfx_volume = float(defs["sfx_volume"])
 	voices_volume = float(defs["voices_volume"])
