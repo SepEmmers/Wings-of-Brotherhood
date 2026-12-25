@@ -17,6 +17,11 @@ const VARIANT_GRASS_TUFT := 2 # Alias kept for backwards compatibility
 const VARIANT_WILDFLOWER := 3
 
 static var _cached_merged_grass: ArrayMesh = null
+static var _cached_grass_lod0: ArrayMesh = null
+static var _cached_clover_lod0: ArrayMesh = null
+static var _cached_flower_lod0: ArrayMesh = null
+static var _cached_grass_lod1: ArrayMesh = null
+static var _cached_grass_lod2: ArrayMesh = null
 static var _cached_impostor_quads: Dictionary = {}
 static var _cached_trimmed_hulls: Dictionary = {}
 static var _cached_shadow_proxies: Dictionary = {}
@@ -107,6 +112,235 @@ static func get_merged_grass_flower_mesh() -> ArrayMesh:
 
 	_cached_merged_grass = st.commit()
 	return _cached_merged_grass
+
+
+## Lean Dedicated LOD0 Grass Tuft (12 triangles, zero collapsed waste):
+## 4 interlocking 5-vertex arched meadow blades with varied heights for lush near-field volume.
+static func get_grass_lod0_mesh() -> ArrayMesh:
+	if _cached_grass_lod0 != null:
+		return _cached_grass_lod0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var specs := [
+		[0.18, 0.05, 0.088, 0.30, 0.14],
+		[1.62, 0.09, 0.092, 0.38, 0.19],
+		[3.24, 0.07, 0.086, 0.33, 0.16],
+		[4.78, 0.10, 0.090, 0.44, 0.23],
+	]
+	for sp in specs:
+		var ang := float(sp[0])
+		var dir := Vector2(cos(ang), sin(ang))
+		var base := Vector3(dir.x * float(sp[1]), 0.0, dir.y * float(sp[1]))
+		_append_tapered_blade_5v(st, base, dir, float(sp[2]), float(sp[3]), float(sp[4]), 0, 0.0)
+	_cached_grass_lod0 = st.commit()
+	return _cached_grass_lod0
+
+
+## Lean Dedicated LOD0 Clover Carpet Patch (22 triangles):
+## 3 three-leaf shamrock sprigs (12 tris) + 2 companion grass blades (6 tris) + 1 clover bloom (4 tris).
+static func get_clover_lod0_mesh() -> ArrayMesh:
+	if _cached_clover_lod0 != null:
+		return _cached_clover_lod0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var spots := [
+		[Vector2(0.0, 0.0), 0.17, 0.0],
+		[Vector2(0.18, 0.12), 0.15, 2.05],
+		[Vector2(-0.17, 0.11), 0.14, 4.18],
+	]
+	var uv2_leaf := Vector2(0.0, 0.0)
+	for cs in spots:
+		var p2: Vector2 = cs[0]
+		var stem_h := float(cs[1])
+		var yaw := float(cs[2])
+		var base := Vector3(p2.x, 0.0, p2.y)
+		# 1-triangle slender petiole stem
+		var s_side := Vector3(-sin(yaw), 0.0, cos(yaw)) * 0.014
+		var top := base + Vector3(cos(yaw) * 0.02, stem_h, sin(yaw) * 0.02)
+		for v in [[base - s_side, Vector2(0.0, 0.0)], [base + s_side, Vector2(1.0, 0.0)], [top, Vector2(0.5, 0.7)]]:
+			st.set_normal(s_side.normalized())
+			st.set_uv(v[1])
+			st.set_uv2(uv2_leaf)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+		# 3 broad rounded-fan clover leaflets (1 tri each -> crisp shamrock silhouette!)
+		var leaf_len := 0.105
+		for li in range(3):
+			var a := yaw + (float(li) / 3.0) * TAU
+			var dir := Vector3(cos(a), 0.16, sin(a)).normalized()
+			var side := Vector3(-sin(a), 0.0, cos(a))
+			var p_l := top + dir * leaf_len - side * (leaf_len * 0.56) + Vector3(0.0, 0.008, 0.0)
+			var p_r := top + dir * leaf_len + side * (leaf_len * 0.56) + Vector3(0.0, 0.008, 0.0)
+			for v in [[top, Vector2(0.5, 0.58)], [p_l, Vector2(0.0, 0.94)], [p_r, Vector2(1.0, 0.94)]]:
+				st.set_normal(side)
+				st.set_uv(v[1])
+				st.set_uv2(uv2_leaf)
+				st.set_color(Color.WHITE)
+				st.add_vertex(v[0])
+	# 1 crisp crossed clover blossom (4 tris)
+	var bc := Vector3(0.05, 0.21, -0.05)
+	var br := 0.045
+	var uv2_bloom := Vector2(0.0, 1.0)
+	for i in range(2):
+		var a := float(i) * (PI * 0.5) + 0.35
+		var side := Vector3(cos(a), 0.0, sin(a))
+		var p_bot := bc + Vector3(0.0, -br * 0.65, 0.0)
+		var p_top := bc + Vector3(0.0, br * 0.85, 0.0)
+		var p_l := bc - side * br
+		var p_r := bc + side * br
+		for v in [
+			[p_bot, Vector2(0.5, 0.72)], [p_l, Vector2(0.0, 0.88)], [p_top, Vector2(0.5, 1.0)],
+			[p_bot, Vector2(0.5, 0.72)], [p_top, Vector2(0.5, 1.0)], [p_r, Vector2(1.0, 0.88)],
+		]:
+			st.set_normal(side)
+			st.set_uv(v[1])
+			st.set_uv2(uv2_bloom)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+	# 2 companion blades weaving through the clover bed (6 tris)
+	for i in range(2):
+		var ang := float(i) * PI + 0.75
+		var dir := Vector2(cos(ang), sin(ang))
+		_append_tapered_blade_5v(st, Vector3(dir.x * 0.16, 0.0, dir.y * 0.16), dir, 0.072, 0.26 + float(i) * 0.05, 0.14, 0, 0.0)
+	_cached_clover_lod0 = st.commit()
+	return _cached_clover_lod0
+
+
+## Lean Dedicated LOD0 Wildflower Bouquet (28 triangles vs 72 previously — 2.6x lighter!):
+## 3 staggered stems w/ crisp 6-petal star blossoms & raised pollen centers + 2 grounding grass blades.
+static func get_flower_lod0_mesh() -> ArrayMesh:
+	if _cached_flower_lod0 != null:
+		return _cached_flower_lod0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stems := [
+		[Vector2(0.0, 0.02), Vector2(0.15, 0.98), 0.43, 0.095, 0.118],
+		[Vector2(0.16, -0.10), Vector2(0.86, -0.50), 0.35, 0.110, 0.102],
+		[Vector2(-0.15, -0.08), Vector2(-0.82, -0.56), 0.31, 0.105, 0.096],
+	]
+	var uv2_stem := Vector2(0.0, 0.0)
+	var uv2_petal := Vector2(0.0, 1.0)
+	var uv2_center := Vector2(0.0, 0.55)
+	for fs in stems:
+		var b2: Vector2 = fs[0]
+		var d2: Vector2 = (fs[1] as Vector2).normalized()
+		var fh := float(fs[2])
+		var fb := float(fs[3])
+		var fr := float(fs[4])
+		var b3 := Vector3(b2.x, 0.0, b2.y)
+		var perp := Vector3(-d2.y, 0.0, d2.x)
+		var head := b3 + Vector3(d2.x * fb, fh, d2.y * fb)
+		# 1-triangle slender stem
+		for v in [[b3 - perp * 0.018, Vector2(0.0, 0.0)], [b3 + perp * 0.018, Vector2(1.0, 0.0)], [head, Vector2(0.5, 0.85)]]:
+			st.set_normal(perp)
+			st.set_uv(v[1])
+			st.set_uv2(uv2_stem)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+		# 6 crisp single-triangle star petals (6 tris) + 1 raised pollen center cap (1 tri) = 7 tris/head
+		for pi in range(6):
+			var a := (float(pi) / 6.0) * TAU
+			var pdir := Vector3(cos(a), 0.24, sin(a)).normalized()
+			var pside := Vector3(-sin(a), 0.0, cos(a))
+			var p_l := head + pdir * (fr * 0.24) - pside * (fr * 0.32)
+			var p_r := head + pdir * (fr * 0.24) + pside * (fr * 0.32)
+			var p_tip := head + pdir * fr + Vector3(0.0, fr * 0.10, 0.0)
+			for v in [[p_l, Vector2(0.0, 0.84)], [p_r, Vector2(1.0, 0.84)], [p_tip, Vector2(0.5, 1.0)]]:
+				st.set_normal(pside)
+				st.set_uv(v[1])
+				st.set_uv2(uv2_petal)
+				st.set_color(Color.WHITE)
+				st.add_vertex(v[0])
+		var cr := fr * 0.34
+		var c0 := head + Vector3(0.0, 0.022, -cr)
+		var c1 := head + Vector3(cr * 0.866, 0.022, cr * 0.5)
+		var c2 := head + Vector3(-cr * 0.866, 0.022, cr * 0.5)
+		for v in [[c0, Vector2(0.5, 0.95)], [c1, Vector2(0.85, 0.88)], [c2, Vector2(0.15, 0.88)]]:
+			st.set_normal(Vector3.UP)
+			st.set_uv(v[1])
+			st.set_uv2(uv2_center)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+	# 2 lean 2-triangle grounding blades (4 tris)
+	for i in range(2):
+		var ang := float(i) * PI + 0.65
+		var dir := Vector2(cos(ang), sin(ang))
+		_append_wide_blade_4v(st, Vector3(dir.x * 0.10, 0.0, dir.y * 0.10), dir, 0.075, 0.27, 0.12)
+	_cached_flower_lod0 = st.commit()
+	return _cached_flower_lod0
+
+
+## Ghost-of-Tsushima Widened Mid-Range Grass Tuft (LOD1: ONLY 4 triangles!):
+## 2 crossed wide curved blades (2 tris each) preserve full silhouette coverage at 18-98m with zero shimmer.
+static func get_grass_lod1_mesh() -> ArrayMesh:
+	if _cached_grass_lod1 != null:
+		return _cached_grass_lod1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_wide_blade_4v(st, Vector3(-0.05, 0.0, 0.03), Vector2(0.92, 0.38), 0.34, 0.40, 0.20)
+	_append_wide_blade_4v(st, Vector3(0.06, 0.0, -0.04), Vector2(-0.42, 0.90), 0.32, 0.34, 0.17)
+	_cached_grass_lod1 = st.commit()
+	return _cached_grass_lod1
+
+
+## Ultra-Lean Far Horizon Meadow Mat (LOD2: ONLY 2 triangles!):
+## 2 broad, low-profile crossed grass fins (64-175m) merge into a soft velvety carpet on distant hills
+## without looking like sparse spikes.
+static func get_grass_lod2_mesh() -> ArrayMesh:
+	if _cached_grass_lod2 != null:
+		return _cached_grass_lod2
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var uv2 := Vector2(0.0, 0.0)
+	for i in range(2):
+		var a := float(i) * (PI * 0.5) + 0.42
+		var side := Vector3(cos(a), 0.0, sin(a))
+		var fwd := Vector3(-sin(a), 0.0, cos(a))
+		var hw := 0.58
+		var h := 0.30 if i == 0 else 0.25
+		var p0 := -side * hw
+		var p1 := side * hw
+		var tip := fwd * 0.12 + Vector3(0.0, h, 0.0)
+		for v in [[p0, Vector2(0.0, 0.0)], [p1, Vector2(1.0, 0.0)], [tip, Vector2(0.5, 1.0)]]:
+			st.set_normal(side)
+			st.set_uv(v[1])
+			st.set_uv2(uv2)
+			st.set_color(Color.WHITE)
+			st.add_vertex(v[0])
+	_cached_grass_lod2 = st.commit()
+	return _cached_grass_lod2
+
+
+static func _append_wide_blade_4v(
+	st: SurfaceTool,
+	base_pos: Vector3,
+	dir_xz: Vector2,
+	width: float,
+	height: float,
+	bend: float
+) -> void:
+	var dir := dir_xz.normalized()
+	var perp := Vector3(-dir.y, 0.0, dir.x)
+	var fwd := Vector3(dir.x, 0.0, dir.y)
+	var hw := width * 0.5
+	var uv2 := Vector2(0.0, 0.0)
+	var p0 := base_pos - perp * hw
+	var p1 := base_pos + perp * hw
+	var p2 := base_pos - perp * (hw * 0.48) + fwd * (bend * 0.42) + Vector3(0.0, height * 0.52, 0.0)
+	var p3 := base_pos + perp * (hw * 0.48) + fwd * (bend * 0.42) + Vector3(0.0, height * 0.52, 0.0)
+	var tip := base_pos + fwd * bend + Vector3(0.0, height, 0.0)
+	# 2-triangle lean curved blade (lower trapezoid split + upper tip, actually 2 tris: base-mid + tip)
+	var p_mid := (p2 + p3) * 0.5
+	for v in [
+		[p0, Vector2(0.0, 0.0)], [p1, Vector2(1.0, 0.0)], [p3, Vector2(0.85, 0.52)],
+		[p0, Vector2(0.0, 0.0)], [p3, Vector2(0.85, 0.52)], [tip, Vector2(0.5, 1.0)],
+	]:
+		st.set_normal(perp)
+		st.set_uv(v[1])
+		st.set_uv2(uv2)
+		st.set_color(Color.WHITE)
+		st.add_vertex(v[0])
+	var _unused := p_mid
 
 
 ## Builds a standalone tapered 5-vertex or 7-vertex single grass blade (for custom single-variant layers).

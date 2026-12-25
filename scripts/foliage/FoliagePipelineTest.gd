@@ -66,17 +66,17 @@ func _ready() -> void:
 
 	_grass_ring = FlightGrassRingScript.new()
 	_grass_ring.name = "FlightGrassRing3D"
-	_grass_ring.grid_rows = 64
-	_grass_ring.grid_spacing = 1.55
+	_grass_ring.grid_rows = 30
+	_grass_ring.grid_spacing = 1.50
 	_grass_ring.clumps_per_cell = 3
-	_grass_ring.blades_per_clump = 5
+	_grass_ring.blades_per_clump = 3
 	_grass_ring.clump_radius = 0.78
-	_grass_ring.wildflower_chance = 0.14
-	_grass_ring.clover_patch_density = 0.58
-	_grass_ring.max_ring_distance = 72.0
-	_grass_ring.fade_start = 52.0
-	_grass_ring.fade_end = 70.0
-	_grass_ring.altitude_cutoff_agl = 80.0
+	_grass_ring.wildflower_chance = 0.16
+	_grass_ring.clover_patch_density = 0.62
+	_grass_ring.max_ring_distance = 175.0
+	_grass_ring.fade_start = 132.0
+	_grass_ring.fade_end = 175.0
+	_grass_ring.altitude_cutoff_agl = 95.0
 	var r_stats: Dictionary = _grass_ring.configure_from_maps(maps, _sampler.height_cb)
 	add_child(_grass_ring)
 
@@ -110,8 +110,10 @@ func _ready() -> void:
 	_apply_camera_rotation()
 
 	_base_stats_line = (
-		"GPU Ring: %d particles (1 draw call) | MultiMesh Fallback: %d inst / %d chunks\n" % [
+		"GPU LOD Clipmap: %d particles (%d DCs, %d max tris, 3 LODs -> 175m) | MultiMesh: %d inst / %d chunks\n" % [
 			int(r_stats.get("gpu_particles", 0)),
+			int(r_stats.get("draw_calls", 5)),
+			int(r_stats.get("max_triangles", 0)),
 			int(g_stats.get("total_instances", 0)),
 			int(g_stats.get("chunks", 0)),
 		]
@@ -124,8 +126,45 @@ func _ready() -> void:
 	)
 	_build_hud()
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
-	if args.has("--capture-foliage-test"):
+	if args.has("--bench-foliage"):
+		_run_benchmark()
+	elif args.has("--capture-foliage-test"):
 		_run_capture_sequence()
+
+
+func _run_benchmark() -> void:
+	# Warm up pipeline & shaders
+	for _i in range(15):
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	var frames := 40
+	for _i in range(frames):
+		await get_tree().process_frame
+	var dt_ms := float(Time.get_ticks_usec() - t0) / 1000.0
+	var avg_ms := dt_ms / float(frames)
+	var avg_fps := 1000.0 / maxf(avg_ms, 0.001)
+	var dc := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	var objs := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
+	print("BENCH_GROUND: avg_ms=%.2f fps=%.1f draw_calls=%d primitives=%d objects=%d" % [avg_ms, avg_fps, dc, prims, objs])
+
+	# Aerial check (145m AGL)
+	_cam.position = Vector3(-18.0, 145.0, 58.0)
+	_pitch = -0.92
+	_yaw = -0.25
+	_apply_camera_rotation()
+	for _i in range(10):
+		await get_tree().process_frame
+	var t1 := Time.get_ticks_usec()
+	for _i in range(frames):
+		await get_tree().process_frame
+	var dt_air := float(Time.get_ticks_usec() - t1) / 1000.0
+	var air_ms := dt_air / float(frames)
+	var air_fps := 1000.0 / maxf(air_ms, 0.001)
+	var dc_air := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var prims_air := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	print("BENCH_AERIAL: avg_ms=%.2f fps=%.1f draw_calls=%d primitives=%d" % [air_ms, air_fps, dc_air, prims_air])
+	get_tree().quit(0)
 
 
 func _run_capture_sequence() -> void:
@@ -198,9 +237,39 @@ func _build_hillside_terrain(sampler, maps: Dictionary, canopy_ao: Texture2D) ->
 shader_type spatial;
 uniform sampler2D tex_alb : source_color, filter_linear;
 uniform sampler2D tex_ao : filter_linear;
+varying vec3 v_wp;
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+void vertex() {
+	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
 void fragment() {
 	vec3 col = texture(tex_alb, UV).rgb;
 	float ao = texture(tex_ao, UV).r;
+	float cam_d = distance(INV_VIEW_MATRIX[3].xyz, v_wp);
+	float dt = smoothstep(20.0, 68.0, cam_d);
+	if (dt > 0.001) {
+		float clov_n = vnoise(v_wp.xz * 0.088 + vec2(4.2, 11.7));
+		float flw_n = vnoise(v_wp.xz * 0.078 + vec2(19.4, -7.3));
+		float sp_n = vnoise(v_wp.xz * 0.052 + vec2(-12.1, 8.6));
+		float grain = vnoise(v_wp.xz * 2.65);
+		float aerial_soften = 1.0 - smoothstep(95.0, 185.0, cam_d) * 0.45;
+		vec3 sunlit = col * vec3(1.10, 1.13, 0.96);
+		sunlit = mix(sunlit, col * vec3(0.84, 1.20, 0.76), smoothstep(0.46, 0.74, clov_n) * 0.24);
+		float fw = smoothstep(0.52, 0.80, flw_n) * smoothstep(0.35, 0.88, grain) * 0.15 * aerial_soften;
+		vec3 fcol = (sp_n < 0.34) ? vec3(0.96, 0.94, 0.84) : ((sp_n < 0.64) ? vec3(0.94, 0.78, 0.20) : ((sp_n < 0.83) ? vec3(0.54, 0.62, 0.90) : vec3(0.84, 0.24, 0.16)));
+		sunlit = mix(sunlit, fcol, fw);
+		col = mix(col, sunlit, dt);
+	}
 	ALBEDO = col * mix(1.0, ao, 0.85);
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.14;
@@ -267,9 +336,8 @@ func _input(event: InputEvent) -> void:
 				var gm: ShaderMaterial = _grass_spawner.get_active_material()
 				if gm != null:
 					gm.set_shader_parameter("use_alpha_hash_fade", _use_alpha_hash)
-				var rm: ShaderMaterial = _grass_ring.get_draw_material()
-				if rm != null:
-					rm.set_shader_parameter("use_alpha_hash_fade", _use_alpha_hash)
+				if _grass_ring != null:
+					_grass_ring.set_alpha_hash_fade(_use_alpha_hash)
 
 
 func _process(delta: float) -> void:
@@ -289,8 +357,8 @@ func _process(delta: float) -> void:
 	if _stats_label != null:
 		var gy: float = _sampler.sample_height(_cam.position.x, _cam.position.z)
 		var agl := maxf(0.0, _cam.position.y - gy)
-		var grass_mode := "GPU Particle Ring (1 DC)" if _use_gpu_ring else "Chunked MultiMesh (16m)"
-		var grass_state := "CULLED (>80m AGL)" if agl >= 80.0 else "ACTIVE"
+		var grass_mode := "GPU LOD Clipmap (5 DCs)" if _use_gpu_ring else "Chunked MultiMesh (16m)"
+		var grass_state := "CULLED (>95m AGL)" if agl >= 95.0 else "ACTIVE"
 		_stats_label.text = (
 			"Flight-Ready Foliage Pipeline (Forward+) | AGL: %.1fm | Grass: %s [%s]\n" % [agl, grass_mode, grass_state]
 			+ _base_stats_line + "\n"

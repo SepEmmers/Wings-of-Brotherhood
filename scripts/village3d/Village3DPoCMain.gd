@@ -65,7 +65,8 @@ func _ready() -> void:
 		DisplayServer.window_set_title("Wings of the Brotherhood — 3D Village Proof of Concept")
 
 	var t_ready0 := Time.get_ticks_msec()
-	var interactive_stream := not _smoke_mode and not _capture_mode and not _capture_anim_mode and DisplayServer.get_name() != "headless"
+	var meadow_bench := all_args.has("--capture-meadow-bench")
+	var interactive_stream := not _smoke_mode and not _capture_mode and not _capture_anim_mode and not meadow_bench and DisplayServer.get_name() != "headless"
 	asset_loader = AssetLoaderScript.new()
 	world_builder = WorldBuilderScript.new()
 	world_builder.build(self, asset_loader, interactive_stream)
@@ -78,6 +79,7 @@ func _ready() -> void:
 
 	player = PlayerScript.new()
 	player.rage_bridge = rage_bridge
+	player.surface_check_cb = Callable(world_builder, "sample_surface_type")
 	player.setup(asset_loader, Vector3(-3.4, 0.15, 3.6))
 	add_child(player)
 	player.disturbance_created.connect(_on_disturbance_created)
@@ -113,12 +115,15 @@ func _ready() -> void:
 		_setup_anim_capture_shots()
 	elif _capture_mode:
 		_setup_capture_shots()
+	elif meadow_bench:
+		_run_meadow_bench()
 	elif not _smoke_mode and DisplayServer.get_name() != "headless":
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 		# Turn on village audio (ambience + SFX banks)
 		if SoundManager != null:
 			SoundManager.ensure_audio_loaded()
-			SoundManager.set_ambience("amb_hearth", 1.0)
+			SoundManager.set_ambience("amb_wilds", 1.0)
+			SoundManager.set_music("mus_heverlee_valley", 2.0)
 
 
 func _spawn_npcs() -> void:
@@ -533,6 +538,12 @@ func _process(delta: float) -> void:
 	world_builder.update_ambient_motion(Time.get_ticks_msec() * 0.001)
 	if player != null and dragon != null:
 		world_builder.update_foliage_actors(player.global_position, dragon.global_position, dragon.scale.x)
+		world_builder.update_water_swimmer(
+			player.global_position,
+			player.velocity,
+			player.move_state == PlayerScript.MoveState.SWIM,
+			player.get_swim_splash_pulse()
+		)
 	if drone_cam != null and drone_cam.active and _status_label != null and not _smoke_mode and not _capture_mode and not _capture_anim_mode:
 		_status_label.text = drone_cam.get_hud_text()
 
@@ -1008,6 +1019,7 @@ func _step_anim_capture_mode() -> void:
 			p_ap.play("SwimIdle", 0.0)
 			p_ap.seek(0.35, true)
 			p_ap.advance(0.0)
+			world_builder.update_water_swimmer(player.global_position, Vector3.ZERO, true, 0.35)
 			_capture_cam.global_position = Vector3(13.6, 0.75, 14.3)
 			_capture_cam.look_at(Vector3(16.0, -0.45, 11.5), Vector3.UP)
 		elif kind == "swim_bridge":
@@ -1017,6 +1029,7 @@ func _step_anim_capture_mode() -> void:
 			p_ap.play("SwimForward", 0.0)
 			p_ap.seek(0.24, true)
 			p_ap.advance(0.0)
+			world_builder.update_water_swimmer(player.global_position, Vector3(0.0, 0.0, -3.6), true, 0.0)
 			_capture_cam.global_position = Vector3(15.6, 0.45, 6.2)
 			_capture_cam.look_at(Vector3(16.0, -0.25, 0.0), Vector3.UP)
 		elif kind == "climb_quay":
@@ -1121,3 +1134,37 @@ func _step_anim_capture_mode() -> void:
 			print("CAPTURED: " + out_path)
 		_capture_idx += 1
 		_test_frame = 0
+
+
+func _run_meadow_bench() -> void:
+	# Place player & dragon in the open meadow looking across the rolling Heverlee Valley hills
+	var px := -48.0
+	var pz := 58.0
+	var py := float(world_builder.sample_ground_y(px, pz))
+	player.global_position = Vector3(px, py + 0.05, pz)
+	dragon.global_position = Vector3(px - 2.6, float(world_builder.sample_ground_y(px - 2.6, pz - 1.5)) + 0.05, pz - 1.5)
+	var cam := Camera3D.new()
+	cam.fov = 52.0
+	cam.near = 0.1
+	cam.far = 760.0
+	cam.position = Vector3(px, py + 2.35, pz + 4.2)
+	add_child(cam)
+	cam.current = true
+	cam.look_at(Vector3(px - 42.0, py + 2.8, pz - 92.0), Vector3.UP)
+	if _hud_layer != null:
+		_hud_layer.visible = false
+	for _i in range(18):
+		await get_tree().process_frame
+	var t0 := Time.get_ticks_usec()
+	var frames := 30
+	for _i in range(frames):
+		await get_tree().process_frame
+	var avg_ms := (float(Time.get_ticks_usec() - t0) / 1000.0) / float(frames)
+	var fps := 1000.0 / maxf(avg_ms, 0.001)
+	var dc := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	print("VILLAGE_MEADOW_BENCH: avg_ms=%.2f fps=%.1f draw_calls=%d primitives=%d" % [avg_ms, fps, dc, prims])
+	var img := get_viewport().get_texture().get_image()
+	img.save_png("tools/audit_shots/village_meadow_lod_check.png")
+	print("CAPTURED: tools/audit_shots/village_meadow_lod_check.png")
+	get_tree().quit(0)

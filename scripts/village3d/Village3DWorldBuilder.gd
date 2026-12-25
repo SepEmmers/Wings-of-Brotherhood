@@ -55,6 +55,7 @@ func build(parent_root: Node3D, asset_loader, defer_outer_districts: bool = fals
 	settlement_layout.build_settlement(self, world_root, loader)
 	var t_set := Time.get_ticks_msec()
 
+	_build_spatial_audio_emitters()
 	_spawn_physics_props()
 	set_time_mood("afternoon")
 	var t_end := Time.get_ticks_msec()
@@ -90,6 +91,25 @@ func reload_settlement_layout() -> int:
 	if settlement_layout == null:
 		return 0
 	return settlement_layout.reload_from_json()
+
+
+func _build_spatial_audio_emitters() -> void:
+	var ml := Engine.get_main_loop()
+	if not (ml is SceneTree):
+		return
+	var sm: Node = (ml as SceneTree).root.get_node_or_null("SoundManager")
+	if sm == null:
+		return
+	var emitters_root := Node3D.new()
+	emitters_root.name = "SpatialAudioEmitters"
+	world_root.add_child(emitters_root)
+	# Subtle canal lapping near Stone Canal Bridge, Timber Footbridge, and North Quay Mooring
+	for cpos in [
+		Vector3(16.0, -0.25, 0.0),
+		Vector3(16.0, -0.25, 23.5),
+		Vector3(13.8, -0.25, -14.5),
+	]:
+		sm.spawn_spatial_loop_3d("amb_loop_canal_lap_3d", emitters_root, cpos, -9.0, 19.0, 3.5, "Ambience")
 
 
 func sample_ground_y(x: float, z: float) -> float:
@@ -462,6 +482,37 @@ void fragment() {
 	float quay_dist = min(abs(wp.x - 12.4), abs(wp.x - 19.6));
 	float quay_damp = 1.0 - smoothstep(0.0, 1.5, quay_dist);
 	alb = mix(alb, alb * vec3(0.72, 0.78, 0.66), quay_damp * 0.45);
+
+	// Seamless Distant Meadow, Clover & Wildflower-Drift Horizon Continuity:
+	// Uses the exact same botanical patch coordinates as grass_particles_placement.gdshader so
+	// distant hills carry sunlit pasture luminance & soft wildflower drift pools with ZERO circular edge!
+	float cam_dist = distance(INV_VIEW_MATRIX[3].xyz, v_world_pos);
+	float meadow_mask = g_final * (1.0 - gold_mask) * (1.0 - loam_mask) * (1.0 - quay_damp * 0.7);
+	float dist_meadow_t = smoothstep(18.0, 62.0, cam_dist) * meadow_mask;
+	if (dist_meadow_t > 0.001) {
+		float clov_n = vnoise(wp * 0.088 + vec2(4.2, 11.7));
+		float flw_n = vnoise(wp * 0.078 + vec2(19.4, -7.3));
+		float sp_n = vnoise(wp * 0.052 + vec2(-12.1, 8.6));
+		float grain = vnoise(wp * 2.65);
+		float aerial_soften = 1.0 - smoothstep(95.0, 185.0, cam_dist) * 0.45;
+		// Lift sunlit pasture tone slightly to harmonize with average grass blade tip luminance
+		vec3 sunlit_grass = alb * vec3(1.12, 1.15, 0.96);
+		// Rich emerald clover bed mottling
+		float clov_w = smoothstep(0.46, 0.74, clov_n) * 0.26;
+		sunlit_grass = mix(sunlit_grass, alb * vec3(0.84, 1.22, 0.76), clov_w);
+		// Subtle painterly wildflower drift pools (daisy cream, buttercup gold, cornflower blue, poppy red)
+		float flw_w = smoothstep(0.52, 0.80, flw_n) * smoothstep(0.35, 0.88, grain) * 0.16 * aerial_soften;
+		vec3 f_col = vec3(0.95, 0.93, 0.82);
+		if (sp_n >= 0.34 && sp_n < 0.64) {
+			f_col = vec3(0.94, 0.78, 0.20);
+		} else if (sp_n >= 0.64 && sp_n < 0.83) {
+			f_col = vec3(0.54, 0.62, 0.90);
+		} else if (sp_n >= 0.83) {
+			f_col = vec3(0.84, 0.24, 0.16);
+		}
+		sunlit_grass = mix(sunlit_grass, f_col, flw_w);
+		alb = mix(alb, sunlit_grass, dist_meadow_t);
+	}
 
 	// Macro canopy AO keeps forested slopes grounded from high-altitude flight past shadow cutoff
 	if (use_canopy_ao) {

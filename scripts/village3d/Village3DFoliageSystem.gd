@@ -178,21 +178,21 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 	if use_gpu_ring:
 		_grass_ring = FlightGrassRingScript.new()
 		_grass_ring.name = "FlightGrassRing3D"
-		_grass_ring.grid_rows = int(config.get("gpu_grid_rows", 64))
-		_grass_ring.grid_spacing = float(config.get("gpu_grid_spacing", 1.55))
+		_grass_ring.grid_rows = int(config.get("gpu_grid_rows", 30))
+		_grass_ring.grid_spacing = float(config.get("gpu_grid_spacing", 1.50))
 		_grass_ring.clumps_per_cell = int(config.get("clumps_per_cell", 3))
-		_grass_ring.blades_per_clump = int(config.get("gpu_blades_per_clump", 5))
+		_grass_ring.blades_per_clump = int(config.get("gpu_blades_per_clump", 3))
 		_grass_ring.clump_radius = float(config.get("clump_radius", 0.78))
-		_grass_ring.wildflower_chance = float(config.get("wildflower_chance", 0.14))
-		_grass_ring.clover_patch_density = float(config.get("clover_patch_density", 0.58))
-		_grass_ring.max_ring_distance = 72.0
-		_grass_ring.fade_start = 52.0
-		_grass_ring.fade_end = 70.0
-		_grass_ring.altitude_cutoff_agl = float(config.get("altitude_cutoff_agl", 80.0))
+		_grass_ring.wildflower_chance = float(config.get("wildflower_chance", 0.16))
+		_grass_ring.clover_patch_density = float(config.get("clover_patch_density", 0.62))
+		_grass_ring.max_ring_distance = float(config.get("max_ring_distance", 175.0))
+		_grass_ring.fade_start = 132.0
+		_grass_ring.fade_end = 175.0
+		_grass_ring.altitude_cutoff_agl = float(config.get("altitude_cutoff_agl", 95.0))
 		grass_stats = _grass_ring.configure_from_maps(_terrain_maps, sampler.height_cb)
 		_dressing_root.add_child(_grass_ring)
 		cnt_grass = int(grass_stats.get("gpu_particles", 0))
-		grass_stats["chunks"] = 1
+		grass_stats["chunks"] = int(grass_stats.get("draw_calls", 5))
 	else:
 		_grass_spawner = ChunkedGrassSpawnerScript.new()
 		_grass_spawner.name = "SeamlessGrassSpawner"
