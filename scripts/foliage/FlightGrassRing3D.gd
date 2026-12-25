@@ -20,7 +20,56 @@ const PlacementShader := preload("res://assets/shaders/foliage/grass_particles_p
 const SeamlessGrassShader := preload("res://assets/shaders/foliage/seamless_grass.gdshader")
 const FoliageMeshLib := preload("res://scripts/foliage/FoliageMeshLibrary.gd")
 
+const QUALITY_ORDER: Array[String] = ["low", "medium", "high", "ultra"]
+const QUALITY_LABELS: Dictionary = {
+	"low": "Low (iGPU 60 FPS)",
+	"medium": "Medium",
+	"high": "High",
+	"ultra": "Ultra (Desktop)",
+}
+
+# Tuned per-tier presets scaling particle density, LOD distances, flower drifts, and AGL cutoff.
+const QUALITY_PRESETS: Dictionary = {
+	"low": {
+		"lod0_grass": {"rows": 22, "spacing": 1.65, "clumps": 3, "blades": 2, "fwd": 9.5, "max_d": 25.0, "fade_s": 15.0, "fade_e": 24.0, "agl": 42.0},
+		"lod0_clover": {"rows": 16, "spacing": 1.55, "clumps": 2, "blades": 2, "fwd": 6.5, "max_d": 18.0, "fade_s": 11.0, "fade_e": 17.0, "agl": 32.0},
+		"lod0_flowers": {"rows": 20, "spacing": 1.75, "clumps": 2, "blades": 2, "fwd": 10.0, "max_d": 27.0, "fade_s": 17.0, "fade_e": 26.0, "agl": 36.0},
+		"lod1_mid": {"rows": 36, "spacing": 2.40, "clumps": 3, "blades": 2, "fwd": 28.0, "min_d": 14.0, "max_d": 68.0, "fi_s": 14.0, "fi_e": 22.0, "fade_s": 50.0, "fade_e": 66.0, "agl": 58.0},
+		"lod2_far": {"rows": 38, "spacing": 4.20, "clumps": 3, "blades": 1, "fwd": 54.0, "min_d": 48.0, "max_d": 120.0, "fi_s": 48.0, "fi_e": 64.0, "fade_s": 92.0, "fade_e": 120.0, "agl": 72.0},
+		"flower_mult": 0.85,
+		"clover_mult": 0.85,
+	},
+	"medium": {
+		"lod0_grass": {"rows": 26, "spacing": 1.55, "clumps": 3, "blades": 3, "fwd": 11.0, "max_d": 31.0, "fade_s": 19.0, "fade_e": 30.0, "agl": 48.0},
+		"lod0_clover": {"rows": 22, "spacing": 1.45, "clumps": 2, "blades": 2, "fwd": 7.5, "max_d": 22.0, "fade_s": 14.0, "fade_e": 21.0, "agl": 38.0},
+		"lod0_flowers": {"rows": 26, "spacing": 1.65, "clumps": 2, "blades": 2, "fwd": 12.5, "max_d": 35.0, "fade_s": 22.0, "fade_e": 34.0, "agl": 42.0},
+		"lod1_mid": {"rows": 44, "spacing": 2.25, "clumps": 3, "blades": 2, "fwd": 34.0, "min_d": 16.0, "max_d": 82.0, "fi_s": 16.0, "fi_e": 26.0, "fade_s": 60.0, "fade_e": 80.0, "agl": 66.0},
+		"lod2_far": {"rows": 48, "spacing": 3.85, "clumps": 3, "blades": 2, "fwd": 66.0, "min_d": 58.0, "max_d": 148.0, "fi_s": 58.0, "fi_e": 76.0, "fade_s": 114.0, "fade_e": 148.0, "agl": 84.0},
+		"flower_mult": 0.95,
+		"clover_mult": 0.95,
+	},
+	"high": {
+		"lod0_grass": {"rows": 30, "spacing": 1.50, "clumps": 3, "blades": 3, "fwd": 13.0, "max_d": 38.0, "fade_s": 23.0, "fade_e": 37.0, "agl": 56.0},
+		"lod0_clover": {"rows": 26, "spacing": 1.38, "clumps": 2, "blades": 2, "fwd": 8.5, "max_d": 26.0, "fade_s": 16.0, "fade_e": 25.0, "agl": 44.0},
+		"lod0_flowers": {"rows": 30, "spacing": 1.60, "clumps": 2, "blades": 2, "fwd": 14.5, "max_d": 42.0, "fade_s": 27.0, "fade_e": 41.0, "agl": 48.0},
+		"lod1_mid": {"rows": 52, "spacing": 2.10, "clumps": 3, "blades": 3, "fwd": 40.0, "min_d": 18.0, "max_d": 98.0, "fi_s": 18.0, "fi_e": 30.0, "fade_s": 72.0, "fade_e": 96.0, "agl": 76.0},
+		"lod2_far": {"rows": 58, "spacing": 3.55, "clumps": 3, "blades": 2, "fwd": 78.0, "min_d": 68.0, "max_d": 175.0, "fi_s": 68.0, "fi_e": 88.0, "fade_s": 132.0, "fade_e": 175.0, "agl": 95.0},
+		"flower_mult": 1.0,
+		"clover_mult": 1.0,
+	},
+	"ultra": {
+		"lod0_grass": {"rows": 36, "spacing": 1.42, "clumps": 3, "blades": 4, "fwd": 15.5, "max_d": 46.0, "fade_s": 29.0, "fade_e": 45.0, "agl": 68.0},
+		"lod0_clover": {"rows": 32, "spacing": 1.30, "clumps": 2, "blades": 2, "fwd": 10.5, "max_d": 34.0, "fade_s": 21.0, "fade_e": 33.0, "agl": 52.0},
+		"lod0_flowers": {"rows": 36, "spacing": 1.50, "clumps": 2, "blades": 2, "fwd": 18.0, "max_d": 54.0, "fade_s": 36.0, "fade_e": 52.0, "agl": 58.0},
+		"lod1_mid": {"rows": 60, "spacing": 2.00, "clumps": 3, "blades": 3, "fwd": 48.0, "min_d": 24.0, "max_d": 122.0, "fi_s": 24.0, "fi_e": 38.0, "fade_s": 90.0, "fade_e": 118.0, "agl": 92.0},
+		"lod2_far": {"rows": 66, "spacing": 3.40, "clumps": 3, "blades": 2, "fwd": 96.0, "min_d": 84.0, "max_d": 225.0, "fi_s": 84.0, "fi_e": 106.0, "fade_s": 170.0, "fade_e": 225.0, "agl": 115.0},
+		"flower_mult": 1.22,
+		"clover_mult": 1.15,
+	},
+}
+
 @export_group("Density & Patch Tuning")
+@export_enum("low", "medium", "high", "ultra") var quality_preset: String = "high"
 @export_range(16, 48, 2) var grid_rows: int = 30
 @export_range(1.0, 4.0, 0.05) var grid_spacing: float = 1.50
 @export_range(1, 5, 1) var clumps_per_cell: int = 3
@@ -91,40 +140,66 @@ func _clear_layers() -> void:
 	_layers.clear()
 
 
+func set_quality_preset(preset: String) -> Dictionary:
+	var key := preset.to_lower()
+	if not QUALITY_PRESETS.has(key):
+		key = "high"
+	quality_preset = key
+	return configure_ring()
+
+
+func get_quality_preset() -> String:
+	return quality_preset
+
+
 func configure_ring() -> Dictionary:
 	_clear_layers()
 
-	var far_end := maxf(max_ring_distance, 120.0)
-	var far_fade_start := minf(fade_start, far_end * 0.78)
-	var base_agl := maxf(altitude_cutoff_agl, 60.0)
+	var p_key := quality_preset.to_lower()
+	if not QUALITY_PRESETS.has(p_key):
+		p_key = "high"
+	var p: Dictionary = QUALITY_PRESETS[p_key]
+	var g0: Dictionary = p["lod0_grass"]
+	var c0: Dictionary = p["lod0_clover"]
+	var f0: Dictionary = p["lod0_flowers"]
+	var m1: Dictionary = p["lod1_mid"]
+	var m2: Dictionary = p["lod2_far"]
 
-	# 5 dedicated ultra-lean LOD layers:
-	# Near hero tiers (LOD0 Grass/Clover/Flowers) smoothly cross-fade into widened LOD1 Mid Grass
-	# and ultra-lightweight LOD2 Far Meadow out to 175m — zero circular cutoff, >35x fewer tris!
+	var eff_flower := clampf(wildflower_chance * float(p["flower_mult"]), 0.0, 0.5)
+	var eff_clover := clampf(clover_patch_density * float(p["clover_mult"]), 0.0, 1.0)
+	var far_end := float(m2["max_d"])
+	var base_agl := float(m2["agl"])
+	max_ring_distance = far_end
+	fade_start = float(m2["fade_s"])
+	fade_end = far_end
+	altitude_cutoff_agl = base_agl
+
+	# 5 dedicated ultra-lean LOD layers scaled cleanly by quality_preset (Low / Medium / High / Ultra)
 	var specs: Array[Dictionary] = [
 		{
 			"name": "LOD0_Grass",
 			"layer_mode": 0,
 			"mesh": FoliageMeshLib.get_grass_lod0_mesh(),
 			"tris_per_inst": 12,
-			"rows": grid_rows,
-			"spacing": grid_spacing,
-			"clumps": clumps_per_cell,
-			"blades": blades_per_clump,
+			"rows": int(g0["rows"]),
+			"spacing": float(g0["spacing"]),
+			"clumps": int(g0["clumps"]),
+			"blades": int(g0["blades"]),
 			"clump_rad": clump_radius,
-			"fwd_bias": 13.0,
+			"fwd_bias": float(g0["fwd"]),
 			"min_dist": 0.0,
-			"max_dist": 38.0,
+			"max_dist": float(g0["max_d"]),
 			"fade_in_start": 0.0,
 			"fade_in_end": 0.0,
-			"fade_start": 23.0,
-			"fade_end": 37.0,
-			"agl_cutoff": minf(base_agl, 56.0),
+			"fade_start": float(g0["fade_s"]),
+			"fade_end": float(g0["fade_e"]),
+			"agl_cutoff": float(g0["agl"]),
 			"near_uncull": 11.0,
 			"frustum_cos": 0.12,
 			"is_clover": false,
 			"flutter": true,
 			"parting": true,
+			"downdraft": true,
 			"backlight": 0.54,
 			"sink_depth": 0.24,
 		},
@@ -133,24 +208,25 @@ func configure_ring() -> Dictionary:
 			"layer_mode": 1,
 			"mesh": FoliageMeshLib.get_clover_lod0_mesh(),
 			"tris_per_inst": 22,
-			"rows": 26,
-			"spacing": 1.38,
-			"clumps": 2,
-			"blades": 2,
+			"rows": int(c0["rows"]),
+			"spacing": float(c0["spacing"]),
+			"clumps": int(c0["clumps"]),
+			"blades": int(c0["blades"]),
 			"clump_rad": 0.72,
-			"fwd_bias": 8.5,
+			"fwd_bias": float(c0["fwd"]),
 			"min_dist": 0.0,
-			"max_dist": 26.0,
+			"max_dist": float(c0["max_d"]),
 			"fade_in_start": 0.0,
 			"fade_in_end": 0.0,
-			"fade_start": 16.0,
-			"fade_end": 25.0,
-			"agl_cutoff": minf(base_agl, 44.0),
+			"fade_start": float(c0["fade_s"]),
+			"fade_end": float(c0["fade_e"]),
+			"agl_cutoff": float(c0["agl"]),
 			"near_uncull": 9.5,
 			"frustum_cos": 0.14,
 			"is_clover": true,
 			"flutter": false,
 			"parting": true,
+			"downdraft": true,
 			"backlight": 0.44,
 			"sink_depth": 0.18,
 		},
@@ -159,24 +235,25 @@ func configure_ring() -> Dictionary:
 			"layer_mode": 2,
 			"mesh": FoliageMeshLib.get_flower_lod0_mesh(),
 			"tris_per_inst": 28,
-			"rows": 30,
-			"spacing": 1.60,
-			"clumps": 2,
-			"blades": 2,
+			"rows": int(f0["rows"]),
+			"spacing": float(f0["spacing"]),
+			"clumps": int(f0["clumps"]),
+			"blades": int(f0["blades"]),
 			"clump_rad": 0.84,
-			"fwd_bias": 14.5,
+			"fwd_bias": float(f0["fwd"]),
 			"min_dist": 0.0,
-			"max_dist": 42.0,
+			"max_dist": float(f0["max_d"]),
 			"fade_in_start": 0.0,
 			"fade_in_end": 0.0,
-			"fade_start": 27.0,
-			"fade_end": 41.0,
-			"agl_cutoff": minf(base_agl, 48.0),
+			"fade_start": float(f0["fade_s"]),
+			"fade_end": float(f0["fade_e"]),
+			"agl_cutoff": float(f0["agl"]),
 			"near_uncull": 11.0,
 			"frustum_cos": 0.14,
 			"is_clover": false,
 			"flutter": true,
 			"parting": true,
+			"downdraft": true,
 			"backlight": 0.56,
 			"sink_depth": 0.28,
 		},
@@ -185,24 +262,25 @@ func configure_ring() -> Dictionary:
 			"layer_mode": 3,
 			"mesh": FoliageMeshLib.get_grass_lod1_mesh(),
 			"tris_per_inst": 4,
-			"rows": 52,
-			"spacing": 2.10,
-			"clumps": 3,
-			"blades": 3,
+			"rows": int(m1["rows"]),
+			"spacing": float(m1["spacing"]),
+			"clumps": int(m1["clumps"]),
+			"blades": int(m1["blades"]),
 			"clump_rad": 1.08,
-			"fwd_bias": 40.0,
-			"min_dist": 18.0,
-			"max_dist": 98.0,
-			"fade_in_start": 18.0,
-			"fade_in_end": 30.0,
-			"fade_start": 72.0,
-			"fade_end": 96.0,
-			"agl_cutoff": minf(base_agl, 76.0),
+			"fwd_bias": float(m1["fwd"]),
+			"min_dist": float(m1["min_d"]),
+			"max_dist": float(m1["max_d"]),
+			"fade_in_start": float(m1["fi_s"]),
+			"fade_in_end": float(m1["fi_e"]),
+			"fade_start": float(m1["fade_s"]),
+			"fade_end": float(m1["fade_e"]),
+			"agl_cutoff": float(m1["agl"]),
 			"near_uncull": 12.0,
 			"frustum_cos": 0.20,
 			"is_clover": false,
 			"flutter": false,
 			"parting": false,
+			"downdraft": true,
 			"backlight": 0.34,
 			"sink_depth": 0.28,
 		},
@@ -211,24 +289,25 @@ func configure_ring() -> Dictionary:
 			"layer_mode": 4,
 			"mesh": FoliageMeshLib.get_grass_lod2_mesh(),
 			"tris_per_inst": 2,
-			"rows": 58,
-			"spacing": 3.55,
-			"clumps": 3,
-			"blades": 2,
+			"rows": int(m2["rows"]),
+			"spacing": float(m2["spacing"]),
+			"clumps": int(m2["clumps"]),
+			"blades": int(m2["blades"]),
 			"clump_rad": 1.75,
-			"fwd_bias": 78.0,
-			"min_dist": 68.0,
-			"max_dist": far_end,
-			"fade_in_start": 68.0,
-			"fade_in_end": 88.0,
-			"fade_start": far_fade_start,
-			"fade_end": far_end,
-			"agl_cutoff": base_agl,
+			"fwd_bias": float(m2["fwd"]),
+			"min_dist": float(m2["min_d"]),
+			"max_dist": float(m2["max_d"]),
+			"fade_in_start": float(m2["fi_s"]),
+			"fade_in_end": float(m2["fi_e"]),
+			"fade_start": float(m2["fade_s"]),
+			"fade_end": float(m2["fade_e"]),
+			"agl_cutoff": float(m2["agl"]),
 			"near_uncull": 14.0,
 			"frustum_cos": 0.24,
 			"is_clover": false,
 			"flutter": false,
 			"parting": false,
+			"downdraft": false,
 			"backlight": 0.16,
 			"sink_depth": 0.30,
 		},
@@ -253,8 +332,8 @@ func configure_ring() -> Dictionary:
 		pmat.set_shader_parameter("clumps_per_cell", cpc)
 		pmat.set_shader_parameter("blades_per_clump", bpc)
 		pmat.set_shader_parameter("clump_radius", float(spec["clump_rad"]))
-		pmat.set_shader_parameter("wildflower_chance", wildflower_chance)
-		pmat.set_shader_parameter("clover_patch_density", clover_patch_density)
+		pmat.set_shader_parameter("wildflower_chance", eff_flower)
+		pmat.set_shader_parameter("clover_patch_density", eff_clover)
 		pmat.set_shader_parameter("min_ring_distance", float(spec["min_dist"]))
 		pmat.set_shader_parameter("max_ring_distance", float(spec["max_dist"]))
 		pmat.set_shader_parameter("altitude_cutoff_agl", float(spec["agl_cutoff"]))
@@ -286,6 +365,7 @@ func configure_ring() -> Dictionary:
 		dmat.set_shader_parameter("is_clover_layer", bool(spec["is_clover"]))
 		dmat.set_shader_parameter("enable_uv_flutter", bool(spec["flutter"]))
 		dmat.set_shader_parameter("enable_actor_parting", bool(spec["parting"]))
+		dmat.set_shader_parameter("enable_downdraft", bool(spec["downdraft"]))
 		dmat.set_shader_parameter("backlight_strength", float(spec["backlight"]))
 		if terrain_albedo_map != null:
 			dmat.set_shader_parameter("terrain_albedo_map", terrain_albedo_map)
@@ -323,13 +403,16 @@ func configure_ring() -> Dictionary:
 			"fwd_bias": float(spec["fwd_bias"]),
 			"agl_cutoff": float(spec["agl_cutoff"]),
 			"parting": bool(spec["parting"]),
+			"downdraft": bool(spec["downdraft"]),
 		})
 
 	_last_stats = {
+		"quality": p_key,
 		"gpu_particles": total_particles,
 		"draw_calls": _layers.size(),
 		"lod_tiers": 3,
 		"max_triangles": total_max_tris,
+		"max_distance_m": far_end,
 		"altitude_cutoff_agl": base_agl,
 	}
 	return _last_stats
@@ -357,16 +440,31 @@ func get_stats() -> Dictionary:
 	return _last_stats
 
 
-func update_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float) -> void:
+func update_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float, downdraft: Dictionary = {}) -> void:
 	var d_rad := clampf(1.85 * dragon_scale, 1.8, 5.5)
+	var has_dd := not downdraft.is_empty()
+	var dd_orig_r := Vector4(dragon_pos.x, dragon_pos.y, dragon_pos.z, 14.0)
+	var dd_wave := Vector4(0.0, 0.0, 3.0, 0.0)
+	if has_dd:
+		var orig: Vector3 = downdraft.get("origin", dragon_pos)
+		dd_orig_r = Vector4(orig.x, orig.y, orig.z, float(downdraft.get("max_radius", 14.0)))
+		dd_wave = Vector4(
+			float(downdraft.get("intensity", 0.0)),
+			float(downdraft.get("ring_radius", 0.0)),
+			float(downdraft.get("ring_width", 3.0)),
+			float(downdraft.get("hover_wash", 0.0))
+		)
 	for ld in _layers:
-		if not bool(ld["parting"]):
-			continue
 		var dmat: ShaderMaterial = ld["draw_mat"]
-		if dmat != null:
+		if dmat == null:
+			continue
+		if bool(ld["parting"]):
 			dmat.set_shader_parameter("u_player_pos", player_pos)
 			dmat.set_shader_parameter("u_dragon_pos", dragon_pos)
 			dmat.set_shader_parameter("u_dragon_radius", d_rad)
+		if bool(ld["downdraft"]):
+			dmat.set_shader_parameter("u_downdraft_origin_radius", dd_orig_r)
+			dmat.set_shader_parameter("u_downdraft_wave", dd_wave)
 
 
 func _process(_delta: float) -> void:

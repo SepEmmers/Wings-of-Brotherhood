@@ -53,6 +53,15 @@ var _status_label: Label
 var _controls_bar: PanelContainer
 var _reticle: ColorRect
 var _pause_panel: PanelContainer
+var _btn_foliage_quality: Button = null
+
+const FOLIAGE_QUALITY_ORDER: Array[String] = ["low", "medium", "high", "ultra"]
+const FOLIAGE_QUALITY_LABELS: Dictionary = {
+	"low": "Low (iGPU 60 FPS)",
+	"medium": "Medium",
+	"high": "High",
+	"ultra": "Ultra (Desktop)",
+}
 
 
 func _ready() -> void:
@@ -335,6 +344,11 @@ func _build_hud() -> void:
 	btn_mood.pressed.connect(_cycle_lighting_mood)
 	pv.add_child(btn_mood)
 
+	_btn_foliage_quality = Button.new()
+	_refresh_foliage_quality_button()
+	_btn_foliage_quality.pressed.connect(_cycle_foliage_quality)
+	pv.add_child(_btn_foliage_quality)
+
 	var btn_reload := Button.new()
 	btn_reload.text = "Reload Layout JSON [F6]"
 	btn_reload.pressed.connect(func():
@@ -367,6 +381,31 @@ func _refresh_badge() -> void:
 		return
 	var mood_str := str(MOOD_LABELS.get(MOODS[_mood_idx], "Afternoon"))
 	_badge_label.text = "Heverlee Mill-Crossroads (Full-3D PoC)  |  %s  |  %s" % [mood_str, dragon.get_stage_label()]
+
+
+func _refresh_foliage_quality_button() -> void:
+	if _btn_foliage_quality == null:
+		return
+	var cur: String = str(world_builder.get_foliage_quality()) if world_builder != null else "high"
+	_btn_foliage_quality.text = "Foliage Quality: %s" % str(FOLIAGE_QUALITY_LABELS.get(cur, cur.capitalize()))
+
+
+func _cycle_foliage_quality() -> void:
+	if world_builder == null:
+		return
+	var cur: String = str(world_builder.get_foliage_quality())
+	var idx := FOLIAGE_QUALITY_ORDER.find(cur)
+	var next_q := FOLIAGE_QUALITY_ORDER[(idx + 1) % FOLIAGE_QUALITY_ORDER.size()]
+	var st: Dictionary = world_builder.set_foliage_quality(next_q)
+	if GameState != null and GameState.has_method("set_setting"):
+		GameState.set_setting("foliage_quality", next_q)
+	_refresh_foliage_quality_button()
+	if _status_label != null:
+		_status_label.text = "Foliage Quality: %s (%dK max tris, %dm reach)" % [
+			str(FOLIAGE_QUALITY_LABELS.get(next_q, next_q)),
+			int(round(float(st.get("max_triangles", 0)) / 1000.0)),
+			int(round(float(st.get("max_distance_m", 175.0)))),
+		]
 
 
 func _exit_tree() -> void:
@@ -537,7 +576,12 @@ func _process(delta: float) -> void:
 	world_builder.step_deferred_loads(2)
 	world_builder.update_ambient_motion(Time.get_ticks_msec() * 0.001)
 	if player != null and dragon != null:
-		world_builder.update_foliage_actors(player.global_position, dragon.global_position, dragon.scale.x)
+		world_builder.update_foliage_actors(
+			player.global_position,
+			dragon.global_position,
+			dragon.scale.x,
+			dragon.get_downdraft_state()
+		)
 		world_builder.update_water_swimmer(
 			player.global_position,
 			player.velocity,

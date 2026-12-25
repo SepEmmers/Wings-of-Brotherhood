@@ -65,6 +65,12 @@ group_uniforms actor_interaction;
 uniform vec3 u_player_pos = vec3(0.0, -100.0, 0.0);
 uniform vec3 u_dragon_pos = vec3(0.0, -100.0, 0.0);
 uniform float u_dragon_radius = 2.4;
+// Dragon wing-downdraft radial wave:
+// u_downdraft_origin_radius = vec4(origin_x, origin_y, origin_z, max_radius)
+// u_downdraft_wave          = vec4(pulse_intensity, ring_radius, ring_width, hover_wash)
+uniform vec4 u_downdraft_origin_radius = vec4(0.0, -100.0, 0.0, 14.0);
+uniform vec4 u_downdraft_wave = vec4(0.0, 0.0, 3.0, 0.0);
+uniform bool enable_downdraft = true;
 
 varying vec3 v_world_normal;
 varying vec2 v_terrain_uv;
@@ -178,6 +184,27 @@ void vertex() {
 				vec2 actor_push = (dir_p * push_p * 0.38 + dir_d * push_d * 0.56) * h_weight;
 				world_disp += actor_push;
 				local_v.y -= (push_p * 0.14 + push_d * 0.22) * h_weight;
+			}
+
+			// Radial dragon wing-downdraft gusts (takeoff, landing, low hover & Wing-Gust ripples)
+			if (enable_downdraft && (u_downdraft_wave.x > 0.005 || u_downdraft_wave.w > 0.005)) {
+				vec2 to_dd = inst_world_base.xz - u_downdraft_origin_radius.xz;
+				float d_dd = length(to_dd);
+				float max_r = max(u_downdraft_origin_radius.w, 1.0);
+				if (d_dd < max_r) {
+					vec2 rad_dir = d_dd > 0.001 ? (to_dd / d_dd) : vec2(1.0, 0.0);
+					vec2 tang_dir = vec2(-rad_dir.y, rad_dir.x);
+					float range_atten = 1.0 - smoothstep(max_r * 0.42, max_r, d_dd);
+					float ring_w = max(u_downdraft_wave.z, 0.6);
+					float ring_band = exp(-pow((d_dd - u_downdraft_wave.y) / ring_w, 2.0));
+					float ring_force = ring_band * range_atten * u_downdraft_wave.x;
+					float hover_bowl = (1.0 - smoothstep(0.4, max_r * 0.58, d_dd)) * u_downdraft_wave.w;
+					float turb = sin(TIME * 14.5 + d_dd * 1.9 + rand_phase * 6.2831);
+					vec2 swirl = tang_dir * (turb * 0.30);
+					float gust_mag = ring_force * 0.95 + hover_bowl * 0.58;
+					world_disp += (rad_dir + swirl) * gust_mag * h_weight;
+					local_v.y -= min((ring_force * 0.34 + hover_bowl * 0.20) * h_weight, max(local_v.y, 0.0) * 0.62);
+				}
 			}
 
 			// Fast orthonormal basis transpose (replaces expensive inverse(mat3(MODEL_MATRIX))!)

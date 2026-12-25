@@ -29,6 +29,12 @@ var _use_gpu_ring: bool = true
 var _aerial_demo: bool = false
 var _mouse_look: bool = false
 var _base_stats_line: String = ""
+var _tree_stats_line: String = ""
+var _mm_stats_line: String = ""
+var _test_dd_origin: Vector3 = Vector3.ZERO
+var _test_dd_intensity: float = 0.0
+var _test_dd_ring_r: float = 0.0
+var _test_dd_max_r: float = 22.0
 
 
 func _ready() -> void:
@@ -109,27 +115,73 @@ func _ready() -> void:
 	_cam.current = true
 	_apply_camera_rotation()
 
-	_base_stats_line = (
-		"GPU LOD Clipmap: %d particles (%d DCs, %d max tris, 3 LODs -> 175m) | MultiMesh: %d inst / %d chunks\n" % [
-			int(r_stats.get("gpu_particles", 0)),
-			int(r_stats.get("draw_calls", 5)),
-			int(r_stats.get("max_triangles", 0)),
-			int(g_stats.get("total_instances", 0)),
-			int(g_stats.get("chunks", 0)),
-		]
-		+ "HLOD Trees: %d trees | %d near (32m) + %d distant mega-chunks (128m) | %d shadow tris (6/tree)" % [
-			int(t_stats.get("trees", 0)),
-			int(t_stats.get("near_chunks", 0)),
-			int(t_stats.get("hlod_mega_chunks", 0)),
-			int(t_stats.get("shadow_triangles", 0)),
-		]
-	)
+	_mm_stats_line = "%d inst / %d chunks" % [int(g_stats.get("total_instances", 0)), int(g_stats.get("chunks", 0))]
+	_tree_stats_line = "HLOD Trees: %d trees | %d near (32m) + %d distant mega-chunks (128m) | %d shadow tris (6/tree)" % [
+		int(t_stats.get("trees", 0)),
+		int(t_stats.get("near_chunks", 0)),
+		int(t_stats.get("hlod_mega_chunks", 0)),
+		int(t_stats.get("shadow_triangles", 0)),
+	]
+	_refresh_stats_line(r_stats)
 	_build_hud()
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
-	if args.has("--bench-foliage"):
+	if args.has("--bench-presets"):
+		_run_preset_benchmark()
+	elif args.has("--bench-foliage"):
 		_run_benchmark()
 	elif args.has("--capture-foliage-test"):
 		_run_capture_sequence()
+
+
+func _refresh_stats_line(r_stats: Dictionary) -> void:
+	_base_stats_line = (
+		"Preset: [%s] | GPU LOD Clipmap: %d particles (%d DCs, %d max tris -> %dm) | MultiMesh: %s\n%s" % [
+			str(r_stats.get("quality", "high")).to_upper(),
+			int(r_stats.get("gpu_particles", 0)),
+			int(r_stats.get("draw_calls", 5)),
+			int(r_stats.get("max_triangles", 0)),
+			int(round(float(r_stats.get("max_distance_m", 175.0)))),
+			_mm_stats_line,
+			_tree_stats_line,
+		]
+	)
+
+
+func _run_preset_benchmark() -> void:
+	for preset in FlightGrassRingScript.QUALITY_ORDER:
+		var st: Dictionary = _grass_ring.set_quality_preset(preset)
+		_refresh_stats_line(st)
+		for _i in range(12):
+			await get_tree().process_frame
+		var t0 := Time.get_ticks_usec()
+		var frames := 30
+		for _i in range(frames):
+			await get_tree().process_frame
+		var avg_ms := (float(Time.get_ticks_usec() - t0) / 1000.0) / float(frames)
+		var fps := 1000.0 / maxf(avg_ms, 0.001)
+		var prims := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		print("PRESET_BENCH [%s]: avg_ms=%.2f fps=%.1f primitives=%d max_tris=%d reach=%dm" % [
+			preset.to_upper(), avg_ms, fps, prims, int(st.get("max_triangles", 0)), int(round(float(st.get("max_distance_m", 175.0))))
+		])
+	# Also trigger a visible radial downdraft gust in front of camera and capture mid-ripple frame!
+	_grass_ring.set_quality_preset("high")
+	_trigger_test_downdraft()
+	for _i in range(14):
+		await get_tree().process_frame
+	var img_dd := get_viewport().get_texture().get_image()
+	img_dd.save_png("tools/audit_shots/foliage_downdraft_ripple.png")
+	print("CAPTURED: tools/audit_shots/foliage_downdraft_ripple.png")
+	get_tree().quit(0)
+
+
+func _trigger_test_downdraft() -> void:
+	var fwd := -_cam.global_transform.basis.z
+	var target_xz := Vector2(_cam.position.x, _cam.position.z) + Vector2(fwd.x, fwd.z).normalized() * 14.0
+	var gy: float = _sampler.sample_height(target_xz.x, target_xz.y)
+	_test_dd_origin = Vector3(target_xz.x, gy, target_xz.y)
+	_test_dd_intensity = 1.55
+	_test_dd_ring_r = 1.2
+	_test_dd_max_r = 22.0
 
 
 func _run_benchmark() -> void:
@@ -338,6 +390,15 @@ func _input(event: InputEvent) -> void:
 					gm.set_shader_parameter("use_alpha_hash_fade", _use_alpha_hash)
 				if _grass_ring != null:
 					_grass_ring.set_alpha_hash_fade(_use_alpha_hash)
+			KEY_P:
+				if _grass_ring != null:
+					var order: Array[String] = FlightGrassRingScript.QUALITY_ORDER
+					var cur: String = _grass_ring.get_quality_preset()
+					var nxt := order[(order.find(cur) + 1) % order.size()]
+					var st: Dictionary = _grass_ring.set_quality_preset(nxt)
+					_refresh_stats_line(st)
+			KEY_B:
+				_trigger_test_downdraft()
 
 
 func _process(delta: float) -> void:
@@ -354,15 +415,35 @@ func _process(delta: float) -> void:
 		var spd := 48.0 if Input.is_key_pressed(KEY_SHIFT) else 14.0
 		_cam.position += dir.normalized() * spd * delta
 
+	if _test_dd_intensity > 0.002:
+		_test_dd_ring_r += 18.0 * delta
+		var prog := clampf(_test_dd_ring_r / _test_dd_max_r, 0.0, 1.0)
+		_test_dd_intensity = maxf(0.0, _test_dd_intensity - delta * (1.05 + prog * 1.45))
+		if prog >= 1.0:
+			_test_dd_intensity = 0.0
+	var dd_state := {
+		"origin": _test_dd_origin,
+		"max_radius": _test_dd_max_r,
+		"intensity": _test_dd_intensity,
+		"ring_radius": _test_dd_ring_r,
+		"ring_width": 4.2,
+		"hover_wash": _test_dd_intensity * 0.45,
+	}
+	if _grass_ring != null:
+		_grass_ring.update_actors(Vector3(0.0, -100.0, 0.0), _test_dd_origin, 1.0, dd_state)
+	if _grass_spawner != null:
+		_grass_spawner.update_actors(Vector3(0.0, -100.0, 0.0), _test_dd_origin, 1.0, dd_state)
+
 	if _stats_label != null:
 		var gy: float = _sampler.sample_height(_cam.position.x, _cam.position.z)
 		var agl := maxf(0.0, _cam.position.y - gy)
 		var grass_mode := "GPU LOD Clipmap (5 DCs)" if _use_gpu_ring else "Chunked MultiMesh (16m)"
-		var grass_state := "CULLED (>95m AGL)" if agl >= 95.0 else "ACTIVE"
+		var agl_lim := float(_grass_ring.altitude_cutoff_agl) if _grass_ring != null else 95.0
+		var grass_state := "CULLED (>%dm AGL)" % int(round(agl_lim)) if agl >= agl_lim else "ACTIVE"
 		_stats_label.text = (
-			"Flight-Ready Foliage Pipeline (Forward+) | AGL: %.1fm | Grass: %s [%s]\n" % [agl, grass_mode, grass_state]
+			"Flight-Ready Foliage Pipeline (Forward+) | FPS: %d | AGL: %.1fm | Grass: %s [%s]\n" % [Engine.get_frames_per_second(), agl, grass_mode, grass_state]
 			+ _base_stats_line + "\n"
-			+ "WASD+RMB Fly | E/Q Alt | Shift Boost | [F] Ground/145m Aerial | [G] Grass Mode | [1/2/3] Mood | [H] Fade"
+			+ "WASD+RMB Fly | E/Q Alt | [P] Quality Preset | [B] Dragon Downdraft Gust | [F] Aerial | [G] Mode | [1/2/3] Mood | [H] Fade"
 		)
 
 

@@ -39,17 +39,46 @@ func get_terrain_maps() -> Dictionary:
 	return _terrain_maps
 
 
-func update_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float) -> void:
+func update_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float, downdraft: Dictionary = {}) -> void:
 	if _grass_ring != null and is_instance_valid(_grass_ring):
-		_grass_ring.update_actors(player_pos, dragon_pos, dragon_scale)
+		_grass_ring.update_actors(player_pos, dragon_pos, dragon_scale, downdraft)
 	if _grass_spawner != null and is_instance_valid(_grass_spawner):
-		_grass_spawner.update_actors(player_pos, dragon_pos, dragon_scale)
+		_grass_spawner.update_actors(player_pos, dragon_pos, dragon_scale, downdraft)
 	var d_rad := clampf(1.85 * dragon_scale, 1.8, 5.5)
+	var dd_orig_r := Vector4(dragon_pos.x, dragon_pos.y, dragon_pos.z, 14.0)
+	var dd_wave := Vector4(0.0, 0.0, 3.0, 0.0)
+	if not downdraft.is_empty():
+		var orig: Vector3 = downdraft.get("origin", dragon_pos)
+		dd_orig_r = Vector4(orig.x, orig.y, orig.z, float(downdraft.get("max_radius", 14.0)))
+		dd_wave = Vector4(
+			float(downdraft.get("intensity", 0.0)),
+			float(downdraft.get("ring_radius", 0.0)),
+			float(downdraft.get("ring_width", 3.0)),
+			float(downdraft.get("hover_wash", 0.0))
+		)
 	for smat in _shared_mats:
 		if smat != null:
 			smat.set_shader_parameter("u_player_pos", player_pos)
 			smat.set_shader_parameter("u_dragon_pos", dragon_pos)
 			smat.set_shader_parameter("u_dragon_radius", d_rad)
+			smat.set_shader_parameter("u_downdraft_origin_radius", dd_orig_r)
+			smat.set_shader_parameter("u_downdraft_wave", dd_wave)
+
+
+func set_foliage_quality(preset: String) -> Dictionary:
+	if _grass_ring != null and is_instance_valid(_grass_ring):
+		var st: Dictionary = _grass_ring.set_quality_preset(preset)
+		_stats["quality"] = st.get("quality", preset)
+		_stats["max_triangles"] = st.get("max_triangles", 0)
+		_stats["max_distance_m"] = st.get("max_distance_m", 175.0)
+		return st
+	return {}
+
+
+func get_foliage_quality() -> String:
+	if _grass_ring != null and is_instance_valid(_grass_ring):
+		return _grass_ring.get_quality_preset()
+	return "high"
 
 
 func build(parent: Node3D, wb, config: Dictionary = {}) -> Dictionary:
@@ -178,6 +207,8 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 	if use_gpu_ring:
 		_grass_ring = FlightGrassRingScript.new()
 		_grass_ring.name = "FlightGrassRing3D"
+		var saved_q := str(GameState.get_setting("foliage_quality", "high")) if GameState != null else "high"
+		_grass_ring.quality_preset = str(config.get("foliage_quality", saved_q))
 		_grass_ring.grid_rows = int(config.get("gpu_grid_rows", 30))
 		_grass_ring.grid_spacing = float(config.get("gpu_grid_spacing", 1.50))
 		_grass_ring.clumps_per_cell = int(config.get("clumps_per_cell", 3))

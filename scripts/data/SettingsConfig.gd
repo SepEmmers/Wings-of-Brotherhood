@@ -4,6 +4,7 @@ const CFG_PATH: String = "user://settings.cfg"
 
 const DEFAULTS: Dictionary = {
 	"master_volume": 0.90,
+	"music_volume": 0.80,
 	"ambience_volume": 0.80,
 	"sfx_volume": 0.85,
 	"voices_volume": 0.85,
@@ -18,6 +19,7 @@ const DEFAULTS: Dictionary = {
 	"hd2d_mode_enabled": true,
 	"hd2d_aa_mode": "msaa2x",
 	"hd2d_cel_mode": "off",
+	"foliage_quality": "high",
 	"invert_cam_x_arrows": false,
 	"invert_cam_y_arrows": false,
 }
@@ -58,6 +60,14 @@ const HD2D_CEL_LABELS: Dictionary = {
 	"storybook": "Storybook Cel",
 	"woodcut": "Woodcut Ink",
 	"ghibli_warm": "Painterly Sunlit",
+}
+
+const FOLIAGE_QUALITY_ORDER: Array[String] = ["low", "medium", "high", "ultra"]
+const FOLIAGE_QUALITY_LABELS: Dictionary = {
+	"low": "Low (iGPU 60 FPS)",
+	"medium": "Medium",
+	"high": "High",
+	"ultra": "Ultra (Desktop)",
 }
 
 const DEFAULT_ACTION_KEYS: Dictionary = {
@@ -247,6 +257,7 @@ static func get_dialogue_speed_cps(mode: String) -> float:
 static func load_into_state(state) -> void:
 	ensure_default_input_actions()
 	state.master_volume = float(DEFAULTS["master_volume"])
+	state.music_volume = float(DEFAULTS["music_volume"])
 	state.ambience_volume = float(DEFAULTS["ambience_volume"])
 	state.sfx_volume = float(DEFAULTS["sfx_volume"])
 	state.voices_volume = float(DEFAULTS["voices_volume"])
@@ -269,6 +280,7 @@ static func load_into_state(state) -> void:
 		return
 
 	state.master_volume = clampf(float(cfg.get_value("audio", "master_volume", state.master_volume)), 0.0, 1.0)
+	state.music_volume = clampf(float(cfg.get_value("audio", "music_volume", state.music_volume)), 0.0, 1.0)
 	state.ambience_volume = clampf(float(cfg.get_value("audio", "ambience_volume", state.ambience_volume)), 0.0, 1.0)
 	state.sfx_volume = clampf(float(cfg.get_value("audio", "sfx_volume", state.sfx_volume)), 0.0, 1.0)
 	state.voices_volume = clampf(float(cfg.get_value("audio", "voices_volume", state.voices_volume)), 0.0, 1.0)
@@ -307,6 +319,7 @@ static func load_into_state(state) -> void:
 static func save_from_state(state) -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "master_volume", state.master_volume)
+	cfg.set_value("audio", "music_volume", state.music_volume)
 	cfg.set_value("audio", "ambience_volume", state.ambience_volume)
 	cfg.set_value("audio", "sfx_volume", state.sfx_volume)
 	cfg.set_value("audio", "voices_volume", state.voices_volume)

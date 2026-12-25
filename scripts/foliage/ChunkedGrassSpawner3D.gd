@@ -64,13 +64,22 @@ func get_active_material() -> ShaderMaterial:
 	return _active_material
 
 
-func update_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float) -> void:
+func update_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float, downdraft: Dictionary = {}) -> void:
 	if _active_material == null:
 		return
 	var d_rad := clampf(1.85 * dragon_scale, 1.8, 5.5)
 	_active_material.set_shader_parameter("u_player_pos", player_pos)
 	_active_material.set_shader_parameter("u_dragon_pos", dragon_pos)
 	_active_material.set_shader_parameter("u_dragon_radius", d_rad)
+	if not downdraft.is_empty():
+		var orig: Vector3 = downdraft.get("origin", dragon_pos)
+		_active_material.set_shader_parameter("u_downdraft_origin_radius", Vector4(orig.x, orig.y, orig.z, float(downdraft.get("max_radius", 14.0))))
+		_active_material.set_shader_parameter("u_downdraft_wave", Vector4(
+			float(downdraft.get("intensity", 0.0)),
+			float(downdraft.get("ring_radius", 0.0)),
+			float(downdraft.get("ring_width", 3.0)),
+			float(downdraft.get("hover_wash", 0.0))
+		))
 
 
 func _process(_delta: float) -> void:

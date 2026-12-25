@@ -71,9 +71,21 @@ func step_deferred_loads(max_per_frame: int = 1) -> int:
 	return settlement_layout.step_deferred_loads(max_per_frame)
 
 
-func update_foliage_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float) -> void:
+func update_foliage_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float, downdraft: Dictionary = {}) -> void:
 	if foliage_system != null:
-		foliage_system.update_actors(player_pos, dragon_pos, dragon_scale)
+		foliage_system.update_actors(player_pos, dragon_pos, dragon_scale, downdraft)
+
+
+func set_foliage_quality(preset: String) -> Dictionary:
+	if foliage_system != null and foliage_system.has_method("set_foliage_quality"):
+		return foliage_system.set_foliage_quality(preset)
+	return {}
+
+
+func get_foliage_quality() -> String:
+	if foliage_system != null and foliage_system.has_method("get_foliage_quality"):
+		return foliage_system.get_foliage_quality()
+	return "high"
 
 
 func apply_macro_canopy_ao(tree_positions: Array, world_min := Vector2(-162.0, -162.0), world_size := Vector2(324.0, 324.0)) -> void:

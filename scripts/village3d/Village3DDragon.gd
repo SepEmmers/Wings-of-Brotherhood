@@ -2,10 +2,14 @@ class_name Village3DDragon
 extends Node3D
 
 ## Articulated 3D Golden Dragon companion (canonical obsidian-black scale coat + royal-gold filigree).
-## Supports [X] size-shifting across Stages 1-3 and [R] Golden Flame breath with crate/keg ignition.
+## Supports [X] size-shifting across Stages 1-4, [R] Golden Flame breath, [Q] Wing-Gust, [V] Tactical Command,
+## posture cycling (assist / stay / sling), and Stage 3-4 claw airlift.
 
 signal stage_changed(stage: int)
 signal dragon_flame_fired(impact_pos: Vector3, exploded_kegs: int)
+signal gold_sense_pulsed(origin: Vector3, radius: float)
+signal culvert_crawled(culvert_id: String)
+signal dragon_tackled_npc(npc)
 
 enum MoveMode { GROUND, FLYING }
 
@@ -18,7 +22,22 @@ const STAGE_NAMES := {
 }
 
 var airlift_body: RigidBody3D = null
+var airlift_target: Node3D = null
 var _gust_cd: float = 0.0
+
+var flight_half_extent: float = 148.0
+var water_check_cb: Callable = Callable()
+var sandbox_physics_ref = null
+var culverts_ref: Array = []
+var livestock_ref: Array = []
+var perch_points: Array[Vector3] = []
+var posture: String = "assist"
+var _stay_anchor: Vector3 = Vector3.ZERO
+var _culvert_anim: Dictionary = {}
+var _tackle_anim: Dictionary = {}
+var _eat_timer: float = 0.0
+var _ring_vfx: Array[Dictionary] = []
+var _temp_vfx: Array[Dictionary] = []
 
 var stage: int = 2
 var move_mode: int = MoveMode.GROUND
@@ -47,11 +66,24 @@ var _mounted_sprint: bool = false
 var _mounted_hover_blend: float = 0.0
 
 var _flap_t: float = 0.0
+var _wing_flap_cd: float = 0.0
+var _prev_anim_cycle_pos: float = -1.0
+var _dragon_step_cd: float = 0.0
+var _prev_move_mode: int = MoveMode.GROUND
 var _cur_scale: float = 0.92
 var _flame_particles: CPUParticles3D
 var _flame_light: OmniLight3D
 var _flame_timer: float = 0.0
 var _flame_cooldown: float = 0.0
+
+# Radial dragon wing-downdraft state (fed into foliage shader for meadow/wheat wind rings)
+var _downdraft_origin: Vector3 = Vector3(0.0, -100.0, 0.0)
+var _downdraft_intensity: float = 0.0
+var _downdraft_ring_r: float = 0.0
+var _downdraft_ring_speed: float = 16.0
+var _downdraft_ring_width: float = 3.2
+var _downdraft_max_r: float = 14.0
+var _downdraft_hover_wash: float = 0.0
 
 var props_ref: Array[RigidBody3D] = []
 var npcs_ref: Array = []
@@ -62,6 +94,7 @@ func setup(asset_loader, owner_player) -> void:
 	player = owner_player
 	visual_root = asset_loader.instantiate_glb("dragon_golden_3d")
 	add_child(visual_root)
+	asset_loader.attach_contact_shadow(self, 2.35, 0.56)
 
 	_anim_player = _find_animation_player(visual_root)
 	if _anim_player != null:
@@ -86,16 +119,120 @@ func setup(asset_loader, owner_player) -> void:
 	# Start grounded on all four paws beside the protagonist!
 	position = player.global_position + Vector3(-2.1, 0.0, 1.3)
 	_grounded_y = position.y
+	_stay_anchor = position
 	scale = Vector3.ONE * STAGE_SCALES[stage]
 
 	_setup_flame_vfx()
+
+
+func set_region_config(half_extent: float, water_cb: Callable = Callable(), sandbox_ref = null) -> void:
+	flight_half_extent = maxf(16.0, half_extent)
+	water_check_cb = water_cb
+	sandbox_physics_ref = sandbox_ref
+
+
+func _is_over_water(pos: Vector3) -> bool:
+	if water_check_cb.is_valid():
+		return bool(water_check_cb.call(pos))
+	return pos.x > 12.1 and pos.x < 19.9 and absf(pos.z) > 2.4
+
+
+func _set_wings_visible(vis: bool) -> void:
+	if _wing_l != null:
+		_wing_l.visible = vis
+	if _wing_r != null:
+		_wing_r.visible = vis
+
+
+func cycle_posture() -> String:
+	if posture == "assist":
+		posture = "stay"
+		_stay_anchor = global_position
+		var best_d := 8.0
+		for pp in perch_points:
+			var d := global_position.distance_to(pp)
+			if d < best_d:
+				best_d = d
+				_stay_anchor = pp
+		_set_wings_visible(true)
+	elif posture == "stay":
+		posture = "sling"
+		force_sky_orbit = false
+		if stage != 1:
+			stage = 1
+			GameState.set_dragon_stage(1)
+			stage_changed.emit(stage)
+		_set_wings_visible(false)
+		SoundManager.play_hatch_chirp()
+	else:
+		posture = "assist"
+		_set_wings_visible(true)
+	GameState.dragon_posture = posture
+	return posture
+
+
+func play_eat_reaction() -> void:
+	_eat_timer = 0.65
+	SoundManager.play_dragon_chomp()
+	var burst := CPUParticles3D.new()
+	burst.one_shot = true
+	burst.explosiveness = 0.85
+	burst.amount = 14
+	burst.lifetime = 0.48
+	burst.direction = Vector3(0.0, 1.0, 0.0)
+	burst.spread = 65.0
+	burst.initial_velocity_min = 1.6
+	burst.initial_velocity_max = 3.4
+	burst.gravity = Vector3(0.0, -2.5, 0.0)
+	var sm := SphereMesh.new()
+	sm.radius = 0.08
+	sm.height = 0.16
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.78, 0.22)
+	sm.material = mat
+	burst.mesh = sm
+	var host: Node = get_parent() if get_parent() != null else self
+	host.add_child(burst)
+	burst.global_position = global_position + Vector3(0.0, 0.85 * _cur_scale, 0.0)
+	burst.emitting = true
+	_temp_vfx.append({"node": burst, "life": 0.75})
+
+
+func _spawn_ring_vfx(origin: Vector3, start_r: float, end_r: float, duration: float, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.84
+	torus.outer_radius = 1.0
+	torus.rings = 24
+	torus.ring_segments = 10
+	mi.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = col
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	var host: Node = get_parent() if get_parent() != null else self
+	host.add_child(mi)
+	mi.global_position = origin
+	mi.scale = Vector3(start_r, 0.28, start_r)
+	_ring_vfx.append({
+		"node": mi,
+		"mat": mat,
+		"elapsed": 0.0,
+		"duration": maxf(0.05, duration),
+		"start_r": start_r,
+		"end_r": end_r,
+		"base_alpha": col.a,
+	})
 
 
 func toggle_sky_mode() -> bool:
 	force_sky_orbit = not force_sky_orbit
 	if force_sky_orbit:
 		move_mode = MoveMode.FLYING
-		SoundManager.play_wing_beat()
+		SoundManager.play_wing_beat(stage >= 3, stage)
 	return force_sky_orbit
 
 
@@ -175,7 +312,11 @@ func _setup_flame_vfx() -> void:
 func cycle_stage() -> int:
 	var max_s := clampi(GameState.dragon_max_stage, 1, 4)
 	stage = (stage % max_s) + 1
-	GameState.dragon_stage = stage
+	if stage > 1 and posture == "sling":
+		posture = "assist"
+		GameState.dragon_posture = posture
+		_set_wings_visible(true)
+	GameState.set_dragon_stage(stage)
 	if stage == 1:
 		SoundManager.play_hatch_chirp()
 	else:
@@ -186,22 +327,30 @@ func cycle_stage() -> int:
 
 func set_stage(new_stage: int) -> void:
 	stage = clampi(new_stage, 1, 4)
-	GameState.dragon_stage = stage
-	if stage > GameState.dragon_max_stage:
-		GameState.dragon_max_stage = stage
+	if stage > 1 and posture == "sling":
+		posture = "assist"
+		GameState.dragon_posture = posture
+		_set_wings_visible(true)
+	GameState.set_dragon_stage(stage)
 	_cur_scale = float(STAGE_SCALES[stage])
 	scale = Vector3.ONE * _cur_scale
 	stage_changed.emit(stage)
 
 
-func trigger_wing_gust(interior_mgr = null) -> bool:
+func trigger_wing_gust(interior_mgr = null) -> int:
 	if stage < 2 or _gust_cd > 0.0:
-		return false
+		return 0
 	_gust_cd = 1.1
-	SoundManager.play_wing_beat()
+	SoundManager.play_wing_beat(true, stage)
+	_emit_downdraft_pulse(1.55, 24.0, 4.4, 14.0 + float(stage) * 4.2)
 	var origin := global_position + Vector3(0.0, 0.9 * _cur_scale, 0.0)
 	var radius := 6.5 + float(stage) * 2.2
 	var force := 9.0 + float(stage) * 3.8
+	var affected := 0
+	var p_pos: Vector3 = player.global_position if player != null else origin
+
+	_spawn_ring_vfx(global_position + Vector3(0.0, 0.55, 0.0), 0.7, radius, 0.35, Color(1.0, 0.86, 0.42, 0.72))
+
 	for prop in props_ref:
 		if not is_instance_valid(prop):
 			continue
@@ -209,28 +358,126 @@ func trigger_wing_gust(interior_mgr = null) -> bool:
 		var d := dvec.length()
 		if d <= radius and d > 0.1:
 			prop.apply_central_impulse((dvec.normalized() + Vector3(0.0, 0.35, 0.0)) * force * (1.0 - d / (radius * 1.25)))
+			affected += 1
 	for npc in npcs_ref:
 		if not is_instance_valid(npc):
 			continue
 		var dvec_n: Vector3 = npc.global_position - origin
-		if dvec_n.length() <= radius and npc.has_method("notify_disturbance"):
-			npc.notify_disturbance(origin, "gust", 0.9)
+		var dn := dvec_n.length()
+		if dn <= radius:
+			if npc.has_method("on_disturbance"):
+				npc.on_disturbance(global_position, "gust", 0.85, p_pos)
+			if npc.has_method("apply_knockback_impulse"):
+				var flat := Vector3(dvec_n.x, 0.0, dvec_n.z)
+				var push_dir := (flat.normalized() if flat.length_squared() > 0.001 else Vector3.FORWARD)
+				push_dir = (push_dir + Vector3(0.0, 0.32, 0.0)).normalized()
+				npc.apply_knockback_impulse(push_dir * (9.5 + float(stage) * 2.4))
+			affected += 1
 	if interior_mgr != null and interior_mgr.has_method("apply_blast_to_doors"):
 		interior_mgr.apply_blast_to_doors(origin, radius, force * 1.2)
-	return true
+	return affected
 
 
-func toggle_airlift_grab() -> RigidBody3D:
-	if airlift_body != null and is_instance_valid(airlift_body):
-		var released := airlift_body
+func trigger_tactical_command() -> String:
+	var ref_pos: Vector3 = player.global_position if player != null else global_position
+	# 1. Stage 1: Culvert crawl & unbolt
+	if stage == 1:
+		var best_c: Dictionary = {}
+		var best_cd := 6.5
+		for c in culverts_ref:
+			if bool(c.get("unbolted", false)):
+				continue
+			var entry_pt: Vector3 = c.get("entry", Vector3.ZERO)
+			var d := minf(ref_pos.distance_to(entry_pt), global_position.distance_to(entry_pt))
+			if d <= best_cd:
+				best_cd = d
+				best_c = c
+		if not best_c.is_empty():
+			var cid := str(best_c.get("id", "culvert"))
+			var entry_pt: Vector3 = best_c.get("entry", global_position)
+			var exit_pt: Vector3 = best_c.get("exit", entry_pt + Vector3(0.0, 0.0, 2.5))
+			best_c["unbolted"] = true
+			if posture == "sling":
+				posture = "assist"
+				GameState.dragon_posture = posture
+				_set_wings_visible(true)
+			_culvert_anim = {
+				"from": entry_pt,
+				"to": exit_pt,
+				"elapsed": 0.0,
+				"duration": 1.1,
+			}
+			global_position = entry_pt
+			var cb = best_c.get("on_unbolt", Callable())
+			if cb is Callable and (cb as Callable).is_valid():
+				(cb as Callable).call()
+			SoundManager.play_hatch_chirp()
+			culvert_crawled.emit(cid)
+			return "culvert"
+
+	# 2. Stage 2+: Pin-tackle nearest hostile/watch/inquisitor NPC
+	elif stage >= 2:
+		var best_npc = null
+		var best_nd := 14.5
+		for npc in npcs_ref:
+			if not is_instance_valid(npc):
+				continue
+			if npc.has_method("is_unconscious") and npc.is_unconscious():
+				continue
+			var is_target := bool(npc.get("is_watchman")) or bool(npc.get("is_hostile")) or bool(npc.get("is_inquisitor"))
+			if not is_target and npc.has_method("is_hostile"):
+				is_target = bool(npc.is_hostile())
+			if not is_target:
+				var n_lower := (str(npc.name) + " " + str(npc.get("role"))).to_lower()
+				if n_lower.find("watch") != -1 or n_lower.find("inquisit") != -1 or n_lower.find("guard") != -1 or n_lower.find("hostile") != -1:
+					is_target = true
+			if not is_target:
+				continue
+			var d := minf(global_position.distance_to(npc.global_position), ref_pos.distance_to(npc.global_position))
+			if d <= best_nd:
+				best_nd = d
+				best_npc = npc
+		if best_npc != null:
+			_tackle_anim = {
+				"from": global_position,
+				"target": best_npc,
+				"elapsed": 0.0,
+				"duration": 0.38,
+			}
+			if best_npc.has_method("apply_pin_tackle"):
+				best_npc.apply_pin_tackle(4.5)
+			SoundManager.play_dragon_cry()
+			dragon_tackled_npc.emit(best_npc)
+			return "tackle"
+
+	# 3. Fallback (any stage): Gold-Sense Pulse
+	_spawn_ring_vfx(global_position + Vector3(0.0, 0.45, 0.0), 0.5, 22.0, 0.8, Color(0.98, 0.78, 0.18, 0.75))
+	if sandbox_physics_ref != null and sandbox_physics_ref.has_method("pulse_gold_sense"):
+		sandbox_physics_ref.pulse_gold_sense(global_position, 22.0)
+	if SoundManager != null and SoundManager.has_method("play_gold_sense"):
+		SoundManager.play_gold_sense()
+	elif SoundManager != null and SoundManager.has_method("play_blip"):
+		SoundManager.play_blip(1.55)
+	gold_sense_pulsed.emit(global_position, 22.0)
+	return "gold_sense"
+
+
+func toggle_airlift_grab() -> String:
+	if airlift_target != null and is_instance_valid(airlift_target):
+		var released := airlift_target
+		airlift_target = null
 		airlift_body = null
-		released.gravity_scale = 1.0
-		return released
+		if released is RigidBody3D:
+			(released as RigidBody3D).gravity_scale = 1.0
+		released.set_meta("airlifted", false)
+		return "released"
+	airlift_target = null
+	airlift_body = null
 	if stage < 3:
-		return null
+		return ""
 	var grab_pt := global_position + Vector3(0.0, -0.35 * _cur_scale, 0.0)
-	var best: RigidBody3D = null
-	var best_d := 6.5
+	var best: Node3D = null
+	var best_d := 7.5
 	for prop in props_ref:
 		if not is_instance_valid(prop):
 			continue
@@ -238,11 +485,30 @@ func toggle_airlift_grab() -> RigidBody3D:
 		if d < best_d:
 			best_d = d
 			best = prop
+	for animal in livestock_ref:
+		if not is_instance_valid(animal) or not (animal is Node3D):
+			continue
+		var d := (animal as Node3D).global_position.distance_to(grab_pt)
+		if d < best_d:
+			best_d = d
+			best = animal as Node3D
+	for npc in npcs_ref:
+		if not is_instance_valid(npc) or not (npc is Node3D):
+			continue
+		if npc.has_method("is_unconscious") and npc.is_unconscious():
+			var d := (npc as Node3D).global_position.distance_to(grab_pt)
+			if d < best_d:
+				best_d = d
+				best = npc as Node3D
 	if best != null:
-		airlift_body = best
-		airlift_body.gravity_scale = 0.0
-		SoundManager.play_wing_beat()
-	return airlift_body
+		airlift_target = best
+		if best is RigidBody3D:
+			airlift_body = best as RigidBody3D
+			airlift_body.gravity_scale = 0.0
+		best.set_meta("airlifted", true)
+		SoundManager.play_wing_beat(stage >= 3, stage)
+		return "grabbed:" + str(best.name)
+	return ""
 
 
 func get_stage_label() -> String:
@@ -253,9 +519,12 @@ func fire_flame_breath() -> void:
 	if _flame_cooldown > 0.0 or player == null:
 		return
 	_flame_cooldown = 0.65
-	_flame_timer = 0.48
+	_flame_timer = 0.42 if stage == 1 else (0.50 if stage == 2 else 0.62)
 
-	var aim_pt: Vector3 = player.get_aim_point(15.0)
+	var flame_range := 6.5 if stage == 1 else (10.5 if stage == 2 else 15.5)
+	var ignite_radius := 2.2 if stage == 1 else (2.8 if stage == 2 else 3.8)
+
+	var aim_pt: Vector3 = player.get_aim_point(flame_range)
 	var mouth_origin := global_position + (global_transform.basis.z * (0.90 * _cur_scale)) + Vector3(0.0, 1.24 * _cur_scale, 0.0)
 	var dir: Vector3 = (aim_pt - mouth_origin).normalized()
 	if dir.length_squared() < 0.01:
@@ -265,40 +534,53 @@ func fire_flame_breath() -> void:
 	_play_anim("FlameBreath", 0.08, 1.15, true)
 	_flame_particles.global_position = mouth_origin
 	_flame_particles.direction = Vector3(0.0, 0.0, 1.0)
+	_flame_particles.initial_velocity_min = 7.5 if stage == 1 else (11.5 if stage == 2 else 15.5)
+	_flame_particles.initial_velocity_max = 11.0 if stage == 1 else (16.5 if stage == 2 else 22.0)
+	_flame_particles.spread = 11.0 if stage == 1 else (16.0 if stage == 2 else 24.0)
 	_flame_particles.emitting = true
-	_flame_light.global_position = mouth_origin + dir * 2.2
-	_flame_light.light_energy = 5.5
+	_flame_light.global_position = mouth_origin + dir * minf(2.4, flame_range * 0.4)
+	_flame_light.light_energy = 3.6 if stage == 1 else (5.5 if stage == 2 else 7.2)
 
-	SoundManager.play_oven_crackle()
+	SoundManager.play_dragon_fire(stage)
 
-	# Ignitions & explosive powder kegs along flame cone
+	var impact_pos: Vector3 = mouth_origin + dir * minf(flame_range, mouth_origin.distance_to(aim_pt))
 	var exploded := 0
-	var blast_centers: Array[Vector3] = []
-	for p in props_ref:
-		if not is_instance_valid(p):
-			continue
-		var to_p := p.global_position + Vector3(0, 0.35, 0) - mouth_origin
-		var dist := to_p.length()
-		if dist > 11.5:
-			continue
-		if dir.dot(to_p.normalized()) > 0.72 or dist < 2.2:
-			if bool(p.get_meta("explosive", false)):
-				exploded += 1
-				blast_centers.append(p.global_position)
-				_detonate_keg(p)
-			else:
-				_ignite_prop(p)
 
-	for bc in blast_centers:
-		_apply_radial_blast(bc, 7.5, 420.0)
+	if sandbox_physics_ref != null and sandbox_physics_ref.has_method("ignite_sphere"):
+		sandbox_physics_ref.ignite_sphere(impact_pos, ignite_radius)
+		for p in props_ref:
+			if not is_instance_valid(p):
+				continue
+			var pname := str(p.name).to_lower()
+			if (bool(p.get_meta("explosive", false)) or pname.find("keg") != -1 or pname.find("powder") != -1) and p.global_position.distance_to(impact_pos) <= ignite_radius:
+				exploded += 1
+	else:
+		# Fallback ignition & explosive powder kegs along flame cone when no SandboxPhysics3D is attached
+		var blast_centers: Array[Vector3] = []
+		for p in props_ref:
+			if not is_instance_valid(p):
+				continue
+			var to_p := p.global_position + Vector3(0, 0.35, 0) - mouth_origin
+			var dist := to_p.length()
+			if dist > flame_range:
+				continue
+			if dir.dot(to_p.normalized()) > 0.72 or dist < ignite_radius:
+				if bool(p.get_meta("explosive", false)):
+					exploded += 1
+					blast_centers.append(p.global_position)
+					_detonate_keg(p)
+				else:
+					_ignite_prop(p)
+
+		for bc in blast_centers:
+			_apply_radial_blast(bc, 7.5, 420.0)
 
 	# Alert NPCs near flame impact
-	var impact: Vector3 = mouth_origin + dir * minf(6.5, mouth_origin.distance_to(aim_pt))
 	for npc in npcs_ref:
 		if is_instance_valid(npc) and npc.has_method("on_disturbance"):
-			npc.call("on_disturbance", impact, "keg_blast" if exploded > 0 else "dragon_fire", 1.0 if exploded > 0 else 0.85, player.global_position)
+			npc.on_disturbance(impact_pos, "dragon_fire", 1.0, player.global_position)
 
-	dragon_flame_fired.emit(impact, exploded)
+	dragon_flame_fired.emit(impact_pos, exploded)
 
 
 func _ignite_prop(p: RigidBody3D) -> void:
@@ -353,7 +635,7 @@ func _detonate_keg(keg: RigidBody3D) -> void:
 	boom.position = pos + Vector3(0, 0.4, 0)
 	get_parent().add_child(boom)
 	boom.emitting = true
-	SoundManager.play_hatch_rumble()
+	SoundManager.play_explosion_keg()
 	keg.queue_free()
 	player.add_camera_shake(0.14, 0.35)
 
@@ -393,12 +675,19 @@ func set_mounted(active: bool) -> void:
 	is_mounted = active
 	if active:
 		force_sky_orbit = false
+		if posture == "sling":
+			posture = "assist"
+			GameState.dragon_posture = posture
+			_set_wings_visible(true)
 		if stage < 2:
 			stage = 2
+			GameState.set_dragon_stage(stage)
 			stage_changed.emit(stage)
 		_vel = Vector3.ZERO
-	else:
+	if not active:
 		_mounted_sprint = false
+		if SoundManager != null:
+			SoundManager.set_flight_wind_intensity(0.0, 0.0, false)
 
 
 func is_airborne() -> bool:
@@ -457,8 +746,12 @@ func control_mounted(
 		if takeoff_pressed or ascend:
 			move_mode = MoveMode.FLYING
 			_vel.y = 7.2
-			SoundManager.play_wing_beat()
+			_wing_flap_cd = 0.28
+			SoundManager.play_wing_beat(stage >= 3, stage)
+			_emit_downdraft_pulse(1.22, 17.5, 3.6, 11.5 + float(stage) * 3.0)
 		else:
+			if SoundManager != null:
+				SoundManager.set_flight_wind_intensity(0.0, 0.0, false)
 			var g_spd := (10.5 if sprint else 5.2) * (1.12 if stage >= 3 else 1.0)
 			var target_v := wish_dir * g_spd
 			_vel.x = lerpf(_vel.x, target_v.x, minf(1.0, delta * 7.5))
@@ -482,8 +775,8 @@ func control_mounted(
 						_vel.z = slide.z * 0.5
 						step_xz = Vector3(_vel.x, 0.0, _vel.z) * delta
 
-			global_position.x = clampf(global_position.x + step_xz.x, -148.0, 148.0)
-			global_position.z = clampf(global_position.z + step_xz.z, -148.0, 148.0)
+			global_position.x = clampf(global_position.x + step_xz.x, -flight_half_extent, flight_half_extent)
+			global_position.z = clampf(global_position.z + step_xz.z, -flight_half_extent, flight_half_extent)
 			_grounded_y = lerpf(_grounded_y, _sample_ground_y(global_position), minf(1.0, delta * 14.0))
 			global_position.y = _grounded_y
 
@@ -507,6 +800,10 @@ func control_mounted(
 					_play_anim("GroundWalk", 0.20, clampf(h_spd / 3.2, 0.80, 1.45) * stage_cadence)
 				else:
 					_play_anim("GroundIdle", 0.26, 0.95)
+			if h_spd > 0.85 and _dragon_step_cd <= 0.0:
+				SoundManager.play_dragon_step(stage, h_spd > 6.5)
+				_dragon_step_cd = 0.24 if h_spd > 6.5 else 0.40
+			_prev_move_mode = MoveMode.GROUND
 			return
 
 	# AIRBORNE MOUNTED FLIGHT
@@ -537,8 +834,8 @@ func control_mounted(
 			_vel = _vel.slide(na) * 0.65
 			move_step = _vel * delta
 
-	global_position.x = clampf(global_position.x + move_step.x, -148.0, 148.0)
-	global_position.z = clampf(global_position.z + move_step.z, -148.0, 148.0)
+	global_position.x = clampf(global_position.x + move_step.x, -flight_half_extent, flight_half_extent)
+	global_position.z = clampf(global_position.z + move_step.z, -flight_half_extent, flight_half_extent)
 	global_position.y = clampf(global_position.y + move_step.y, -0.2, 68.0)
 
 	var floor_y := _sample_ground_y(global_position)
@@ -548,13 +845,25 @@ func control_mounted(
 			move_mode = MoveMode.GROUND
 			_grounded_y = floor_y
 			_vel.y = 0.0
+			SoundManager.play_dragon_land(stage)
+			SoundManager.set_flight_wind_intensity(0.0, 0.0, false)
+			_emit_downdraft_pulse(1.38, 19.0, 4.0, 12.5 + float(stage) * 3.4)
 	elif global_position.y - floor_y < 0.75 and descend and _vel.y < -1.0:
 		move_mode = MoveMode.GROUND
 		_grounded_y = floor_y
 		global_position.y = floor_y
 		_vel.y = 0.0
+		SoundManager.play_dragon_land(stage)
+		SoundManager.set_flight_wind_intensity(0.0, 0.0, false)
+		_emit_downdraft_pulse(1.38, 19.0, 4.0, 12.5 + float(stage) * 3.4)
 
 	var ah_spd := Vector2(_vel.x, _vel.z).length()
+	if move_mode == MoveMode.FLYING and SoundManager != null:
+		var spd_ratio := clampf(ah_spd / 18.5, 0.0, 1.0)
+		var is_diving := _vel.y < -3.5
+		SoundManager.set_flight_wind_intensity(clampf(0.28 + spd_ratio * 0.72, 0.0, 1.0), spd_ratio, is_diving)
+		if is_diving and sprint:
+			SoundManager.play_sonic_dive_whoosh(stage >= 3)
 	if _flame_timer <= 0.0 and wish_dir.length_squared() > 0.01:
 		rotation.y = lerp_angle(rotation.y, atan2(wish_dir.x, wish_dir.z), minf(1.0, delta * 5.0))
 
@@ -574,18 +883,155 @@ func control_mounted(
 			_play_anim("FlyGlide", 0.26, stage_cadence)
 		else:
 			_play_anim("FlyHover", 0.26, stage_cadence)
+	_step_wingbeat_audio(delta, true, ah_spd)
+	_prev_move_mode = move_mode
+
+
+func _step_wingbeat_audio(delta: float, mounted: bool, horiz_speed: float) -> void:
+	if SoundManager == null or move_mode != MoveMode.FLYING:
+		_prev_anim_cycle_pos = -1.0
+		return
+	# Silent during smooth soaring glide (wind rush carries the feel)
+	if _cur_anim == "FlyGlide":
+		_prev_anim_cycle_pos = -1.0
+		return
+	var triggered := false
+	if _anim_player != null and (_cur_anim == "FlyFast" or _cur_anim == "FlyHover") and _anim_player.has_animation(_cur_anim):
+		var anim_len := maxf(0.15, _anim_player.current_animation_length)
+		var norm_pos := fmod(maxf(0.0, _anim_player.current_animation_position), anim_len) / anim_len
+		# Downstroke power peak around 0.28 of the flap cycle
+		if _prev_anim_cycle_pos >= 0.0:
+			if (_prev_anim_cycle_pos < 0.28 and norm_pos >= 0.28) or (norm_pos < _prev_anim_cycle_pos and norm_pos >= 0.28):
+				triggered = true
+		_prev_anim_cycle_pos = norm_pos
+	else:
+		# Fallback rhythmic cadence when no AnimationPlayer clip is active
+		var beat_period := 0.56 if stage == 1 else (0.74 if stage == 2 else (0.94 if stage == 3 else 1.12))
+		if horiz_speed > 8.0:
+			beat_period *= 0.80
+		if _wing_flap_cd <= 0.0:
+			triggered = true
+			_wing_flap_cd = beat_period
+	if triggered and _wing_flap_cd <= 0.0:
+		var min_cd := 0.34 if stage == 1 else (0.48 if stage == 2 else 0.64)
+		_wing_flap_cd = min_cd
+		var agl_beat := maxf(0.0, global_position.y - _sample_ground_y(global_position))
+		if agl_beat < 18.0:
+			var alt_w := clampf(1.0 - agl_beat / 18.0, 0.0, 1.0)
+			var beat_str := (0.68 + float(stage) * 0.16) * alt_w
+			_emit_downdraft_pulse(beat_str, 15.5 + float(stage) * 1.4, 3.0 + float(stage) * 0.35, 10.0 + float(stage) * 2.6)
+		if mounted:
+			SoundManager.play_wing_beat(stage >= 3 or _mounted_sprint, stage)
+		else:
+			var dist := global_position.distance_to(player.global_position) if player != null else 0.0
+			if dist <= 32.0:
+				var bank := "sfx_dragon_wing_heavy" if stage >= 3 else "sfx_wing_beat"
+				var pitch := 1.18 if stage <= 1 else (1.0 if stage == 2 else (0.88 if stage == 3 else 0.78))
+				var vol := -3.5 if stage >= 2 else -7.5
+				SoundManager.play_sfx_3d(bank, global_position, self, vol, 36.0, pitch)
+
+
+func _step_transient_vfx(delta: float) -> void:
+	if not _ring_vfx.is_empty():
+		var keep_rings: Array[Dictionary] = []
+		for r in _ring_vfx:
+			var mi: MeshInstance3D = r["node"]
+			if not is_instance_valid(mi):
+				continue
+			r["elapsed"] = float(r["elapsed"]) + delta
+			var u := clampf(float(r["elapsed"]) / float(r["duration"]), 0.0, 1.0)
+			if u >= 1.0:
+				mi.queue_free()
+			else:
+				var cur_r := lerpf(float(r["start_r"]), float(r["end_r"]), 1.0 - pow(1.0 - u, 2.0))
+				mi.scale = Vector3(cur_r, 0.28, cur_r)
+				var mat: StandardMaterial3D = r["mat"]
+				mat.albedo_color.a = float(r["base_alpha"]) * (1.0 - u)
+				keep_rings.append(r)
+		_ring_vfx = keep_rings
+	if not _temp_vfx.is_empty():
+		var keep_tmp: Array[Dictionary] = []
+		for tv in _temp_vfx:
+			tv["life"] = float(tv["life"]) - delta
+			var n: Node = tv["node"]
+			if float(tv["life"]) <= 0.0:
+				if is_instance_valid(n):
+					n.queue_free()
+			elif is_instance_valid(n):
+				keep_tmp.append(tv)
+		_temp_vfx = keep_tmp
+
+
+func _emit_downdraft_pulse(strength: float, speed: float, width: float, max_r: float) -> void:
+	var gy := _sample_ground_y(global_position)
+	_downdraft_origin = Vector3(global_position.x, gy, global_position.z)
+	_downdraft_intensity = maxf(_downdraft_intensity * 0.45, strength)
+	_downdraft_ring_r = 0.6
+	_downdraft_ring_speed = speed
+	_downdraft_ring_width = width
+	_downdraft_max_r = max_r
+
+
+func _step_downdraft(delta: float) -> void:
+	if _downdraft_intensity > 0.002:
+		_downdraft_ring_r += _downdraft_ring_speed * delta
+		var progress := clampf(_downdraft_ring_r / maxf(_downdraft_max_r, 1.0), 0.0, 1.0)
+		_downdraft_intensity = maxf(0.0, _downdraft_intensity - delta * (1.15 + progress * 1.65))
+		if progress >= 1.0:
+			_downdraft_intensity = 0.0
+
+	var target_wash := 0.0
+	if move_mode == MoveMode.FLYING and _cur_anim != "FlyGlide":
+		var gy := _sample_ground_y(global_position)
+		var agl := maxf(0.0, global_position.y - gy)
+		if agl < 14.0:
+			var alt_w := clampf(1.0 - agl / 14.0, 0.0, 1.0)
+			target_wash = alt_w * (0.42 + float(stage) * 0.16)
+			if _downdraft_intensity <= 0.05:
+				_downdraft_origin = Vector3(global_position.x, gy, global_position.z)
+				_downdraft_max_r = maxf(_downdraft_max_r, 9.5 + float(stage) * 2.5)
+	_downdraft_hover_wash = lerpf(_downdraft_hover_wash, target_wash, minf(1.0, delta * 5.5))
+
+
+func get_downdraft_state() -> Dictionary:
+	return {
+		"origin": _downdraft_origin,
+		"max_radius": _downdraft_max_r,
+		"intensity": _downdraft_intensity,
+		"ring_radius": _downdraft_ring_r,
+		"ring_width": _downdraft_ring_width,
+		"hover_wash": _downdraft_hover_wash,
+	}
 
 
 func _process(delta: float) -> void:
+	_step_transient_vfx(delta)
+	_step_downdraft(delta)
 	if player == null:
 		return
 
 	_flame_cooldown = maxf(0.0, _flame_cooldown - delta)
 	_gust_cd = maxf(0.0, _gust_cd - delta)
-	if airlift_body != null and is_instance_valid(airlift_body):
+	_wing_flap_cd = maxf(0.0, _wing_flap_cd - delta)
+	_dragon_step_cd = maxf(0.0, _dragon_step_cd - delta)
+	if _eat_timer > 0.0:
+		_eat_timer = maxf(0.0, _eat_timer - delta)
+		if visual_root != null:
+			visual_root.position.y = absf(sin(_eat_timer * 18.0)) * 0.22
+	elif visual_root != null and visual_root.position.y != 0.0:
+		visual_root.position.y = lerpf(visual_root.position.y, 0.0, minf(1.0, delta * 12.0))
+
+	if airlift_target != null and is_instance_valid(airlift_target):
 		var target_hold := global_position + Vector3(0.0, -0.55 * _cur_scale, 0.0)
-		airlift_body.global_position = airlift_body.global_position.lerp(target_hold, minf(1.0, delta * 14.0))
-		airlift_body.linear_velocity = Vector3.ZERO
+		airlift_target.global_position = airlift_target.global_position.lerp(target_hold, minf(1.0, delta * 14.0))
+		if airlift_target is RigidBody3D:
+			(airlift_target as RigidBody3D).linear_velocity = Vector3.ZERO
+		elif airlift_target is CharacterBody3D:
+			(airlift_target as CharacterBody3D).velocity = Vector3.ZERO
+	elif airlift_target != null:
+		airlift_target = null
+		airlift_body = null
+
 	if _flame_timer > 0.0:
 		_flame_timer -= delta
 		if _flame_timer <= 0.0:
@@ -594,13 +1040,47 @@ func _process(delta: float) -> void:
 	else:
 		_flame_light.light_energy = lerpf(_flame_light.light_energy, 0.0, minf(1.0, delta * 12.0))
 
-	# Smooth size-shift spring
-	var target_s := float(STAGE_SCALES[stage])
+	# Smooth size-shift spring (sling posture tucks dragon smaller onto boy's cloak)
+	var target_s := 0.26 if (posture == "sling" and not is_mounted) else float(STAGE_SCALES[stage])
 	_cur_scale = lerpf(_cur_scale, target_s, minf(1.0, delta * 6.5))
 	scale = Vector3.ONE * _cur_scale
 
 	if is_mounted:
 		# Movement & animation are driven directly by Village3DPlayer via control_mounted()!
+		return
+
+	# Culvert crawl animation (Stage 1 [V])
+	if not _culvert_anim.is_empty():
+		_culvert_anim["elapsed"] = float(_culvert_anim["elapsed"]) + delta
+		var u := clampf(float(_culvert_anim["elapsed"]) / float(_culvert_anim["duration"]), 0.0, 1.0)
+		var from_pt: Vector3 = _culvert_anim["from"]
+		var to_pt: Vector3 = _culvert_anim["to"]
+		global_position = from_pt.lerp(to_pt, u)
+		var cdir := Vector3(to_pt.x - from_pt.x, 0.0, to_pt.z - from_pt.z)
+		if cdir.length_squared() > 0.001:
+			rotation.y = atan2(cdir.x, cdir.z)
+		if _anim_player != null:
+			_play_anim("GroundWalk", 0.10, 1.8)
+		if u >= 1.0:
+			_culvert_anim.clear()
+		return
+
+	# Pin-tackle lunge animation (Stage 2+ [V])
+	if not _tackle_anim.is_empty():
+		_tackle_anim["elapsed"] = float(_tackle_anim["elapsed"]) + delta
+		var u := clampf(float(_tackle_anim["elapsed"]) / float(_tackle_anim["duration"]), 0.0, 1.0)
+		var from_pt: Vector3 = _tackle_anim["from"]
+		var t_node = _tackle_anim["target"]
+		var to_pt: Vector3 = t_node.global_position if is_instance_valid(t_node) else from_pt
+		var arc_y := sin(u * PI) * 1.15
+		global_position = from_pt.lerp(to_pt, u) + Vector3(0.0, arc_y, 0.0)
+		var tdir := Vector3(to_pt.x - from_pt.x, 0.0, to_pt.z - from_pt.z)
+		if tdir.length_squared() > 0.001:
+			rotation.y = atan2(tdir.x, tdir.z)
+		if _anim_player != null:
+			_play_anim("FlyFast", 0.08, 1.5)
+		if u >= 1.0:
+			_tackle_anim.clear()
 		return
 
 	_flap_t += delta * (4.6 if stage == 1 else (3.6 if stage == 2 else 2.8))
@@ -618,19 +1098,63 @@ func _process(delta: float) -> void:
 	else:
 		p_left = Vector3.RIGHT
 
+	# Sling posture: tucked snugly onto the boy's shoulder / back cloak
+	if posture == "sling":
+		move_mode = MoveMode.GROUND
+		_vel = Vector3.ZERO
+		var sling_spot := p_pos + Vector3(0.0, 1.24, 0.0) - p_fwd * 0.24 + p_left * 0.22
+		global_position = global_position.lerp(sling_spot, minf(1.0, delta * 18.0))
+		rotation.y = lerp_angle(rotation.y, atan2(p_fwd.x, p_fwd.z), minf(1.0, delta * 12.0))
+		_bank_roll = lerpf(_bank_roll, 0.0, minf(1.0, delta * 10.0))
+		_pitch_tilt = lerpf(_pitch_tilt, 0.0, minf(1.0, delta * 10.0))
+		visual_root.rotation.z = _bank_roll
+		visual_root.rotation.x = _pitch_tilt
+		if _anim_player != null:
+			_play_anim("GroundIdle", 0.22, 0.65)
+		return
+
+	# Stay posture: perch & wait at current spot or nearest perch point
+	if posture == "stay":
+		move_mode = MoveMode.GROUND
+		var to_anchor := _stay_anchor - global_position
+		if to_anchor.length() > 0.35:
+			global_position = global_position.lerp(_stay_anchor, minf(1.0, delta * 5.0))
+		_vel = Vector3.ZERO
+		var look_p := Vector3(p_pos.x - global_position.x, 0.0, p_pos.z - global_position.z)
+		if look_p.length_squared() > 0.01 and _flame_timer <= 0.0:
+			rotation.y = lerp_angle(rotation.y, atan2(look_p.x, look_p.z), minf(1.0, delta * 4.5))
+		_bank_roll = lerpf(_bank_roll, 0.0, minf(1.0, delta * 8.0))
+		_pitch_tilt = lerpf(_pitch_tilt, 0.0, minf(1.0, delta * 8.0))
+		visual_root.rotation.z = _bank_roll
+		visual_root.rotation.x = _pitch_tilt
+		if _anim_player != null:
+			if _flame_timer > 0.0:
+				_play_anim("FlameBreath", 0.08, 1.10)
+			else:
+				_play_anim("GroundIdle", 0.28, 0.85)
+		return
+
 	var follow_radius := 1.65 if stage == 1 else (2.35 if stage == 2 else 3.35)
 	var to_player_xz := Vector3(p_pos.x - global_position.x, 0.0, p_pos.z - global_position.z)
 	var dist_player := to_player_xz.length()
 	var p_speed := Vector2(player.velocity.x, player.velocity.z).length()
 
 	# Natural companion state transitions: walk on ground beside player, take flight when sprinting far or crossing obstacles!
-	var over_canal := (global_position.x > 12.1 and global_position.x < 19.9 and absf(global_position.z) > 2.4)
+	var over_canal := _is_over_water(global_position)
 	if move_mode == MoveMode.GROUND:
 		if force_sky_orbit or dist_player > 7.8 or over_canal or absf(p_pos.y - global_position.y) > 1.5:
 			move_mode = MoveMode.FLYING
+			if _prev_move_mode == MoveMode.GROUND and dist_player < 26.0:
+				_wing_flap_cd = 0.35
+				SoundManager.play_sfx_3d("sfx_dragon_wing_heavy" if stage >= 3 else "sfx_wing_beat", global_position, self, -4.0, 32.0, 1.12 if stage == 1 else (0.98 if stage == 2 else 0.86))
+				_emit_downdraft_pulse(0.95 + float(stage) * 0.14, 16.5, 3.2, 10.5 + float(stage) * 2.6)
 	else:
 		if not force_sky_orbit and dist_player < follow_radius + 1.1 and p_speed < 3.6 and not over_canal and global_position.y < 2.2:
 			move_mode = MoveMode.GROUND
+			if _prev_move_mode == MoveMode.FLYING and dist_player < 22.0:
+				SoundManager.play_sfx_3d("sfx_dragon_land", global_position, self, -6.0, 26.0, 1.15 if stage == 1 else (1.0 if stage == 2 else 0.86))
+				_emit_downdraft_pulse(1.10 + float(stage) * 0.15, 17.5, 3.6, 11.5 + float(stage) * 2.8)
+	_prev_move_mode = move_mode
 
 	var stage_cadence := 1.38 if stage == 1 else (1.02 if stage == 2 else 0.78)
 
@@ -711,6 +1235,7 @@ func _process(delta: float) -> void:
 				_play_anim("FlyFast", 0.24, stage_cadence * clampf(h_spd / 5.0, 0.90, 1.35))
 			else:
 				_play_anim("FlyHover", 0.26, stage_cadence)
+			_step_wingbeat_audio(delta, false, h_spd)
 			return
 
 	# Legacy fallback if non-rigged model is loaded
