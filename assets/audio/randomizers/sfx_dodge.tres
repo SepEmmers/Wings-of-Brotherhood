@@ -1,0 +1,16 @@
+[gd_resource type="AudioStreamRandomizer" load_steps=5 format=3]
+
+[ext_resource type="AudioStream" path="res://assets/audio/sfx/sfx_dodge/sfx_dodge_01.wav" id="1_v1"]
+[ext_resource type="AudioStream" path="res://assets/audio/sfx/sfx_dodge/sfx_dodge_02.wav" id="2_v2"]
+[ext_resource type="AudioStream" path="res://assets/audio/sfx/sfx_dodge/sfx_dodge_03.wav" id="3_v3"]
+[ext_resource type="AudioStream" path="res://assets/audio/sfx/sfx_dodge/sfx_dodge_04.wav" id="4_v4"]
+
+[resource]
+playback_mode = 0
+random_pitch = 1.080
+random_volume_offset_db = 1.200
+streams_count = 4
+stream_0/stream = ExtResource("1_v1")
+stream_1/stream = ExtResource("2_v2")
+stream_2/stream = ExtResource("3_v3")
+stream_3/stream = ExtResource("4_v4")

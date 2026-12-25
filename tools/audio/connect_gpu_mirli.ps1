@@ -13,6 +13,7 @@ param(
     [string]$SshHost = "gpu-desktop",
     [string]$TunnelHost = "gpu-mirli-tunnel",
     [int]$LocalPort = 17494,
+    [switch]$StartMirli,
     [switch]$CheckOnly,
     [switch]$StopTunnel
 )
@@ -78,13 +79,36 @@ if (-not (Test-LocalPortOpen $LocalPort)) {
 }
 
 Write-Host "[3/3] Checking Mirli API health at http://127.0.0.1:$LocalPort..." -ForegroundColor Cyan
+$mirliReady = $false
 try {
+    $null = Invoke-RestMethod -Uri "http://127.0.0.1:$LocalPort/api/health" -TimeoutSec 3
+    $mirliReady = $true
+} catch {
+    $mirliReady = $false
+}
+
+if (-not $mirliReady -and $StartMirli) {
+    Write-Host "      Mirli not running on $SshHost; starting detached Mirli server via Win32_Process..." -ForegroundColor Cyan
+    ssh -o BatchMode=yes $SshHost "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = 'cmd.exe /c cd /d C:\Users\seppi\mirli-server && node server\dist\cli.js > C:\Users\seppi\.mirli\server.log 2>&1'; CurrentDirectory = 'C:\Users\seppi\mirli-server' } | Out-Null" | Out-Null
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 700
+        try {
+            $null = Invoke-RestMethod -Uri "http://127.0.0.1:$LocalPort/api/health" -TimeoutSec 2
+            $mirliReady = $true
+            break
+        } catch {}
+    }
+}
+
+try {
+    $health = Invoke-RestMethod -Uri "http://127.0.0.1:$LocalPort/api/health" -TimeoutSec 5
     $models = Invoke-RestMethod -Uri "http://127.0.0.1:$LocalPort/api/models" -TimeoutSec 5
     $sfxModels = $models | Where-Object { $_.category -eq "sfx" -or $_.id -match "stable-audio" }
-    Write-Host "      Mirli API is ONLINE! ($($models.Count) catalog models)" -ForegroundColor Green
+    Write-Host "      Mirli API is ONLINE! (device=$($health.device), $($models.Count) catalog models)" -ForegroundColor Green
     $sfxModels | Select-Object id, status, vram_estimate_mb | Format-Table -AutoSize
 } catch {
     Write-Host "      SSH tunnel is UP, but Mirli is not responding on port $LocalPort on $SshHost yet." -ForegroundColor Yellow
-    Write-Host "      Make sure Mirli is installed and running on the GPU desktop." -ForegroundColor Yellow
+    Write-Host "      Re-run with -StartMirli to launch Mirli remotely on the GPU desktop." -ForegroundColor Yellow
     exit 3
 }

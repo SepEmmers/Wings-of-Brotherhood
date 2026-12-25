@@ -4,10 +4,10 @@ Use this guide whenever an agent needs heavy GPU compute (neural audio generatio
 
 ## 1. Topology & SSH Access
 
-| Role | Hostname / Alias | LAN IP | User | Notes |
+| Role | Hostname / Alias | LAN IP | User | Hardware / Notes |
 |---|---|---|---|---|
 | Dev Laptop (Repo + Godot + Antigravity) | local | `192.168.68.56` | `seppi` | Primary workspace (`Temeraire game`) |
-| **GPU Desktop** | `gpu-desktop` | `192.168.68.63` | `seppi` | Windows OpenSSH Server (LAN `192.168.68.0/22` only) |
+| **GPU Desktop** | `gpu-desktop` (`DESKTOP-SKRU4SD`) | `192.168.68.63` | `seppi` | **RTX 3070 Ti (8 GB VRAM)**, Node v24.14, Python 3.10, Docker, OpenSSH Server (LAN `192.168.68.0/22` only). Mirli installed at `C:\Users\seppi\mirli-server`. |
 
 SSH aliases are configured in `C:\Users\seppi\.ssh\config` using key `C:\Users\seppi\.ssh\id_ed25519`:
 - **`gpu-desktop`** — remote command execution, `nvidia-smi`, `scp`, installing/launching GPU services.

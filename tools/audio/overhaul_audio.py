@@ -260,7 +260,7 @@ def write_randomizer_tres(
         [
             "",
             "[resource]",
-            "playback_mode = 1",
+            "playback_mode = 0",
             f"random_pitch = {random_pitch:.3f}",
             f"random_volume_offset_db = {random_volume_db:.3f}",
             f"streams_count = {len(rel_wav_paths)}",
@@ -332,11 +332,18 @@ def render_clip(
     if seed is not None:
         payload["seed"] = int(seed)
 
-    resp = requests.post(f"{base_url}/api/render", json=payload, timeout=timeout_s)
-    if resp.status_code != 200:
+    for attempt in range(1, 7):
+        resp = requests.post(f"{base_url}/api/render", json=payload, timeout=timeout_s)
+        if resp.status_code == 200:
+            sound_id = resp.headers.get("X-Soundbox-Sound-Id", "")
+            return resp.content, sound_id
+        if resp.status_code == 429 and attempt < 6:
+            wait_s = 6 * attempt
+            print(f"         [rate-limit 429] waiting {wait_s}s before retry {attempt}/5...", flush=True)
+            time.sleep(wait_s)
+            continue
         raise RuntimeError(f"Mirli /api/render failed ({resp.status_code}): {resp.text[:500]}")
-    sound_id = resp.headers.get("X-Soundbox-Sound-Id", "")
-    return resp.content, sound_id
+    raise RuntimeError("Mirli /api/render exhausted retries.")
 
 
 def run_godot_import() -> None:
@@ -350,7 +357,7 @@ def run_godot_import() -> None:
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        f"$g = & '{resolve_ps1}'; if ($g) {{ & $g --headless --path '{REPO_ROOT}' --import --quit }}",
+        f". '{resolve_ps1}'; $g = Resolve-WotbGodot -RepoRoot '{REPO_ROOT}'; if ($g) {{ & $g --headless --path '{REPO_ROOT}' --import --quit }}",
     ]
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
     if res.returncode != 0:

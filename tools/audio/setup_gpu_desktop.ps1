@@ -46,7 +46,7 @@ if ($existingRule) {
 }
 New-NetFirewallRule -Name $ruleName -DisplayName "OpenSSH Server (LAN GPU Tunnel)" `
     -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 `
-    -RemoteAddress $LanSubnet | Out-Null
+    -Profile Any -RemoteAddress LocalSubnet,$LanSubnet | Out-Null
 
 Write-Host "[4/5] Authorizing laptop SSH public key..." -ForegroundColor Cyan
 # Standard user authorized_keys
