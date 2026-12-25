@@ -125,7 +125,7 @@ func show_note(title: String, body_text: String, signature: String = "", on_clos
 	_wax_seal.visible = not signature.is_empty()
 	_on_close_cb = on_close
 	visible = true
-	SoundManager.play_blip(0.92)
+	SoundManager.play_map_open()
 
 
 func dismiss() -> void:

@@ -60,6 +60,7 @@ func enter_region(main_director, _opts: Dictionary = {}) -> void:
 
 	player = PlayerScript.new()
 	player.rage_bridge = rage_bridge
+	player.surface_check_cb = Callable(world_builder, "sample_surface_type")
 	player.setup(asset_loader, Vector3(-3.4, 0.15, 3.6))
 	add_child(player)
 	player.disturbance_created.connect(_on_disturbance_created)
@@ -87,6 +88,7 @@ func enter_region(main_director, _opts: Dictionary = {}) -> void:
 	interior_mgr = InteriorMgrScript.new()
 	add_child(interior_mgr)
 	interior_mgr.build_interiors(world_builder)
+	player.interior_mgr_ref = interior_mgr
 
 	sandbox_physics = SandboxPhysicsScript.new()
 	add_child(sandbox_physics)
@@ -161,6 +163,37 @@ func step_region(delta: float) -> void:
 		farm_hoard.step_farm(delta, player, dragon)
 	if tithe_caper != null:
 		tithe_caper.step_caper(delta, player, dragon)
+	_update_dynamic_soundtrack()
+
+
+func _update_dynamic_soundtrack() -> void:
+	if SoundManager == null:
+		return
+	var inside_id := ""
+	if interior_mgr != null and interior_mgr.has_method("get_inside_zone_id"):
+		inside_id = str(interior_mgr.get_inside_zone_id())
+	var flying_mounted: bool = (dragon != null and is_instance_valid(dragon) and bool(dragon.is_mounted) and bool(dragon.is_airborne()))
+	var is_night := false
+	if GameState.world_clock != null and "hour" in GameState.world_clock:
+		var hr := float(GameState.world_clock.hour)
+		is_night = (hr < 5.8 or hr >= 20.5)
+	var heat := float(GameState.city_heat) if "city_heat" in GameState else 0.0
+
+	if flying_mounted:
+		SoundManager.set_music("mus_dragon_flight", 2.0)
+		SoundManager.set_ambience("amb_wilds", 1.8)
+	elif not inside_id.is_empty():
+		SoundManager.set_music("mus_hearth_tavern", 2.2)
+		SoundManager.set_ambience("amb_hearth", 1.4)
+	elif heat >= 55.0:
+		SoundManager.set_music("mus_combat_skirmish", 1.4)
+		SoundManager.set_ambience("amb_combat", 1.4)
+	elif is_night or heat >= 20.0 or (player != null and is_instance_valid(player) and player.is_crouching):
+		SoundManager.set_music("mus_stealth_night", 2.4)
+		SoundManager.set_ambience("amb_stealth", 1.8)
+	else:
+		SoundManager.set_music("mus_heverlee_valley", 2.6)
+		SoundManager.set_ambience("amb_wilds", 1.8)
 
 
 func get_spawn_transform(spawn_id: String = "default") -> Transform3D:

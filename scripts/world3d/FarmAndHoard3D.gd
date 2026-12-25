@@ -261,6 +261,8 @@ func _refresh_hoard_visuals() -> void:
 		GameState.dragon_max_stage = maxi(GameState.dragon_max_stage, 3)
 	if GameState.dragon_max_stage > prev_max:
 		hoard_upgraded.emit(val, GameState.dragon_max_stage)
+		if SoundManager != null and SoundManager.has_method("play_stinger"):
+			SoundManager.play_stinger("dragon_bond")
 
 
 func step_farm(delta: float, player, _dragon) -> void:
@@ -279,7 +281,7 @@ func step_farm(delta: float, player, _dragon) -> void:
 				GameState.dragon_hoard_value += int(bed["coins"])
 				crop_harvested.emit(str(bed["name"]), int(bed["coins"]))
 				if SoundManager != null and SoundManager.has_method("play_sfx_3d"):
-					SoundManager.play_sfx_3d("sfx_chime", bn.global_position, self, -4.0, 16.0)
+					SoundManager.play_sfx_3d("sfx_harvest", bn.global_position, self, -4.5, 16.0)
 
 
 func run_smoke_check() -> Dictionary:

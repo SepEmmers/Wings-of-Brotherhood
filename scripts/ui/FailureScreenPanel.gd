@@ -123,6 +123,7 @@ func show_death(cause_text: String, on_retry: Callable = Callable()) -> void:
 	if assets != null:
 		badge_rect.texture = assets.get_tex("ui_wax_seal.png")
 	visible = true
+	SoundManager.play_stinger("defeat")
 	retry_btn.grab_focus()
 	if on_modal_changed_cb.is_valid():
 		on_modal_changed_cb.call()
@@ -143,6 +144,7 @@ func show_mission_failed(reason_text: String, on_retry: Callable = Callable()) -
 	if assets != null:
 		badge_rect.texture = assets.get_tex("icon_compass.png")
 	visible = true
+	SoundManager.play_stinger("defeat")
 	retry_btn.grab_focus()
 	if on_modal_changed_cb.is_valid():
 		on_modal_changed_cb.call()

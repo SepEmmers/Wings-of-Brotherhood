@@ -97,6 +97,7 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 	player.rage_bridge = rage_bridge
 	player.water_check_cb = func(pos: Vector3) -> bool:
 		return pos.x < -12.05 and pos.y < -0.41
+	player.surface_check_cb = Callable(world_builder, "sample_surface_type")
 	player.setup(asset_loader, Vector3(-16.8, 0.85, 5.2))
 	player.set_camera_angles(deg_to_rad(-18.0), -0.22)
 	add_child(player)
@@ -123,6 +124,7 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 			"hearth_local": [1.9, 1.38, -2.15],
 		}
 	])
+	player.interior_mgr_ref = interior_mgr
 
 	sandbox_physics = SandboxPhysicsScript.new()
 	add_child(sandbox_physics)
@@ -347,6 +349,7 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(-88.0), -0.18)
 			SoundManager.set_ambience("amb_harbor")
+			SoundManager.set_music("mus_bruges_harbor", 2.0)
 		"ch1_willem_cottage":
 			GameState.current_step = GameState.QuestStep.EVENING_HOME
 			GameState.ship_docked = true
@@ -362,6 +365,7 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(-90.0), -0.16)
 			SoundManager.set_ambience("amb_hearth")
+			SoundManager.set_music("mus_hearth_tavern", 2.0)
 		"ch1_dawn_missing_clara":
 			GameState.current_step = GameState.QuestStep.DAWN_MISSING_CLARA
 			GameState.ship_docked = true
@@ -382,6 +386,7 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(90.0), -0.22)
 			SoundManager.set_ambience("amb_dawn_tension")
+			SoundManager.set_music("mus_stealth_night", 2.0)
 		"ch1_brotherhood_ambush":
 			GameState.current_step = GameState.QuestStep.SNITCH_TO_CHURCH
 			GameState.ship_docked = true
@@ -398,6 +403,7 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(15.0), -0.08)
 			SoundManager.set_ambience("amb_dawn_tension")
+			SoundManager.set_music("mus_combat_skirmish", 1.5)
 			_trigger_brotherhood_ambush(true)
 		_:  # ch1_ship_arrival
 			GameState.current_step = GameState.QuestStep.ON_THE_SHIP
@@ -421,6 +427,7 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(-18.0), -0.22)
 			SoundManager.set_ambience("amb_harbor")
+			SoundManager.set_music("mus_bruges_harbor", 2.0)
 
 
 func set_controls_enabled(enabled: bool) -> void:
@@ -445,8 +452,11 @@ func step_region(delta: float) -> void:
 			_in_cottage_last = in_cottage
 			if in_cottage:
 				SoundManager.set_ambience("amb_hearth")
+				SoundManager.set_music("mus_hearth_tavern", 2.2)
 			else:
-				SoundManager.set_ambience("amb_dawn_tension" if GameState.current_step >= GameState.QuestStep.DAWN_MISSING_CLARA else "amb_harbor")
+				var is_dawn := GameState.current_step >= GameState.QuestStep.DAWN_MISSING_CLARA
+				SoundManager.set_ambience("amb_dawn_tension" if is_dawn else "amb_harbor")
+				SoundManager.set_music("mus_stealth_night" if is_dawn else "mus_bruges_harbor", 2.2)
 
 	if npc_hendrick != null and is_instance_valid(npc_hendrick) and world_builder != null and world_builder.de_zwaan_root != null:
 		npc_hendrick.global_position = world_builder.de_zwaan_root.global_position + Vector3(0.6, 0.72, -2.8)

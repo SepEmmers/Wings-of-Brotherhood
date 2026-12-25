@@ -11,8 +11,10 @@ var sfx_pool: Array[AudioStreamPlayer] = []
 var sfx_pool_idx: int = 0
 var blip_player: AudioStreamPlayer
 
-# Dual players for seamless crossfade between scene ambiences + emotional cutscene motif channel
+# Dual players for seamless crossfade between scene ambiences, full soundtrack music, & emotional motifs
 var amb_players: Array[AudioStreamPlayer] = []
+var music_players: Array[AudioStreamPlayer] = []
+var stinger_player: AudioStreamPlayer
 var layer_pasture_player: AudioStreamPlayer
 var layer_mess_player: AudioStreamPlayer
 var layer_wind_player: AudioStreamPlayer
@@ -26,11 +28,27 @@ var active_amb_idx: int = 0
 var current_amb_name: String = ""
 var crossfade_t: float = 1.0
 var crossfade_dur: float = 1.4
+var active_music_idx: int = 0
+var current_music_name: String = ""
+var music_crossfade_t: float = 1.0
+var music_crossfade_dur: float = 2.4
+var _music_duck_db: float = 0.0
 var _amb_duck_db: float = 0.0
 var _motif_fading: bool = false
 var _motif_fade_dur: float = 0.6
-const AMB_TARGET_DB: float = -12.0
+const AMB_TARGET_DB: float = -13.0
+const MUSIC_TARGET_DB: float = -10.5
 const MOTIF_TARGET_DB: float = -7.0
+const STINGER_TARGET_DB: float = -6.5
+
+# Dynamic interior acoustic filtering on Ambience bus (muffles outdoor wind/harbor + warm room reverb)
+var _amb_lpf_effect: AudioEffectLowPassFilter = null
+var _amb_reverb_effect: AudioEffectReverb = null
+var _interior_blend_target: float = 0.0
+var _interior_blend_cur: float = 0.0
+var _interior_room_size_target: float = 0.34
+var _interior_muffle_hz: float = 980.0
+var _is_inside_interior: bool = false
 
 var step_cooldown: float = 0.0
 var bird_startle_cooldown: float = 0.0
@@ -50,6 +68,25 @@ const AMBIENCE_FILES: Array[String] = [
 	"amb_layer_mess.wav",
 ]
 
+const MUSIC_FILES: Array[String] = [
+	"mus_title_theme.wav",
+	"mus_bruges_harbor.wav",
+	"mus_heverlee_valley.wav",
+	"mus_hearth_tavern.wav",
+	"mus_sanctuary_grove.wav",
+	"mus_stealth_night.wav",
+	"mus_combat_skirmish.wav",
+	"mus_dragon_flight.wav",
+	"mus_catacombs.wav",
+]
+
+const STINGER_FILES: Array[String] = [
+	"mus_stinger_discovery.wav",
+	"mus_stinger_caper_complete.wav",
+	"mus_stinger_dragon_bond.wav",
+	"mus_stinger_defeat.wav",
+]
+
 const MOTIF_FILES: Array[String] = [
 	"mus_hatch_awakening.wav",
 ]
@@ -59,15 +96,24 @@ const SFX_FILES: Array[String] = [
 	"sfx_step_cobble_1.wav", "sfx_step_cobble_2.wav", "sfx_step_cobble_3.wav",
 	"sfx_step_wood_1.wav", "sfx_step_wood_2.wav", "sfx_step_wood_3.wav",
 	"sfx_step_grass_1.wav", "sfx_step_grass_2.wav", "sfx_step_grass_3.wav",
+	"sfx_step_dirt.wav", "sfx_horse_hoof.wav",
 	"sfx_blip.wav",
 	"sfx_voice_boy.wav", "sfx_voice_female.wav", "sfx_voice_gruff.wav",
-	"sfx_voice_stern.wav", "sfx_voice_dragon.wav",
+	"sfx_voice_stern.wav", "sfx_voice_dragon.wav", "sfx_npc_greet.wav",
 	"sfx_rope.wav", "sfx_rope_winch.wav",
 	"sfx_knot_peg.wav", "sfx_knot_snag.wav", "sfx_knot_fail.wav", "sfx_knot_cinch.wav",
 	"sfx_chime.wav", "sfx_splash.wav",
 	"sfx_crate_pickup.wav", "sfx_door.wav", "sfx_journal.wav", "sfx_ui_click.wav",
+	"sfx_item_acquire.wav", "sfx_map_open.wav",
 	"sfx_ship_bell.wav", "sfx_dragon_purr.wav", "sfx_dragon_cry.wav", "sfx_campfire_warm.wav",
 	"sfx_slash.wav", "sfx_swing.wav", "sfx_dodge.wav", "sfx_wing_beat.wav",
+	"sfx_dragon_wing_heavy.wav", "sfx_dragon_fire.wav", "sfx_dragon_land.wav",
+	"sfx_dragon_step.wav", "sfx_dragon_mount.wav", "sfx_gold_sense.wav",
+	"sfx_jump.wav", "sfx_land.wav", "sfx_ledge_grab.wav", "sfx_mantle.wav",
+	"sfx_swim_stroke.wav", "sfx_water_enter.wav", "sfx_crouch.wav",
+	"sfx_throw.wav", "sfx_explosion_keg.wav", "sfx_keg_fuse.wav", "sfx_fire_ignite.wav",
+	"sfx_smoke_pellet.wav", "sfx_paper_tear.wav", "sfx_coins.wav", "sfx_harvest.wav",
+	"sfx_wood_impact.wav", "sfx_guard_alert.wav",
 	"sfx_ballista.wav", "sfx_bolt.wav", "sfx_hit_thud.wav", "sfx_alert_horn.wav",
 	"sfx_egg_crack.wav", "sfx_hatch_chirp.wav", "sfx_cage_break.wav",
 	"sfx_butcher_chop.wav", "sfx_dragon_chomp.wav",
@@ -76,15 +122,23 @@ const SFX_FILES: Array[String] = [
 ]
 
 const RANDOMIZER_IDS: Array[String] = [
-	"sfx_step_cobble", "sfx_step_wood", "sfx_step_grass", "sfx_step",
+	"sfx_step_cobble", "sfx_step_wood", "sfx_step_grass", "sfx_step_dirt", "sfx_step", "sfx_horse_hoof",
 	"sfx_blip", "sfx_voice_boy", "sfx_voice_female", "sfx_voice_gruff",
-	"sfx_voice_stern", "sfx_voice_dragon",
+	"sfx_voice_stern", "sfx_voice_dragon", "sfx_npc_greet",
 	"sfx_rope", "sfx_rope_winch",
 	"sfx_knot_peg", "sfx_knot_snag", "sfx_knot_fail", "sfx_knot_cinch",
 	"sfx_chime", "sfx_splash",
 	"sfx_crate_pickup", "sfx_door", "sfx_journal", "sfx_ui_click",
+	"sfx_item_acquire", "sfx_map_open",
 	"sfx_ship_bell", "sfx_dragon_purr", "sfx_dragon_cry", "sfx_campfire_warm",
 	"sfx_slash", "sfx_swing", "sfx_dodge", "sfx_wing_beat",
+	"sfx_dragon_wing_heavy", "sfx_dragon_fire", "sfx_dragon_land",
+	"sfx_dragon_step", "sfx_dragon_mount", "sfx_gold_sense",
+	"sfx_jump", "sfx_land", "sfx_ledge_grab", "sfx_mantle",
+	"sfx_swim_stroke", "sfx_water_enter", "sfx_crouch",
+	"sfx_throw", "sfx_explosion_keg", "sfx_keg_fuse", "sfx_fire_ignite",
+	"sfx_smoke_pellet", "sfx_paper_tear", "sfx_coins", "sfx_harvest",
+	"sfx_wood_impact", "sfx_guard_alert",
 	"sfx_ballista", "sfx_bolt", "sfx_hit_thud", "sfx_alert_horn",
 	"sfx_egg_crack", "sfx_hatch_chirp", "sfx_cage_break",
 	"sfx_butcher_chop", "sfx_dragon_chomp",
@@ -119,6 +173,18 @@ func _ready() -> void:
 		add_child(ap)
 		amb_players.append(ap)
 
+	for _i in range(2):
+		var mp := AudioStreamPlayer.new()
+		mp.bus = "Music"
+		mp.volume_db = -80.0
+		add_child(mp)
+		music_players.append(mp)
+
+	stinger_player = AudioStreamPlayer.new()
+	stinger_player.bus = "Music"
+	stinger_player.volume_db = STINGER_TARGET_DB
+	add_child(stinger_player)
+
 	layer_pasture_player = AudioStreamPlayer.new()
 	layer_pasture_player.bus = "Ambience"
 	layer_pasture_player.volume_db = -80.0
@@ -135,7 +201,7 @@ func _ready() -> void:
 	add_child(layer_wind_player)
 
 	motif_player = AudioStreamPlayer.new()
-	motif_player.bus = "Ambience"
+	motif_player.bus = "Music"
 	motif_player.volume_db = MOTIF_TARGET_DB
 	add_child(motif_player)
 
@@ -158,7 +224,11 @@ func _exit_tree() -> void:
 		if is_instance_valid(ap):
 			ap.stop()
 			ap.stream = null
-	for lp in [layer_pasture_player, layer_mess_player, layer_wind_player, motif_player]:
+	for mp in music_players:
+		if is_instance_valid(mp):
+			mp.stop()
+			mp.stream = null
+	for lp in [layer_pasture_player, layer_mess_player, layer_wind_player, motif_player, stinger_player]:
 		if is_instance_valid(lp):
 			lp.stop()
 			lp.stream = null
@@ -172,6 +242,7 @@ func _exit_tree() -> void:
 	sfx_streams.clear()
 	sfx_randomizers.clear()
 	amb_players.clear()
+	music_players.clear()
 	sfx_pool.clear()
 
 
@@ -200,6 +271,7 @@ func _process(delta: float) -> void:
 			layer_wind_player.stop()
 
 	var motif_active := is_instance_valid(motif_player) and motif_player.playing
+	var stinger_active := is_instance_valid(stinger_player) and stinger_player.playing
 	if _motif_fading and motif_active:
 		motif_player.volume_db -= delta * (48.0 / maxf(0.1, _motif_fade_dur))
 		if motif_player.volume_db <= -55.0:
@@ -207,18 +279,47 @@ func _process(delta: float) -> void:
 			_motif_fading = false
 			motif_active = false
 	_amb_duck_db = move_toward(_amb_duck_db, -6.5 if motif_active else 0.0, delta * 9.0)
+	_music_duck_db = move_toward(_music_duck_db, -9.5 if motif_active else (-5.5 if stinger_active else 0.0), delta * 12.0)
+
+	# Smoothly blend interior acoustic low-pass filter & warm room reverb on the Ambience bus
+	if _amb_lpf_effect != null and _amb_reverb_effect != null:
+		_interior_blend_cur = move_toward(_interior_blend_cur, _interior_blend_target, delta * 2.4)
+		var b := clampf(_interior_blend_cur, 0.0, 1.0)
+		# Exponential frequency glide: 18500 Hz (open outdoor) <-> _interior_muffle_hz (~980 Hz indoor)
+		_amb_lpf_effect.cutoff_hz = exp(lerpf(log(18500.0), log(maxf(320.0, _interior_muffle_hz)), b))
+		_amb_reverb_effect.room_size = lerpf(0.12, _interior_room_size_target, b)
+		_amb_reverb_effect.wet = lerpf(0.0, 0.24, b)
+		_amb_reverb_effect.dry = lerpf(1.0, 0.88, b)
 
 	if amb_players.size() == 2:
 		var incoming := amb_players[active_amb_idx]
 		var outgoing := amb_players[1 - active_amb_idx]
+		var interior_amb_atten := lerpf(0.0, -3.5, _interior_blend_cur)
 		if crossfade_t < 1.0:
 			crossfade_t = minf(1.0, crossfade_t + delta / maxf(0.05, crossfade_dur))
-			incoming.volume_db = lerpf(-50.0, AMB_TARGET_DB + _amb_duck_db, crossfade_t)
-			outgoing.volume_db = lerpf(AMB_TARGET_DB + _amb_duck_db, -60.0, crossfade_t)
+			incoming.volume_db = lerpf(-50.0, AMB_TARGET_DB + _amb_duck_db + interior_amb_atten, crossfade_t)
+			outgoing.volume_db = lerpf(AMB_TARGET_DB + _amb_duck_db + interior_amb_atten, -60.0, crossfade_t)
 			if crossfade_t >= 1.0 and outgoing.playing:
 				outgoing.stop()
 		elif incoming.playing:
-			incoming.volume_db = AMB_TARGET_DB + _amb_duck_db
+			incoming.volume_db = AMB_TARGET_DB + _amb_duck_db + interior_amb_atten
+
+	if music_players.size() == 2:
+		var m_in := music_players[active_music_idx]
+		var m_out := music_players[1 - active_music_idx]
+		if music_crossfade_t < 1.0:
+			music_crossfade_t = minf(1.0, music_crossfade_t + delta / maxf(0.05, music_crossfade_dur))
+			if current_music_name.is_empty():
+				m_out.volume_db = lerpf(MUSIC_TARGET_DB + _music_duck_db, -64.0, music_crossfade_t)
+				if music_crossfade_t >= 1.0 and m_out.playing:
+					m_out.stop()
+			else:
+				m_in.volume_db = lerpf(-54.0, MUSIC_TARGET_DB + _music_duck_db, music_crossfade_t)
+				m_out.volume_db = lerpf(MUSIC_TARGET_DB + _music_duck_db, -64.0, music_crossfade_t)
+				if music_crossfade_t >= 1.0 and m_out.playing:
+					m_out.stop()
+		elif not current_music_name.is_empty() and m_in.playing:
+			m_in.volume_db = MUSIC_TARGET_DB + _music_duck_db
 
 
 func _is_automated_cli() -> bool:
@@ -238,11 +339,15 @@ func begin_chunked_audio_load() -> void:
 	if not _pending_wav_queue.is_empty():
 		return
 	for fname in AMBIENCE_FILES:
-		_pending_wav_queue.append({"kind": "wav", "fname": fname, "loop": true})
+		_pending_wav_queue.append({"kind": "wav", "fname": fname, "dir": "res://assets/audio/", "loop": true})
+	for fname in MUSIC_FILES:
+		_pending_wav_queue.append({"kind": "wav", "fname": fname, "dir": "res://assets/audio/music/", "loop": true})
+	for fname in STINGER_FILES:
+		_pending_wav_queue.append({"kind": "wav", "fname": fname, "dir": "res://assets/audio/music/", "loop": false})
 	for fname in MOTIF_FILES:
-		_pending_wav_queue.append({"kind": "wav", "fname": fname, "loop": false})
+		_pending_wav_queue.append({"kind": "wav", "fname": fname, "dir": "res://assets/audio/", "loop": false})
 	for fname in SFX_FILES:
-		_pending_wav_queue.append({"kind": "wav", "fname": fname, "loop": false})
+		_pending_wav_queue.append({"kind": "wav", "fname": fname, "dir": "res://assets/audio/", "loop": false})
 	for rid in RANDOMIZER_IDS:
 		_pending_wav_queue.append({"kind": "rand", "id": rid})
 	_pending_wav_total = maxi(1, _pending_wav_queue.size())
@@ -264,8 +369,9 @@ func step_chunked_audio_load(batch_size: int = 8) -> float:
 					sfx_randomizers[rid] = rstream
 		else:
 			var fname := str(item.get("fname", ""))
+			var dir_path := str(item.get("dir", "res://assets/audio/"))
 			if not sfx_streams.has(fname):
-				var stream := _load_wav_direct("res://assets/audio/" + fname, bool(item.get("loop", false)))
+				var stream := _load_wav_direct(dir_path + fname, bool(item.get("loop", false)))
 				if stream != null:
 					sfx_streams[fname] = stream
 		count += 1
@@ -289,6 +395,16 @@ func _load_all_wavs() -> void:
 			var stream := _load_wav_direct("res://assets/audio/" + fname, true)
 			if stream != null:
 				sfx_streams[fname] = stream
+	for fname in MUSIC_FILES:
+		if not sfx_streams.has(fname):
+			var mus_stream := _load_wav_direct("res://assets/audio/music/" + fname, true)
+			if mus_stream != null:
+				sfx_streams[fname] = mus_stream
+	for fname in STINGER_FILES:
+		if not sfx_streams.has(fname):
+			var st_stream := _load_wav_direct("res://assets/audio/music/" + fname, false)
+			if st_stream != null:
+				sfx_streams[fname] = st_stream
 	for fname in MOTIF_FILES:
 		if not sfx_streams.has(fname):
 			var mstream := _load_wav_direct("res://assets/audio/" + fname, false)
@@ -396,8 +512,10 @@ func _is_headless() -> bool:
 
 func set_ambience(track_name: String, fade_sec: float = 1.4) -> void:
 	var resolved := track_name
+	if not resolved.begins_with("amb_") and not resolved.ends_with(".wav"):
+		resolved = "amb_" + resolved
 	if not resolved.ends_with(".wav"):
-		resolved = "amb_" + resolved + ".wav"
+		resolved += ".wav"
 	if _is_headless():
 		current_amb_name = resolved
 		return
@@ -416,6 +534,84 @@ func set_ambience(track_name: String, fade_sec: float = 1.4) -> void:
 	incoming.play()
 	crossfade_dur = maxf(0.1, fade_sec)
 	crossfade_t = 0.0
+
+
+## Crossfade seamlessly to a full dark-medieval soundtrack track on the dedicated Music bus.
+func set_music(track_name: String, fade_sec: float = 2.4) -> void:
+	var resolved := track_name.strip_edges()
+	if resolved.is_empty():
+		stop_music(fade_sec)
+		return
+	if not resolved.begins_with("mus_") and not resolved.ends_with(".wav"):
+		resolved = "mus_" + resolved
+	if not resolved.ends_with(".wav"):
+		resolved += ".wav"
+	if _is_headless():
+		current_music_name = resolved
+		return
+	if resolved == current_music_name and music_players.size() == 2 and music_players[active_music_idx].playing:
+		return
+	ensure_audio_loaded()
+	var stream: AudioStreamWAV = sfx_streams.get(resolved)
+	if stream == null:
+		stream = _load_wav_direct("res://assets/audio/music/" + resolved, true)
+		if stream != null:
+			sfx_streams[resolved] = stream
+	if stream == null:
+		return
+	current_music_name = resolved
+	active_music_idx = 1 - active_music_idx
+	var incoming := music_players[active_music_idx]
+	incoming.stream = stream
+	incoming.volume_db = -54.0
+	incoming.play()
+	music_crossfade_dur = maxf(0.15, fade_sec)
+	music_crossfade_t = 0.0
+
+
+func stop_music(fade_sec: float = 1.6) -> void:
+	if current_music_name.is_empty():
+		return
+	current_music_name = ""
+	if _is_headless() or music_players.size() != 2:
+		return
+	active_music_idx = 1 - active_music_idx
+	music_crossfade_dur = maxf(0.15, fade_sec)
+	music_crossfade_t = 0.0
+
+
+## Plays a short non-looping musical stinger (discovery, caper_complete, dragon_bond, defeat) while gently ducking the score.
+func play_stinger(stinger_name: String) -> void:
+	if _is_headless() or not is_instance_valid(stinger_player):
+		return
+	ensure_audio_loaded()
+	var resolved := stinger_name.strip_edges()
+	if not resolved.begins_with("mus_stinger_") and not resolved.ends_with(".wav"):
+		resolved = "mus_stinger_" + resolved
+	if not resolved.ends_with(".wav"):
+		resolved += ".wav"
+	var stream: AudioStreamWAV = sfx_streams.get(resolved)
+	if stream == null:
+		stream = _load_wav_direct("res://assets/audio/music/" + resolved, false)
+		if stream != null:
+			sfx_streams[resolved] = stream
+	if stream == null:
+		return
+	stinger_player.stream = stream
+	stinger_player.volume_db = STINGER_TARGET_DB
+	stinger_player.play()
+
+
+## Smoothly applies low-pass muffling & warm room reverb on the Ambience bus when walking indoors/outdoors.
+func set_interior_acoustics(inside: bool, room_size: float = 0.34, muffle_hz: float = 980.0) -> void:
+	_is_inside_interior = inside
+	_interior_blend_target = 1.0 if inside else 0.0
+	_interior_room_size_target = clampf(room_size, 0.15, 0.85)
+	_interior_muffle_hz = clampf(muffle_hz, 380.0, 4000.0)
+
+
+func is_inside_interior_acoustics() -> bool:
+	return _is_inside_interior
 
 
 func set_surface(surface_name: String) -> void:
@@ -472,24 +668,28 @@ func _play_sfx(fname: String, volume_db: float = -4.0, pitch_min: float = 1.0, p
 	p.play()
 
 
-func play_step(sprinting: bool = false, surface_override: String = "") -> void:
+func play_step(sprinting: bool = false, surface_override: String = "", crouching: bool = false) -> void:
 	if _is_headless() or step_cooldown > 0.0:
 		return
 	ensure_audio_loaded()
 	var surf := current_surface if surface_override.is_empty() else surface_override
 	var bank_id := "sfx_step_%s" % surf
-	var vol := -9.5 if sprinting else -12.0
+	var vol := -10.5 if sprinting else (-17.5 if crouching else -13.5)
 	if surf == "grass":
-		vol -= 1.5
+		vol -= 2.5
+	elif surf == "dirt":
+		vol -= 1.0
 	if sfx_randomizers.has(bank_id):
 		_play_sfx(bank_id, vol, 1.0, 1.0)
 	else:
 		var variant := randi_range(1, 3)
 		var fname := "sfx_step_%s_%d.wav" % [surf, variant]
 		if not sfx_streams.has(fname):
+			fname = "sfx_step_%s.wav" % surf
+		if not sfx_streams.has(fname):
 			fname = "sfx_step.wav"
-		_play_sfx(fname, vol, 0.94, 1.09)
-	step_cooldown = 0.23 if sprinting else 0.34
+		_play_sfx(fname, vol, 0.94, 1.08)
+	step_cooldown = 0.25 if sprinting else (0.46 if crouching else 0.36)
 
 
 func play_voice_blip(voice_kind: String = "default", pitch: float = 1.0) -> void:
@@ -600,8 +800,179 @@ func play_dodge() -> void:
 	_play_sfx("sfx_dodge.wav", -4.5, 0.94, 1.06)
 
 
-func play_wing_beat() -> void:
-	_play_sfx("sfx_wing_beat.wav", -3.0, 0.92, 1.06)
+func play_wing_beat(heavy: bool = false, stage: int = 2) -> void:
+	var pitch := 1.18 if stage <= 1 else (1.0 if stage == 2 else (0.88 if stage == 3 else 0.78))
+	if heavy and _resolve_sfx_stream("sfx_dragon_wing_heavy") != null:
+		_play_sfx("sfx_dragon_wing_heavy", -2.0, pitch - 0.04, pitch + 0.04)
+	else:
+		_play_sfx("sfx_wing_beat", -3.0 if stage >= 2 else -5.5, pitch - 0.04, pitch + 0.04)
+
+
+func play_dragon_fire(stage: int = 2) -> void:
+	var pitch := 1.18 if stage <= 1 else (1.02 if stage == 2 else (0.90 if stage == 3 else 0.80))
+	var vol := -3.0 if stage <= 1 else (-1.0 if stage == 2 else 0.5)
+	if _resolve_sfx_stream("sfx_dragon_fire") != null:
+		_play_sfx("sfx_dragon_fire", vol, pitch - 0.04, pitch + 0.04)
+	else:
+		_play_sfx("sfx_oven_crackle.wav", -2.0, 0.72, 0.84)
+
+
+func play_dragon_land(stage: int = 2) -> void:
+	var pitch := 1.15 if stage <= 1 else (1.0 if stage == 2 else 0.85)
+	if _resolve_sfx_stream("sfx_dragon_land") != null:
+		_play_sfx("sfx_dragon_land", -2.5, pitch - 0.04, pitch + 0.04)
+	else:
+		play_perch_land()
+
+
+func play_dragon_step(stage: int = 2, running: bool = false) -> void:
+	var pitch := 1.18 if stage <= 1 else (1.0 if stage == 2 else 0.86)
+	var vol := (-7.5 if running else -10.5) + (1.5 if stage >= 3 else 0.0)
+	if _resolve_sfx_stream("sfx_dragon_step") != null:
+		_play_sfx("sfx_dragon_step", vol, pitch - 0.05, pitch + 0.05)
+
+
+func play_dragon_mount() -> void:
+	if _resolve_sfx_stream("sfx_dragon_mount") != null:
+		_play_sfx("sfx_dragon_mount", -4.0, 0.96, 1.05)
+	else:
+		play_dodge()
+
+
+func play_gold_sense() -> void:
+	if _resolve_sfx_stream("sfx_gold_sense") != null:
+		_play_sfx("sfx_gold_sense", -3.5, 0.98, 1.03)
+	else:
+		play_chime()
+
+
+func play_jump() -> void:
+	if _resolve_sfx_stream("sfx_jump") != null:
+		_play_sfx("sfx_jump", -8.0, 0.96, 1.06)
+
+
+func play_land(heavy: bool = false) -> void:
+	if _resolve_sfx_stream("sfx_land") != null:
+		_play_sfx("sfx_land", -5.5 if heavy else -9.5, 0.90 if heavy else 0.98, 0.98 if heavy else 1.06)
+
+
+func play_ledge_grab() -> void:
+	if _resolve_sfx_stream("sfx_ledge_grab") != null:
+		_play_sfx("sfx_ledge_grab", -6.0, 0.95, 1.06)
+
+
+func play_mantle() -> void:
+	if _resolve_sfx_stream("sfx_mantle") != null:
+		_play_sfx("sfx_mantle", -6.5, 0.95, 1.05)
+
+
+func play_swim_stroke(sprinting: bool = false) -> void:
+	if _resolve_sfx_stream("sfx_swim_stroke") != null:
+		_play_sfx("sfx_swim_stroke", -7.5 if sprinting else -10.5, 1.02 if sprinting else 0.94, 1.10 if sprinting else 1.02)
+	else:
+		play_splash()
+
+
+func play_water_enter() -> void:
+	if _resolve_sfx_stream("sfx_water_enter") != null:
+		_play_sfx("sfx_water_enter", -3.5, 0.95, 1.05)
+	else:
+		play_splash()
+
+
+func play_crouch() -> void:
+	if _resolve_sfx_stream("sfx_crouch") != null:
+		_play_sfx("sfx_crouch", -11.0, 0.94, 1.06)
+
+
+func play_throw() -> void:
+	if _resolve_sfx_stream("sfx_throw") != null:
+		_play_sfx("sfx_throw", -4.5, 0.94, 1.06)
+	else:
+		play_dodge()
+
+
+func play_explosion_keg() -> void:
+	if _resolve_sfx_stream("sfx_explosion_keg") != null:
+		_play_sfx("sfx_explosion_keg", 0.5, 0.94, 1.05)
+	else:
+		play_hatch_rumble()
+
+
+func play_keg_fuse() -> void:
+	if _resolve_sfx_stream("sfx_keg_fuse") != null:
+		_play_sfx("sfx_keg_fuse", -5.0, 0.96, 1.05)
+
+
+func play_fire_ignite() -> void:
+	if _resolve_sfx_stream("sfx_fire_ignite") != null:
+		_play_sfx("sfx_fire_ignite", -4.5, 0.95, 1.06)
+
+
+func play_smoke_pellet() -> void:
+	if _resolve_sfx_stream("sfx_smoke_pellet") != null:
+		_play_sfx("sfx_smoke_pellet", -3.5, 0.95, 1.06)
+	else:
+		play_dodge()
+
+
+func play_paper_tear() -> void:
+	if _resolve_sfx_stream("sfx_paper_tear") != null:
+		_play_sfx("sfx_paper_tear", -4.5, 0.95, 1.06)
+	else:
+		play_journal()
+
+
+func play_coins() -> void:
+	if _resolve_sfx_stream("sfx_coins") != null:
+		_play_sfx("sfx_coins", -4.5, 0.96, 1.06)
+	else:
+		play_chime()
+
+
+func play_harvest() -> void:
+	if _resolve_sfx_stream("sfx_harvest") != null:
+		_play_sfx("sfx_harvest", -5.5, 0.95, 1.06)
+	else:
+		play_chime()
+
+
+func play_wood_impact() -> void:
+	if _resolve_sfx_stream("sfx_wood_impact") != null:
+		_play_sfx("sfx_wood_impact", -4.0, 0.93, 1.08)
+	else:
+		play_hit()
+
+
+func play_guard_alert() -> void:
+	if _resolve_sfx_stream("sfx_guard_alert") != null:
+		_play_sfx("sfx_guard_alert", -4.5, 0.96, 1.05)
+	else:
+		play_alert_horn()
+
+
+func play_npc_greet(pitch: float = 1.0) -> void:
+	if _resolve_sfx_stream("sfx_npc_greet") != null:
+		_play_sfx("sfx_npc_greet", -8.0, pitch - 0.04, pitch + 0.04)
+
+
+func play_horse_hoof(sprinting: bool = false) -> void:
+	if _resolve_sfx_stream("sfx_horse_hoof") != null:
+		_play_sfx("sfx_horse_hoof", -7.5 if sprinting else -10.0, 0.96, 1.06)
+
+
+func play_item_acquire() -> void:
+	if _resolve_sfx_stream("sfx_item_acquire") != null:
+		_play_sfx("sfx_item_acquire", -4.0, 0.98, 1.03)
+	else:
+		play_chime()
+
+
+func play_map_open() -> void:
+	if _resolve_sfx_stream("sfx_map_open") != null:
+		_play_sfx("sfx_map_open", -6.0, 0.96, 1.05)
+	else:
+		play_journal()
 
 
 func set_flight_wind_intensity(intensity: float, speed_ratio: float = 0.0, diving: bool = false) -> void:
@@ -689,18 +1060,43 @@ func play_bird_startle() -> void:
 
 
 func _ensure_audio_buses() -> void:
-	for bus_name in ["Ambience", "SFX", "Voices"]:
+	for bus_name in ["Ambience", "Music", "SFX", "Voices"]:
 		if AudioServer.get_bus_index(bus_name) == -1:
 			var idx := AudioServer.bus_count
 			AudioServer.add_bus(idx)
 			AudioServer.set_bus_name(idx, bus_name)
 			AudioServer.set_bus_send(idx, "Master")
 
+	# Attach dynamic interior low-pass + warm room reverb filters on the Ambience bus
+	var amb_idx := AudioServer.get_bus_index("Ambience")
+	if amb_idx >= 0 and _amb_lpf_effect == null:
+		for ei in range(AudioServer.get_bus_effect_count(amb_idx)):
+			var eff := AudioServer.get_bus_effect(amb_idx, ei)
+			if eff is AudioEffectLowPassFilter and _amb_lpf_effect == null:
+				_amb_lpf_effect = eff as AudioEffectLowPassFilter
+			elif eff is AudioEffectReverb and _amb_reverb_effect == null:
+				_amb_reverb_effect = eff as AudioEffectReverb
+		if _amb_lpf_effect == null:
+			_amb_lpf_effect = AudioEffectLowPassFilter.new()
+			_amb_lpf_effect.cutoff_hz = 18500.0
+			_amb_lpf_effect.resonance = 0.55
+			AudioServer.add_bus_effect(amb_idx, _amb_lpf_effect)
+		if _amb_reverb_effect == null:
+			_amb_reverb_effect = AudioEffectReverb.new()
+			_amb_reverb_effect.room_size = 0.12
+			_amb_reverb_effect.damping = 0.62
+			_amb_reverb_effect.spread = 0.72
+			_amb_reverb_effect.wet = 0.0
+			_amb_reverb_effect.dry = 1.0
+			AudioServer.add_bus_effect(amb_idx, _amb_reverb_effect)
 
-func apply_audio_settings(master_vol: float, ambience_vol: float, sfx_vol: float, voices_vol: float, mute_all: bool) -> void:
+
+func apply_audio_settings(master_vol: float, ambience_vol: float, sfx_vol: float, voices_vol: float, mute_all: bool, music_vol: float = -1.0) -> void:
 	_ensure_audio_buses()
+	var effective_music := ambience_vol if music_vol < 0.0 else music_vol
 	_set_bus_linear("Master", master_vol, mute_all)
 	_set_bus_linear("Ambience", ambience_vol, mute_all)
+	_set_bus_linear("Music", effective_music, mute_all)
 	_set_bus_linear("SFX", sfx_vol, mute_all)
 	_set_bus_linear("Voices", voices_vol, mute_all)
 

@@ -321,7 +321,7 @@ func toggle_map() -> void:
 	if journal_panel.visible:
 		journal_panel.visible = false
 	map_panel.visible = not map_panel.visible
-	SoundManager.play_journal()
+	SoundManager.play_map_open()
 	if map_panel.visible:
 		if map_panel.has_method("on_open"):
 			map_panel.on_open()

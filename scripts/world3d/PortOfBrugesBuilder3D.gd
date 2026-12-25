@@ -59,6 +59,12 @@ func sample_ground_y(_x: float, _z: float) -> float:
 	return 0.0
 
 
+func sample_surface_type(world_pos: Vector3) -> String:
+	if world_pos.x < -11.45:
+		return "wood"
+	return "cobble"
+
+
 func update_ambient_motion(time_sec: float) -> void:
 	if water_shader_mat != null:
 		water_shader_mat.set_shader_parameter("time_sec", time_sec)

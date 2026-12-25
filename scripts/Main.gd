@@ -49,6 +49,7 @@ func _ready() -> void:
 
 	SoundManager.ensure_audio_loaded()
 	SoundManager.start_ambience()
+	SoundManager.set_music("mus_title_theme", 1.8)
 
 	# Load the playable 3D Kingdom region immediately for live 3D Title Screen
 	load_region(WorldAtlas3DScript.ACTIVE_REGION_ID)
@@ -457,10 +458,12 @@ func embark_from_title(boy_name: String = "Bram") -> void:
 		active_region.player.camera.current = true
 	if current_region_id == "port_of_bruges":
 		SoundManager.set_ambience("amb_harbor")
+		SoundManager.set_music("mus_bruges_harbor", 2.2)
 		if active_region != null and active_region.has_method("apply_beat"):
 			active_region.apply_beat("ch1_ship_arrival", false)
 	else:
-		SoundManager.set_ambience("amb_sanctuary")
+		SoundManager.set_ambience("amb_wilds")
+		SoundManager.set_music("mus_heverlee_valley", 2.4)
 	_sync_mouse_and_controls()
 
 

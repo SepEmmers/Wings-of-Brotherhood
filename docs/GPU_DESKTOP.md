@@ -30,7 +30,7 @@ ssh -N -L 127.0.0.1:<LOCAL_PORT>:127.0.0.1:<REMOTE_PORT> gpu-desktop
 
 | Service | Remote Port | Purpose | Helper / Entry Point |
 |---|---|---|---|
-| **Mirli (Soundbox)** | `17494` | Local Stable Audio 3.0 SFX/ambience + 53-tool MCP (`/mcp`) & HTTP API (`/api/render`) | `tools\audio\connect_gpu_mirli.ps1` |
+| **Mirli (Soundbox)** | `17494` | Local Stable Audio 3.0 SFX + Stable Audio 3.0 Small Music + 53-tool MCP (`/mcp`) & HTTP API (`/api/render`) | `tools\audio\connect_gpu_mirli.ps1` |
 | **ComfyUI / AI 3D** | `8188` | AI 3D mesh & texture generation (`tools/ai_3d_pipeline/`) | `ssh -N -L 8188:127.0.0.1:8188 gpu-desktop` |
 | **Ollama / Local LLM** | `11434` | Local inference if needed | `ssh -N -L 11434:127.0.0.1:11434 gpu-desktop` |
 | **Blender Cycles / Bake** | SSH/SCP | Heavy Cycles lightmap/normal bakes | Copy `.blend` via `scp`, run `blender -b`, `scp` outputs back |
@@ -54,14 +54,14 @@ ssh -N -L 127.0.0.1:<LOCAL_PORT>:127.0.0.1:<REMOTE_PORT> gpu-desktop
    # Check connected Mirli models and commercial licenses
    python tools/audio/overhaul_audio.py --check
 
-   # Generate a single category (footsteps, combat, world, craft, dragon, ui, voices, ambience, motif)
+   # Generate a single category (footsteps, combat, world, craft, dragon, movement, sandbox, ui, voices, ambience, motif, music, stinger)
    python tools/audio/overhaul_audio.py --category footsteps
 
-   # Full overhaul (resumable; skips up-to-date entries unless --force is passed)
+   # Full overhaul (resumable; uses Stable Audio 3.0 SFX for foley/ambience and Stable Audio 3.0 Small Music for soundtrack/stingers)
    python tools/audio/overhaul_audio.py
    ```
-   - Outputs 44.1 kHz 16-bit stereo WAVs (leading-silence trimmed, normalized, seamless equal-power crossfaded loops for ambience) into `assets/audio/sfx/<id>/` and `assets/audio/`.
-   - Auto-generates Godot 4.3 **`AudioStreamRandomizer`** `.tres` banks in `assets/audio/randomizers/<id>.tres` (`playback_mode = 1` no-repeats, subtle pitch & volume jitter), loaded automatically by `scripts/SoundManager.gd`.
+   - Outputs 44.1 kHz 16-bit stereo WAVs (leading-silence trimmed, normalized, seamless equal-power crossfaded loops for ambience & full soundtrack tracks) into `assets/audio/sfx/<id>/`, `assets/audio/music/`, and `assets/audio/`.
+   - Auto-generates Godot 4.3 **`AudioStreamRandomizer`** `.tres` banks in `assets/audio/randomizers/<id>.tres` (`playback_mode = 0` = `PLAYBACK_RANDOM_NO_REPEATS`, subtle pitch & volume jitter), loaded automatically by `scripts/SoundManager.gd`.
 
 ## 4. Agent Best Practices & Gotchas
 - **Serialize VRAM-Heavy Jobs:** Do not run Mirli audio diffusion, ComfyUI 3D generation, and Blender Cycles concurrently on the GPU desktop — check `nvidia-smi` free VRAM before starting a second job.

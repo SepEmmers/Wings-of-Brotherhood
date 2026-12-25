@@ -139,7 +139,7 @@ func show_item(item_name: String) -> void:
 	_cat_lbl.text = str(meta.get("category", "Satchel Item"))
 	_desc_lbl.text = str(meta.get("desc", ""))
 	visible = true
-	SoundManager.play_blip(1.42)
+	SoundManager.play_item_acquire()
 
 
 func step_banner(delta: float) -> void:

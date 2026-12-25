@@ -40,6 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = REPO_ROOT / "data" / "audio" / "sound_manifest.json"
 AUDIO_ROOT = REPO_ROOT / "assets" / "audio"
 SFX_DIR = AUDIO_ROOT / "sfx"
+MUSIC_DIR = AUDIO_ROOT / "music"
 RAND_DIR = AUDIO_ROOT / "randomizers"
 STATE_PATH = AUDIO_ROOT / ".mirli_manifest_state.json"
 
@@ -177,8 +178,13 @@ def process_sfx(
     above_lead = np.where(env >= lead_thresh)[0]
     above_tail = np.where(env >= tail_thresh)[0]
 
-    start_idx = max(0, int(above_lead[0]) - int(sr * 0.004)) if len(above_lead) else 0
-    end_idx = min(audio.shape[0], int(above_tail[-1]) + int(sr * 0.045)) if len(above_tail) else audio.shape[0]
+    start_idx = max(0, int(above_lead[0]) - int(sr * 0.008)) if len(above_lead) else 0
+    end_idx = min(audio.shape[0], int(above_tail[-1]) + int(sr * 0.065)) if len(above_tail) else audio.shape[0]
+    min_samples = int(sr * 0.11)
+    if end_idx - start_idx < min_samples:
+        end_idx = min(audio.shape[0], start_idx + min_samples)
+        if end_idx - start_idx < min_samples:
+            start_idx = max(0, end_idx - min_samples)
     if end_idx <= start_idx + int(sr * 0.04):
         start_idx = 0
         end_idx = audio.shape[0]
@@ -240,6 +246,23 @@ def process_seamless_loop(
     return body
 
 
+def process_music_stinger(
+    audio: np.ndarray,
+    sr: int,
+    max_trimmed_s: float | None = None,
+    target_peak_db: float = -2.0,
+) -> np.ndarray:
+    """Cleanly trim and master a non-looping musical motif or stinger."""
+    return process_sfx(
+        audio,
+        sr,
+        max_trimmed_s=max_trimmed_s,
+        target_peak_db=target_peak_db,
+        lead_thresh_db=-48.0,
+        tail_thresh_db=-58.0,
+    )
+
+
 def write_randomizer_tres(
     sound_id: str,
     rel_wav_paths: list[str],
@@ -273,43 +296,49 @@ def write_randomizer_tres(
     return tres_path
 
 
-def resolve_model(base_url: str, preferred: list[str], forced_model: str | None) -> tuple[str, list[dict[str, Any]]]:
-    r = requests.get(f"{base_url}/api/models", timeout=10)
-    r.raise_for_status()
-    models = r.json()
+def resolve_model_for_group(
+    models: list[dict[str, Any]],
+    preferred: list[str],
+    forced_model: str | None,
+    group: str = "sfx",
+) -> str:
     by_id = {m["id"]: m for m in models}
 
     if forced_model:
         if forced_model not in by_id:
             raise RuntimeError(f"Requested model '{forced_model}' not found in Mirli catalog.")
-        return forced_model, models
+        return forced_model
 
     ready_statuses = {"installed", "loaded", "ready"}
-    # 1. Pick first preferred model that is already installed/loaded
     for mid in preferred:
         if mid in by_id and by_id[mid].get("status") in ready_statuses:
-            return mid, models
+            return mid
 
-    # 2. Pick any installed/loaded SFX/gen model (commercial-friendly preferred)
+    target_cat = "music" if group == "music" else "sfx"
     candidates = [
         m
         for m in models
-        if m.get("status") in ready_statuses and m.get("task") == "gen" and m.get("category") in ("sfx", "music")
+        if m.get("status") in ready_statuses and m.get("task") == "gen" and m.get("category") == target_cat
     ]
     if candidates:
-        candidates.sort(key=lambda m: (m.get("category") != "sfx", "stable-audio" not in m["id"]))
-        return candidates[0]["id"], models
+        candidates.sort(key=lambda m: ("stable-audio-3" not in m["id"], "stable-audio" not in m["id"]))
+        return candidates[0]["id"]
 
-    # 3. Pick first preferred model present in catalog (needs download)
     for mid in preferred:
         if mid in by_id:
-            return mid, models
+            return mid
 
-    sfx_any = [m for m in models if m.get("category") == "sfx" and m.get("task") == "gen"]
-    if sfx_any:
-        return sfx_any[0]["id"], models
+    fallback = [m for m in models if m.get("category") == target_cat and m.get("task") == "gen"]
+    if fallback:
+        return fallback[0]["id"]
 
-    raise RuntimeError("No SFX generation models found in Mirli catalog.")
+    raise RuntimeError(f"No {target_cat} generation models found in Mirli catalog.")
+
+
+def fetch_models(base_url: str) -> list[dict[str, Any]]:
+    r = requests.get(f"{base_url}/api/models", timeout=10)
+    r.raise_for_status()
+    return r.json()
 
 
 def render_clip(
@@ -369,18 +398,20 @@ def run_godot_import() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Mirli Stable Audio 3.0 SFX overhaul pipeline for Wings of the Brotherhood")
     parser.add_argument("--url", default="http://127.0.0.1:17494", help="Mirli base URL (default: http://127.0.0.1:17494)")
-    parser.add_argument("--model", default=None, help="Explicit Mirli model id override")
-    parser.add_argument("--category", default=None, help="Comma-separated categories (footsteps,combat,world,craft,dragon,ui,voices,ambience,motif)")
+    parser.add_argument("--model", default=None, help="Explicit Mirli SFX model id override")
+    parser.add_argument("--music-model", default=None, help="Explicit Mirli Music model id override")
+    parser.add_argument("--category", default=None, help="Comma-separated categories (footsteps,combat,world,craft,dragon,ui,voices,ambience,motif,music,stinger,movement,sandbox)")
     parser.add_argument("--filter", default=None, help="Comma-separated sound IDs to render")
     parser.add_argument("--force", action="store_true", help="Re-render even if prompt hash matches existing state")
     parser.add_argument("--dry-run", action="store_true", help="Print plan without calling Mirli")
-    parser.add_argument("--check", action="store_true", help="Check Mirli connectivity and available SFX models, then exit")
+    parser.add_argument("--check", action="store_true", help="Check Mirli connectivity and available SFX/Music models, then exit")
     parser.add_argument("--no-import", action="store_true", help="Skip Godot headless --import after generation")
     args = parser.parse_args()
 
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     sounds: list[dict[str, Any]] = manifest["sounds"]
     default_neg: str = manifest.get("negative_prompt_default", "")
+    default_music_neg: str = manifest.get("negative_prompt_music", "vocals, singing, speech, electronic, synth, modern drums, hip-hop, distortion, clipping")
 
     if args.category:
         cats = {c.strip().lower() for c in args.category.split(",") if c.strip()}
@@ -393,45 +424,54 @@ def main() -> int:
         total_clips = sum(int(s.get("variations", 1)) for s in sounds)
         print(f"[DRY RUN] {len(sounds)} sound entries -> {total_clips} total neural renders:")
         for s in sounds:
-            print(f"  - {s['id']:24s} [{s['kind']:8s}/{s['category']:9s}] x{s.get('variations',1)} ({s['duration_s']}s)")
+            grp = s.get("model_group", "music" if s.get("kind") in ("music", "stinger", "motif") else "sfx")
+            print(f"  - {s['id']:28s} [{s['kind']:8s}/{s['category']:10s}/{grp:5s}] x{s.get('variations',1)} ({s['duration_s']}s)")
         return 0
 
     try:
-        model_id, models = resolve_model(args.url, manifest.get("preferred_models", []), args.model)
+        models = fetch_models(args.url)
+        sfx_model_id = resolve_model_for_group(models, manifest.get("preferred_models", []), args.model, "sfx")
+        music_model_id = resolve_model_for_group(models, manifest.get("preferred_music_models", ["audiocpp-stable-audio-3-small-music"]), args.music_model, "music")
     except Exception as exc:
         print(f"[ERROR] Could not reach Mirli at {args.url}: {exc}")
         print("        Run: powershell -ExecutionPolicy Bypass -File tools\\audio\\connect_gpu_mirli.ps1")
         return 1
 
-    model_info = next((m for m in models if m["id"] == model_id), {})
-    status = model_info.get("status", "unknown")
+    by_id = {m["id"]: m for m in models}
+    sfx_info = by_id.get(sfx_model_id, {})
+    mus_info = by_id.get(music_model_id, {})
     print(f"[Mirli] Connected to {args.url}")
-    print(f"[Mirli] Selected model: {model_id} (status={status}, vram={model_info.get('vram_estimate_mb', '?')} MB)")
+    print(f"[Mirli] SFX model:   {sfx_model_id} (status={sfx_info.get('status', '?')}, vram={sfx_info.get('vram_estimate_mb', '?')} MB)")
+    print(f"[Mirli] Music model: {music_model_id} (status={mus_info.get('status', '?')}, vram={mus_info.get('vram_estimate_mb', '?')} MB)")
 
     if args.check:
-        print("\nAvailable SFX / Stable Audio models:")
+        print("\nAvailable SFX / Music Stable Audio models:")
         for m in models:
             if m.get("category") in ("sfx", "music") or "stable-audio" in m.get("id", ""):
                 lic = (m.get("license") or {}).get("commercial", "?")
                 print(f"  - {m['id']:36s} status={m.get('status','?'):13s} vram={str(m.get('vram_estimate_mb','?')):6s}MB commercial={lic}")
         return 0
 
-    if status not in ("installed", "loaded", "ready"):
-        print(f"[ERROR] Model '{model_id}' has status '{status}' (not installed yet).")
-        print("        Download it in Mirli's Models tab or via POST /api/models/{id}/download first.")
-        return 2
+    # Group sounds by model_group so SFX finishes first and Music second (minimizing GPU model swaps)
+    def _entry_group(e: dict[str, Any]) -> str:
+        return e.get("model_group", "music" if e.get("kind") in ("music", "stinger", "motif") else "sfx")
+
+    sounds_ordered = sorted(sounds, key=lambda e: 0 if _entry_group(e) == "sfx" else 1)
 
     state: dict[str, Any] = json.loads(STATE_PATH.read_text(encoding="utf-8")) if STATE_PATH.exists() else {}
-    total_renders = sum(int(s.get("variations", 1)) for s in sounds)
+    total_renders = sum(int(s.get("variations", 1)) for s in sounds_ordered)
     done_renders = 0
     generated_any = False
 
-    print(f"\n[Overhaul] Processing {len(sounds)} entries ({total_renders} renders) with '{model_id}'...\n")
+    print(f"\n[Overhaul] Processing {len(sounds_ordered)} entries ({total_renders} renders)...\n")
     t0 = time.time()
 
-    for entry in sounds:
+    for entry in sounds_ordered:
         sid = entry["id"]
         kind = entry["kind"]
+        grp = _entry_group(entry)
+        model_id = entry.get("model") or (music_model_id if grp == "music" else sfx_model_id)
+        m_status = by_id.get(model_id, {}).get("status", "unknown")
         variations = int(entry.get("variations", 1))
         phash = _prompt_hash(entry, model_id)
         prev = state.get(sid)
@@ -443,21 +483,27 @@ def main() -> int:
                 tres = RAND_DIR / f"{sid}.tres"
                 wavs_ok = all((SFX_DIR / sid / f"{sid}_{v:02d}.wav").exists() for v in range(1, variations + 1))
                 outputs_present = tres.exists() and wavs_ok
+            elif kind in ("music", "stinger"):
+                outputs_present = (MUSIC_DIR / f"{sid}.wav").exists()
             else:
                 outputs_present = (AUDIO_ROOT / f"{sid}.wav").exists()
 
         if outputs_present:
             done_renders += variations
-            print(f"  [skip] {sid:24s} (up to date, {done_renders}/{total_renders})")
+            print(f"  [skip] {sid:28s} (up to date, {done_renders}/{total_renders})")
             continue
 
+        if m_status not in ("installed", "loaded", "ready"):
+            print(f"[ERROR] Entry '{sid}' needs model '{model_id}' which has status '{m_status}'.")
+            return 2
+
         prompt = entry["prompt"]
-        neg = entry.get("negative_prompt", default_neg)
+        neg = entry.get("negative_prompt", default_music_neg if grp == "music" else default_neg)
         dur = float(entry.get("duration_s", 1.2))
         mirli_ids: list[str] = []
 
         if kind == "ambience":
-            print(f"  [gen]  {sid:24s} (seamless {entry.get('loop_target_s', 16.0)}s stereo loop)...", flush=True)
+            print(f"  [gen]  {sid:28s} ({model_id}, seamless {entry.get('loop_target_s', 16.0)}s loop)...", flush=True)
             raw_bytes, mid = render_clip(args.url, model_id, prompt, neg, dur)
             mirli_ids.append(mid)
             audio, sr = load_wav_bytes(raw_bytes)
@@ -474,18 +520,51 @@ def main() -> int:
             generated_any = True
             print(f"         -> {out_wav.relative_to(REPO_ROOT)} ({loop_audio.shape[0]/sr:.2f}s, {loop_audio.shape[1]}ch)")
 
-        elif kind == "motif":
-            print(f"  [gen]  {sid:24s} (musical motif {dur}s)...", flush=True)
-            raw_bytes, mid = render_clip(args.url, model_id, prompt, neg, dur)
+        elif kind == "music":
+            print(f"  [gen]  {sid:28s} ({model_id}, soundtrack {entry.get('loop_target_s', 36.0)}s loop)...", flush=True)
+            raw_bytes, mid = render_clip(args.url, model_id, prompt, neg, dur, timeout_s=420)
             mirli_ids.append(mid)
             audio, sr = load_wav_bytes(raw_bytes)
-            clean = process_sfx(
+            loop_audio = process_seamless_loop(
+                audio,
+                sr,
+                target_s=float(entry.get("loop_target_s", 36.0)),
+                crossfade_s=float(entry.get("crossfade_s", 3.0)),
+                target_rms_db=float(entry.get("target_rms_db", -17.0)),
+            )
+            out_wav = MUSIC_DIR / f"{sid}.wav"
+            save_wav_16bit(out_wav, loop_audio, sr)
+            done_renders += 1
+            generated_any = True
+            print(f"         -> {out_wav.relative_to(REPO_ROOT)} ({loop_audio.shape[0]/sr:.2f}s, {loop_audio.shape[1]}ch)")
+
+        elif kind == "stinger":
+            print(f"  [gen]  {sid:28s} ({model_id}, stinger {dur}s)...", flush=True)
+            raw_bytes, mid = render_clip(args.url, model_id, prompt, neg, dur, timeout_s=300)
+            mirli_ids.append(mid)
+            audio, sr = load_wav_bytes(raw_bytes)
+            clean = process_music_stinger(
                 audio,
                 sr,
                 max_trimmed_s=entry.get("max_trimmed_s"),
                 target_peak_db=float(entry.get("target_peak_db", -2.0)),
-                lead_thresh_db=-48.0,
-                tail_thresh_db=-56.0,
+            )
+            out_wav = MUSIC_DIR / f"{sid}.wav"
+            save_wav_16bit(out_wav, clean, sr)
+            done_renders += 1
+            generated_any = True
+            print(f"         -> {out_wav.relative_to(REPO_ROOT)} ({clean.shape[0]/sr:.2f}s, {clean.shape[1]}ch)")
+
+        elif kind == "motif":
+            print(f"  [gen]  {sid:28s} ({model_id}, musical motif {dur}s)...", flush=True)
+            raw_bytes, mid = render_clip(args.url, model_id, prompt, neg, dur, timeout_s=300)
+            mirli_ids.append(mid)
+            audio, sr = load_wav_bytes(raw_bytes)
+            clean = process_music_stinger(
+                audio,
+                sr,
+                max_trimmed_s=entry.get("max_trimmed_s"),
+                target_peak_db=float(entry.get("target_peak_db", -2.0)),
             )
             out_wav = AUDIO_ROOT / f"{sid}.wav"
             save_wav_16bit(out_wav, clean, sr)
@@ -498,7 +577,7 @@ def main() -> int:
             rel_paths: list[str] = []
             saved_files: list[Path] = []
             for v in range(1, variations + 1):
-                print(f"  [gen]  {sid:24s} var {v}/{variations} ({done_renders + 1}/{total_renders})...", flush=True)
+                print(f"  [gen]  {sid:28s} var {v}/{variations} ({done_renders + 1}/{total_renders})...", flush=True)
                 raw_bytes, mid = render_clip(args.url, model_id, prompt, neg, dur)
                 mirli_ids.append(mid)
                 audio, sr = load_wav_bytes(raw_bytes)

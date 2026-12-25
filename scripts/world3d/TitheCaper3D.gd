@@ -193,6 +193,8 @@ func complete_caper() -> void:
 		farm_hoard.install_copper_still()
 	GameState.dragon_hoard_value += 140
 	GameState.add_item("Church Copper Boiler Still")
+	if SoundManager != null and SoundManager.has_method("play_stinger"):
+		SoundManager.play_stinger("caper_complete")
 	caper_completed.emit()
 
 
@@ -210,7 +212,7 @@ func step_caper(_delta: float, player, dragon) -> void:
 			GameState.dragon_hoard_value += 95
 			GameState.add_item("Inquisitor's Sealed Tax Coffer")
 			if SoundManager != null and SoundManager.has_method("play_sfx_3d"):
-				SoundManager.play_sfx_3d("sfx_chime", tithe_coffer.global_position, self, -2.0, 18.0)
+				SoundManager.play_sfx_3d("sfx_coins", tithe_coffer.global_position, self, -2.0, 18.0)
 
 
 func get_anna_letter_text() -> String:

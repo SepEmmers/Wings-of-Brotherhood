@@ -1,46 +1,46 @@
 {
   "sfx_step_cobble": {
-    "hash": "0fda1862cf7455c8",
+    "hash": "e83d5658f93e7526",
     "model": "audiocpp-stable-audio-3-sfx",
     "mirli_ids": [
-      "31b239de-b768-4ccf-b75a-5af12da75046",
-      "824b7e9a-0eae-4ce9-9609-52e07d1ac252",
-      "e43a8941-f775-4aa8-996a-b74bfe2aedbe",
-      "1efdc4ab-1264-4bd7-b2c2-e4c79b27d2e6"
+      "6fec4303-f5c9-4be7-b974-bf7fb2dd3082",
+      "f475b1f5-7e44-49a6-80c8-bd5042dc993d",
+      "320de000-a054-40aa-bdf3-87d55e70dd8f",
+      "270b7459-d460-474a-b9d8-b221f89bfa81"
     ],
-    "updated_at": "2026-12-25T11:55:44Z"
+    "updated_at": "2026-12-25T16:11:09Z"
   },
   "sfx_step_wood": {
-    "hash": "945d2fa28d608706",
+    "hash": "5f47c2a88b2520d2",
     "model": "audiocpp-stable-audio-3-sfx",
     "mirli_ids": [
-      "0a765784-df8b-40af-98ee-3aa125da9938",
-      "c525e372-febe-4308-96cc-455bf3fb961a",
-      "4118422a-06a8-4294-a6cb-9b1a3600d17c",
-      "43df3808-eaf7-4d4e-93d0-bb5d4c62c4a6"
+      "e575b485-e76b-4138-827e-f2b92f90922b",
+      "843438c2-98f0-43dc-a053-579f2eeebde7",
+      "4b802150-9983-4761-b71f-9d519a5a50c8",
+      "4e4211d6-e8e9-4ce8-8311-e39134c2231c"
     ],
-    "updated_at": "2026-12-25T11:56:16Z"
+    "updated_at": "2026-12-25T15:56:48Z"
   },
   "sfx_step_grass": {
-    "hash": "fe054451c7c22b9f",
+    "hash": "3b766ff439fb3815",
     "model": "audiocpp-stable-audio-3-sfx",
     "mirli_ids": [
-      "9aa4943f-781c-41da-baad-25e32ba95aa3",
-      "22d964b4-5393-41cc-8608-b33c185552a3",
-      "46081cd5-2c44-4231-80d3-63827e9953dd",
-      "5ef00b15-c801-4236-bd86-d939262b4460"
+      "322bb91a-dd3d-41f2-a2d3-4ffdb02c257e",
+      "0c33437b-bf83-4430-b182-d32c3953fcc0",
+      "01c722fd-7cfc-418a-9757-5a5b3fcd7f11",
+      "4573226e-95fb-48d6-8292-ac96af39d820"
     ],
-    "updated_at": "2026-12-25T11:56:18Z"
+    "updated_at": "2026-12-25T15:56:50Z"
   },
   "sfx_step": {
-    "hash": "07043d82a108ea67",
+    "hash": "e253c54f03e26d9a",
     "model": "audiocpp-stable-audio-3-sfx",
     "mirli_ids": [
-      "f848b89c-dadc-445d-9648-788cd47747ae",
-      "54a4e7b2-c2e8-4441-a3e2-38eed955ea4b",
-      "3657052c-1385-4e52-b140-0d01833c5488"
+      "485c8d43-bd2c-45b6-b971-e7587cb40e15",
+      "2a204e53-6805-435e-a758-22af8c976ce8",
+      "573fd919-a396-43c3-8e0c-30d010c4752e"
     ],
-    "updated_at": "2026-12-25T11:56:19Z"
+    "updated_at": "2026-12-25T16:11:11Z"
   },
   "sfx_slash": {
     "hash": "4e6f4f052f9eb394",
@@ -217,15 +217,15 @@
     "updated_at": "2026-12-25T11:56:53Z"
   },
   "sfx_wing_beat": {
-    "hash": "f6e9241cbbb453ed",
+    "hash": "43324e70b9f6135e",
     "model": "audiocpp-stable-audio-3-sfx",
     "mirli_ids": [
-      "811e45e1-0dbe-4917-a1ba-70ecaac47365",
-      "14c42df7-e826-4c3d-82dc-e85c668e7298",
-      "0f482b16-64e5-4beb-b6a4-979bf91e8e2e",
-      "e2cf6afe-0ca6-473f-8fa3-88dd47bb2df2"
+      "8972d5a1-5fe7-4e75-9bd0-784cb941436c",
+      "dc27def8-65e1-4f1f-ba6e-1a25ffb9e3c4",
+      "2c4d004c-f552-410c-9c2b-851ab9d7942e",
+      "044bdc6a-1529-4d0f-823e-d99f26c5f015"
     ],
-    "updated_at": "2026-12-25T11:56:56Z"
+    "updated_at": "2026-12-25T15:56:57Z"
   },
   "sfx_dragon_purr": {
     "hash": "bcaa830f25fa09d0",
@@ -525,11 +525,409 @@
     "updated_at": "2026-12-25T11:59:44Z"
   },
   "mus_hatch_awakening": {
-    "hash": "f54f96b06b6ac8d7",
+    "hash": "caa7fa5d9c0edad8",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "94533aac-99c4-4300-9252-5b64283cd659"
+    ],
+    "updated_at": "2026-12-25T16:05:08Z"
+  },
+  "sfx_step_dirt": {
+    "hash": "49d01b025b8b9a57",
     "model": "audiocpp-stable-audio-3-sfx",
     "mirli_ids": [
-      "af9bb360-7d69-49ba-b4b5-c5d5df84704d"
+      "f4887126-3490-4912-bf60-b167fdb83c74",
+      "650e1c7b-9a33-447f-84ed-55f39a7f76ff",
+      "acd74e6c-ce6d-4e89-99d4-f8b203e1d4fe",
+      "dac6fd86-fbda-4fa2-8dbd-c72d69b98b76"
     ],
-    "updated_at": "2026-12-25T11:59:49Z"
+    "updated_at": "2026-12-25T15:56:52Z"
+  },
+  "sfx_dragon_wing_heavy": {
+    "hash": "1abfb349f36202ca",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "8ed6fa69-9206-43a7-b556-98878c363b68",
+      "849b2f4d-81bb-4b1b-9724-34bb7acd912d",
+      "e6982a6e-d5d8-4a27-89e2-fce2259dd0a7",
+      "a70f4cc8-0dd8-48fb-a042-f3f88560cb6b"
+    ],
+    "updated_at": "2026-12-25T15:57:01Z"
+  },
+  "sfx_dragon_fire": {
+    "hash": "77e78446c4e72bc3",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "5e34607c-ce34-41be-833e-e3d16295fb94",
+      "955c25cf-a2a0-4138-8980-7025c9df0e79",
+      "6dd8f8cb-52c4-40f1-a755-3e03c0becf42",
+      "82133752-9692-445b-958d-e0c656cf6a41"
+    ],
+    "updated_at": "2026-12-25T15:57:10Z"
+  },
+  "sfx_dragon_land": {
+    "hash": "6f4fdca6b74a2762",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "c179e54e-f632-45ea-89bd-9f27d521a7a9",
+      "5248d85e-778a-4c1b-bcc2-c2e129eee1c2",
+      "44df82aa-ece3-4b62-8f72-b473620eac31"
+    ],
+    "updated_at": "2026-12-25T15:57:13Z"
+  },
+  "sfx_dragon_step": {
+    "hash": "0281c8fd438f5d09",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "9cb0ba66-0660-4808-95ee-9879bea60d89",
+      "572a98dd-de61-4fad-99ad-c8b3df42f506",
+      "22034301-96e3-4b92-9a28-07a5994f6a6d",
+      "a261c051-2966-4cb2-b7f0-effd183e815c"
+    ],
+    "updated_at": "2026-12-25T15:57:15Z"
+  },
+  "sfx_dragon_mount": {
+    "hash": "dadd7ef1117b0389",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "5ec94994-8f3c-479f-87ef-2d0fbc849246",
+      "a8f20db8-201b-4910-9d30-f23eed5ae3d5",
+      "6c7e0ef6-3dc7-4682-a098-df25c76ca4d8"
+    ],
+    "updated_at": "2026-12-25T15:57:18Z"
+  },
+  "sfx_gold_sense": {
+    "hash": "8c46849cc384f08d",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "aa8fcd2c-62a8-4572-b5f1-b2ab1e85fb17",
+      "45c5951f-03c6-4a8a-82ac-6fd2adfa761c",
+      "170c74ef-b233-4c18-b8c0-a027a95e2a87"
+    ],
+    "updated_at": "2026-12-25T15:57:22Z"
+  },
+  "sfx_jump": {
+    "hash": "e95e17a7cf467774",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "979aa218-b125-4595-9cdd-e462d9b43ef2",
+      "6d651b43-209d-4c3f-a3e0-a2cb94d68a7d",
+      "04af6204-8ebb-4223-be90-17f5aa72f032",
+      "300fa914-e2e5-45ad-9c95-b914aa73bb7c"
+    ],
+    "updated_at": "2026-12-25T15:57:24Z"
+  },
+  "sfx_land": {
+    "hash": "cee68bc09b17fc27",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "0282bfba-9115-42d3-b886-ff923de10141",
+      "e91a5021-7c71-4531-bae5-50478654b042",
+      "d6e4408e-6b40-41b9-a32b-ade5b5898810",
+      "416176ce-9249-4666-91e7-d940a4f011a7"
+    ],
+    "updated_at": "2026-12-25T15:57:26Z"
+  },
+  "sfx_ledge_grab": {
+    "hash": "5fc3bc61fe8654c9",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "9ce49a1a-ff2a-4888-b487-1c731ff88399",
+      "c5bf2893-8d4d-442d-80ab-39074cb3c5c7",
+      "7779cd9e-7bad-48f0-b9d6-c39474cf0d53",
+      "551434da-c5a3-4158-bd19-720d6634014c"
+    ],
+    "updated_at": "2026-12-25T15:57:28Z"
+  },
+  "sfx_mantle": {
+    "hash": "749d4f9a4224e5b7",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "1577eb80-42c9-4d87-b772-046628874f30",
+      "17622593-7ab1-4da5-8957-421587b31243",
+      "f970d24c-69de-49b8-a60c-9b13df411220",
+      "db26139f-26c3-4804-96ba-6bf4c8996a98"
+    ],
+    "updated_at": "2026-12-25T15:57:31Z"
+  },
+  "sfx_swim_stroke": {
+    "hash": "1ae9dc9312e4503e",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "7c8dae75-bdf2-4fbd-a3e0-f1e4b9dc030a",
+      "e59f888b-dab2-480e-9c7a-2e4b34933a31",
+      "baea531e-7a9b-4093-9d02-832342f3ebde",
+      "b6bd3356-56e9-42b9-8c85-35df3bb8ecf4"
+    ],
+    "updated_at": "2026-12-25T15:57:54Z"
+  },
+  "sfx_water_enter": {
+    "hash": "5c733cbd3447b626",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "09a038ce-1040-46ca-af0a-68c474b65dea",
+      "1c32ff79-2adf-4833-8036-5acbd9c284ec",
+      "e2c2366a-1b21-4fa5-9209-721263eff219"
+    ],
+    "updated_at": "2026-12-25T15:58:00Z"
+  },
+  "sfx_crouch": {
+    "hash": "0ae9af52ab5bd6a8",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "fd636a32-d7b2-46a0-8b92-87eca9c0143a",
+      "ba5c4404-aa6a-4bba-b3d9-b16d062908e7",
+      "eefc79f0-6db3-4622-8c76-1b620ffa1ea6"
+    ],
+    "updated_at": "2026-12-25T15:58:03Z"
+  },
+  "sfx_throw": {
+    "hash": "e2461fb1cab62ad3",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "d525d3c6-4912-49f3-b392-f60d5ae712a8",
+      "74048b71-f8d0-40f5-9d99-2d83c4f6d4d2",
+      "f4d91f2b-3621-4bcf-b0a4-39895e61747f",
+      "c196eb34-8c6b-434e-b61d-4cc158cd1c3f"
+    ],
+    "updated_at": "2026-12-25T15:58:07Z"
+  },
+  "sfx_explosion_keg": {
+    "hash": "17ff7bb74baf3bb7",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "90232aa9-5a77-4237-a240-861eac774e1a",
+      "b8215db7-91fd-4bf5-ac4a-2f257f76aeb7",
+      "0ab3dd82-1842-4944-a6c5-b5a53cfe8d22",
+      "f072cc8a-d2f5-4ca9-944a-19be7f28baaa"
+    ],
+    "updated_at": "2026-12-25T15:58:17Z"
+  },
+  "sfx_keg_fuse": {
+    "hash": "c45cee8712792044",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "e9d981fd-0dfa-47e2-bc75-d44c95f69e11",
+      "bcc49602-7118-4a10-aadd-7e3ca38fd853",
+      "7ddef6ea-b6af-4701-ab5e-9db0ea18a3c0"
+    ],
+    "updated_at": "2026-12-25T15:58:20Z"
+  },
+  "sfx_fire_ignite": {
+    "hash": "4c21e0dd0edb39db",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "e32186e5-e09b-4eff-87b6-285e9a023edb",
+      "94a8ac4d-2884-4dc3-bb69-f94998d691bd",
+      "79d36a11-9a1d-4541-8190-fedd3f8d1e06"
+    ],
+    "updated_at": "2026-12-25T15:58:23Z"
+  },
+  "sfx_smoke_pellet": {
+    "hash": "4dcbb8a8f257136d",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "744fe84c-c95e-4fa5-a7a9-ff237eb9bd6a",
+      "36098d07-7bbc-47ec-b2e2-a008cb729d4a",
+      "39816207-f515-4845-8432-bf27f872fb9b"
+    ],
+    "updated_at": "2026-12-25T15:58:26Z"
+  },
+  "sfx_paper_tear": {
+    "hash": "239996430f885e0c",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "210e53c4-87cb-490e-bcb4-95f6840c62b5",
+      "610e5af4-cb20-45e5-8a45-f73c48d91512",
+      "77916128-5b62-410f-9678-9ca00186b1d9"
+    ],
+    "updated_at": "2026-12-25T15:58:29Z"
+  },
+  "sfx_coins": {
+    "hash": "f9b73d2294c2ef03",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "280f1200-e26d-4adb-a062-e9be0b228264",
+      "91d189f9-dda9-443b-b2bc-e7e216e88875",
+      "fe3dbdc7-129a-424d-82d9-2273365efcc9",
+      "dc4227b9-fd11-4878-b921-dc64e76888e9"
+    ],
+    "updated_at": "2026-12-25T15:58:32Z"
+  },
+  "sfx_harvest": {
+    "hash": "dd786bf1221c462e",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "464d69cd-c078-4e3b-aecf-8399b99c0edb",
+      "5292c13e-d7aa-471d-83bf-ada4cf10dd42",
+      "bd498451-1137-481f-b50b-6cdaaa48f06b",
+      "0af08c22-6236-40c3-9058-c0a9d3acf1f4"
+    ],
+    "updated_at": "2026-12-25T15:58:34Z"
+  },
+  "sfx_wood_impact": {
+    "hash": "7cc00a7d86cccece",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "07b3d3ca-84e7-4cc5-9697-6d70b190d11c",
+      "1439d2f5-ebdb-4d3e-8e79-8a8db5c348d0",
+      "5530969b-d376-4ba7-9cf3-267009fc36ec",
+      "b80a1b7d-be50-4867-8d04-9ef7b278c15f"
+    ],
+    "updated_at": "2026-12-25T15:58:36Z"
+  },
+  "sfx_guard_alert": {
+    "hash": "c991fb4c2395145f",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "86012d33-d039-4f3c-83b5-fde2598ded56",
+      "e80b7ded-1b0f-44aa-9111-4c1c028603b6",
+      "2e190c45-fb5d-47f7-b584-dba26b7a9df8"
+    ],
+    "updated_at": "2026-12-25T15:58:39Z"
+  },
+  "sfx_npc_greet": {
+    "hash": "233df771d7dcbdbd",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "fce1e0ec-e196-49a7-b6c7-4aac3603d1f0",
+      "d9f8adcd-cb1c-497e-abfc-af552d908bed",
+      "fb648c61-05c8-43b0-981a-849bec883014"
+    ],
+    "updated_at": "2026-12-25T15:58:41Z"
+  },
+  "sfx_horse_hoof": {
+    "hash": "04282b8b2d03eb00",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "dcf9d902-de71-439c-b1e6-a8aac0b95b96",
+      "9b6c1011-2056-4219-bfb2-f2b979caa75b",
+      "96cb538b-316d-47de-93a4-2a59babd20f2",
+      "11689225-4105-4998-ac1c-9ee5a1c9d5f1"
+    ],
+    "updated_at": "2026-12-25T15:58:43Z"
+  },
+  "sfx_item_acquire": {
+    "hash": "00b45abe54311064",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "01dbeaab-598f-4c50-ae13-1a84d2f44484",
+      "faabd254-89ab-4cc4-9e12-86c8fa6b7aea"
+    ],
+    "updated_at": "2026-12-25T15:58:45Z"
+  },
+  "sfx_map_open": {
+    "hash": "475722a39e3bd7c5",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "e02f7b85-ecb4-4871-81e6-0387e06af9e7",
+      "e001e000-e530-47ac-99bb-166b7d585d8d",
+      "cc4d8cc0-2ead-4cf8-afe4-28348a94dc08"
+    ],
+    "updated_at": "2026-12-25T15:58:47Z"
+  },
+  "mus_title_theme": {
+    "hash": "7783415b4d638fa8",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "90b0ba0b-3bb9-4219-89a3-4721fcd034fc"
+    ],
+    "updated_at": "2026-12-25T16:05:32Z"
+  },
+  "mus_bruges_harbor": {
+    "hash": "a223d55ef361de10",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "05c98409-37e8-421a-8601-173d1183f0c8"
+    ],
+    "updated_at": "2026-12-25T16:06:06Z"
+  },
+  "mus_heverlee_valley": {
+    "hash": "47c28e4d70d1492f",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "2b08a006-55b9-4bb0-9abf-4df68b8c1969"
+    ],
+    "updated_at": "2026-12-25T16:06:40Z"
+  },
+  "mus_hearth_tavern": {
+    "hash": "69f04218b565ea9d",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "b214023c-f47a-46a9-84d3-9130da7dd54c"
+    ],
+    "updated_at": "2026-12-25T16:07:02Z"
+  },
+  "mus_sanctuary_grove": {
+    "hash": "1989be350e663979",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "41bcdcef-5f16-44d6-b6d2-66b5506a9f3f"
+    ],
+    "updated_at": "2026-12-25T16:07:25Z"
+  },
+  "mus_stealth_night": {
+    "hash": "e4c959e7a3b94bd0",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "ab79993a-7158-4570-af73-fe845a72f3e5"
+    ],
+    "updated_at": "2026-12-25T16:07:58Z"
+  },
+  "mus_combat_skirmish": {
+    "hash": "5e4ed0d5f0a0c948",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "fd86ea7b-8eb5-4ae6-bb39-8a15371a34d8"
+    ],
+    "updated_at": "2026-12-25T16:08:33Z"
+  },
+  "mus_dragon_flight": {
+    "hash": "a7d56deedc982e0d",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "9294e169-4c1f-46d5-84de-9117a23572b0"
+    ],
+    "updated_at": "2026-12-25T16:09:07Z"
+  },
+  "mus_catacombs": {
+    "hash": "6889fe0dd060fdce",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "9e0c656a-4a28-4ae1-89c4-4f4295a4d75d"
+    ],
+    "updated_at": "2026-12-25T16:09:30Z"
+  },
+  "mus_stinger_discovery": {
+    "hash": "63d1bacfacba41b7",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "83691418-201c-47df-b325-c260afb1969a"
+    ],
+    "updated_at": "2026-12-25T16:09:33Z"
+  },
+  "mus_stinger_caper_complete": {
+    "hash": "40a86d168a7747ef",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "0a71dec5-5fab-4de0-8f82-bbaa5b6e7416"
+    ],
+    "updated_at": "2026-12-25T16:09:36Z"
+  },
+  "mus_stinger_dragon_bond": {
+    "hash": "fd73a48c13411a0a",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "2bcde6df-c6f0-4139-94aa-40ff061ebdc9"
+    ],
+    "updated_at": "2026-12-25T16:09:39Z"
+  },
+  "mus_stinger_defeat": {
+    "hash": "59ecb15543c56fe8",
+    "model": "audiocpp-stable-audio-3-small-music",
+    "mirli_ids": [
+      "238e5e6e-1f63-4e6d-8577-f137da51e1e5"
+    ],
+    "updated_at": "2026-12-25T16:09:43Z"
   }
 }
