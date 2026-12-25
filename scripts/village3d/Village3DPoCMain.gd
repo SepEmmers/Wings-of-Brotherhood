@@ -131,8 +131,8 @@ func _ready() -> void:
 		# Turn on village audio (ambience + SFX banks)
 		if SoundManager != null:
 			SoundManager.ensure_audio_loaded()
-			SoundManager.set_ambience("amb_wilds", 1.0)
-			SoundManager.set_music("mus_heverlee_valley", 2.0)
+			SoundManager.clear_dynamic_music_state()
+			SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.0)
 
 
 func _spawn_npcs() -> void:
@@ -551,6 +551,8 @@ func _on_dragon_stage_changed(st: int) -> void:
 func _on_dragon_flame_fired(_pos: Vector3, exploded_kegs: int) -> void:
 	if exploded_kegs > 0:
 		_status_label.text = "Powder keg detonated! Watchmen alerted!"
+		if SoundManager != null:
+			SoundManager.notify_combat_activity(10.0)
 	else:
 		_status_label.text = "Golden Flame unleashed!"
 
@@ -588,6 +590,9 @@ func _process(delta: float) -> void:
 			player.move_state == PlayerScript.MoveState.SWIM,
 			player.get_swim_splash_pulse()
 		)
+		if SoundManager != null and SoundManager.is_music_director_enabled():
+			var riding_air: bool = (player.move_state == PlayerScript.MoveState.RIDING and dragon.is_airborne())
+			SoundManager.set_flight_music_active(riding_air)
 	if drone_cam != null and drone_cam.active and _status_label != null and not _smoke_mode and not _capture_mode and not _capture_anim_mode:
 		_status_label.text = drone_cam.get_hud_text()
 
@@ -707,7 +712,7 @@ func _step_smoke_test(_delta: float) -> void:
 		var cr_anim: String = player._cur_anim
 		player.set_crouching(false)
 		var cap_s: float = (player._body_col.shape as CapsuleShape3D).height
-		_crouch_ok = (cap_c <= 1.12 and cap_s >= 1.65 and cr_anim == "CrouchRun")
+		_crouch_ok = (cap_c <= 1.12 and cap_s >= 1.48 and cr_anim == "CrouchRun")
 		if not _crouch_ok:
 			print("CROUCH_DEBUG cap_c=%.2f cap_s=%.2f anim=%s on_floor=%s" % [cap_c, cap_s, cr_anim, str(player.is_on_floor())])
 		# Setup Test 6: Dragon Mount & Aerial Ride

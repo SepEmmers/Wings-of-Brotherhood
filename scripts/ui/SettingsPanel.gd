@@ -27,6 +27,8 @@ var mute_btn: Button
 var mute_icon_rect: TextureRect
 var master_slider: HSlider
 var master_val_lbl: Label
+var music_slider: HSlider
+var music_val_lbl: Label
 var ambience_slider: HSlider
 var ambience_val_lbl: Label
 var sfx_slider: HSlider
@@ -313,8 +315,20 @@ func _build_audio_tab(parent: VBoxContainer) -> void:
 	parent.add_child(box)
 	tab_pages.append(box)
 
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if _assets != null:
+		_assets.style_vscrollbar(scroll)
+	box.add_child(scroll)
+
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 7)
+	scroll.add_child(rows)
+
 	var mute_pair := _add_toggle_row(
-		box,
+		rows,
 		"Master Audio Output",
 		"Silences Master output while preserving individual slider balances.",
 		"ui_icon_unmute.png",
@@ -325,7 +339,7 @@ func _build_audio_tab(parent: VBoxContainer) -> void:
 	mute_btn = mute_pair["btn"]
 	mute_icon_rect = mute_pair["icon"]
 
-	var m_row := _add_slider_row(box, "Master Volume", "Overall loudness across music, effects, and dialogue.", "ui_icon_audio.png", func(val: float):
+	var m_row := _add_slider_row(rows, "Master Volume", "Overall loudness across music, ambience, effects, and dialogue.", "ui_icon_audio.png", func(val: float):
 		if _syncing_ui:
 			return
 		GameState.master_volume = val
@@ -334,7 +348,16 @@ func _build_audio_tab(parent: VBoxContainer) -> void:
 	master_slider = m_row["slider"]
 	master_val_lbl = m_row["value"]
 
-	var a_row := _add_slider_row(box, "Music & Ambience", "Harbor swells, hearth crackles, wilderness wind, and flight wind.", "ui_icon_unmute.png", func(val: float):
+	var mu_row := _add_slider_row(rows, "Music Volume", "Regional medieval soundtrack themes, tavern lute, flight themes, and stingers.", "ui_icon_audio.png", func(val: float):
+		if _syncing_ui:
+			return
+		GameState.music_volume = val
+		GameState.apply_and_save_settings()
+	)
+	music_slider = mu_row["slider"]
+	music_val_lbl = mu_row["value"]
+
+	var a_row := _add_slider_row(rows, "Ambience Volume", "Harbor swells, hearth crackles, watermills, canal lapping, forge embers, and wind.", "ui_icon_unmute.png", func(val: float):
 		if _syncing_ui:
 			return
 		GameState.ambience_volume = val
@@ -343,7 +366,7 @@ func _build_audio_tab(parent: VBoxContainer) -> void:
 	ambience_slider = a_row["slider"]
 	ambience_val_lbl = a_row["value"]
 
-	var s_row := _add_slider_row(box, "Sound Effects (SFX)", "Footsteps, rope casts, chimes, knife slashes, and UI clicks.", "prop_resonance_chime.png", func(val: float):
+	var s_row := _add_slider_row(rows, "Sound Effects (SFX)", "Footsteps, dragon wingbeats, rope casts, chimes, blades, and UI clicks.", "prop_resonance_chime.png", func(val: float):
 		if _syncing_ui:
 			return
 		GameState.sfx_volume = val
@@ -352,7 +375,7 @@ func _build_audio_tab(parent: VBoxContainer) -> void:
 	sfx_slider = s_row["slider"]
 	sfx_val_lbl = s_row["value"]
 
-	var v_row := _add_slider_row(box, "Dialogue Voices", "Expressive speech cadences for your hero, Clara, sailors, and dragons.", "ui_icon_quill.png", func(val: float):
+	var v_row := _add_slider_row(rows, "Dialogue Voices", "Expressive speech cadences for your hero, Clara, sailors, and dragons.", "ui_icon_quill.png", func(val: float):
 		if _syncing_ui:
 			return
 		GameState.voices_volume = val
@@ -362,22 +385,30 @@ func _build_audio_tab(parent: VBoxContainer) -> void:
 	voices_val_lbl = v_row["value"]
 
 	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 10)
+	btn_row.add_theme_constant_override("separation", 8)
 	box.add_child(btn_row)
 
+	var test_music_btn := Button.new()
+	test_music_btn.text = "Test Music"
+	test_music_btn.icon = _assets.get_tex("ui_icon_audio.png") if _assets != null else null
+	test_music_btn.add_theme_constant_override("h_separation", 6)
+	test_music_btn.custom_minimum_size = Vector2(130, 32)
+	test_music_btn.pressed.connect(func(): SoundManager.play_stinger("discovery"))
+	btn_row.add_child(test_music_btn)
+
 	var test_sfx_btn := Button.new()
-	test_sfx_btn.text = "Test Chime SFX"
-	test_sfx_btn.icon = _assets.get_tex("ui_icon_audio.png") if _assets != null else null
+	test_sfx_btn.text = "Test Chime"
+	test_sfx_btn.icon = _assets.get_tex("prop_resonance_chime.png") if _assets != null else null
 	test_sfx_btn.add_theme_constant_override("h_separation", 6)
-	test_sfx_btn.custom_minimum_size = Vector2(160, 32)
+	test_sfx_btn.custom_minimum_size = Vector2(130, 32)
 	test_sfx_btn.pressed.connect(func(): SoundManager.play_chime())
 	btn_row.add_child(test_sfx_btn)
 
 	var test_voice_btn := Button.new()
-	test_voice_btn.text = "Test Voice Blip"
+	test_voice_btn.text = "Test Voice"
 	test_voice_btn.icon = _assets.get_tex("ui_icon_quill.png") if _assets != null else null
 	test_voice_btn.add_theme_constant_override("h_separation", 6)
-	test_voice_btn.custom_minimum_size = Vector2(160, 32)
+	test_voice_btn.custom_minimum_size = Vector2(126, 32)
 	test_voice_btn.pressed.connect(func(): SoundManager.play_voice_blip("boy", 1.0))
 	btn_row.add_child(test_voice_btn)
 
@@ -387,7 +418,7 @@ func _build_audio_tab(parent: VBoxContainer) -> void:
 
 	var reset_audio_btn := Button.new()
 	reset_audio_btn.text = "Reset Audio"
-	reset_audio_btn.custom_minimum_size = Vector2(138, 32)
+	reset_audio_btn.custom_minimum_size = Vector2(126, 32)
 	reset_audio_btn.pressed.connect(func():
 		SoundManager.play_ui_click()
 		GameState.reset_audio_settings()
@@ -729,6 +760,9 @@ func sync_from_state() -> void:
 	if master_slider != null:
 		master_slider.value = GameState.master_volume
 		master_val_lbl.text = "%d%%" % roundi(GameState.master_volume * 100.0)
+	if music_slider != null:
+		music_slider.value = GameState.music_volume
+		music_val_lbl.text = "%d%%" % roundi(GameState.music_volume * 100.0)
 	if ambience_slider != null:
 		ambience_slider.value = GameState.ambience_volume
 		ambience_val_lbl.text = "%d%%" % roundi(GameState.ambience_volume * 100.0)
@@ -859,7 +893,7 @@ func apply_post_theme_fixes() -> void:
 	_apply_cycle_style(hd2d_aa_btn)
 	_apply_cycle_style(hd2d_cel_btn)
 	if _assets != null:
-		for s in [master_slider, ambience_slider, sfx_slider, voices_slider]:
+		for s in [master_slider, music_slider, ambience_slider, sfx_slider, voices_slider]:
 			if s != null:
 				_assets.style_hslider(s)
 	for act_name in keybind_buttons.keys():

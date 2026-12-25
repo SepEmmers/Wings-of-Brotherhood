@@ -53,6 +53,31 @@ func build(parent_root: Node3D, asset_loader) -> void:
 	_build_harbor_props_and_landmarks()
 	_build_buildings()
 	_build_coastal_trees()
+	_build_spatial_audio_emitters()
+
+
+func _build_spatial_audio_emitters() -> void:
+	var ml := Engine.get_main_loop()
+	if not (ml is SceneTree):
+		return
+	var sm: Node = (ml as SceneTree).root.get_node_or_null("SoundManager")
+	if sm == null:
+		return
+	var emitters_root := Node3D.new()
+	emitters_root.name = "SpatialAudioEmitters"
+	world_root.add_child(emitters_root)
+	# Zwin Estuary water lapping along the stone wharf & De Zwaan berth
+	for qpos in [
+		Vector3(-12.2, -0.25, -14.0),
+		Vector3(-12.2, -0.25, 4.0),
+		Vector3(-12.2, -0.25, 19.0),
+	]:
+		sm.spawn_spatial_loop_3d("amb_loop_canal_lap_3d", emitters_root, qpos, -8.5, 22.0, 3.8, "Ambience")
+	# Subtle flame crackle at the Inquisitor Pulpit Brazier and Baker Pieter's Oven
+	if brazier_light != null and is_instance_valid(brazier_light):
+		sm.spawn_spatial_loop_3d("amb_loop_hearth_3d", brazier_light, Vector3.ZERO, -10.0, 12.0, 2.2, "Ambience")
+	if oven_light != null and is_instance_valid(oven_light):
+		sm.spawn_spatial_loop_3d("amb_loop_forge_3d", oven_light, Vector3.ZERO, -9.5, 12.5, 2.4, "Ambience")
 
 
 func sample_ground_y(_x: float, _z: float) -> float:

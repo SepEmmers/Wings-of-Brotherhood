@@ -348,8 +348,8 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.global_position = Vector3(-8.4, 0.15, 4.0)
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(-88.0), -0.18)
-			SoundManager.set_ambience("amb_harbor")
-			SoundManager.set_music("mus_bruges_harbor", 2.0)
+			SoundManager.clear_dynamic_music_state()
+			SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.0)
 		"ch1_willem_cottage":
 			GameState.current_step = GameState.QuestStep.EVENING_HOME
 			GameState.ship_docked = true
@@ -364,8 +364,9 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.global_position = Vector3(19.4, 0.18, 16.0)
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(-90.0), -0.16)
-			SoundManager.set_ambience("amb_hearth")
-			SoundManager.set_music("mus_hearth_tavern", 2.0)
+			SoundManager.clear_dynamic_music_state()
+			SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.0)
+			SoundManager.set_interior_acoustics(true)
 		"ch1_dawn_missing_clara":
 			GameState.current_step = GameState.QuestStep.DAWN_MISSING_CLARA
 			GameState.ship_docked = true
@@ -385,8 +386,8 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.global_position = Vector3(23.2, 0.66, 16.0)
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(90.0), -0.22)
-			SoundManager.set_ambience("amb_dawn_tension")
-			SoundManager.set_music("mus_stealth_night", 2.0)
+			SoundManager.clear_dynamic_music_state()
+			SoundManager.set_region_music("mus_stealth_night", "amb_dawn_tension", 2.0)
 		"ch1_brotherhood_ambush":
 			GameState.current_step = GameState.QuestStep.SNITCH_TO_CHURCH
 			GameState.ship_docked = true
@@ -402,8 +403,9 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			player.global_position = Vector3(6.2, 0.15, 0.8)
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(15.0), -0.08)
-			SoundManager.set_ambience("amb_dawn_tension")
-			SoundManager.set_music("mus_combat_skirmish", 1.5)
+			SoundManager.clear_dynamic_music_state()
+			SoundManager.set_region_music("mus_stealth_night", "amb_dawn_tension", 1.6)
+			SoundManager.notify_combat_activity(16.0)
 			_trigger_brotherhood_ambush(true)
 		_:  # ch1_ship_arrival
 			GameState.current_step = GameState.QuestStep.ON_THE_SHIP
@@ -426,8 +428,8 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 				_ship_intro_t = 0.0
 			player.velocity = Vector3.ZERO
 			player.set_camera_angles(deg_to_rad(-18.0), -0.22)
-			SoundManager.set_ambience("amb_harbor")
-			SoundManager.set_music("mus_bruges_harbor", 2.0)
+			SoundManager.clear_dynamic_music_state()
+			SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.0)
 
 
 func set_controls_enabled(enabled: bool) -> void:
@@ -450,13 +452,12 @@ func step_region(delta: float) -> void:
 		var in_cottage: bool = (interior_mgr.get_inside_zone_id() == "willem_cottage")
 		if in_cottage != _in_cottage_last:
 			_in_cottage_last = in_cottage
-			if in_cottage:
-				SoundManager.set_ambience("amb_hearth")
-				SoundManager.set_music("mus_hearth_tavern", 2.2)
-			else:
-				var is_dawn := GameState.current_step >= GameState.QuestStep.DAWN_MISSING_CLARA
-				SoundManager.set_ambience("amb_dawn_tension" if is_dawn else "amb_harbor")
-				SoundManager.set_music("mus_stealth_night" if is_dawn else "mus_bruges_harbor", 2.2)
+			var is_dawn := GameState.current_step >= GameState.QuestStep.DAWN_MISSING_CLARA
+			SoundManager.set_region_music(
+				"mus_stealth_night" if is_dawn else "mus_bruges_harbor",
+				"amb_dawn_tension" if is_dawn else "amb_harbor",
+				2.0
+			)
 
 	if npc_hendrick != null and is_instance_valid(npc_hendrick) and world_builder != null and world_builder.de_zwaan_root != null:
 		npc_hendrick.global_position = world_builder.de_zwaan_root.global_position + Vector3(0.6, 0.72, -2.8)

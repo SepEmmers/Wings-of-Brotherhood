@@ -929,5 +929,45 @@
       "238e5e6e-1f63-4e6d-8577-f137da51e1e5"
     ],
     "updated_at": "2026-12-25T16:09:43Z"
+  },
+  "amb_loop_hearth_3d": {
+    "hash": "9f7124e8d19348a2",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "43c99c21-9172-4433-abb3-68021a00b1de"
+    ],
+    "updated_at": "2026-12-25T16:22:07Z"
+  },
+  "amb_loop_forge_3d": {
+    "hash": "164c6706c0494c9a",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "88a5eb36-9f25-47e8-b903-3b754aa52639"
+    ],
+    "updated_at": "2026-12-25T16:22:16Z"
+  },
+  "amb_loop_watermill_3d": {
+    "hash": "1cdc64f9e402fbf8",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "b80395a8-7b10-4ddf-ba1a-6b84f7d02453"
+    ],
+    "updated_at": "2026-12-25T16:22:25Z"
+  },
+  "amb_loop_canal_lap_3d": {
+    "hash": "fe860e3c61ab778c",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "344571cd-31f6-4361-8d11-bc4029018ec2"
+    ],
+    "updated_at": "2026-12-25T16:22:33Z"
+  },
+  "amb_loop_windmill_3d": {
+    "hash": "900020c01b3d0bfb",
+    "model": "audiocpp-stable-audio-3-sfx",
+    "mirli_ids": [
+      "e53c6252-5f91-4d7e-aec4-86edf3ecbb01"
+    ],
+    "updated_at": "2026-12-25T16:22:42Z"
   }
 }

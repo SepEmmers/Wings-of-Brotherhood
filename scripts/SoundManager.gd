@@ -50,6 +50,16 @@ var _interior_room_size_target: float = 0.34
 var _interior_muffle_hz: float = 980.0
 var _is_inside_interior: bool = false
 
+# Adaptive Dynamic Music Director (Priority: Combat > Flight > Stealth > Interior > Base Region)
+var _base_music_theme: String = ""
+var _base_ambience_theme: String = ""
+var _combat_music_timer: float = 0.0
+var _stealth_music_timer: float = 0.0
+var _flight_music_active: bool = false
+var _flight_release_timer: float = 0.0
+var _director_enabled: bool = false
+var _director_active_mode: String = "base"
+
 var step_cooldown: float = 0.0
 var bird_startle_cooldown: float = 0.0
 var current_surface: String = "cobble"
@@ -66,6 +76,11 @@ const AMBIENCE_FILES: Array[String] = [
 	"amb_combat.wav",
 	"amb_layer_pasture.wav",
 	"amb_layer_mess.wav",
+	"amb_loop_hearth_3d.wav",
+	"amb_loop_forge_3d.wav",
+	"amb_loop_watermill_3d.wav",
+	"amb_loop_canal_lap_3d.wav",
+	"amb_loop_windmill_3d.wav",
 ]
 
 const MUSIC_FILES: Array[String] = [
@@ -211,7 +226,8 @@ func _ready() -> void:
 			GameState.ambience_volume,
 			GameState.sfx_volume,
 			GameState.voices_volume,
-			GameState.audio_muted
+			GameState.audio_muted,
+			GameState.music_volume
 		)
 
 	if _is_headless() or _is_automated_cli():
@@ -280,6 +296,8 @@ func _process(delta: float) -> void:
 			motif_active = false
 	_amb_duck_db = move_toward(_amb_duck_db, -6.5 if motif_active else 0.0, delta * 9.0)
 	_music_duck_db = move_toward(_music_duck_db, -9.5 if motif_active else (-5.5 if stinger_active else 0.0), delta * 12.0)
+
+	_step_dynamic_music_director(delta)
 
 	# Smoothly blend interior acoustic low-pass filter & warm room reverb on the Ambience bus
 	if _amb_lpf_effect != null and _amb_reverb_effect != null:
@@ -546,6 +564,16 @@ func set_music(track_name: String, fade_sec: float = 2.4) -> void:
 		resolved = "mus_" + resolved
 	if not resolved.ends_with(".wav"):
 		resolved += ".wav"
+	if resolved == "mus_title_theme.wav":
+		_director_enabled = false
+		clear_dynamic_music_state()
+		_base_music_theme = resolved
+	elif resolved in ["mus_heverlee_valley.wav", "mus_bruges_harbor.wav", "mus_sanctuary_grove.wav", "mus_catacombs.wav"]:
+		_base_music_theme = resolved
+	_apply_music_track(resolved, fade_sec)
+
+
+func _apply_music_track(resolved: String, fade_sec: float = 2.4) -> void:
 	if _is_headless():
 		current_music_name = resolved
 		return
@@ -569,7 +597,159 @@ func set_music(track_name: String, fade_sec: float = 2.4) -> void:
 	music_crossfade_t = 0.0
 
 
+func _normalize_music_name(track_name: String) -> String:
+	var resolved := track_name.strip_edges()
+	if resolved.is_empty():
+		return ""
+	if not resolved.begins_with("mus_") and not resolved.ends_with(".wav"):
+		resolved = "mus_" + resolved
+	if not resolved.ends_with(".wav"):
+		resolved += ".wav"
+	return resolved
+
+
+func _normalize_ambience_name(track_name: String) -> String:
+	var resolved := track_name.strip_edges()
+	if resolved.is_empty():
+		return ""
+	if not resolved.begins_with("amb_") and not resolved.ends_with(".wav"):
+		resolved = "amb_" + resolved
+	if not resolved.ends_with(".wav"):
+		resolved += ".wav"
+	return resolved
+
+
+## Sets the region's baseline exploration music & ambience and activates the adaptive director
+## so combat, dragon flight, stealth tension, and walk-in interiors override and resolve smoothly.
+func set_region_music(music_name: String, ambience_name: String = "", fade_sec: float = 2.2) -> void:
+	_base_music_theme = _normalize_music_name(music_name)
+	if not ambience_name.strip_edges().is_empty():
+		_base_ambience_theme = _normalize_ambience_name(ambience_name)
+	_director_enabled = not _base_music_theme.is_empty() and _base_music_theme != "mus_title_theme.wav"
+	if _director_enabled:
+		_evaluate_dynamic_music(fade_sec)
+	elif not _base_music_theme.is_empty():
+		_apply_music_track(_base_music_theme, fade_sec)
+		if not _base_ambience_theme.is_empty():
+			set_ambience(_base_ambience_theme, fade_sec)
+
+
+func clear_dynamic_music_state() -> void:
+	_combat_music_timer = 0.0
+	_stealth_music_timer = 0.0
+	_flight_music_active = false
+	_flight_release_timer = 0.0
+	_director_active_mode = "base"
+
+
+func is_music_director_enabled() -> bool:
+	return _director_enabled
+
+
+func get_dynamic_music_mode() -> String:
+	return _director_active_mode
+
+
+## Triggers or extends active combat skirmish music (melee hits, guard chase, taking damage, alarms).
+func notify_combat_activity(hold_sec: float = 9.0) -> void:
+	if not _director_enabled and not _base_music_theme.is_empty() and _base_music_theme != "mus_title_theme.wav":
+		_director_enabled = true
+	if not _director_enabled:
+		return
+	var was_combat := _combat_music_timer > 0.0
+	_combat_music_timer = maxf(_combat_music_timer, clampf(hold_sec, 1.5, 30.0))
+	if not was_combat:
+		_evaluate_dynamic_music(0.75)
+
+
+## Triggers or extends stealth/suspicion tension music (guard curious/searching, moderate heat, night sneak).
+func notify_stealth_tension(hold_sec: float = 4.5) -> void:
+	if not _director_enabled:
+		return
+	var was_stealth := _stealth_music_timer > 0.0
+	_stealth_music_timer = maxf(_stealth_music_timer, clampf(hold_sec, 1.0, 20.0))
+	if not was_stealth and _combat_music_timer <= 0.0:
+		_evaluate_dynamic_music(1.25)
+
+
+## Toggles soaring dragon flight music with a brief landing hysteresis so ground skims don't flicker.
+func set_flight_music_active(active: bool) -> void:
+	if not _director_enabled:
+		_flight_music_active = false
+		_flight_release_timer = 0.0
+		return
+	if active:
+		var was_active := _flight_music_active or _flight_release_timer > 0.0
+		_flight_music_active = true
+		_flight_release_timer = 0.0
+		if not was_active and _combat_music_timer <= 0.0:
+			_evaluate_dynamic_music(1.35)
+	elif _flight_music_active:
+		_flight_music_active = false
+		_flight_release_timer = 1.2
+
+
+func _step_dynamic_music_director(delta: float) -> void:
+	if not _director_enabled:
+		return
+	var needs_eval := false
+	if _combat_music_timer > 0.0:
+		_combat_music_timer = maxf(0.0, _combat_music_timer - delta)
+		if _combat_music_timer <= 0.0:
+			needs_eval = true
+	if _stealth_music_timer > 0.0:
+		_stealth_music_timer = maxf(0.0, _stealth_music_timer - delta)
+		if _stealth_music_timer <= 0.0:
+			needs_eval = true
+	if _flight_release_timer > 0.0:
+		_flight_release_timer = maxf(0.0, _flight_release_timer - delta)
+		if _flight_release_timer <= 0.0:
+			needs_eval = true
+	if needs_eval:
+		_evaluate_dynamic_music(2.4)
+
+
+func _evaluate_dynamic_music(override_fade: float = -1.0) -> void:
+	if not _director_enabled:
+		return
+	var target_mode := "base"
+	var target_music := _base_music_theme
+	var target_amb := _base_ambience_theme
+	var fade := 2.4
+
+	if _combat_music_timer > 0.0:
+		target_mode = "combat"
+		target_music = "mus_combat_skirmish.wav"
+		target_amb = "amb_hearth.wav" if _is_inside_interior else "amb_combat.wav"
+		fade = 0.75
+	elif _flight_music_active or _flight_release_timer > 0.0:
+		target_mode = "flight"
+		target_music = "mus_dragon_flight.wav"
+		target_amb = _base_ambience_theme if not _base_ambience_theme.is_empty() else "amb_wilds.wav"
+		fade = 1.35
+	elif _stealth_music_timer > 0.0:
+		target_mode = "stealth"
+		target_music = "mus_stealth_night.wav"
+		target_amb = "amb_hearth.wav" if _is_inside_interior else "amb_stealth.wav"
+		fade = 1.3
+	elif _is_inside_interior and _base_music_theme != "mus_catacombs.wav":
+		target_mode = "interior"
+		target_music = "mus_hearth_tavern.wav"
+		target_amb = "amb_hearth.wav"
+		fade = 1.65
+
+	if override_fade > 0.0:
+		fade = override_fade
+	_director_active_mode = target_mode
+	if not target_music.is_empty():
+		_apply_music_track(target_music, fade)
+	if not target_amb.is_empty():
+		set_ambience(target_amb, minf(fade, 1.8))
+
+
 func stop_music(fade_sec: float = 1.6) -> void:
+	_director_enabled = false
+	clear_dynamic_music_state()
 	if current_music_name.is_empty():
 		return
 	current_music_name = ""
@@ -604,10 +784,13 @@ func play_stinger(stinger_name: String) -> void:
 
 ## Smoothly applies low-pass muffling & warm room reverb on the Ambience bus when walking indoors/outdoors.
 func set_interior_acoustics(inside: bool, room_size: float = 0.34, muffle_hz: float = 980.0) -> void:
+	var changed := (_is_inside_interior != inside)
 	_is_inside_interior = inside
 	_interior_blend_target = 1.0 if inside else 0.0
 	_interior_room_size_target = clampf(room_size, 0.15, 0.85)
 	_interior_muffle_hz = clampf(muffle_hz, 380.0, 4000.0)
+	if changed and _director_enabled:
+		_evaluate_dynamic_music(1.65)
 
 
 func is_inside_interior_acoustics() -> bool:
@@ -1060,7 +1243,7 @@ func play_bird_startle() -> void:
 
 
 func _ensure_audio_buses() -> void:
-	for bus_name in ["Ambience", "Music", "SFX", "Voices"]:
+	for bus_name in ["Ambience", "AmbienceIndoor", "Music", "SFX", "Voices"]:
 		if AudioServer.get_bus_index(bus_name) == -1:
 			var idx := AudioServer.bus_count
 			AudioServer.add_bus(idx)
@@ -1096,6 +1279,7 @@ func apply_audio_settings(master_vol: float, ambience_vol: float, sfx_vol: float
 	var effective_music := ambience_vol if music_vol < 0.0 else music_vol
 	_set_bus_linear("Master", master_vol, mute_all)
 	_set_bus_linear("Ambience", ambience_vol, mute_all)
+	_set_bus_linear("AmbienceIndoor", ambience_vol, mute_all)
 	_set_bus_linear("Music", effective_music, mute_all)
 	_set_bus_linear("SFX", sfx_vol, mute_all)
 	_set_bus_linear("Voices", voices_vol, mute_all)
@@ -1165,3 +1349,49 @@ func play_sfx_3d(key: String, world_pos: Vector3, parent: Node3D, volume_db: flo
 	p3d.global_position = world_pos
 	p3d.finished.connect(p3d.queue_free)
 	p3d.play()
+
+
+## Spawns a distance-attenuated looping AudioStreamPlayer3D (hearth crackle, watermill wheel,
+## canal lapping, blacksmith forge, windmill sails). Uses "Ambience" for outdoor emitters (so they
+## automatically muffle when walking indoors) and "AmbienceIndoor" for dry indoor hearth emitters.
+func spawn_spatial_loop_3d(
+	wav_name: String,
+	parent: Node3D,
+	local_pos: Vector3 = Vector3.ZERO,
+	volume_db: float = -6.0,
+	max_distance: float = 18.0,
+	unit_size: float = 3.2,
+	bus_name: String = "Ambience"
+) -> AudioStreamPlayer3D:
+	if parent == null or not is_instance_valid(parent):
+		return null
+	_ensure_audio_buses()
+	var fname := wav_name if wav_name.ends_with(".wav") else (wav_name + ".wav")
+	var stream: AudioStreamWAV = sfx_streams.get(fname)
+	if stream == null:
+		stream = _load_wav_direct("res://assets/audio/" + fname, true)
+		if stream != null:
+			sfx_streams[fname] = stream
+	if stream == null:
+		return null
+
+	var p3d := AudioStreamPlayer3D.new()
+	p3d.name = "SpatialLoop_%s" % fname.get_basename()
+	p3d.stream = stream
+	p3d.bus = bus_name
+	p3d.volume_db = volume_db
+	p3d.max_db = maxf(0.0, volume_db + 3.0)
+	p3d.unit_size = unit_size
+	p3d.max_distance = max_distance
+	p3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	p3d.attenuation_filter_cutoff_hz = 6800.0
+	p3d.panning_strength = 1.0
+	p3d.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	p3d.position = local_pos
+	parent.add_child(p3d)
+	p3d.tree_exiting.connect(p3d.stop)
+	if not _is_headless():
+		var loop_len := stream.get_length()
+		var start_offset := randf() * maxf(loop_len - 0.5, 0.05) if loop_len > 1.0 else 0.0
+		p3d.play(start_offset)
+	return p3d

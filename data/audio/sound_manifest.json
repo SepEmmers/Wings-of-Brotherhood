@@ -1222,6 +1222,61 @@
       "max_trimmed_s": 5.2,
       "target_peak_db": -2.5,
       "prompt": "Somber dark-medieval descending solo cello phrase with a single soft distant low bronze bell toll in D minor, melancholic RPG defeat stinger, instrumental only"
+    },
+    {
+      "id": "amb_loop_hearth_3d",
+      "kind": "ambience",
+      "category": "spatial",
+      "variations": 1,
+      "duration_s": 16.0,
+      "loop_target_s": 12.0,
+      "crossfade_s": 2.0,
+      "target_rms_db": -18.5,
+      "prompt": "Close intimate crackling oak log hearth fireplace flames and popping glowing embers inside a stone chimney, warm steady continuous fire loop, dry close recording, no people, no wind, no music"
+    },
+    {
+      "id": "amb_loop_forge_3d",
+      "kind": "ambience",
+      "category": "spatial",
+      "variations": 1,
+      "duration_s": 16.0,
+      "loop_target_s": 12.0,
+      "crossfade_s": 2.0,
+      "target_rms_db": -18.0,
+      "prompt": "Steady medieval blacksmith glowing charcoal forge fire crackling with deep warm ember bed hiss and slow gentle leather bellows air draft, focused close fire loop, no metal clanging, no hammering, no music"
+    },
+    {
+      "id": "amb_loop_watermill_3d",
+      "kind": "ambience",
+      "category": "spatial",
+      "variations": 1,
+      "duration_s": 16.0,
+      "loop_target_s": 12.0,
+      "crossfade_s": 2.0,
+      "target_rms_db": -18.0,
+      "prompt": "Continuous wooden medieval canal watermill wheel slowly turning and scooping rushing water with steady rhythmic splashing droplets and low wet timber axle creak, focused close outdoor loop, no birds, no music"
+    },
+    {
+      "id": "amb_loop_canal_lap_3d",
+      "kind": "ambience",
+      "category": "spatial",
+      "variations": 1,
+      "duration_s": 16.0,
+      "loop_target_s": 12.0,
+      "crossfade_s": 2.0,
+      "target_rms_db": -19.5,
+      "prompt": "Gentle close medieval stone canal water softly lapping and rippling against mossy stone quay walls and wooden pilings, calm continuous water surface loop, no wind noise, no seagulls, no music"
+    },
+    {
+      "id": "amb_loop_windmill_3d",
+      "kind": "ambience",
+      "category": "spatial",
+      "variations": 1,
+      "duration_s": 16.0,
+      "loop_target_s": 12.0,
+      "crossfade_s": 2.0,
+      "target_rms_db": -19.0,
+      "prompt": "Slow rhythmic heavy medieval wooden windmill timber sails creaking and canvas whooshing softly as giant blades turn in steady breeze, focused close mechanical wood loop, no birds, no music"
     }
   ]
 }

@@ -457,13 +457,13 @@ func embark_from_title(boy_name: String = "Bram") -> void:
 	if active_region != null and active_region.player != null and active_region.player.camera != null:
 		active_region.player.camera.current = true
 	if current_region_id == "port_of_bruges":
-		SoundManager.set_ambience("amb_harbor")
-		SoundManager.set_music("mus_bruges_harbor", 2.2)
+		SoundManager.clear_dynamic_music_state()
+		SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.2)
 		if active_region != null and active_region.has_method("apply_beat"):
 			active_region.apply_beat("ch1_ship_arrival", false)
 	else:
-		SoundManager.set_ambience("amb_wilds")
-		SoundManager.set_music("mus_heverlee_valley", 2.4)
+		SoundManager.clear_dynamic_music_state()
+		SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.4)
 	_sync_mouse_and_controls()
 
 
@@ -485,6 +485,8 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 		return
 	if current_region_id != "heverlee_valley":
 		load_region("heverlee_valley")
+	SoundManager.clear_dynamic_music_state()
+	SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 1.8)
 	if active_region == null:
 		_sync_mouse_and_controls()
 		return
@@ -540,6 +542,11 @@ func _on_fast_travel_requested(region_id: String) -> void:
 	if WorldAtlas3DScript.is_playable(region_id):
 		if region_id != current_region_id:
 			load_region(region_id, {"skip_intro": true})
+		SoundManager.clear_dynamic_music_state()
+		if region_id == "port_of_bruges":
+			SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.0)
+		else:
+			SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.0)
 		if ui != null:
 			ui.hide_all_overlays()
 			ui.set_hud_visible(true)

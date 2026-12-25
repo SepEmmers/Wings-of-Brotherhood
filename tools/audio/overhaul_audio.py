@@ -233,15 +233,21 @@ def process_seamless_loop(
     fade_out = np.cos(t)
     body[:xfade_n] = body[:xfade_n] * fade_in + tail * fade_out
 
-    # Normalize RMS safely with peak ceiling at -2.5 dBFS
+    # Normalize RMS safely with gentle soft-knee peak limiting so transient-heavy
+    # loops (hearth crackles, forge embers, water splashes) stay warm and audible.
     rms = float(np.sqrt(np.mean(body**2)))
     if rms > 1e-6:
         gain = (10.0 ** (target_rms_db / 20.0)) / rms
-        peak_after = float(np.max(np.abs(body))) * gain
-        max_lin = 10.0 ** (-2.5 / 20.0)
-        if peak_after > max_lin:
-            gain *= max_lin / peak_after
-        body *= gain
+        body = body * gain
+        knee = 10.0 ** (-6.0 / 20.0)
+        ceil = 10.0 ** (-2.0 / 20.0)
+        mag = np.abs(body)
+        over = mag > knee
+        if np.any(over):
+            headroom = ceil - knee
+            body[over] = np.sign(body[over]) * (
+                knee + headroom * np.tanh((mag[over] - knee) / headroom)
+            )
 
     return body
 

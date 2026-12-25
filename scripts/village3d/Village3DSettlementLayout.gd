@@ -562,6 +562,9 @@ func _place_core_polished_assets() -> void:
 	smithy.add_child(forge)
 	world_builder.forge_light = forge
 	world_builder._add_chimney_smoke(smithy, Vector3(-1.5, 4.4, -0.8))
+	var sm_forge := _get_sound_manager()
+	if sm_forge != null:
+		sm_forge.spawn_spatial_loop_3d("amb_loop_forge_3d", smithy, Vector3(-1.5, 1.55, 0.95), -6.5, 16.5, 3.0, "Ambience")
 
 	var embers := CPUParticles3D.new()
 	embers.position = Vector3(-1.5, 1.55, 1.0)
@@ -798,6 +801,9 @@ func _attach_watermill_wheel(wm: Node3D) -> void:
 		rim_mi.position = Vector3(0.0, 0.0, rz)
 		rim_mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		watermill_wheel_pivot.add_child(rim_mi)
+	var sm_wm := _get_sound_manager()
+	if sm_wm != null:
+		sm_wm.spawn_spatial_loop_3d("amb_loop_watermill_3d", wm, Vector3(0.0, 0.25, 3.45), -5.0, 26.0, 4.2, "Ambience")
 
 
 func _build_south_canal_lock(parent: Node3D) -> void:
@@ -823,6 +829,9 @@ func _build_south_canal_lock(parent: Node3D) -> void:
 
 	# 3rd bobbing rowboat/barge moored just south of the lock with solid hull collider
 	moored_boat_south = world_builder._place_static("wooden_rowboat", Vector3(14.4, -0.455, 99.5), 16.0, 1.12, Vector3(1.55, 0.58, 3.65))
+	var sm_lock := _get_sound_manager()
+	if sm_lock != null:
+		sm_lock.spawn_spatial_loop_3d("amb_loop_canal_lap_3d", lock, Vector3(0.0, -0.25, 0.0), -8.5, 20.0, 3.6, "Ambience")
 
 
 func _build_garden_plots(parent: Node3D) -> void:
@@ -873,6 +882,16 @@ func _attach_windmill_sails(mill: Node3D) -> void:
 		var basis_z := Basis(Vector3.BACK, arm_rad)
 		_add_box_col_to_body(windmill_sails_pivot, Vector3(0.24, 7.6, 0.22), basis_z * spar_local, Vector3(0.0, 0.0, arm_deg))
 		_add_box_col_to_body(windmill_sails_pivot, Vector3(1.18, 5.8, 0.14), basis_z * cloth_local, Vector3(0.0, 0.0, arm_deg))
+	var sm_wind := _get_sound_manager()
+	if sm_wind != null:
+		sm_wind.spawn_spatial_loop_3d("amb_loop_windmill_3d", mill, Vector3(0.0, 7.2, 3.45), -7.0, 30.0, 4.8, "Ambience")
+
+
+static func _get_sound_manager() -> Node:
+	var ml := Engine.get_main_loop()
+	if ml is SceneTree:
+		return (ml as SceneTree).root.get_node_or_null("SoundManager")
+	return null
 
 
 func _build_farm_and_gate_landmarks(parent: Node3D) -> void:
