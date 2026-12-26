@@ -154,6 +154,20 @@ func apply_blast_impulse(origin: Vector3, strength: float = 10.0) -> void:
 	_play_door_sfx(0.84)
 
 
+func nudge_open_from(actor_pos: Vector3, actor_speed: float = 2.4) -> void:
+	var local_pos := to_local(actor_pos)
+	var side := 1.0 if local_pos.z >= 0.0 else -1.0
+	var push_dir := -side
+	if absf(_angle) >= deg_to_rad(58.0) and signf(_angle) == signf(push_dir):
+		_close_timer = auto_close_delay + 0.6
+		return
+	_last_swing_sign = push_dir
+	_target_angle = push_dir * deg_to_rad(max_swing_deg * 0.92)
+	_ang_vel += push_dir * clampf(2.8 + actor_speed * 0.9, 2.8, 7.0)
+	_close_timer = auto_close_delay + 0.6
+	_play_door_sfx(clampf(actor_speed * 0.08 + 0.95, 0.90, 1.14))
+
+
 func is_open() -> bool:
 	return absf(_angle) > deg_to_rad(28.0)
 

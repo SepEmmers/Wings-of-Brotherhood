@@ -630,7 +630,7 @@ func _step_smoke_test(_delta: float) -> void:
 		if player._last_pose_snap.size() >= 13 and player._last_pose_snap[12] > 0.1:
 			_impact_smoke_ok = true
 		# Test 1: Stationary SwimIdle in deepened canal (head MUST stay above waterline!)
-		player.global_position = Vector3(16.0, -1.94, 8.0)
+		player.global_position = Vector3(16.0, PlayerScript.WATERLINE_Y + PlayerScript.SWIM_IDLE_OFFSET, 8.0)
 		player.velocity = Vector3.ZERO
 		player.visual_root.rotation.y = 0.0
 		player.manual_control_override = true
@@ -894,6 +894,42 @@ func _setup_capture_shots() -> void:
 			"target": Vector3(-4.2, 1.35, 3.2),
 		},
 		{
+			"name": "village_poc_dragon_stage1.png",
+			"mood": "afternoon",
+			"stage": 1,
+			"pos": Vector3(-0.4, 1.25, 5.4),
+			"target": Vector3(-2.1, 0.45, 3.3),
+			"dragon_pos": Vector3(-2.1, 0.0, 3.3),
+			"dragon_yaw": 0.45,
+		},
+		{
+			"name": "village_poc_dragon_stage2.png",
+			"mood": "afternoon",
+			"stage": 2,
+			"pos": Vector3(0.1, 1.85, 6.2),
+			"target": Vector3(-2.1, 0.85, 3.3),
+			"dragon_pos": Vector3(-2.1, 0.0, 3.3),
+			"dragon_yaw": 0.45,
+		},
+		{
+			"name": "village_poc_dragon_stage3.png",
+			"mood": "afternoon",
+			"stage": 3,
+			"pos": Vector3(1.1, 2.65, 7.8),
+			"target": Vector3(-2.1, 1.45, 3.3),
+			"dragon_pos": Vector3(-2.1, 0.0, 3.3),
+			"dragon_yaw": 0.45,
+		},
+		{
+			"name": "village_poc_dragon_stage4.png",
+			"mood": "afternoon",
+			"stage": 4,
+			"pos": Vector3(2.4, 3.85, 10.2),
+			"target": Vector3(-2.1, 2.25, 3.3),
+			"dragon_pos": Vector3(-2.1, 0.0, 3.3),
+			"dragon_yaw": 0.45,
+		},
+		{
 			"name": "village_poc_player_house.png",
 			"mood": "afternoon",
 			"stage": 2,
@@ -962,9 +998,10 @@ func _step_capture_mode() -> void:
 	var shot := _capture_shots[_capture_idx]
 	if _test_frame == 2:
 		world_builder.set_time_mood(shot["mood"])
-		dragon.stage = int(shot["stage"])
-		dragon._cur_scale = float(DragonScript.STAGE_SCALES[dragon.stage])
-		dragon.scale = Vector3.ONE * dragon._cur_scale
+		dragon.set_stage(int(shot["stage"]))
+		if shot.has("dragon_pos"):
+			dragon.global_position = shot["dragon_pos"]
+			dragon.rotation.y = float(shot.get("dragon_yaw", 0.45))
 		_capture_cam.global_position = shot["pos"]
 		_capture_cam.look_at(shot["target"], Vector3.UP)
 		if shot.has("player_pos"):

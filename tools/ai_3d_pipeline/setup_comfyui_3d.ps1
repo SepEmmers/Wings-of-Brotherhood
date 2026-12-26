@@ -199,37 +199,30 @@ $modelManifest = @(
     @{
         Name   = "trellis_2_int8_convrot.safetensors"
         Subdir = "diffusion_models"
-        Repo   = "Comfy-Org/TRELLIS_2_repackaged"
-        File   = "split_files/diffusion_models/trellis_2_int8_convrot.safetensors"
+        Repo   = "Comfy-Org/TRELLIS.2"
+        File   = "diffusion_models/trellis_2_int8_convrot.safetensors"
         Notes  = "INT8 quantized TRELLIS.2 diffusion backbone (fits 8GB VRAM with --lowvram)"
     },
     @{
         Name   = "trellis_2_shape_vae_bf16.safetensors"
         Subdir = "vae"
-        Repo   = "Comfy-Org/TRELLIS_2_repackaged"
-        File   = "split_files/vae/trellis_2_shape_vae_bf16.safetensors"
+        Repo   = "Comfy-Org/TRELLIS.2"
+        File   = "vae/trellis_2_shape_vae_bf16.safetensors"
         Notes  = "TRELLIS.2 geometry/shape VAE (BF16)"
     },
     @{
         Name   = "trellis_2_texture_vae_bf16.safetensors"
         Subdir = "vae"
-        Repo   = "Comfy-Org/TRELLIS_2_repackaged"
-        File   = "split_files/vae/trellis_2_texture_vae_bf16.safetensors"
+        Repo   = "Comfy-Org/TRELLIS.2"
+        File   = "vae/trellis_2_texture_vae_bf16.safetensors"
         Notes  = "TRELLIS.2 PBR texture/appearance VAE (BF16)"
     },
     @{
-        Name   = "dino_v3_L_naf_fp32.safetensors"
+        Name   = "dino_v3_vit_l.safetensors"
         Subdir = "clip_vision"
-        Repo   = "Comfy-Org/TRELLIS_2_repackaged"
-        File   = "split_files/clip_vision/dino_v3_L_naf_fp32.safetensors"
+        Repo   = "Comfy-Org/TRELLIS.2"
+        File   = "clip_vision/dino_v3_vit_l.safetensors"
         Notes  = "DINOv3 Large image encoder for single-image 3D conditioning"
-    },
-    @{
-        Name   = "birefnet.safetensors"
-        Subdir = "background_removal"
-        Repo   = "Comfy-Org/TRELLIS_2_repackaged"
-        File   = "split_files/background_removal/birefnet.safetensors"
-        Notes  = "Clean foreground matting for white-background prop/A-pose sheets"
     }
 )
 

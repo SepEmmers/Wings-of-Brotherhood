@@ -26,14 +26,24 @@ To customize your ComfyUI Portable folder, copy `tools/ai_3d_pipeline/.env.examp
 powershell -ExecutionPolicy Bypass -File tools\ai_3d_pipeline\setup_comfyui_3d.ps1 -DownloadModels
 ```
 
-Required ComfyUI models (all checked by `setup_comfyui_3d.ps1`):
+Required ComfyUI models (all public on `Comfy-Org/TRELLIS.2` and checked by `setup_comfyui_3d.ps1`):
 - `models/diffusion_models/trellis_2_int8_convrot.safetensors`
 - `models/vae/trellis_2_shape_vae_bf16.safetensors`
 - `models/vae/trellis_2_texture_vae_bf16.safetensors`
-- `models/clip_vision/dino_v3_L_naf_fp32.safetensors`
-- `models/background_removal/birefnet.safetensors`
+- `models/clip_vision/dino_v3_vit_l.safetensors`
 
-Launch the server on the Desktop via `tools\ai_3d_pipeline\run_3d_lowvram_server.bat`, then open the printed `http://<DESKTOP_IP>:8188` URL from the Laptop.
+### Automated Remote Generation via `gpu-desktop` SSH Tunnel (`docs/GPU_DESKTOP.md`)
+
+Keep ComfyUI bound to `127.0.0.1:8188` on `gpu-desktop` and forward port `8188` over SSH:
+```powershell
+ssh -N -L 8188:127.0.0.1:8188 gpu-desktop
+python tools/ai_3d_pipeline/run_desktop_trellis2.py --image boy_apose_ref.jpg --output tools/ai_3d_pipeline/raw/boy_protagonist_raw.glb
+```
+
+Then auto-decimate, fit our canonical 20-bone `Skeleton3D`, bind weights, and bake all 25 NLA animations directly in headless Blender:
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe" --background --python tools\ai_3d_pipeline\blender_rig_ai_character.py -- --input tools\ai_3d_pipeline\raw\boy_protagonist_raw.glb --output assets\3d\characters\boy_protagonist.glb --role boy --height 1.78 --target-tris 12000
+```
 
 ---
 

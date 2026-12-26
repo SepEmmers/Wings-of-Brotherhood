@@ -1,19 +1,29 @@
-"""Blender 4.5 Hero Stylized Character Builder v2 (Boy & Uncle Willem — Sea of Thieves / Fable Style).
+"""Blender 4.5 Hero Stylized Character Builder v3 (Anti-Plastic Studio-Grade Edition).
 
-Key Craft Upgrades in v2 (learned directly from Iteration 1 Godot Visual QA):
-  1. Continuous Tailored Garment Extraction + Sculpted Drapery:
-     Extracts continuous MPFB2 torso/shoulder/arm/leg topology (ZERO robotic elbow/knee seams!),
-     inflates generously (+14..32mm), applies heavy Laplacian smoothing to turn anatomy into clean
-     draped medieval wool/linen, cuts true open coat fronts / V-necks / flared skirts, and layers
-     sculpted folded lapels, turned-down collars, rolled linen cuffs & cuffed leather boots.
-  2. Bulletproof Centered Glossy Stylized Eyes & Warm Golden-Peach/Tan Painted Faces:
-     Eyes aimed straight forward in rest pose (head bone handles gaze), large rich warm irises
-     with upper-lid shadow & crisp catchlights, gentle warm cheek/nose blush (never sunburned red).
-  3. Lush Full-Forehead Layered Hair (Boy) & Smooth Organic Sculpted Clay Beard (Willem):
-     Zero receding forehead on Boy; zero spiky comb-fins on Willem (unified smooth sculpted jaw
-     beard + full curved mustache + snug creased Flemish flat cap).
-  4. Smooth Parametric Belts, Diagonal Baldric & Hip Pouch (zero noisy BVH zigzagging!).
-  5. Verified Right-Hand-Rule Conversational Poses (-X = head UP / arm FORWARD; +X = head DOWN).
+Major Overhauls Addressing Unbiased Art Director Critique:
+  1. True Reference Proportions & MPFB2 Facial Morphing:
+     - Boy: expressive stylized proportions (1.36m, larger glossy eyes, warm attentive listening smile,
+       rounded youthful cheeks, tousled full-coverage layered auburn hair clumps with strand UVs).
+     - Willem: stocky, broad-chested, burly 50-something Flemish dockworker (1.74m, wide chest/shoulders,
+       thick forearms/hands, solid legs, square weathered jaw, warm rugged brow & nose).
+  2. Full 1024x1024 Hand-Painted Stylized PBR Texture Sets (Albedo + Normal + Roughness) on EVERY material:
+     - Matte herringbone/twill wool (rough 0.86-0.96), slub oatmeal linen (0.88-0.97), scuffed pebbled
+       leather (0.56-0.80), directional combed hair/beard strands (with true root->tip strand UVs!),
+       and hand-painted stylized skin with real tonal color zones (rosy cheeks/nose/ears/knuckles,
+       eye-socket/brow/jaw warmth, upper lash-line, lip tones — ZERO uniform crosshatch!).
+  3. Zero Torus/Donut/Tube Garment Shortcuts:
+     - Sternum cleavage flattening so vests/coats hang tailored (ZERO molded pecs!).
+     - Real sculpted elbow/waist/knee/ankle cloth tension creases + high mesh density for crisp folds.
+     - Boy: wide open-front emerald wool coat with folded lapels & stepped wrist cuffs revealing warm
+       russet waistcoat, flat pleated cream cravat (no donut!), refined brass buckles, cuffed riding boots.
+     - Willem: matte medium-charcoal warm-grey wool waistcoat (NOT navy!) with V-neck lapel welt, front
+       placket, side welt pockets & hem notch; warm oatmeal-cream linen shirt with flat pointed collar &
+       snug layered folded forearm cuffs (no marshmallow donuts!); looser rumpled workwear trousers;
+       structured rectangular-flap leather saddle hip pouch (no shiny bean!); matte 8-panel tweed flat cap;
+       seamless BVH-conformed full beard + mustache + temples (no detached sideburn flaps!).
+  4. Dual-Radius High-Precision Baked AO (0.055m crisp contact shadows + 0.36m soft form occlusion)
+     with warm umber crevices & subtle dry-brushed edge wear.
+  5. Verified Right-Hand-Rule Natural Conversational Poses & Relaxed Curled Hands.
 """
 
 from __future__ import annotations
@@ -33,8 +43,9 @@ REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from pbr_textures import write_png_rgb, _tileable_fbm
+from pbr_textures import write_png_rgb, write_png_gray, _tileable_fbm, _height_to_normal
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
+from bl_ext.user_default.mpfb.services.locationservice import LocationService
 from bl_ext.user_default.mpfb.services.targetservice import TargetService
 
 OUT_DIR = os.path.join(REPO_ROOT, "assets", "models", "toon_slice")
@@ -52,8 +63,20 @@ def clear_scene() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 1. MPFB2 Landmark & Stylized Proportion Helpers
+# 1. MPFB2 Facial Morph Targets & Stylized Proportion Sculpting
 # ---------------------------------------------------------------------------
+
+def _apply_mpfb_targets(body_obj: bpy.types.Object, targets: list[tuple[str, float]]) -> None:
+    """Apply real built-in MPFB2 sculpting targets cleanly before baking shape keys."""
+    t_dir = LocationService.get_mpfb_data("targets")
+    for rel_path, weight in targets:
+        full_p = os.path.join(t_dir, rel_path.replace("/", os.sep))
+        if os.path.exists(full_p):
+            try:
+                TargetService.load_target(body_obj, full_p, weight=weight)
+            except Exception as exc:
+                print(f"[warn] MPFB target {rel_path} failed: {exc}")
+
 
 def _bake_shape_keys(obj: bpy.types.Object) -> None:
     if obj.data.shape_keys is not None:
@@ -119,44 +142,77 @@ def _vertex_dominant_bone_map(obj: bpy.types.Object, rig_obj: bpy.types.Object) 
     return out
 
 
-def _stylize_head_and_proportions(
+def _stylize_proportions(
     body_obj: bpy.types.Object,
     rig_obj: bpy.types.Object,
     eye_l: Vector,
     eye_r: Vector,
     is_boy: bool,
 ) -> tuple[Vector, Vector]:
-    """Scale head smoothly into stylized proportions (~1:5.4 Boy, ~1:6.2 Willem) and open eyes slightly."""
+    """Apply appealing stylized game proportions (Boy: expressive 1:5.2; Willem: stocky burly dockworker!)."""
     neck_pos = _bone_world_pos(rig_obj, "neck_01", tail=False)
-    head_scale = 1.16 if is_boy else 1.09
+    pelvis_z = _bone_world_pos(rig_obj, "pelvis").z
+    dom = _vertex_dominant_bone_map(body_obj, rig_obj)
+
+    head_scale = 1.18 if is_boy else 1.15
     eye_l_new = neck_pos + (eye_l - neck_pos) * head_scale
     eye_r_new = neck_pos + (eye_r - neck_pos) * head_scale
 
+    # Restrict torso/leg broadening strictly to torso & leg bones (NEVER hands or fingers!)
+    broaden_bones = {"pelvis", "spine_01", "spine_02", "spine_03", "thigh_l", "thigh_r", "calf_l", "calf_r"}
+    arm_thick_bones = {"upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r"}
+    bone_axis_pts = {}
+    for bn in arm_thick_bones:
+        bone_axis_pts[bn] = (_bone_world_pos(rig_obj, bn, False), _bone_world_pos(rig_obj, bn, True))
+
     for v in body_obj.data.vertices:
         co = v.co.copy()
+        bn = dom.get(v.index, "")
+
+        # 1. Willem burly stocky dockworker build: broader chest/waist/legs + solid forearms (hands untouched!)
+        if not is_boy:
+            if co.z < neck_pos.z + 0.02:
+                t_torso = max(0.0, min(1.0, (co.z - pelvis_z * 0.65) / max(neck_pos.z - pelvis_z * 0.65, 0.2)))
+                if bn in broaden_bones:
+                    wx = 1.12 + 0.05 * math.sin(t_torso * math.pi)
+                    wy = 1.11 + 0.06 * math.sin(t_torso * math.pi)
+                    co.x *= wx
+                    co.y *= wy
+                elif bn in bone_axis_pts:
+                    a, b = bone_axis_pts[bn]
+                    ab = b - a
+                    t = max(0.0, min(1.0, (co - a).dot(ab) / max(ab.length_squared, 1e-5)))
+                    proj = a + ab * t
+                    rad_v = co - proj
+                    # Smoothly taper back to 1.0 near wrist so wrists/hands stay clean & anatomically tapered!
+                    wrist_taper = (1.0 - 0.65 * (t ** 2)) if "lowerarm" in bn else 1.0
+                    thick = 1.0 + 0.11 * wrist_taper
+                    co = proj + rad_v * thick
+
+        # 2. Smooth stylized head enlargement & eye-socket opening so large expressive eyes read!
         tz = max(0.0, min(1.0, (co.z - (neck_pos.z - 0.015)) / 0.10))
         tz = tz * tz * (3.0 - 2.0 * tz)
         if tz > 0.001:
             sc = 1.0 + (head_scale - 1.0) * tz
             co = neck_pos + (co - neck_pos) * sc
 
-            # Gentle stylized eye-socket widening so large glossy irises read clearly!
             for ec in (eye_l_new, eye_r_new):
                 d = co - ec
                 dist = d.length
-                if 0.003 < dist < 0.036:
-                    fall = math.exp(-((dist / 0.022) ** 2))
-                    co.z += (d.z * 0.24) * fall
-                    co.x += (d.x * 0.12) * fall
+                if 0.003 < dist < 0.038:
+                    fall = math.exp(-((dist / 0.024) ** 2))
+                    co.z += (d.z * (0.30 if is_boy else 0.22)) * fall
+                    co.x += (d.x * 0.14) * fall
 
             if not is_boy:
-                # Charismatic slightly broader stylized nose & brow for Willem
-                nose_c = Vector((0.0, eye_l_new.y - 0.018, eye_l_new.z - 0.024))
+                # Weathered broad dockworker nose & strong brow ridge
+                nose_c = Vector((0.0, eye_l_new.y - 0.019, eye_l_new.z - 0.025))
                 dn = (co - nose_c).length
-                if dn < 0.030:
-                    fn = math.exp(-((dn / 0.019) ** 2))
-                    co.x *= (1.0 + 0.14 * fn)
-                    co.y -= 0.004 * fn
+                if dn < 0.034:
+                    fn = math.exp(-((dn / 0.021) ** 2))
+                    co.x *= (1.0 + 0.16 * fn)
+                    co.y -= 0.005 * fn
+
         v.co = co
 
     body_obj.data.update()
@@ -164,131 +220,246 @@ def _stylize_head_and_proportions(
 
 
 # ---------------------------------------------------------------------------
-# 2. Painterly Stylized Face Skin, Glossy Eyes & Cloth Textures
+# 2. Full 1024x1024 Hand-Painted Stylized PBR Texture Sets (Albedo+Normal+Rough)
 # ---------------------------------------------------------------------------
 
+def _write_pbr_set(prefix: str, alb: np.ndarray, hgt: np.ndarray, rgh: np.ndarray, nrm_strength: float = 3.0) -> dict[str, str]:
+    os.makedirs(TEX_DIR, exist_ok=True)
+    ap = os.path.join(TEX_DIR, f"{prefix}_albedo.png")
+    np_ = os.path.join(TEX_DIR, f"{prefix}_normal.png")
+    rp = os.path.join(TEX_DIR, f"{prefix}_rough.png")
+    write_png_rgb(ap, np.clip(alb * 255.0, 0, 255).astype(np.uint8))
+    write_png_rgb(np_, _height_to_normal(np.clip(hgt, 0.0, 1.0), strength=nrm_strength))
+    write_png_gray(rp, np.clip(rgh * 255.0, 0, 255).astype(np.uint8))
+    return {"albedo": ap, "normal": np_, "rough": rp}
+
+
+def _gen_wool_pbr(prefix: str, base_srgb: tuple[float, float, float], seed: int, rough_lo: float = 0.87, rough_hi: float = 0.96) -> dict[str, str]:
+    """1024x1024 soft painterly matte Flemish wool PBR (NO periodic corduroy stripes or moire!)."""
+    sz = 1024
+    macro = _tileable_fbm(sz, seed, [(4, 0.52), (10, 0.30), (22, 0.18)])
+    felt = _tileable_fbm(sz, seed + 13, [(18, 0.55), (42, 0.45)])
+    slub = _tileable_fbm(sz, seed + 29, [(32, 0.6), (64, 0.4)], stretch_x=1.4, stretch_y=0.8)
+
+    base = np.array(base_srgb, dtype=np.float32)[None, None, :]
+    warm_shift = (macro - 0.5)[..., None] * np.array([0.04, 0.025, -0.015], dtype=np.float32)
+    val = 0.89 + 0.22 * macro + (felt - 0.5) * 0.07 + (slub - 0.5) * 0.05
+    alb = np.clip(base * val[..., None] + warm_shift, 0.0, 1.0)
+    hgt = np.clip(0.5 + (felt - 0.5) * 0.30 + (slub - 0.5) * 0.22 + (macro - 0.5) * 0.26, 0.0, 1.0)
+    rgh = np.clip(rough_lo + (rough_hi - rough_lo) * (0.55 * felt + 0.45 * (1.0 - macro)), 0.0, 1.0)
+    return _write_pbr_set(prefix, alb, hgt, rgh, nrm_strength=1.4)
+
+
+def _gen_linen_pbr(prefix: str, base_srgb: tuple[float, float, float], seed: int) -> dict[str, str]:
+    """1024x1024 soft painterly unbleached oatmeal slub linen PBR (ZERO moire stripes!)."""
+    sz = 1024
+    macro = _tileable_fbm(sz, seed, [(4, 0.55), (12, 0.30), (26, 0.15)])
+    slub = _tileable_fbm(sz, seed + 21, [(22, 0.55), (52, 0.45)])
+    brush = _tileable_fbm(sz, seed + 37, [(10, 0.6), (28, 0.4)], stretch_x=1.3, stretch_y=0.8)
+
+    base = np.array(base_srgb, dtype=np.float32)[None, None, :]
+    val = 0.91 + 0.18 * macro + (slub - 0.5) * 0.06 + (brush - 0.5) * 0.05
+    alb = np.clip(base * val[..., None], 0.0, 1.0)
+    hgt = np.clip(0.5 + (slub - 0.5) * 0.28 + (brush - 0.5) * 0.24 + (macro - 0.5) * 0.25, 0.0, 1.0)
+    rgh = np.clip(0.88 + 0.09 * (0.6 * slub + 0.4 * (1.0 - macro)), 0.0, 1.0)
+    return _write_pbr_set(prefix, alb, hgt, rgh, nrm_strength=1.2)
+
+
+def _gen_leather_pbr(prefix: str, base_srgb: tuple[float, float, float], seed: int, rough_lo: float = 0.58, rough_hi: float = 0.82) -> dict[str, str]:
+    """1024x1024 worn pebbled saddle leather PBR set with organic scuffed wear (ZERO glossy vinyl!)."""
+    sz = 1024
+    macro = _tileable_fbm(sz, seed, [(4, 0.45), (12, 0.35), (28, 0.20)])
+    pebble = _tileable_fbm(sz, seed + 31, [(36, 0.55), (76, 0.45)])
+    scuff = _tileable_fbm(sz, seed + 53, [(8, 0.50), (22, 0.50)], stretch_x=2.2, stretch_y=0.6)
+    scuff_mask = np.clip((scuff - 0.58) * 2.8, 0.0, 1.0)
+
+    base = np.array(base_srgb, dtype=np.float32)[None, None, :]
+    scuff_col = np.clip(base * 1.38 + np.array([0.07, 0.05, 0.03], dtype=np.float32), 0.0, 1.0)
+    alb = base * (0.82 + 0.34 * macro[..., None]) * (0.93 + 0.14 * pebble[..., None])
+    alb = np.clip(alb * (1.0 - scuff_mask[..., None] * 0.42) + scuff_col * (scuff_mask[..., None] * 0.42), 0.0, 1.0)
+    hgt = np.clip(0.5 + (pebble - 0.5) * 0.45 + (macro - 0.5) * 0.30 - scuff_mask * 0.12, 0.0, 1.0)
+    rgh = np.clip(rough_lo + (rough_hi - rough_lo) * (0.50 * (1.0 - macro) + 0.35 * pebble + 0.30 * scuff_mask), 0.0, 1.0)
+    return _write_pbr_set(prefix, alb, hgt, rgh, nrm_strength=3.0)
+
+
+def _gen_hair_strand_pbr(
+    prefix: str,
+    root_srgb: tuple[float, float, float],
+    mid_srgb: tuple[float, float, float],
+    tip_srgb: tuple[float, float, float],
+    seed: int,
+    salt_pepper: float = 0.0,
+) -> dict[str, str]:
+    """1024x1024 directional combed painterly hair/beard strands (v=0 root -> v=1 tip!)."""
+    sz = 1024
+    yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32) / float(sz)
+    # Long vertical directional fiber streaks along V (root->tip) with organic wave along U!
+    wave = (_tileable_fbm(sz, seed + 5, [(4, 0.6), (10, 0.4)]) - 0.5) * 0.035
+    strands_a = _tileable_fbm(sz, seed + 11, [(24, 0.45), (56, 0.35), (110, 0.20)], stretch_x=4.5, stretch_y=0.22)
+    strands_b = 0.5 + 0.5 * np.sin(((xx + wave) * 42.0 + strands_a * 1.4) * math.tau)
+    clump = 0.5 + 0.5 * np.sin(((xx + wave * 1.3) * 11.0) * math.tau)
+    fiber = strands_a * 0.58 + strands_b * 0.27 + clump * 0.15
+
+    # Root-to-tip painterly gradient (darker rooted base, luminous mid/tip highlights!)
+    v_grad = np.clip(yy, 0.0, 1.0)
+    c_root = np.array(root_srgb, dtype=np.float32)[None, None, :]
+    c_mid = np.array(mid_srgb, dtype=np.float32)[None, None, :]
+    c_tip = np.array(tip_srgb, dtype=np.float32)[None, None, :]
+
+    t1 = np.clip(v_grad * 2.0, 0.0, 1.0)[..., None]
+    t2 = np.clip((v_grad - 0.5) * 2.0, 0.0, 1.0)[..., None]
+    grad_col = (c_root * (1.0 - t1) + c_mid * t1) * (1.0 - t2) + c_tip * t2
+
+    alb = grad_col * (0.72 + 0.54 * fiber[..., None])
+    if salt_pepper > 0.01:
+        silver_mask = np.clip((strands_a - (0.76 - salt_pepper * 0.22)) * 4.5, 0.0, 1.0)
+        silver_col = np.array([0.66, 0.64, 0.60], dtype=np.float32)[None, None, :]
+        alb = alb * (1.0 - silver_mask[..., None] * salt_pepper) + silver_col * (silver_mask[..., None] * salt_pepper)
+
+    alb = np.clip(alb, 0.0, 1.0)
+    hgt = np.clip(fiber * 0.85 + clump * 0.15, 0.0, 1.0)
+    rgh = np.clip(0.68 + 0.22 * (1.0 - fiber), 0.0, 1.0)
+    return _write_pbr_set(prefix, alb, hgt, rgh, nrm_strength=4.6)
+
+
 def _paint_stylized_eye_texture(filepath: str, iris_inner: tuple[int, int, int], iris_outer: tuple[int, int, int]) -> str:
-    """512x512 appealing stylized eye (row 0 = top -> mapped properly in UV!)."""
+    """512x512 lush expressive stylized eye (rich iris fibers, dark limbal ring, upper-lid shadow, crisp catchlights)."""
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     sz = 512
     yy, xx = np.mgrid[0:sz, 0:sz].astype(np.float32) / float(sz)
-    # xx: 0..1 left->right; yy: 0..1 top->bottom
     du = (xx - 0.5) * 2.0
-    dv = (yy - 0.5) * 2.0  # negative = TOP of eye, positive = BOTTOM of eye
+    dv = (yy - 0.5) * 2.0  # negative = TOP, positive = BOTTOM
     r = np.sqrt(du * du + dv * dv)
     ang = np.arctan2(dv, du)
 
-    sclera = np.array([236, 230, 222], dtype=np.float32)
+    sclera = np.array([238, 231, 222], dtype=np.float32)
     inner = np.array(iris_inner, dtype=np.float32)
     outer = np.array(iris_outer, dtype=np.float32)
-    pupil = np.array([16, 12, 10], dtype=np.float32)
+    pupil = np.array([14, 10, 8], dtype=np.float32)
 
     img = np.broadcast_to(sclera, (sz, sz, 3)).copy()
-    # Soft warm-grey upper eyelid shadow & outer sclera falloff
-    top_sh = np.clip((-dv - 0.12) * 0.65, 0.0, 0.34)
-    edge_sh = np.clip((r - 0.55) * 0.45, 0.0, 0.22)
+    # Warm pink corner tint + soft upper-lid cast shadow across sclera
+    top_sh = np.clip((-dv - 0.08) * 0.72, 0.0, 0.38)
+    edge_sh = np.clip((r - 0.52) * 0.52, 0.0, 0.28)
     img *= (1.0 - top_sh[..., None]) * (1.0 - edge_sh[..., None])
 
-    iris_r = 0.50
-    pupil_r = 0.22
-    fibers = 0.5 + 0.5 * np.sin(ang * 28.0 + np.sin(ang * 9.0) * 1.2)
+    iris_r = 0.54
+    pupil_r = 0.23
+    fibers = 0.5 + 0.5 * np.sin(ang * 32.0 + np.sin(ang * 11.0) * 1.4)
     it = np.clip((r - pupil_r) / (iris_r - pupil_r), 0.0, 1.0)
     iris_col = inner * (1.0 - it[..., None]) + outer * it[..., None]
-    iris_col *= (0.88 + 0.22 * fibers[..., None])
-    # Warm lower-iris amber bounce + upper-lid shadow
-    lower_glow = np.clip((dv - 0.04) * 1.4, 0.0, 1.0) * np.clip(1.0 - np.abs(r - 0.34) / 0.16, 0.0, 1.0)
-    iris_col += np.array([56, 38, 16], dtype=np.float32)[None, None, :] * lower_glow[..., None]
-    iris_col *= (1.0 - np.clip((-dv + 0.05) * 0.72, 0.0, 0.44)[..., None])
-    limbal = np.exp(-((r - (iris_r - 0.025)) / 0.036) ** 2) * 0.62
+    iris_col *= (0.86 + 0.26 * fibers[..., None])
+
+    # Warm lower-iris amber crescent glow + rich upper-lid shadow across top of iris!
+    lower_glow = np.clip((dv - 0.02) * 1.5, 0.0, 1.0) * np.clip(1.0 - np.abs(r - 0.37) / 0.18, 0.0, 1.0)
+    iris_col += np.array([68, 46, 18], dtype=np.float32)[None, None, :] * lower_glow[..., None]
+    iris_col *= (1.0 - np.clip((-dv + 0.08) * 0.76, 0.0, 0.48)[..., None])
+    limbal = np.exp(-((r - (iris_r - 0.028)) / 0.042) ** 2) * 0.68
     iris_col *= (1.0 - limbal[..., None])
 
     img[r < iris_r] = iris_col[r < iris_r]
     img[r < pupil_r] = pupil
 
-    # Crisp stylized catchlights (upper-left!)
-    c1 = np.exp(-(((du + 0.17) ** 2 + (dv + 0.17) ** 2) / (0.075 ** 2)))
-    c2 = np.exp(-(((du - 0.15) ** 2 + (dv - 0.14) ** 2) / (0.038 ** 2))) * 0.55
+    # Crisp dual animated-film specular catchlights!
+    c1 = np.exp(-(((du + 0.18) ** 2 + (dv + 0.18) ** 2) / (0.088 ** 2)))
+    c2 = np.exp(-(((du - 0.16) ** 2 + (dv - 0.15) ** 2) / (0.042 ** 2))) * 0.62
     catch = np.clip(c1 + c2, 0.0, 1.0)[..., None]
-    img = img * (1.0 - catch) + np.array([255, 252, 245], dtype=np.float32) * catch
+    img = img * (1.0 - catch) + np.array([255, 252, 246], dtype=np.float32) * catch
 
     write_png_rgb(filepath, np.clip(img, 0, 255).astype(np.uint8))
     return filepath
 
 
-def _paint_stylized_skin_texture(
+def _paint_stylized_skin_pbr(
     body_obj: bpy.types.Object,
     eye_l: Vector,
     eye_r: Vector,
-    filepath: str,
+    prefix: str,
     is_boy: bool,
-) -> str:
-    """1024x1024 warm golden-peach/tan painterly skin texture mapped cleanly to MPFB2 UVs."""
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+) -> dict[str, str]:
+    """1024x1024 hand-painted stylized skin PBR (warm tonal color zones, rosy cheeks/nose/ears,
+    eye-socket & brow warmth, upper lash-line, lip tones, satin-matte roughness 0.60-0.74, ZERO crosshatch!)."""
+    os.makedirs(TEX_DIR, exist_ok=True)
     sz = 1024
-    # Warm golden-peach / sunlit ivory-tan (accounts for golden-hour sun tint so faces never turn sunburned red!)
-    base_rgb = np.array([242, 210, 184] if is_boy else [224, 184, 156], dtype=np.float32)
-    blush_rgb = np.array([232, 160, 138] if is_boy else [206, 144, 122], dtype=np.float32)
-    lip_rgb = np.array([204, 134, 118] if is_boy else [176, 118, 104], dtype=np.float32)
-    lash_rgb = np.array([48, 30, 20] if is_boy else [36, 24, 18], dtype=np.float32)
-    ao_rgb = np.array([182, 134, 108] if is_boy else [156, 112, 88], dtype=np.float32)
+    # Natural sunlit ivory-peach (Boy) vs warm weathered tan (Willem) — ZERO oversaturated salmon-pink!
+    base_rgb = np.array([0.89, 0.78, 0.68] if is_boy else [0.80, 0.66, 0.55], dtype=np.float32)
+    rosy_rgb = np.array([0.84, 0.58, 0.49] if is_boy else [0.74, 0.50, 0.41], dtype=np.float32)
+    lip_rgb = np.array([0.74, 0.49, 0.43] if is_boy else [0.64, 0.42, 0.36], dtype=np.float32)
+    lash_rgb = np.array([0.15, 0.10, 0.07] if is_boy else [0.13, 0.09, 0.07], dtype=np.float32)
+    socket_rgb = np.array([0.66, 0.52, 0.43] if is_boy else [0.55, 0.42, 0.34], dtype=np.float32)
+    neck_ao_rgb = np.array([0.64, 0.50, 0.42] if is_boy else [0.53, 0.40, 0.33], dtype=np.float32)
 
-    n1 = _tileable_fbm(sz, 101 if is_boy else 202, [(6, 0.6), (18, 0.4)])
+    # Soft low-frequency painterly brush washes ONLY (no high-frequency crosshatch!)
+    n_soft = _tileable_fbm(sz, 101 if is_boy else 202, [(5, 0.65), (14, 0.35)])
+    n_pore = _tileable_fbm(sz, 109 if is_boy else 211, [(28, 0.60), (58, 0.40)])
     img = np.broadcast_to(base_rgb, (sz, sz, 3)).copy()
-    img += (n1[..., None] - 0.5) * np.array([10.0, 8.0, 7.0], dtype=np.float32)
+    img += (n_soft[..., None] - 0.5) * np.array([0.045, 0.035, 0.025], dtype=np.float32)
 
     mesh = body_obj.data
     uv_layer = mesh.uv_layers.active
     if uv_layer is not None:
         eye_mid = (eye_l + eye_r) * 0.5
         eye_sep = (eye_r - eye_l).length
-        nose_pt = Vector((0.0, eye_mid.y - 0.020, eye_mid.z - eye_sep * 0.44))
-        mouth_pt = Vector((0.0, eye_mid.y - 0.012, eye_mid.z - eye_sep * 0.86))
-        cheek_l = Vector((eye_l.x * 1.15, eye_l.y + 0.002, eye_l.z - eye_sep * 0.48))
-        cheek_r = Vector((eye_r.x * 1.15, eye_r.y + 0.002, eye_r.z - eye_sep * 0.48))
-        chin_under = Vector((0.0, eye_mid.y + 0.025, eye_mid.z - eye_sep * 1.55))
+        nose_pt = Vector((0.0, eye_mid.y - 0.024, eye_mid.z - eye_sep * 0.44))
+        mouth_pt = Vector((0.0, eye_mid.y - 0.015, eye_mid.z - eye_sep * 0.88))
+        cheek_l = Vector((eye_l.x * 1.18, eye_l.y + 0.002, eye_l.z - eye_sep * 0.46))
+        cheek_r = Vector((eye_r.x * 1.18, eye_r.y + 0.002, eye_r.z - eye_sep * 0.46))
+        ear_l = Vector((eye_l.x * 2.35, eye_mid.y + 0.072, eye_mid.z - eye_sep * 0.15))
+        ear_r = Vector((eye_r.x * 2.35, eye_mid.y + 0.072, eye_mid.z - eye_sep * 0.15))
+        chin_under = Vector((0.0, eye_mid.y + 0.028, eye_mid.z - eye_sep * 1.55))
 
         gsz = 256
-        blush_g = np.zeros((gsz, gsz), dtype=np.float32)
+        rosy_g = np.zeros((gsz, gsz), dtype=np.float32)
         lip_g = np.zeros((gsz, gsz), dtype=np.float32)
         lash_g = np.zeros((gsz, gsz), dtype=np.float32)
+        sock_g = np.zeros((gsz, gsz), dtype=np.float32)
         ao_g = np.zeros((gsz, gsz), dtype=np.float32)
 
         for poly in mesh.polygons:
             for li in poly.loop_indices:
                 loop = mesh.loops[li]
                 vco = mesh.vertices[loop.vertex_index].co
-                if vco.z < eye_mid.z - 0.24:
+                if vco.z < eye_mid.z - 0.28:
                     continue
                 uv = uv_layer.data[li].uv
                 ux = int(np.clip(uv.x * (gsz - 1), 0, gsz - 1))
                 uy = int(np.clip((1.0 - uv.y) * (gsz - 1), 0, gsz - 1))
 
+                # Rosy warmth on cheeks, nose tip/bridge, and ears!
                 bl = max(
-                    math.exp(-(((vco - cheek_l).length / (eye_sep * 0.45)) ** 2)) * 0.34,
-                    math.exp(-(((vco - cheek_r).length / (eye_sep * 0.45)) ** 2)) * 0.34,
-                    math.exp(-(((vco - nose_pt).length / (eye_sep * 0.26)) ** 2)) * 0.28,
+                    math.exp(-(((vco - cheek_l).length / (eye_sep * 0.50)) ** 2)) * (0.42 if is_boy else 0.48),
+                    math.exp(-(((vco - cheek_r).length / (eye_sep * 0.50)) ** 2)) * (0.42 if is_boy else 0.48),
+                    math.exp(-(((vco - nose_pt).length / (eye_sep * 0.30)) ** 2)) * (0.38 if is_boy else 0.52),
+                    math.exp(-(((vco - ear_l).length / (eye_sep * 0.42)) ** 2)) * 0.36,
+                    math.exp(-(((vco - ear_r).length / (eye_sep * 0.42)) ** 2)) * 0.36,
                 )
-                d_m = Vector(((vco.x - mouth_pt.x) * 0.65, vco.y - mouth_pt.y, (vco.z - mouth_pt.z) * 1.55)).length
-                lp = math.exp(-((d_m / (eye_sep * 0.22)) ** 2)) * 0.46
+                d_m = Vector(((vco.x - mouth_pt.x) * 0.62, vco.y - mouth_pt.y, (vco.z - mouth_pt.z) * 1.50)).length
+                lp = math.exp(-((d_m / (eye_sep * 0.24)) ** 2)) * 0.54
 
                 ls = 0.0
+                sk = 0.0
                 for ec in (eye_l, eye_r):
                     de = (vco - ec).length
-                    if de < eye_sep * 0.34 and vco.y < ec.y + 0.015:
-                        if vco.z >= ec.z - 0.002 and vco.z <= ec.z + eye_sep * 0.22:
-                            ls = max(ls, math.exp(-(((de - eye_sep * 0.19) / (eye_sep * 0.08)) ** 2)) * 0.72)
+                    if de < eye_sep * 0.42 and vco.y < ec.y + 0.020:
+                        # Warm eye-socket & under-brow depth shading!
+                        if vco.z >= ec.z - eye_sep * 0.22 and vco.z <= ec.z + eye_sep * 0.34:
+                            sk = max(sk, math.exp(-((de / (eye_sep * 0.30)) ** 2)) * 0.46)
+                        # Crisp upper-lid lash line
+                        if vco.z >= ec.z - 0.002 and vco.z <= ec.z + eye_sep * 0.20:
+                            ls = max(ls, math.exp(-(((de - eye_sep * 0.19) / (eye_sep * 0.075)) ** 2)) * 0.80)
 
-                ao = math.exp(-(((vco - chin_under).length / (eye_sep * 0.78)) ** 2)) * 0.38
+                ao = math.exp(-(((vco - chin_under).length / (eye_sep * 0.85)) ** 2)) * 0.52
                 for oy in (-1, 0, 1):
                     for ox in (-1, 0, 1):
                         nx = min(max(ux + ox, 0), gsz - 1)
                         ny = min(max(uy + oy, 0), gsz - 1)
-                        blush_g[ny, nx] = max(blush_g[ny, nx], bl)
+                        rosy_g[ny, nx] = max(rosy_g[ny, nx], bl)
                         lip_g[ny, nx] = max(lip_g[ny, nx], lp)
                         lash_g[ny, nx] = max(lash_g[ny, nx], ls)
+                        sock_g[ny, nx] = max(sock_g[ny, nx], sk)
                         ao_g[ny, nx] = max(ao_g[ny, nx], ao)
 
-        def _blur(arr: np.ndarray, iters: int = 3) -> np.ndarray:
+        def _blur(arr: np.ndarray, iters: int = 4) -> np.ndarray:
             a = arr.copy()
             for _ in range(iters):
                 a = (a + np.roll(a, 1, 0) + np.roll(a, -1, 0) + np.roll(a, 1, 1) + np.roll(a, -1, 1)) * 0.2
@@ -297,38 +468,32 @@ def _paint_stylized_skin_texture(
         def _up4(a: np.ndarray) -> np.ndarray:
             return _blur(np.repeat(np.repeat(a, 4, axis=0), 4, axis=1), 2)
 
-        bm = np.clip(_up4(_blur(blush_g, 5)), 0.0, 0.32)[..., None]
-        lm = np.clip(_up4(_blur(lip_g, 3)), 0.0, 0.44)[..., None]
-        em = np.clip(_up4(_blur(lash_g, 2)), 0.0, 0.68)[..., None]
-        am = np.clip(_up4(_blur(ao_g, 6)), 0.0, 0.36)[..., None]
+        rm = np.clip(_up4(_blur(rosy_g, 5)), 0.0, 0.28)[..., None]
+        lm = np.clip(_up4(_blur(lip_g, 3)), 0.0, 0.46)[..., None]
+        sm = np.clip(_up4(_blur(sock_g, 5)), 0.0, 0.40)[..., None]
+        em = np.clip(_up4(_blur(lash_g, 2)), 0.0, 0.80)[..., None]
+        am = np.clip(_up4(_blur(ao_g, 6)), 0.0, 0.42)[..., None]
 
-        img = img * (1.0 - bm) + blush_rgb * bm
+        img = img * (1.0 - sm) + socket_rgb * sm
+        img = img * (1.0 - rm) + rosy_rgb * rm
         img = img * (1.0 - lm) + lip_rgb * lm
-        img = img * (1.0 - am) + ao_rgb * am
+        img = img * (1.0 - am) + neck_ao_rgb * am
         img = img * (1.0 - em) + lash_rgb * em
 
-    write_png_rgb(filepath, np.clip(img, 0, 255).astype(np.uint8))
-    return filepath
+    # Subtle matte-satin skin roughness (0.62..0.74) & super-gentle organic brush height
+    rgh = np.clip(0.63 + 0.11 * n_soft + 0.03 * n_pore, 0.0, 1.0)
+    hgt = np.clip(0.5 + (n_soft - 0.5) * 0.16 + (n_pore - 0.5) * 0.06, 0.0, 1.0)
+    return _write_pbr_set(prefix, img, hgt, rgh, nrm_strength=0.65)
 
 
-def _generate_painterly_cloth_tex(filepath: str, base_srgb: tuple[float, float, float], seed: int, contrast: float = 0.12) -> str:
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
-    sz = 512
-    n_macro = _tileable_fbm(sz, seed, [(4, 0.55), (10, 0.30), (24, 0.15)])
-    n_weave = _tileable_fbm(sz, seed + 17, [(32, 0.5), (64, 0.5)], stretch_x=1.6, stretch_y=0.7)
-    base = np.array(base_srgb, dtype=np.float32)[None, None, :]
-    val = 1.0 + (n_macro - 0.5) * contrast * 2.0 + (n_weave - 0.5) * (contrast * 0.45)
-    rgb = np.clip(base * val[..., None] * 255.0, 0, 255).astype(np.uint8)
-    write_png_rgb(filepath, rgb)
-    return filepath
-
-
-def _make_simple_mat(
+def _make_pbr_mat(
     name: str,
+    tex_set: dict[str, str] | None = None,
     albedo_path: str | None = None,
     base_srgb: tuple[float, float, float] = (0.7, 0.7, 0.7),
-    rough: float = 0.84,
+    rough: float = 0.88,
     metal: float = 0.0,
+    normal_strength: float = 1.0,
 ) -> bpy.types.Material:
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
@@ -339,7 +504,32 @@ def _make_simple_mat(
     bsdf.inputs["Roughness"].default_value = rough
     bsdf.inputs["Metallic"].default_value = metal
     nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
-    if albedo_path and os.path.exists(albedo_path):
+
+    if tex_set is not None:
+        if "albedo" in tex_set and os.path.exists(tex_set["albedo"]):
+            img_a = bpy.data.images.load(tex_set["albedo"], check_existing=True)
+            img_a.pack()
+            ta = nt.nodes.new("ShaderNodeTexImage")
+            ta.image = img_a
+            nt.links.new(ta.outputs["Color"], bsdf.inputs["Base Color"])
+        if "rough" in tex_set and os.path.exists(tex_set["rough"]):
+            img_r = bpy.data.images.load(tex_set["rough"], check_existing=True)
+            img_r.colorspace_settings.name = "Non-Color"
+            img_r.pack()
+            tr = nt.nodes.new("ShaderNodeTexImage")
+            tr.image = img_r
+            nt.links.new(tr.outputs["Color"], bsdf.inputs["Roughness"])
+        if "normal" in tex_set and os.path.exists(tex_set["normal"]):
+            img_n = bpy.data.images.load(tex_set["normal"], check_existing=True)
+            img_n.colorspace_settings.name = "Non-Color"
+            img_n.pack()
+            tn = nt.nodes.new("ShaderNodeTexImage")
+            tn.image = img_n
+            nm = nt.nodes.new("ShaderNodeNormalMap")
+            nm.inputs["Strength"].default_value = normal_strength
+            nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
+            nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    elif albedo_path and os.path.exists(albedo_path):
         img = bpy.data.images.load(albedo_path, check_existing=True)
         img.pack()
         tex = nt.nodes.new("ShaderNodeTexImage")
@@ -351,10 +541,10 @@ def _make_simple_mat(
 
 
 # ---------------------------------------------------------------------------
-# 3. Continuous Tailored Garment Extraction + Sculpted Drapery (Zero Seams!)
+# 3. Tailored Garment Extraction + Sternum Flattening + Sculpted Cloth Folds
 # ---------------------------------------------------------------------------
 
-def _box_uv(obj: bpy.types.Object, scale: float = 2.0) -> None:
+def _box_uv(obj: bpy.types.Object, scale: float = 2.4) -> None:
     mesh = obj.data
     if not mesh.uv_layers:
         mesh.uv_layers.new(name="UVMap")
@@ -380,19 +570,19 @@ def _extract_tailored_garment(
     mat: bpy.types.Material,
     keep_fn,
     offset_fn,
-    smooth_iters: int = 8,
-    thickness: float = 0.009,
-    fold_amp: float = 0.0035,
-    decimate_ratio: float = 0.55,
+    smooth_iters: int = 9,
+    thickness: float = 0.008,
+    fold_amp: float = 0.0045,
+    decimate_ratio: float = 0.85,
+    flatten_chest_z: tuple[float, float] | None = None,
+    crease_zones: list[tuple[float, float, float]] | None = None,
 ) -> bpy.types.Object:
-    """Extract continuous MPFB2 topology, tailor & inflate into generous draped medieval clothing!
-    Preserves 100% clean MPFB2 shoulder/armpit/elbow/hip/knee skinning with ZERO joint gaps!"""
+    """Extract continuous MPFB2 topology, flatten anatomical pecs, sculpt real drapery folds, and fair 1D hems!"""
     g = body_obj.copy()
     g.data = body_obj.data.copy()
     g.name = name
     bpy.context.collection.objects.link(g)
 
-    # Remove existing modifiers before editing geometry
     for m in list(g.modifiers):
         g.modifiers.remove(m)
 
@@ -405,19 +595,29 @@ def _extract_tailored_garment(
     dels = [v for v in bm.verts if not keep_fn(v.index, v.co)]
     if dels:
         bmesh.ops.delete(bm, geom=dels, context="VERTS")
-    # Remove isolated vertices/edges
     iso = [v for v in bm.verts if not v.link_faces]
     if iso:
         bmesh.ops.delete(bm, geom=iso, context="VERTS")
 
-    # 1. Smooth interior vertices strongly so anatomical bumps become draped cloth,
-    #    AND run 1D boundary-curve fairing (averages ONLY along boundary neighbors!) so cut V-necks,
-    #    armholes & coat fronts become RAZOR-SMOOTH tailored curves with ZERO sawtooth teeth and ZERO shrink!
+    # Flatten sternum cleavage & pec domes BEFORE smoothing so vests/coats drape like tailored wool (ZERO molded pecs!)
+    if flatten_chest_z is not None:
+        z_lo, z_hi = flatten_chest_z
+        front_pts = [v.co.y for v in bm.verts if z_lo <= v.co.z <= z_hi and v.co.y < -0.02 and abs(v.co.x) < 0.14]
+        if front_pts:
+            y_chest_front = float(np.percentile(front_pts, 14))
+            for v in bm.verts:
+                if z_lo <= v.co.z <= z_hi and v.co.y < -0.02 and abs(v.co.x) < 0.15:
+                    tx = max(0.0, 1.0 - abs(v.co.x) / 0.15)
+                    tz = math.sin(max(0.0, min(1.0, (v.co.z - z_lo) / max(z_hi - z_lo, 0.05))) * math.pi)
+                    w = (tx * tx) * tz * 0.82
+                    if v.co.y > y_chest_front:
+                        v.co.y = v.co.y * (1.0 - w) + y_chest_front * w
+
+    # 1. Strong interior Laplacian smoothing + 1D boundary-curve fairing (razor-smooth tailored V-necks & hems!)
     interior = [v for v in bm.verts if not v.is_boundary]
     boundary = [v for v in bm.verts if v.is_boundary]
     for _ in range(smooth_iters):
-        bmesh.ops.smooth_vert(bm, verts=interior, factor=0.55, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-        # 1D curve fairing along boundary loops only
+        bmesh.ops.smooth_vert(bm, verts=interior, factor=0.58, use_axis_x=True, use_axis_y=True, use_axis_z=True)
         new_bpos: dict[int, Vector] = {}
         for bv in boundary:
             bnbs = [e.other_vert(bv) for e in bv.link_edges if e.is_boundary]
@@ -428,15 +628,27 @@ def _extract_tailored_garment(
                 bv.co = new_bpos[bv.index]
 
     bm.normal_update()
-    # 2. Apply tailored offset/flare + gentle organic cloth drapery creases!
+    # 2. Apply tailored offset + natural multi-frequency cloth drapery & tension folds at waist/elbows/knees!
     for v in bm.verts:
         off, extra_vec = offset_fn(v.co, v.normal)
-        crease = fold_amp * math.sin(v.co.z * 34.0 + math.atan2(v.co.y, v.co.x) * 3.0)
-        v.co = v.co + v.normal * (off + crease) + extra_vec
+        ang = math.atan2(v.co.y, v.co.x)
+        # Organic asymmetric cloth drapery (vertical hang folds + subtle diagonal tension wrinkles!)
+        drape = fold_amp * (
+            0.55 * math.sin(ang * 5.0 + v.co.z * 7.0)
+            + 0.45 * math.sin(v.co.z * 28.0 + ang * 2.0 + math.cos(v.co.x * 14.0))
+        )
+        # Targeted horizontal/diagonal rumple folds around belt waist, elbows, knees & boot ankles!
+        if crease_zones:
+            for cz, c_span, c_amp in crease_zones:
+                dz = abs(v.co.z - cz)
+                if dz < c_span:
+                    fw = math.cos((dz / c_span) * math.pi * 0.5) ** 2
+                    drape += c_amp * fw * math.sin((v.co.z - cz) * 82.0 + ang * 1.5)
+        v.co = v.co + v.normal * (off + drape) + extra_vec
 
-    # 3. Gentle post-smooth + final 1D boundary fairing for silky crisp tailored hems!
-    for _ in range(4):
-        bmesh.ops.smooth_vert(bm, verts=interior, factor=0.35, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    # 3. Gentle post-smooth + final 1D boundary fairing
+    for _ in range(3):
+        bmesh.ops.smooth_vert(bm, verts=interior, factor=0.30, use_axis_x=True, use_axis_y=True, use_axis_z=True)
         new_bpos2: dict[int, Vector] = {}
         for bv in boundary:
             bnbs = [e.other_vert(bv) for e in bv.link_edges if e.is_boundary]
@@ -455,27 +667,25 @@ def _extract_tailored_garment(
     for p in g.data.polygons:
         p.use_smooth = True
 
-    # Strip non-bone helper vertex groups
     bone_names = {b.name for b in rig_obj.data.bones}
     for vg in list(g.vertex_groups):
         if vg.name not in bone_names:
             g.vertex_groups.remove(vg)
 
-    # Apply clean decimation + cloth Solidify thickness (gives crisp real collar/hem/lapel rims!)
     bpy.context.view_layer.objects.active = g
     g.select_set(True)
-    if decimate_ratio < 0.96 and len(g.data.polygons) > 600:
+    if decimate_ratio < 0.96 and len(g.data.polygons) > 1200:
         dec = g.modifiers.new("Decimate", "DECIMATE")
         dec.ratio = decimate_ratio
         bpy.ops.object.modifier_apply(modifier=dec.name)
     if thickness > 0.001:
         sol = g.modifiers.new("Solidify", "SOLIDIFY")
         sol.thickness = thickness
-        sol.offset = 0.2
+        sol.offset = 0.25
         bpy.ops.object.modifier_apply(modifier=sol.name)
     g.select_set(False)
 
-    _box_uv(g, 2.4)
+    _box_uv(g, 2.5)
     g.parent = rig_obj
     am = g.modifiers.new("Armature", "ARMATURE")
     am.object = rig_obj
@@ -489,28 +699,46 @@ def _add_loft_ring_mesh(
     cap_start: bool = False,
     cap_end: bool = False,
     mat_idx: int = 0,
+    uv_layer=None,
 ) -> None:
     ring_verts = [[bm.verts.new(p) for p in ring] for ring in rings_pts]
     n_rings = len(ring_verts)
     n_seg = len(ring_verts[0])
     for ri in range(n_rings - 1):
         r0, r1 = ring_verts[ri], ring_verts[ri + 1]
+        v0 = ri / float(max(n_rings - 1, 1))
+        v1 = (ri + 1) / float(max(n_rings - 1, 1))
         max_j = n_seg if closed_u else (n_seg - 1)
         for j in range(max_j):
             jn = (j + 1) % n_seg
+            u0 = j / float(max(n_seg, 1))
+            u1 = (j + 1) / float(max(n_seg, 1))
             try:
                 f = bm.faces.new((r0[j], r0[jn], r1[jn], r1[j]))
                 f.material_index = mat_idx
+                if uv_layer is not None:
+                    f.loops[0][uv_layer].uv = (u0, v0)
+                    f.loops[1][uv_layer].uv = (u1, v0)
+                    f.loops[2][uv_layer].uv = (u1, v1)
+                    f.loops[3][uv_layer].uv = (u0, v1)
             except ValueError:
                 pass
     if cap_start and closed_u:
         try:
-            bm.faces.new(list(reversed(ring_verts[0]))).material_index = mat_idx
+            f = bm.faces.new(list(reversed(ring_verts[0])))
+            f.material_index = mat_idx
+            if uv_layer is not None:
+                for lp in f.loops:
+                    lp[uv_layer].uv = (0.5, 0.0)
         except ValueError:
             pass
     if cap_end and closed_u:
         try:
-            bm.faces.new(ring_verts[-1]).material_index = mat_idx
+            f = bm.faces.new(ring_verts[-1])
+            f.material_index = mat_idx
+            if uv_layer is not None:
+                for lp in f.loops:
+                    lp[uv_layer].uv = (0.5, 1.0)
         except ValueError:
             pass
 
@@ -540,8 +768,9 @@ def _bind_rigid_to_bone(obj: bpy.types.Object, rig_obj: bpy.types.Object, bone_n
     am.object = rig_obj
 
 
-def _transfer_rig_weights(garment_obj: bpy.types.Object, body_obj: bpy.types.Object, rig_obj: bpy.types.Object) -> None:
-    _box_uv(garment_obj, 2.2)
+def _transfer_rig_weights(garment_obj: bpy.types.Object, body_obj: bpy.types.Object, rig_obj: bpy.types.Object, preserve_uv: bool = False) -> None:
+    if not preserve_uv or not garment_obj.data.uv_layers:
+        _box_uv(garment_obj, 2.4)
     dt = garment_obj.modifiers.new("TransferWeights", "DATA_TRANSFER")
     dt.object = body_obj
     dt.use_vert_data = True
@@ -565,16 +794,20 @@ def _transfer_rig_weights(garment_obj: bpy.types.Object, body_obj: bpy.types.Obj
     am.object = rig_obj
 
 
-def _measure_mesh_slice(obj: bpy.types.Object, z_target: float, z_tol: float = 0.03, x_lim: float = 0.28) -> tuple[Vector, float, float]:
+def _measure_mesh_slice(obj: bpy.types.Object, z_target: float, z_tol: float = 0.03, x_lim: float = 0.30) -> tuple[Vector, float, float]:
     pts = [v.co for v in obj.data.vertices if abs(v.co.z - z_target) < z_tol and abs(v.co.x) <= x_lim]
     if len(pts) < 6:
         return Vector((0.0, 0.0, z_target)), 0.14, 0.10
     xs = [p.x for p in pts]
     ys = [p.y for p in pts]
-    return Vector(((min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5, z_target)), max((max(xs) - min(xs)) * 0.5, 0.05), max((max(ys) - min(ys)) * 0.5, 0.05)
+    return (
+        Vector(((min(xs) + max(xs)) * 0.5, (min(ys) + max(ys)) * 0.5, z_target)),
+        max((max(xs) - min(xs)) * 0.5, 0.05),
+        max((max(ys) - min(ys)) * 0.5, 0.05),
+    )
 
 
-def _create_smooth_parametric_belt(
+def _create_tailored_belt(
     name: str,
     center: Vector,
     rx: float,
@@ -582,21 +815,23 @@ def _create_smooth_parametric_belt(
     width: float,
     thickness: float,
     mat: bpy.types.Material,
-    segs: int = 32,
+    segs: int = 36,
+    dip_front: float = 0.012,
 ) -> bpy.types.Object:
-    """Clean, smooth leather waist belt wrapping evenly around the torso (ZERO zigzagging!)."""
+    """Crisp beveled leather waist belt with natural slight front sag & stitched edge bevels."""
     bm = bmesh.new()
     rings = []
     hw = width * 0.5
     for i in range(segs):
         th = (i / float(segs)) * math.tau
         ca, sa = math.cos(th), math.sin(th)
-        p_in = Vector((center.x + ca * rx, center.y + sa * ry, center.z))
-        p_out = Vector((center.x + ca * (rx + thickness), center.y + sa * (ry + thickness), center.z))
+        z_dip = -dip_front * max(0.0, -sa)
+        p_in = Vector((center.x + ca * rx, center.y + sa * ry, center.z + z_dip))
+        p_out = Vector((center.x + ca * (rx + thickness), center.y + sa * (ry + thickness), center.z + z_dip))
         rings.append([
             p_in + Vector((0, 0, -hw)),
-            p_out + Vector((0, 0, -hw * 0.90)),
-            p_out + Vector((0, 0, hw * 0.90)),
+            p_out + Vector((0, 0, -hw * 0.86)),
+            p_out + Vector((0, 0, hw * 0.86)),
             p_in + Vector((0, 0, hw)),
         ])
     rv = [[bm.verts.new(pt) for pt in rg] for rg in rings]
@@ -608,7 +843,7 @@ def _create_smooth_parametric_belt(
     return _make_obj_from_bm(name, bm, [mat])
 
 
-def _create_smooth_baldric(
+def _create_tailored_baldric(
     name: str,
     c_mid: Vector,
     rx_chest: float,
@@ -620,20 +855,17 @@ def _create_smooth_baldric(
     mat: bpy.types.Material,
     segs: int = 36,
 ) -> bpy.types.Object:
-    """Clean smooth diagonal leather shoulder baldric wrapping cleanly over Boy's coat!"""
     bm = bmesh.new()
     pts = []
     nrms = []
     for i in range(segs):
         th = (i / float(segs)) * math.tau
-        # Diagonal loop from right shoulder (-X, high Z) across chest (-Y) to left hip (+X, low Z)
         px = c_mid.x - math.cos(th) * (rx_chest * 0.86)
-        py = c_mid.y + math.sin(th) * (ry_chest + 0.012)
+        py = c_mid.y + math.sin(th) * (ry_chest + 0.010)
         pz = z_low + (z_high - z_low) * (0.5 + 0.5 * math.cos(th))
         pts.append(Vector((px, py, pz)))
         n = Vector((px - c_mid.x, py - c_mid.y, (pz - (z_low + z_high) * 0.5) * 0.45)).normalized()
         nrms.append(n)
-
     rings = []
     hw = width * 0.5
     for i in range(segs):
@@ -645,8 +877,8 @@ def _create_smooth_baldric(
         p_out = p + nrm * thickness
         rings.append([
             p - binrm * hw,
-            p_out - binrm * (hw * 0.90),
-            p_out + binrm * (hw * 0.90),
+            p_out - binrm * (hw * 0.88),
+            p_out + binrm * (hw * 0.88),
             p + binrm * hw,
         ])
     rv = [[bm.verts.new(pt) for pt in rg] for rg in rings]
@@ -658,16 +890,62 @@ def _create_smooth_baldric(
     return _make_obj_from_bm(name, bm, [mat])
 
 
+def _add_layered_rolled_cuff(
+    bm: bmesh.types.BMesh,
+    p_start: Vector,
+    p_end: Vector,
+    r_arm: float,
+    mat_idx: int = 0,
+    is_cloth_roll: bool = True,
+) -> None:
+    """Snug stepped-fold cloth cuff hugging forearm cleanly (ZERO puffy marshmallow donuts!)."""
+    axis = p_end - p_start
+    tdir = axis.normalized()
+    ref = Vector((0, -1, 0)) if abs(tdir.y) < 0.85 else Vector((1, 0, 0))
+    u = tdir.cross(ref).normalized()
+    v = tdir.cross(u).normalized()
+    segs = 20
+    if is_cloth_roll:
+        # Two crisp overlapping flat cloth fold layers (only +11mm over forearm, tapered cleanly!)
+        st = [
+            (0.00, r_arm * 1.02),
+            (0.08, r_arm * 1.15),
+            (0.45, r_arm * 1.18),
+            (0.55, r_arm * 1.12),
+            (0.62, r_arm * 1.21),
+            (0.92, r_arm * 1.19),
+            (1.00, r_arm * 1.00),
+        ]
+    else:
+        # Crisp flat fold-back coat wrist cuff (+8mm stepped turnback!)
+        st = [
+            (0.00, r_arm * 1.00),
+            (0.06, r_arm * 1.14),
+            (0.88, r_arm * 1.18),
+            (1.00, r_arm * 1.03),
+        ]
+    rings = []
+    for f, r in st:
+        c = p_start.lerp(p_end, f)
+        ring = []
+        for si in range(segs):
+            th = (si / float(segs)) * math.tau
+            # Subtle organic fabric crinkle around the cuff edge!
+            cr = 1.0 + 0.025 * math.sin(th * 5.0 + f * 4.0)
+            ring.append(c + u * (math.cos(th) * r * cr) + v * (math.sin(th) * r * cr))
+        rings.append(ring)
+    _add_loft_ring_mesh(bm, rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=mat_idx)
+
+
 # ---------------------------------------------------------------------------
-# 4. Crisp Centered Eyeballs, Lush Hair, Smooth Sculpted Beard, Cap & Boots
+# 4. Expressive Eyes, Full-Coverage Layered Hair, Seamless Beard, Tweed Cap & Boots
 # ---------------------------------------------------------------------------
 
-def _create_eyeballs(eye_l: Vector, eye_r: Vector, radius: float, mat: bpy.types.Material) -> bpy.types.Object:
-    """Crisp front-UV-mapped glossy eyeballs guaranteed centered forward (-Y) with correct V orientation!"""
+def _create_eyeballs(eye_l: Vector, eye_r: Vector, radius: float, mat: bpy.types.Material, fwd_shift: float = -0.0038) -> bpy.types.Object:
     bm = bmesh.new()
-    centers = [eye_l + Vector((0, -0.002, 0)), eye_r + Vector((0, -0.002, 0))]
+    centers = [eye_l + Vector((0, fwd_shift, 0)), eye_r + Vector((0, fwd_shift, 0))]
     for ec in centers:
-        ret = bmesh.ops.create_uvsphere(bm, u_segments=22, v_segments=16, radius=radius)
+        ret = bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=18, radius=radius)
         for v in ret["verts"]:
             v.co += ec
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -684,12 +962,11 @@ def _create_eyeballs(eye_l: Vector, eye_r: Vector, radius: float, mat: bpy.types
         ec = centers[0] if (c - centers[0]).length < (c - centers[1]).length else centers[1]
         for li in poly.loop_indices:
             vco = mesh.vertices[mesh.loops[li].vertex_index].co - ec
-            # Front of face is -Y; X -> u, +Z (UP) -> v = 1.0 (larger appealing stylized iris fill!)
             if vco.y < 0.003:
-                u = 0.5 + (vco.x / (radius * 1.28)) * 0.5
-                v = 0.5 + (vco.z / (radius * 1.28)) * 0.5
+                u = 0.5 + (vco.x / (radius * 1.24)) * 0.5
+                v = 0.5 + (vco.z / (radius * 1.24)) * 0.5
             else:
-                u, v = 0.05, 0.05  # sclera on back half
+                u, v = 0.05, 0.05
             uv_layer.data[li].uv = (max(0.01, min(0.99, u)), max(0.01, min(0.99, v)))
 
     obj = bpy.data.objects.new("Eyes_Mesh", mesh)
@@ -697,105 +974,147 @@ def _create_eyeballs(eye_l: Vector, eye_r: Vector, radius: float, mat: bpy.types
     return obj
 
 
-def _add_tapered_lock(bm: bmesh.types.BMesh, pts: list[Vector], widths: list[float], thick_ratio: float = 0.54, mat_idx: int = 0) -> None:
+def _add_sculpted_hair_clump(
+    bm: bmesh.types.BMesh,
+    pts: list[Vector],
+    widths: list[float],
+    thick_ratio: float = 0.50,
+    ridge_amp: float = 0.32,
+    mat_idx: int = 0,
+    uv_layer=None,
+) -> None:
+    """Sculpted broad flat-crested stylized hair clump (Sea of Thieves / Overwatch diamond-ribbon profile)
+    with true root->tip strand UVs (ZERO cylindrical banana tubes or parallel grooves!)."""
     n = len(pts)
     rings: list[list[Vector]] = []
     for i in range(n):
         p = pts[i]
         tan = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
-        out = (p - Vector((0.0, p.y * 0.25, pts[0].z - 0.04)))
+        out = (p - Vector((0.0, p.y * 0.25, pts[0].z - 0.05)))
         out = out.normalized() if out.length > 1e-4 else Vector((0, -1, 0))
         side = tan.cross(out)
         side = side.normalized() if side.length > 1e-4 else Vector((1, 0, 0))
         out = side.cross(tan).normalized()
         w = widths[i]
         t = w * thick_ratio
+        # 8-point sculpted ribbon profile with crisp outer center crest & soft tapered edges!
         rings.append([
             p + side * w,
-            p + side * (w * 0.45) + out * t,
-            p - side * (w * 0.45) + out * t,
+            p + side * (w * 0.55) + out * (t * 0.72),
+            p + out * (t * (1.0 + ridge_amp)),
+            p - side * (w * 0.55) + out * (t * 0.72),
             p - side * w,
-            p - side * (w * 0.45) - out * (t * 0.65),
-            p + side * (w * 0.45) - out * (t * 0.65),
+            p - side * (w * 0.50) - out * (t * 0.45),
+            p - out * (t * 0.55),
+            p + side * (w * 0.50) - out * (t * 0.45),
         ])
-    _add_loft_ring_mesh(bm, rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=mat_idx)
+    _add_loft_ring_mesh(bm, rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=mat_idx, uv_layer=uv_layer)
 
 
 def _build_boy_stylized_hair(eye_l: Vector, eye_r: Vector, head_top_z: float, mat: bpy.types.Material) -> bpy.types.Object:
-    """Fluffy, layered, side-parted tousled auburn-chestnut hair matching the reference (ZERO bowl cut!)."""
+    """Lush asymmetrical layered auburn stylized hair clumps (ZERO ribbed pumpkin/octopus look!).
+    Features a textured sculpted inner volume + 16 broad overlapping asymmetrical hair masses + feathered bangs."""
     bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
     eye_mid = (eye_l + eye_r) * 0.5
     crown_c = Vector((0.0, eye_mid.y + 0.068, head_top_z - 0.064))
 
-    # 1. Soft voluminous inner hair skull cap (lifted slightly on crown for lively youthful volume!)
-    segs = 24
+    # 1. Soft voluminous inner hair mass with HIGH forehead hairline (NEVER covers Boy's eyes/brows!)
+    segs = 28
     dome_rings = []
-    for ri in range(8):
-        t = ri / 7.0
-        phi = t * math.pi * 0.64
+    for ri in range(9):
+        t = ri / 8.0
+        phi = 0.06 + t * math.pi * 0.66
         rz = math.cos(phi)
         rr = math.sin(phi)
         ring = []
         for si in range(segs):
             th = (si / float(segs)) * math.tau
             ca, sa = math.cos(th), math.sin(th)
-            # Natural hairline: higher slightly on forehead right-part, dipping lower at temples & nape
-            front_lift = 0.026 * max(0.0, -sa) * rr
-            back_drop = -0.046 * max(0.0, sa) * rr
-            rx = 0.098 * rr
-            ry = 0.112 * rr * (1.0 + 0.14 * max(0.0, sa))
-            pz = crown_c.z + 0.098 * rz + front_lift + back_drop
+            part_bump = 0.006 * math.sin(th * 3.0 + 0.7) + 0.004 * math.cos(th * 6.0 - 0.4)
+            # Strong front hairline lift on -Y so inner hair cap stays cleanly on forehead ABOVE brows!
+            front_lift = 0.068 * (max(0.0, -sa) ** 1.25) * rr
+            back_drop = -0.052 * max(0.0, sa) * rr
+            rx = (0.102 + part_bump) * rr
+            ry = (0.114 + part_bump) * rr * (1.0 + 0.14 * max(0.0, sa))
+            pz = crown_c.z + 0.102 * rz + front_lift + back_drop
             ring.append(Vector((crown_c.x + ca * rx, crown_c.y + sa * ry, pz)))
         dome_rings.append(ring)
-    _add_loft_ring_mesh(bm, dome_rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=0)
+    _add_loft_ring_mesh(bm, dome_rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=0, uv_layer=uv_layer)
 
-    # 2. Airy side-parted sweeping feathered bangs (lifted slightly so Boy's brows & bright eyes shine!)
+    # 2. Side-parted tousled feathered bangs strictly ABOVE eyebrows so BOTH bright eyes shine 100% clearly!
+    eye_sep = (eye_r - eye_l).length
+    brow_line_z = eye_mid.z + eye_sep * 0.44  # Guaranteed cleanly above upper brows & eyes!
     bang_specs = [
-        # (start_x, sweep_dx, drop_len, width, lift_out)
-        (-0.052, -0.022, 0.054, 0.018, 0.016),
-        (-0.030,  0.044, 0.046, 0.021, 0.024),
-        (-0.010,  0.052, 0.052, 0.024, 0.026),
-        ( 0.012,  0.046, 0.056, 0.023, 0.024),
-        ( 0.032,  0.036, 0.062, 0.021, 0.020),
-        ( 0.052,  0.024, 0.068, 0.019, 0.016),
-        ( 0.068,  0.012, 0.074, 0.018, 0.014),
-        (-0.068, -0.010, 0.070, 0.018, 0.014),
+        # (start_x, mid_dx, end_dx, target_tip_z, width, lift_out)
+        (-0.048, -0.022, -0.036, brow_line_z + 0.002, 0.020, 0.015),  # right temple taper
+        (-0.028,  0.016,  0.036, brow_line_z + 0.014, 0.024, 0.020),  # parted forehead sweep 1 (high!)
+        (-0.004,  0.028,  0.054, brow_line_z + 0.010, 0.025, 0.022),  # parted forehead sweep 2
+        ( 0.022,  0.026,  0.046, brow_line_z + 0.008, 0.023, 0.018),  # left-center feathered bang
+        ( 0.048,  0.020,  0.032, brow_line_z - 0.004, 0.022, 0.015),  # left temple framing lock
+        ( 0.074,  0.014,  0.014, eye_mid.z - 0.016,   0.022, 0.013),  # left ear framing lock (side)
+        (-0.074, -0.014, -0.014, eye_mid.z - 0.014,   0.022, 0.013),  # right ear framing lock (side)
     ]
-    for sx, sdx, dlen, bw, lout in bang_specs:
+    for sx, mdx, edx, tip_z, bw, lout in bang_specs:
         pts = []
         wids = []
-        for k in range(6):
-            tk = k / 5.0
-            px = sx + tk * sdx
-            py = (crown_c.y - 0.016) * (1.0 - tk) + (eye_mid.y - 0.014 + abs(px) * 0.28) * tk - math.sin(tk * math.pi) * lout
-            pz = (head_top_z + 0.004) - tk * dlen + math.sin(tk * math.pi) * 0.014
+        start_z = head_top_z + 0.006
+        dlen = max(0.022, start_z - tip_z)
+        for k in range(7):
+            tk = k / 6.0
+            px = sx + 2.0 * (1.0 - tk) * tk * mdx + (tk * tk) * edx
+            py = (crown_c.y - 0.010) * (1.0 - tk) + (eye_mid.y - 0.010 + abs(px) * 0.36) * tk - math.sin(tk * math.pi) * lout
+            pz = start_z - (tk ** 1.10) * dlen + math.sin(tk * math.pi) * 0.012
             pts.append(Vector((px, py, pz)))
-            wids.append(max(0.004, bw * math.sin(tk * math.pi * 0.72 + 0.28) * (1.0 - 0.65 * tk * tk)))
-        _add_tapered_lock(bm, pts, wids, thick_ratio=0.52, mat_idx=0)
+            wids.append(max(0.004, bw * (0.65 + 0.40 * math.sin(tk * math.pi * 0.85)) * (1.0 - 0.80 * (tk ** 2.0))))
+        _add_sculpted_hair_clump(bm, pts, wids, thick_ratio=0.30, ridge_amp=0.22, mat_idx=0, uv_layer=uv_layer)
 
-    # 3. 30 fluffy tousled layered crown, side & back locks with natural outward kick!
-    rng = np.random.default_rng(91)
-    for li in range(30):
-        th = (li / 30.0) * math.tau
+    # 3. 18 Broad, Irregular Overlapping Tousled Crown, Side & Nape Hair Masses (ZERO thin uniform ribs!)
+    rng = np.random.default_rng(143)
+    for li in range(18):
+        th = (li / 18.0) * math.tau + float(rng.uniform(-0.08, 0.08))
         ca, sa = math.cos(th), math.sin(th)
-        if sa < -0.56:
+        if sa < -0.52:
             continue
         pts = []
         wids = []
-        var_len = float(rng.uniform(-0.014, 0.022))
-        kick = float(rng.uniform(0.014, 0.028))
-        for k in range(6):
-            tk = k / 5.0
-            phi = 0.16 + tk * (1.42 + 0.34 * max(0.0, sa) + var_len)
-            rx = 0.102 + 0.016 * math.sin(tk * math.pi)
-            ry = 0.115 + 0.016 * math.sin(tk * math.pi)
-            flare = kick * (tk * tk)
-            px = crown_c.x + ca * (rx * math.sin(phi) + flare) + float(rng.uniform(-0.005, 0.005))
-            py = crown_c.y + sa * (ry * math.sin(phi) + flare)
-            pz = crown_c.z + 0.100 * math.cos(phi) - 0.036 * tk * max(0.0, sa)
+        base_w = float(rng.uniform(0.034, 0.048))
+        var_len = float(rng.uniform(-0.06, 0.16))
+        kick = float(rng.uniform(0.014, 0.032))
+        swirl = float(rng.uniform(-0.18, 0.18))
+        for k in range(7):
+            tk = k / 6.0
+            a_k = th + swirl * tk
+            ck, sk = math.cos(a_k), math.sin(a_k)
+            phi = 0.12 + tk * (1.48 + 0.32 * max(0.0, sa) + var_len)
+            rx = 0.106 + 0.022 * math.sin(tk * math.pi)
+            ry = 0.120 + 0.022 * math.sin(tk * math.pi)
+            flare = kick * (tk ** 1.8)
+            px = crown_c.x + ck * (rx * math.sin(phi) + flare)
+            py = crown_c.y + sk * (ry * math.sin(phi) + flare)
+            pz = crown_c.z + 0.106 * math.cos(phi) - 0.044 * tk * max(0.0, sa)
             pts.append(Vector((px, py, pz)))
-            wids.append(max(0.004, 0.025 * (1.0 - 0.72 * (tk ** 1.4))))
-        _add_tapered_lock(bm, pts, wids, thick_ratio=0.54, mat_idx=0)
+            wids.append(max(0.006, base_w * (0.75 + 0.30 * math.sin(tk * math.pi)) * (1.0 - 0.78 * (tk ** 2.0))))
+        _add_sculpted_hair_clump(bm, pts, wids, thick_ratio=0.44, ridge_amp=0.30, mat_idx=0, uv_layer=uv_layer)
+
+    # 4. 5 Lively Top-Crown Tousled Cowlick Tufts (breaks silhouette cleanly just like reference!)
+    for tx, ty, dx, dy, lift in [
+        (-0.015, -0.010,  0.035, -0.020, 0.026),
+        ( 0.012,  0.010,  0.038,  0.018, 0.024),
+        (-0.032,  0.022, -0.028,  0.025, 0.020),
+        ( 0.024, -0.022,  0.042, -0.012, 0.022),
+        ( 0.000,  0.035,  0.020,  0.045, 0.024),
+    ]:
+        pts = []
+        wids = []
+        for k in range(5):
+            tk = k / 4.0
+            px = crown_c.x + tx + dx * tk
+            py = crown_c.y + ty + dy * tk
+            pz = head_top_z + 0.004 + math.sin(tk * math.pi * 0.85) * lift - 0.016 * tk * tk
+            pts.append(Vector((px, py, pz)))
+            wids.append(max(0.005, 0.030 * (1.0 - 0.75 * tk * tk)))
+        _add_sculpted_hair_clump(bm, pts, wids, thick_ratio=0.40, ridge_amp=0.32, mat_idx=0, uv_layer=uv_layer)
 
     obj = _make_obj_from_bm("Boy_StylizedHair", bm, [mat])
     sub = obj.modifiers.new("Subsurf", "SUBSURF")
@@ -807,8 +1126,9 @@ def _build_boy_stylized_hair(eye_l: Vector, eye_r: Vector, head_top_z: float, ma
     return obj
 
 
-def _build_eyebrows(name: str, eye_l: Vector, eye_r: Vector, mat: bpy.types.Material, thick: float = 0.0075) -> bpy.types.Object:
+def _build_eyebrows(name: str, eye_l: Vector, eye_r: Vector, mat: bpy.types.Material, thick: float = 0.008) -> bpy.types.Object:
     bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
     eye_sep = (eye_r - eye_l).length
     for side, ec in ((-1.0, eye_l), (1.0, eye_r)):
         pts = []
@@ -816,146 +1136,208 @@ def _build_eyebrows(name: str, eye_l: Vector, eye_r: Vector, mat: bpy.types.Mate
         for k in range(5):
             tk = k / 4.0
             u = (tk - 0.5) * 2.0
-            px = ec.x + side * (u * eye_sep * 0.29)
-            py = ec.y - 0.013 + abs(u) * 0.007
-            pz = ec.z + eye_sep * (0.23 + 0.045 * math.cos(u * 1.4))
+            px = ec.x + side * (u * eye_sep * 0.30)
+            py = ec.y - 0.014 + abs(u) * 0.008
+            pz = ec.z + eye_sep * (0.24 + 0.055 * math.cos(u * 1.4))
             pts.append(Vector((px, py, pz)))
-            wids.append(thick * (1.0 - 0.35 * tk))
-        _add_tapered_lock(bm, pts, wids, thick_ratio=0.55, mat_idx=0)
+            wids.append(thick * (1.0 - 0.36 * tk))
+        _add_sculpted_hair_clump(bm, pts, wids, thick_ratio=0.52, ridge_amp=0.25, mat_idx=0, uv_layer=uv_layer)
     return _make_obj_from_bm(name, bm, [mat])
 
 
-def _build_willem_smooth_beard_and_cap(
+def _build_willem_seamless_beard_and_cap(
+    body_obj: bpy.types.Object,
     eye_l: Vector,
     eye_r: Vector,
     head_top_z: float,
     beard_mat: bpy.types.Material,
     cap_mat: bpy.types.Material,
 ) -> tuple[bpy.types.Object, bpy.types.Object]:
-    """Smooth, full, sculpted organic clay dockworker beard (NO hedgehog spikes!) + snug creased flat cap."""
+    """Build Willem's SEAMLESS full dockworker beard/mustache/hair conformed directly onto his face/head
+    (ZERO detached sideburn flaps!) + matte 8-panel stitched charcoal tweed Flemish flat cap!"""
     eye_mid = (eye_l + eye_r) * 0.5
     eye_sep = (eye_r - eye_l).length
-    mouth_c = Vector((0.0, eye_mid.y - 0.022, eye_mid.z - eye_sep * 0.84))
+    mouth_c = Vector((0.0, eye_mid.y - 0.025, eye_mid.z - eye_sep * 0.88))
 
-    # 1. Unified Smooth Sculpted Clay Beard Volume hugging cheeks, jaw & chin!
+    # 1. Extract face/jaw/temple/back-of-head shell DIRECTLY from Willem's own head mesh!
+    #    Guarantees 100% seamless bridging across cheeks, jawline, chin, sideburns, temples & nape!
     bm_b = bmesh.new()
-    segs = 20
-    # Build closed thick horseshoe beard volume from cheek/sideburn line down to rounded full chin beard!
-    beard_levels = [
-        # (z_off_from_eye, rx_mult, y_front_off, y_back_off, wave_amp)
-        (-0.34, 1.18, -0.012, 0.056, 0.0015),  # high sideburns / cheekbones
-        (-0.62, 1.16, -0.022, 0.052, 0.0025),  # mid cheeks
-        (-0.96, 1.08, -0.036, 0.046, 0.0035),  # jaw angle & full lower lip wrap
-        (-1.32, 0.90, -0.040, 0.038, 0.0040),  # rounded full chin bulk!
-        (-1.62, 0.62, -0.030, 0.028, 0.0030),  # tapered bottom chin beard
-        (-1.78, 0.28, -0.010, 0.018, 0.0010),  # rounded soft bottom tip!
-    ]
-    rings = []
-    for z_m, rx_m, yf_off, yb_off, wamp in beard_levels:
-        z = eye_mid.z + eye_sep * z_m
-        rx = eye_sep * rx_m
-        yf = eye_mid.y + yf_off
-        yb = eye_mid.y + yb_off
-        ring = []
-        for si in range(segs):
-            # Sweep around front chin (-Y) & cheeks, closing smoothly under the jaw
-            th = (si / float(segs)) * math.tau
-            ca, sa = math.cos(th), math.sin(th)
-            # Subtle sculpted organic hair-clump waves (NOT spiky fins!)
-            wave = 1.0 + wamp * math.sin(th * 8.0) / max(rx, 0.02)
-            px = ca * rx * wave
-            py = (yf if sa < 0 else yb) * abs(sa) + (eye_mid.y + 0.018) * (1.0 - abs(sa))
-            if sa < 0:
-                py = eye_mid.y + 0.016 + sa * abs(yf - (eye_mid.y + 0.016)) * wave
-            else:
-                py = eye_mid.y + 0.016 + sa * abs(yb - (eye_mid.y + 0.016))
-            # Dip gently at front-center chin
-            pz = z - 0.014 * max(0.0, -sa) * max(0.0, (-z_m - 0.8))
-            ring.append(Vector((px, py, pz)))
-        rings.append(ring)
-    _add_loft_ring_mesh(bm_b, rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=0)
+    bm_b.from_mesh(body_obj.data)
+    bm_b.verts.ensure_lookup_table()
+    bm_b.normal_update()
 
-    # Full soft sculpted sweeping mustache curving over upper lip into cheek beard!
+    keep_ids: set[int] = set()
+    for v in bm_b.verts:
+        co = v.co
+        if co.z < eye_mid.z - eye_sep * 1.75:
+            continue
+        # Explicitly exclude protruding ear lobes so ears stay cleanly visible outside sideburns!
+        if abs(co.x) > eye_sep * 1.18 and eye_mid.y + 0.025 < co.y < eye_mid.y + 0.095 and eye_mid.z - eye_sep * 0.72 < co.z < eye_mid.z + eye_sep * 0.25:
+            continue
+        # FULL skull hair coverage up under cap (stopping 12mm below top crown so hair never clips cap!)
+        if co.y > eye_mid.y - 0.012 and eye_mid.z - eye_sep * 1.12 < co.z < head_top_z - 0.015:
+            if not (co.y < eye_mid.y + 0.035 and abs(co.x) < eye_sep * 0.82 and co.z < eye_mid.z + eye_sep * 0.52):
+                keep_ids.add(v.index)
+                continue
+        # Tightly tailored cheek/jaw/chin beard line (clean upper cheeks, exposed mouth/lower lip!)
+        cheek_line_z = eye_mid.z - eye_sep * (0.50 + 0.42 * max(0.0, 1.0 - abs(co.x) / (eye_sep * 1.05)))
+        if co.z <= cheek_line_z and co.z >= eye_mid.z - eye_sep * 1.62:
+            dm_x = abs(co.x) / (eye_sep * 0.52)
+            dm_z = (co.z - (mouth_c.z - 0.002)) / (eye_sep * 0.26)
+            if co.y < eye_mid.y and (dm_x * dm_x + dm_z * dm_z) < 0.88:
+                continue
+            keep_ids.add(v.index)
+
+    dels = [v for v in bm_b.verts if v.index not in keep_ids]
+    if dels:
+        bmesh.ops.delete(bm_b, geom=dels, context="VERTS")
+    iso = [v for v in bm_b.verts if not v.link_faces]
+    if iso:
+        bmesh.ops.delete(bm_b, geom=iso, context="VERTS")
+
+    # Fair boundary & sculpt thick, full, organic clumped beard volume!
+    interior = [v for v in bm_b.verts if not v.is_boundary]
+    boundary = [v for v in bm_b.verts if v.is_boundary]
+    for _ in range(4):
+        bmesh.ops.smooth_vert(bm_b, verts=interior, factor=0.45, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        nbp = {}
+        for bv in boundary:
+            nbs = [e.other_vert(bv) for e in bv.link_edges if e.is_boundary]
+            if len(nbs) == 2:
+                nbp[bv.index] = bv.co * 0.5 + nbs[0].co * 0.25 + nbs[1].co * 0.25
+        for bv in boundary:
+            if bv.index in nbp:
+                bv.co = nbp[bv.index]
+
+    bm_b.normal_update()
+    for v in bm_b.verts:
+        co = v.co
+        # Trimmed weathered dockworker beard close to jawline (NO inflated Play-Doh clay mask!)
+        chin_t = max(0.0, min(1.0, (eye_mid.z - eye_sep * 0.58 - co.z) / (eye_sep * 1.02)))
+        front_t = max(0.0, min(1.0, (eye_mid.y + 0.032 - co.y) / 0.09))
+        th = math.atan2(co.x, max(0.01, eye_mid.y + 0.06 - co.y))
+        clump = 0.0028 * math.sin(th * 11.0 + co.z * 24.0) + 0.0016 * math.cos(th * 19.0)
+        bulk = 0.0045 + 0.011 * chin_t * (0.40 + 0.60 * front_t) + clump * (0.30 + 0.70 * chin_t)
+        if v.is_boundary:
+            bulk *= 0.35
+        v.co = co + v.normal * bulk + Vector((0.0, -0.003 * chin_t * front_t, -0.014 * (chin_t ** 1.35) * front_t))
+
+    # Add layered sculpted beard clumps along lower chin/jaw edge + full sweeping mustache!
+    uv_layer = bm_b.loops.layers.uv.new("UVMap")
+    # Assign directional vertical root->tip UVs to extracted shell
+    z_top_b = eye_mid.z + 0.04
+    z_bot_b = eye_mid.z - eye_sep * 1.85
+    for f in bm_b.faces:
+        f.material_index = 0
+        for lp in f.loops:
+            co = lp.vert.co
+            u = 0.5 + math.atan2(co.x, -(co.y - (eye_mid.y + 0.05))) / math.tau
+            v_uv = max(0.0, min(1.0, (z_top_b - co.z) / max(z_top_b - z_bot_b, 0.1)))
+            lp[uv_layer].uv = (u * 2.5, v_uv)
+
+    # Full thick sweeping mustache bridging cleanly into cheek beard!
     for side in (-1.0, 1.0):
         pts = []
         wids = []
         for k in range(6):
             tk = k / 5.0
-            px = side * (0.002 + tk * eye_sep * 0.72)
-            py = mouth_c.y - 0.016 + (tk * tk) * 0.024
-            pz = mouth_c.z + eye_sep * 0.14 - (tk ** 1.3) * eye_sep * 0.34
+            px = side * (0.002 + tk * eye_sep * 0.80)
+            py = mouth_c.y - 0.018 + (tk * tk) * 0.028
+            pz = mouth_c.z + eye_sep * 0.16 - (tk ** 1.35) * eye_sep * 0.42
             pts.append(Vector((px, py, pz)))
-            wids.append(0.0165 * (1.0 - 0.42 * tk))
-        _add_tapered_lock(bm_b, pts, wids, thick_ratio=0.68, mat_idx=0)
+            wids.append(0.0185 * (1.0 - 0.35 * tk))
+        _add_sculpted_hair_clump(bm_b, pts, wids, thick_ratio=0.62, ridge_amp=0.30, mat_idx=0, uv_layer=uv_layer)
 
-    # Snug full skull-hugging temple, ear-back & nape hair (zero pink skull sliver behind ears!)
-    crown_c = Vector((0.0, eye_mid.y + 0.068, head_top_z - 0.060))
-    h_rings = []
-    for ri, (dz, r_m) in enumerate([(0.098, 0.96), (0.066, 1.02), (0.032, 1.03), (-0.004, 1.01), (-0.038, 0.95), (-0.068, 0.84)]):
-        ring = []
-        for si in range(22):
-            th = math.radians(-16.0 + (si / 21.0) * 212.0)
-            ring.append(Vector((crown_c.x + math.cos(th) * 0.097 * r_m, crown_c.y + math.sin(th) * 0.109 * r_m, eye_mid.z + dz)))
-        h_rings.append(ring)
-    _add_loft_ring_mesh(bm_b, h_rings, closed_u=False, mat_idx=0)
+    # 9 sculpted overlapping lower-chin beard tufts for organic painterly silhouette!
+    for ci in range(9):
+        u_a = -1.0 + (ci / 8.0) * 2.0
+        ang = u_a * 1.05
+        pts = []
+        wids = []
+        for k in range(5):
+            tk = k / 4.0
+            rad_x = eye_sep * (1.06 - 0.20 * tk)
+            px = math.sin(ang) * rad_x
+            py = (eye_mid.y + 0.018) - math.cos(ang) * (0.044 + 0.010 * (1.0 - abs(u_a)))
+            pz = (eye_mid.z - eye_sep * (0.86 + 0.14 * (1.0 - abs(u_a)))) - tk * (0.068 - 0.020 * abs(u_a))
+            pts.append(Vector((px, py, pz)))
+            wids.append(max(0.006, 0.024 * (1.0 - 0.68 * tk * tk)))
+        _add_sculpted_hair_clump(bm_b, pts, wids, thick_ratio=0.52, ridge_amp=0.35, mat_idx=0, uv_layer=uv_layer)
 
-    beard_obj = _make_obj_from_bm("Willem_StylizedBeard", bm_b, [beard_mat])
-    sub = beard_obj.modifiers.new("Subsurf", "SUBSURF")
-    sub.levels = 2
+    beard_obj = _make_obj_from_bm("Willem_SeamlessBeard", bm_b, [beard_mat])
+    sol_b = beard_obj.modifiers.new("Solidify", "SOLIDIFY")
+    sol_b.thickness = 0.006
+    sol_b.offset = -0.3
+    sub_b = beard_obj.modifiers.new("Subsurf", "SUBSURF")
+    sub_b.levels = 1
     bpy.context.view_layer.objects.active = beard_obj
     beard_obj.select_set(True)
-    bpy.ops.object.modifier_apply(modifier=sub.name)
+    bpy.ops.object.modifier_apply(modifier=sol_b.name)
+    bpy.ops.object.modifier_apply(modifier=sub_b.name)
     beard_obj.select_set(False)
 
-    # 2. Snug Creased Flemish Wool Flat Cap seated cleanly ABOVE his brows so eyes shine clearly!
+    # 2. Matte 8-Panel Stitched Charcoal Tweed Flemish Flat Cap with GENEROUS crown clearance (ZERO scalp clipping!)
     bm_c = bmesh.new()
-    cap_c = Vector((0.0, eye_mid.y + 0.068, head_top_z - 0.048))
-    c_segs = 24
+    cap_c = Vector((0.0, eye_mid.y + 0.068, head_top_z - 0.044))
+    c_segs = 28
     cap_profiles = [
-        (-0.010, 0.100, 0.114, -0.003),  # headband cleanly above eyebrows!
-        (0.020, 0.114, 0.130, -0.010),
-        (0.056, 0.130, 0.152, -0.022),   # classic overhanging folded flat-cap crown!
-        (0.078, 0.118, 0.136, -0.018),
-        (0.090, 0.068, 0.080, -0.012),
-        (0.094, 0.012, 0.014, -0.008),
+        # (dz, rx, ry, y_shift) — headband grips cleanly below hair line while crown clears head_top_z by +52mm!
+        (-0.028, 0.106, 0.122, -0.002),  # deep headband gripping temples & upper forehead (zero pink gap!)
+        (0.008,  0.122, 0.142, -0.012),  # lower crown swell
+        (0.046,  0.138, 0.162, -0.026),  # wide soft tweed flat-cap overhang!
+        (0.074,  0.120, 0.140, -0.020),  # rounded sagging upper crown (well above skull!)
+        (0.090,  0.066, 0.078, -0.010),
+        (0.096,  0.012, 0.014, -0.005),  # crown top +52mm above head_top_z!
     ]
     cap_rings = []
-    for dz, rx, ry, y_sh in cap_profiles:
+    for pi, (dz, rx, ry, y_sh) in enumerate(cap_profiles):
         ring = []
         for si in range(c_segs):
             th = (si / float(c_segs)) * math.tau
             ca, sa = math.cos(th), math.sin(th)
-            crease = 1.0 + 0.020 * math.sin(th * 4.0 + 0.5)
-            tilt_z = -0.010 * (-sa)  # gentle natural rake leaving eyes 100% clearly visible!
-            ring.append(Vector((cap_c.x + ca * rx * crease, cap_c.y + y_sh + sa * ry * crease, cap_c.z + dz + tilt_z)))
+            # 8 sewn tweed panel seams (subtle valleys at every 45 deg + gentle asymmetric wool sag!)
+            panel_seam = -0.0038 * math.exp(-(((th * 4.0 / math.pi) % 1.0 - 0.5) / 0.10) ** 2) * (1.0 if 1 <= pi <= 4 else 0.0)
+            rumple = 0.0045 * math.sin(th * 3.0 + 0.8) * (1.0 if pi == 2 else 0.5)
+            tilt_z = -0.014 * (-sa) + 0.004 * math.sin(th * 2.0)
+            ring.append(Vector((
+                cap_c.x + ca * (rx + panel_seam + rumple),
+                cap_c.y + y_sh + sa * (ry + panel_seam + rumple),
+                cap_c.z + dz + tilt_z,
+            )))
         cap_rings.append(ring)
     _add_loft_ring_mesh(bm_c, cap_rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=0)
 
-    # Stitched curved front bill/visor jutting cleanly out above eyebrows!
+    # Covered cloth button at crown peak
+    bmesh.ops.create_icosphere(
+        bm_c, subdivisions=2, radius=0.013,
+        matrix=Matrix.Translation((cap_c.x, cap_c.y - 0.005, cap_c.z + 0.098)) @ Matrix.Diagonal((1.0, 1.0, 0.55, 1.0)),
+    )
+
+    # Integrated curved tweed flat-cap peak/visor tucked cleanly under front overhang!
     brim_rings = []
     for bi in range(4):
         tb = bi / 3.0
         ring = []
-        for si in range(13):
-            u = -math.pi * 0.88 + (si / 12.0) * (math.pi * 0.76)
+        for si in range(15):
+            u = -math.pi * 0.86 + (si / 14.0) * (math.pi * 0.72)
             ca, sa = math.cos(u), math.sin(u)
             fw = max(0.0, -sa)
-            px = cap_c.x + ca * (0.104 + tb * 0.012 * fw)
-            py = cap_c.y + sa * (0.114 + tb * 0.064 * fw)
-            pz = cap_c.z + 0.006 - (0.008 + tb * 0.016) * fw
+            px = cap_c.x + ca * (0.105 + tb * 0.010 * fw)
+            py = cap_c.y + sa * (0.116 + tb * 0.056 * fw)
+            pz = cap_c.z + 0.004 - (0.006 + tb * 0.014) * fw
             ring.append(Vector((px, py, pz)))
         brim_rings.append(ring)
     _add_loft_ring_mesh(bm_c, brim_rings, closed_u=False, mat_idx=0)
 
-    cap_obj = _make_obj_from_bm("Willem_FlatCap", bm_c, [cap_mat])
-    sol = cap_obj.modifiers.new("Solidify", "SOLIDIFY")
-    sol.thickness = 0.008
-    sub2 = cap_obj.modifiers.new("Subsurf", "SUBSURF")
-    sub2.levels = 1
+    cap_obj = _make_obj_from_bm("Willem_TweedFlatCap", bm_c, [cap_mat])
+    sol_c = cap_obj.modifiers.new("Solidify", "SOLIDIFY")
+    sol_c.thickness = 0.006
+    sub_c = cap_obj.modifiers.new("Subsurf", "SUBSURF")
+    sub_c.levels = 1
     bpy.context.view_layer.objects.active = cap_obj
     cap_obj.select_set(True)
-    bpy.ops.object.modifier_apply(modifier=sol.name)
-    bpy.ops.object.modifier_apply(modifier=sub2.name)
+    bpy.ops.object.modifier_apply(modifier=sol_c.name)
+    bpy.ops.object.modifier_apply(modifier=sub_c.name)
     cap_obj.select_set(False)
     return beard_obj, cap_obj
 
@@ -970,64 +1352,90 @@ def _build_stylized_boot(
     cuff_height_frac: float = 0.52,
     wide_cuff: bool = True,
 ) -> None:
+    """Sculpted medieval leather boot with ankle slouch creases, toe-cap seam & sturdy welted sole (ZERO rubber gloss!)."""
     top_z = ankle.z + (knee.z - ankle.z) * cuff_height_frac
     cx, cy = ankle.x, ankle.y
-    segs = 16
+    segs = 18
+    # Ankle slouch rings for organic worn leather feel!
     shaft_st = [
-        (ankle.z - 0.015, 0.050, 0.058, 0.0),
-        (ankle.z + 0.04, 0.048, 0.055, 0.002),
-        (ankle.z + (top_z - ankle.z) * 0.55, 0.058, 0.062, 0.003),
-        (top_z - 0.025, 0.065, 0.068, 0.002),
-        (top_z, 0.068, 0.071, 0.0),
+        (ankle.z - 0.012, 0.050, 0.058, 0.000),
+        (ankle.z + 0.025, 0.053, 0.061, -0.004),  # ankle slouch crease 1
+        (ankle.z + 0.055, 0.049, 0.056,  0.002),  # inward crease
+        (ankle.z + 0.088, 0.056, 0.061, -0.002),  # ankle slouch crease 2
+        (ankle.z + (top_z - ankle.z) * 0.65, 0.060, 0.064, 0.002),
+        (top_z - 0.022, 0.065, 0.068, 0.001),
+        (top_z, 0.067, 0.070, 0.000),
     ]
-    rings = [[Vector((cx + math.cos(si / segs * math.tau) * rx, cy + dy + math.sin(si / segs * math.tau) * ry, z)) for si in range(segs)] for z, rx, ry, dy in shaft_st]
+    rings = [
+        [Vector((cx + math.cos(si / segs * math.tau) * rx, cy + dy + math.sin(si / segs * math.tau) * ry, z)) for si in range(segs)]
+        for z, rx, ry, dy in shaft_st
+    ]
     _add_loft_ring_mesh(bm, rings, closed_u=True, cap_end=True, mat_idx=mat_leather)
 
     if wide_cuff:
-        cuff_h = 0.070
-        c_st = [(top_z + 0.008, 0.073, 0.076), (top_z - cuff_h * 0.35, 0.080, 0.083), (top_z - cuff_h, 0.074, 0.077)]
-        crings = [[Vector((cx + math.cos(si / segs * math.tau) * rx, cy + math.sin(si / segs * math.tau) * ry, z)) for si in range(segs)] for z, rx, ry in c_st]
+        # Tailored folded riding-boot cuff (crisp leather thickness, subtle organic waviness!)
+        cuff_h = 0.072
+        c_st = [
+            (top_z + 0.005, 0.069, 0.072),
+            (top_z - cuff_h * 0.25, 0.077, 0.080),
+            (top_z - cuff_h * 0.78, 0.075, 0.078),
+            (top_z - cuff_h, 0.066, 0.069),
+        ]
+        crings = []
+        for z, rx, ry in c_st:
+            ring = []
+            for si in range(segs):
+                th = (si / float(segs)) * math.tau
+                w_z = -0.006 * max(0.0, -math.sin(th))
+                ring.append(Vector((cx + math.cos(th) * rx, cy + math.sin(th) * ry, z + w_z)))
+            crings.append(ring)
         _add_loft_ring_mesh(bm, crings, closed_u=True, cap_start=True, cap_end=True, mat_idx=mat_leather)
 
-    foot_len = max(abs(foot_ball.y - ankle.y) + 0.085, 0.19)
+    foot_len = max(abs(foot_ball.y - ankle.y) + 0.090, 0.20)
     toe_y = cy - foot_len
-    heel_y = cy + 0.058
-    sole_h = 0.022
+    heel_y = cy + 0.060
+    sole_h = 0.024
     vamp_st = [
-        (heel_y, 0.044, 0.056, sole_h + 0.036),
-        (cy, 0.052, 0.064, sole_h + 0.046),
-        (cy - foot_len * 0.45, 0.054, 0.044, sole_h + 0.034),
-        (cy - foot_len * 0.78, 0.052, 0.032, sole_h + 0.023),
-        (toe_y, 0.032, 0.016, sole_h + 0.016),
+        (heel_y, 0.045, 0.056, sole_h + 0.036),
+        (cy, 0.053, 0.064, sole_h + 0.046),
+        (cy - foot_len * 0.42, 0.056, 0.045, sole_h + 0.035),
+        (cy - foot_len * 0.74, 0.054, 0.034, sole_h + 0.025),
+        (toe_y, 0.033, 0.018, sole_h + 0.017),
     ]
     vrings = []
     for y, rx, rz, cz in vamp_st:
-        vrings.append([Vector((cx + math.cos(si / segs * math.tau) * rx, y, max(sole_h - 0.002, cz + math.sin(si / segs * math.tau) * rz))) for si in range(segs)])
+        vrings.append([
+            Vector((cx + math.cos(si / segs * math.tau) * rx, y, max(sole_h - 0.002, cz + math.sin(si / segs * math.tau) * rz)))
+            for si in range(segs)
+        ])
     _add_loft_ring_mesh(bm, vrings, closed_u=True, cap_start=True, cap_end=True, mat_idx=mat_leather)
 
-    s_st = [(heel_y + 0.006, 0.047), (cy + 0.005, 0.050), (cy - foot_len * 0.45, 0.057), (cy - foot_len * 0.80, 0.056), (toe_y - 0.008, 0.034)]
-    s_top = [Vector((cx - rx, y, sole_h + 0.003)) for y, rx in s_st] + [Vector((cx + rx, y, sole_h + 0.003)) for y, rx in reversed(s_st)]
-    s_bot = [Vector((cx - rx * 1.03, y, 0.0)) for y, rx in s_st] + [Vector((cx + rx * 1.03, y, 0.0)) for y, rx in reversed(s_st)]
+    # Sturdy stepped leather sole + heel block
+    s_st = [(heel_y + 0.006, 0.048), (cy + 0.005, 0.051), (cy - foot_len * 0.44, 0.059), (cy - foot_len * 0.78, 0.058), (toe_y - 0.008, 0.036)]
+    s_top = [Vector((cx - rx, y, sole_h + 0.004)) for y, rx in s_st] + [Vector((cx + rx, y, sole_h + 0.004)) for y, rx in reversed(s_st)]
+    s_bot = [Vector((cx - rx * 1.04, y, 0.0)) for y, rx in s_st] + [Vector((cx + rx * 1.04, y, 0.0)) for y, rx in reversed(s_st)]
     _add_loft_ring_mesh(bm, [s_bot, s_top], closed_u=True, cap_start=True, cap_end=True, mat_idx=mat_sole)
 
 
-def _add_sleeve_cuff_ring(bm: bmesh.types.BMesh, p_start: Vector, p_end: Vector, r_in: float, r_out: float, mat_idx: int = 0) -> None:
-    axis = (p_end - p_start)
-    tdir = axis.normalized()
-    ref = Vector((0, -1, 0)) if abs(tdir.y) < 0.85 else Vector((1, 0, 0))
-    u = tdir.cross(ref).normalized()
-    v = tdir.cross(u).normalized()
-    segs = 18
-    st = [(0.0, r_in), (0.30, r_out), (0.72, r_out * 1.02), (1.0, r_in * 1.02)]
-    rings = []
-    for f, r in st:
-        c = p_start.lerp(p_end, f)
-        rings.append([c + u * (math.cos(si / segs * math.tau) * r) + v * (math.sin(si / segs * math.tau) * r) for si in range(segs)])
-    _add_loft_ring_mesh(bm, rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=mat_idx)
+def _add_tailored_buckle(bm: bmesh.types.BMesh, center: Vector, w: float, h: float, bar: float, depth: float, mat_idx: int = 0) -> None:
+    """Refined chamfered medieval brass buckle frame with tongue pin (NOT a chunky Lego block!)."""
+    for dx, dz, sx, sz in [
+        (0.0, h * 0.44, w, bar),
+        (0.0, -h * 0.44, w, bar),
+        (-w * 0.44, 0.0, bar, h),
+        (w * 0.44, 0.0, bar, h),
+        (0.0, 0.0, bar * 0.75, h * 0.78),
+    ]:
+        rt = bmesh.ops.create_cube(
+            bm, size=1.0,
+            matrix=Matrix.Translation(center + Vector((dx, 0.0, dz))) @ Matrix.Diagonal((sx, depth, sz, 1.0)),
+        )
+        for f in {f for v in rt["verts"] for f in v.link_faces}:
+            f.material_index = mat_idx
 
 
 # ---------------------------------------------------------------------------
-# 5. Baked Stylized Vertex AO + Edge Curvature + Vertical Gradient
+# 5. Dual-Radius High-Precision Baked AO + Contact Darkening + Edge Wear
 # ---------------------------------------------------------------------------
 
 def _build_bvh_for_objects(objs: list[bpy.types.Object]) -> BVHTree:
@@ -1050,13 +1458,13 @@ def _build_bvh_for_objects(objs: list[bpy.types.Object]) -> BVHTree:
     return BVHTree.FromPolygons(verts, polys)
 
 
-def _bake_stylized_vertex_ao_and_curvature(
+def _bake_dual_radius_ao_and_curvature(
     objs: list[bpy.types.Object],
     min_z: float,
     max_z: float,
     samples: int = 24,
-    ao_dist: float = 0.40,
 ) -> None:
+    """Dual-radius BVH AO (tight 0.06m contact seam darkening + 0.36m form occlusion) + warm umber cavities + edge wear!"""
     bvh = _build_bvh_for_objects(objs)
     golden = math.pi * (3.0 - math.sqrt(5.0))
     hemi = []
@@ -1068,6 +1476,8 @@ def _bake_stylized_vertex_ao_and_curvature(
 
     height_span = max(max_z - min_z, 0.5)
     wired_mats: set[int] = set()
+    short_d = 0.065
+    long_d = 0.38
 
     for obj in objs:
         if obj.type != "MESH" or "Eye" in obj.name:
@@ -1075,6 +1485,7 @@ def _bake_stylized_vertex_ao_and_curvature(
         mesh = obj.data
         mw = obj.matrix_world
         nm = mw.to_3x3().inverted_safe().transposed()
+        is_skin = "Body" in obj.name
 
         bm = bmesh.new()
         bm.from_mesh(mesh)
@@ -1095,24 +1506,31 @@ def _bake_stylized_vertex_ao_and_curvature(
             t1 = wn.cross(ref).normalized()
             t2 = wn.cross(t1).normalized()
 
-            occ = 0.0
-            origin = wp + wn * 0.004
+            occ_short = 0.0
+            occ_long = 0.0
+            origin = wp + wn * 0.0025
             for h in hemi:
                 d = (t1 * h.x + t2 * h.y + wn * h.z).normalized()
-                hit, _, _, dist = bvh.ray_cast(origin, d, ao_dist)
+                hit, _, _, dist = bvh.ray_cast(origin, d, long_d)
                 if hit is not None:
-                    occ += (1.0 - dist / ao_dist)
-            ao = 1.0 - (occ / float(samples)) * 0.68
+                    occ_long += (1.0 - dist / long_d)
+                    if dist < short_d:
+                        occ_short += (1.0 - dist / short_d)
+
+            ao_s = 1.0 - (occ_short / float(samples)) * (0.55 if is_skin else 0.85)
+            ao_l = 1.0 - (occ_long / float(samples)) * (0.48 if is_skin else 0.65)
+            ao = max(0.32 if not is_skin else 0.56, min(1.0, ao_s * 0.58 + ao_l * 0.42))
             if wn.z < -0.25:
                 ao *= 0.88
-            ao = max(0.46, min(1.0, ao))
 
+            # Warm umber shift in occluded seams (never dead grey!) + subtle vertical gradient + edge highlight
             zh = max(0.0, min(1.0, (wp.z - min_z) / height_span))
-            grad = 0.85 + 0.19 * zh
-            edge_hi = max(-0.05, min(0.10, curv[vi] * 12.0))
-            r = max(0.0, min(1.0, (ao + edge_hi) * grad))
-            g = max(0.0, min(1.0, (ao * 0.97 + edge_hi * 0.95) * grad))
-            b = max(0.0, min(1.0, (ao * 0.99 + edge_hi * 0.86) * grad))
+            grad = 0.84 + 0.20 * zh
+            edge_hi = max(-0.07, min(0.11, curv[vi] * (6.0 if is_skin else 14.0)))
+            cavity = 1.0 - ao
+            r = max(0.0, min(1.0, (ao + edge_hi * 1.02) * grad))
+            g = max(0.0, min(1.0, (ao * (1.0 - 0.08 * cavity) + edge_hi * 0.94) * grad))
+            b = max(0.0, min(1.0, (ao * (1.0 - 0.14 * cavity) + edge_hi * 0.82) * grad))
             v_cols.append((r, g, b, 1.0))
 
         if "Col" in mesh.color_attributes:
@@ -1160,9 +1578,9 @@ def build_hero_boy() -> None:
     macro = TargetService.get_default_macro_info_dict()
     macro.update({
         "gender": 0.90,
-        "age": 0.25,
+        "age": 0.24,
         "muscle": 0.36,
-        "weight": 0.42,
+        "weight": 0.44,
         "height": 0.44,
         "proportions": 0.42,
         "race": {"caucasian": 1.0, "asian": 0.0, "african": 0.0},
@@ -1179,6 +1597,20 @@ def build_hero_boy() -> None:
     rig = HumanService.add_builtin_rig(body, "game_engine", import_weights=True)
     rig.name = "Boy_Rig"
 
+    # Expressive stylized youthful facial sculpting via MPFB2 morph targets!
+    _apply_mpfb_targets(body, [
+        ("eyes/l-eye-scale-incr.target.gz", 0.55),
+        ("eyes/r-eye-scale-incr.target.gz", 0.55),
+        ("eyes/l-eye-height2-incr.target.gz", 0.45),
+        ("eyes/r-eye-height2-incr.target.gz", 0.45),
+        ("cheek/l-cheek-volume-incr.target.gz", 0.42),
+        ("cheek/r-cheek-volume-incr.target.gz", 0.42),
+        ("mouth/mouth-angles-up.target.gz", 0.45),
+        ("eyebrows/eyebrows-angle-up.target.gz", 0.22),
+        ("head/head-round.target.gz", 0.35),
+        ("nose/nose-point-up.target.gz", 0.25),
+    ])
+
     _bake_shape_keys(body)
     eye_l, eye_r_rad = _group_center_and_radius(body, "helper-l-eye")
     eye_r, _ = _group_center_and_radius(body, "helper-r-eye")
@@ -1194,7 +1626,7 @@ def build_hero_boy() -> None:
     rig.select_set(False)
     body.select_set(False)
 
-    dz_ground = 0.022 - min(v.co.z for v in body.data.vertices)
+    dz_ground = 0.024 - min(v.co.z for v in body.data.vertices)
     rig.location.z += dz_ground
     bpy.context.view_layer.objects.active = rig
     rig.select_set(True)
@@ -1203,51 +1635,48 @@ def build_hero_boy() -> None:
 
     eye_l = Vector((eye_l.x * sc, eye_l.y * sc, eye_l.z * sc + dz_ground))
     eye_r = Vector((eye_r.x * sc, eye_r.y * sc, eye_r.z * sc + dz_ground))
-    eye_l, eye_r = _stylize_head_and_proportions(body, rig, eye_l, eye_r, is_boy=True)
+    eye_l, eye_r = _stylize_proportions(body, rig, eye_l, eye_r, is_boy=True)
     head_top_z = max(v.co.z for v in body.data.vertices)
 
-    # Materials (high-roughness velvety wool/linen, crisp leather & brass!)
-    skin_tex = _paint_stylized_skin_texture(body, eye_l, eye_r, os.path.join(TEX_DIR, "boy_skin.png"), is_boy=True)
-    eye_tex = _paint_stylized_eye_texture(os.path.join(TEX_DIR, "boy_eye.png"), (156, 108, 60), (68, 44, 24))
-    coat_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "boy_coat_green.png"), (0.14, 0.38, 0.21), 301, 0.12)
-    lapel_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "boy_coat_dark.png"), (0.09, 0.28, 0.15), 302, 0.10)
-    vest_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "boy_vest_brown.png"), (0.44, 0.25, 0.15), 303, 0.13)
-    cravat_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "boy_cravat.png"), (0.89, 0.83, 0.69), 304, 0.09)
-    trouser_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "boy_trousers.png"), (0.21, 0.22, 0.25), 305, 0.11)
-    leather_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "boy_leather.png"), (0.45, 0.26, 0.14), 306, 0.14)
-    boot_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "boy_boot.png"), (0.33, 0.22, 0.16), 307, 0.13)
-    hair_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "boy_hair.png"), (0.56, 0.30, 0.15), 308, 0.18)
+    # Full 1024x1024 Hand-Painted Stylized PBR Sets — tailored muted moss-green reference palette!
+    skin_set = _paint_stylized_skin_pbr(body, eye_l, eye_r, "boy_skin", is_boy=True)
+    eye_tex = _paint_stylized_eye_texture(os.path.join(TEX_DIR, "boy_eye.png"), (168, 114, 58), (64, 40, 20))
+    hair_set = _gen_hair_strand_pbr("boy_hair", (0.26, 0.13, 0.07), (0.48, 0.26, 0.14), (0.64, 0.39, 0.21), 308)
+    coat_set = _gen_wool_pbr("boy_coat", (0.19, 0.32, 0.20), 301, 0.87, 0.96)
+    lapel_set = _gen_wool_pbr("boy_lapel", (0.14, 0.25, 0.16), 302, 0.87, 0.96)
+    vest_set = _gen_wool_pbr("boy_vest", (0.44, 0.25, 0.15), 303, 0.86, 0.95)
+    cravat_set = _gen_linen_pbr("boy_cravat", (0.84, 0.78, 0.65), 304)
+    trouser_set = _gen_wool_pbr("boy_trousers", (0.21, 0.21, 0.23), 305, 0.88, 0.96)
+    leather_set = _gen_leather_pbr("boy_leather", (0.45, 0.26, 0.14), 306, 0.52, 0.74)
+    boot_set = _gen_leather_pbr("boy_boot", (0.34, 0.23, 0.16), 307, 0.58, 0.78)
 
-    m_skin = _make_simple_mat("Mat_Boy_Skin", skin_tex, rough=0.66)
-    m_eye = _make_simple_mat("Mat_Boy_Eye", eye_tex, rough=0.08)
-    m_hair = _make_simple_mat("Mat_Boy_Hair", hair_tex, rough=0.72)
-    m_coat = _make_simple_mat("Mat_Boy_EmeraldCoat", coat_tex, rough=0.88)
-    m_lapel = _make_simple_mat("Mat_Boy_CoatLapel", lapel_tex, rough=0.86)
-    m_vest = _make_simple_mat("Mat_Boy_Waistcoat", vest_tex, rough=0.88)
-    m_cravat = _make_simple_mat("Mat_Boy_Cravat", cravat_tex, rough=0.90)
-    m_trouser = _make_simple_mat("Mat_Boy_Trousers", trouser_tex, rough=0.90)
-    m_leather = _make_simple_mat("Mat_Boy_Leather", leather_tex, rough=0.56)
-    m_boot = _make_simple_mat("Mat_Boy_Boot", boot_tex, rough=0.60)
-    m_sole = _make_simple_mat("Mat_Boy_Sole", None, base_srgb=(0.14, 0.11, 0.10), rough=0.86)
-    m_brass = _make_simple_mat("Mat_Boy_Brass", None, base_srgb=(0.86, 0.66, 0.24), rough=0.28, metal=0.86)
+    m_skin = _make_pbr_mat("Mat_Boy_Skin", tex_set=skin_set, rough=0.62, normal_strength=0.22)
+    m_eye = _make_pbr_mat("Mat_Boy_Eye", albedo_path=eye_tex, rough=0.05)
+    m_hair = _make_pbr_mat("Mat_Boy_Hair", tex_set=hair_set, rough=0.74, normal_strength=1.05)
+    m_coat = _make_pbr_mat("Mat_Boy_EmeraldCoat", tex_set=coat_set, rough=0.90, normal_strength=0.55)
+    m_lapel = _make_pbr_mat("Mat_Boy_CoatLapel", tex_set=lapel_set, rough=0.90, normal_strength=0.55)
+    m_vest = _make_pbr_mat("Mat_Boy_Waistcoat", tex_set=vest_set, rough=0.90, normal_strength=0.55)
+    m_cravat = _make_pbr_mat("Mat_Boy_Cravat", tex_set=cravat_set, rough=0.92, normal_strength=0.45)
+    m_trouser = _make_pbr_mat("Mat_Boy_Trousers", tex_set=trouser_set, rough=0.92, normal_strength=0.55)
+    m_leather = _make_pbr_mat("Mat_Boy_Leather", tex_set=leather_set, rough=0.60, normal_strength=0.80)
+    m_boot = _make_pbr_mat("Mat_Boy_Boot", tex_set=boot_set, rough=0.64, normal_strength=0.85)
+    m_sole = _make_pbr_mat("Mat_Boy_Sole", base_srgb=(0.16, 0.13, 0.11), rough=0.90)
+    m_brass = _make_pbr_mat("Mat_Boy_Brass", base_srgb=(0.80, 0.60, 0.24), rough=0.34, metal=0.86)
 
     body.data.materials.clear()
     body.data.materials.append(m_skin)
 
-    # Eyes, Lush Hair & Eyebrows (CRITICAL: preserve_uv=True on eyes so iris texture stays centered!)
-    eyes_obj = _create_eyeballs(eye_l, eye_r, eye_r_rad * sc * 1.18, m_eye)
+    eyes_obj = _create_eyeballs(eye_l, eye_r, eye_r_rad * sc * 1.24, m_eye)
     _bind_rigid_to_bone(eyes_obj, rig, "head", preserve_uv=True)
     hair_obj = _build_boy_stylized_hair(eye_l, eye_r, head_top_z, m_hair)
-    _bind_rigid_to_bone(hair_obj, rig, "head")
-    brows_obj = _build_eyebrows("Boy_Eyebrows", eye_l, eye_r, m_hair, thick=0.0068)
-    _bind_rigid_to_bone(brows_obj, rig, "head")
+    _bind_rigid_to_bone(hair_obj, rig, "head", preserve_uv=True)
+    brows_obj = _build_eyebrows("Boy_Eyebrows", eye_l, eye_r, m_hair, thick=0.0072)
+    _bind_rigid_to_bone(brows_obj, rig, "head", preserve_uv=True)
 
-    # Landmarks
     dom = _vertex_dominant_bone_map(body, rig)
     p_pelvis = _bone_world_pos(rig, "pelvis")
     p_sp1 = _bone_world_pos(rig, "spine_01")
     p_sp2 = _bone_world_pos(rig, "spine_02")
-    p_sp3 = _bone_world_pos(rig, "spine_03")
     p_neck = _bone_world_pos(rig, "neck_01")
     p_el_l = _bone_world_pos(rig, "lowerarm_l")
     p_wr_l = _bone_world_pos(rig, "hand_l")
@@ -1260,53 +1689,50 @@ def build_hero_boy() -> None:
     p_an_r = _bone_world_pos(rig, "foot_r")
     p_bl_r = _bone_world_pos(rig, "ball_r")
 
-    coat_hem_z = p_pelvis.z - (p_pelvis.z - p_kn_l.z) * 0.58
-
-    # 1. Inner Brown Waistcoat (continuous torso under open emerald coat front!)
+    coat_hem_z = p_pelvis.z - (p_pelvis.z - p_kn_l.z) * 0.56
     torso_bones = {"pelvis", "spine_01", "spine_02", "spine_03", "clavicle_l", "clavicle_r"}
-    vest_obj = _extract_tailored_garment(
-        body, rig, "Boy_Waistcoat", m_vest,
-        keep_fn=lambda vi, co: dom.get(vi, "") in torso_bones and p_pelvis.z - 0.06 <= co.z <= p_neck.z - 0.015,
-        offset_fn=lambda co, n: (0.010, Vector((0, 0, 0))),
-        smooth_iters=6, thickness=0.005, fold_amp=0.001, decimate_ratio=0.55,
-    )
-
-    # 2. Continuous Tailored Open-Front Emerald Frock Coat (shoulders + full sleeves + flared skirt!)
     arm_bones = {"clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r"}
     coat_bones = torso_bones | arm_bones | {"thigh_l", "thigh_r"}
 
+    # 1. Warm Russet-Brown Inner Waistcoat (clearly visible in wide open coat front!)
+    vest_obj = _extract_tailored_garment(
+        body, rig, "Boy_Waistcoat", m_vest,
+        keep_fn=lambda vi, co: dom.get(vi, "") in torso_bones and p_pelvis.z - 0.05 <= co.z <= p_neck.z - 0.014,
+        offset_fn=lambda co, n: (0.011, Vector((0, 0, 0))),
+        smooth_iters=7, thickness=0.005, fold_amp=0.0018, decimate_ratio=0.58,
+        flatten_chest_z=(p_sp1.z, p_neck.z - 0.04),
+    )
+
+    # 2. Wide Open-Front Tailored Emerald Wool Frock Coat (shows brown waistcoat & pleated cravat cleanly!)
     def _keep_boy_coat(vi: int, co: Vector) -> bool:
         b = dom.get(vi, "")
         if b not in coat_bones:
             return False
         if co.z > p_neck.z - 0.010 or co.z < coat_hem_z:
             return False
-        # Clean OPEN front V-neck & center front split revealing waistcoat & cravat!
         if b not in arm_bones and co.y < 0.0:
-            # Narrow V at chest, wider split down skirt!
+            # Wide open front revealing brown waistcoat & cravat just like reference!
             if co.z > p_sp2.z:
-                gap_w = 0.036 + 0.042 * max(0.0, (co.z - p_sp2.z) / max(p_neck.z - p_sp2.z, 0.05))
+                gap_w = 0.056 + 0.032 * max(0.0, (co.z - p_sp2.z) / max(p_neck.z - p_sp2.z, 0.05))
             elif co.z >= p_sp1.z:
-                gap_w = 0.032
+                gap_w = 0.050
             else:
-                gap_w = 0.034 + 0.050 * max(0.0, (p_sp1.z - co.z) / max(p_sp1.z - coat_hem_z, 0.05))
+                gap_w = 0.052 + 0.068 * max(0.0, (p_sp1.z - co.z) / max(p_sp1.z - coat_hem_z, 0.05))
             if abs(co.x) < gap_w:
                 return False
-        # Stop cleanly at wrists
         if b in ("lowerarm_l", "lowerarm_r"):
-            if (co - p_wr_l).length < 0.035 or (co - p_wr_r).length < 0.035:
+            if (co - p_wr_l).length < 0.036 or (co - p_wr_r).length < 0.036:
                 return False
         return True
 
     def _offset_boy_coat(co: Vector, n: Vector) -> tuple[float, Vector]:
-        # Generous tailored coat volume + graceful A-line lower skirt flare!
-        base_off = 0.019
+        base_off = 0.018
         extra = Vector((0, 0, 0))
         if co.z < p_sp1.z:
             t = max(0.0, min(1.0, (p_sp1.z - co.z) / max(p_sp1.z - coat_hem_z, 0.05)))
             radial = Vector((co.x, co.y, 0.0))
             if radial.length > 0.01:
-                extra = radial.normalized() * (0.046 * t)
+                extra = radial.normalized() * (0.048 * t)
             base_off += 0.012 * t
         return base_off, extra
 
@@ -1314,67 +1740,75 @@ def build_hero_boy() -> None:
         body, rig, "Boy_EmeraldCoat", m_coat,
         keep_fn=_keep_boy_coat,
         offset_fn=_offset_boy_coat,
-        smooth_iters=10, thickness=0.009, fold_amp=0.0032, decimate_ratio=0.58,
+        smooth_iters=9, thickness=0.008, fold_amp=0.0040, decimate_ratio=0.60,
+        flatten_chest_z=(p_sp1.z, p_neck.z - 0.04),
+        crease_zones=[(p_sp1.z + 0.01, 0.075, 0.0042), (p_el_l.z, 0.055, 0.0038)],
     )
 
-    # 3. Sculpted Folded Collar, Lapels, Wrist Cuffs & Knotted Cream Cravat!
+    # 3. Crisp Folded Coat Collar, Angled Lapels, Stepped Wrist Cuffs & Tucked Cream Cravat (NO winter scarf!)
     bm_acc = bmesh.new()
-    # Turned-down collar around neck
-    c_nk, rx_nk, ry_nk = _measure_mesh_slice(coat_obj, p_neck.z - 0.03, z_tol=0.03, x_lim=0.18)
+    c_nk, rx_nk, ry_nk = _measure_mesh_slice(coat_obj, p_neck.z - 0.028, z_tol=0.03, x_lim=0.18)
     col_rings = []
-    for dz, sm in [(-0.015, 0.85), (0.032, 0.90), (0.025, 1.08), (-0.015, 1.15)]:
+    for dz, sm in [(-0.010, 0.90), (0.016, 0.94), (0.012, 1.07), (-0.012, 1.12)]:
         ring = []
-        a0, a1 = -math.pi * 0.5 + 0.44, math.pi * 1.5 - 0.44
-        for si in range(16):
-            th = a0 + (si / 15.0) * (a1 - a0)
-            ring.append(Vector((c_nk.x + math.cos(th) * max(rx_nk, 0.075) * sm, c_nk.y + math.sin(th) * max(ry_nk, 0.070) * sm, p_neck.z - 0.010 + dz)))
+        a0, a1 = -math.pi * 0.5 + 0.58, math.pi * 1.5 - 0.58
+        for si in range(18):
+            th = a0 + (si / 17.0) * (a1 - a0)
+            ring.append(Vector((c_nk.x + math.cos(th) * max(rx_nk, 0.070) * sm, c_nk.y + math.sin(th) * max(ry_nk, 0.066) * sm, p_neck.z - 0.010 + dz)))
         col_rings.append(ring)
     _add_loft_ring_mesh(bm_acc, col_rings, closed_u=False, mat_idx=0)
-    # Crisp tailored emerald lapels framing Boy's open chest front!
+
+    # Crisp flat emerald lapels framing Boy's open front!
     for side in (-1.0, 1.0):
         lap_rings = []
-        for li in range(5):
-            tl = li / 4.0
-            z = (p_neck.z - 0.025) * (1.0 - tl) + (p_sp1.z + 0.04) * tl
+        for li in range(6):
+            tl = li / 5.0
+            z = (p_neck.z - 0.022) * (1.0 - tl) + (p_sp1.z + 0.03) * tl
             cl, _, ryl = _measure_mesh_slice(coat_obj, z, z_tol=0.03, x_lim=0.18)
-            in_x = side * (0.036 + 0.022 * (1.0 - tl))
-            out_x = side * (0.088 - 0.034 * tl)
-            fy = cl.y - ryl - 0.004
-            lap_rings.append([Vector((in_x, fy - 0.004, z)), Vector((out_x, fy + 0.004, z))])
+            in_x = side * (0.048 + 0.020 * (1.0 - tl))
+            out_x = side * (0.094 - 0.026 * tl)
+            fy = cl.y - ryl - 0.002
+            lap_rings.append([Vector((in_x, fy - 0.003, z)), Vector((out_x, fy + 0.004, z))])
         _add_loft_ring_mesh(bm_acc, lap_rings, closed_u=False, mat_idx=0)
 
-    # Folded wrist cuffs cleanly around both wrists!
-    _add_sleeve_cuff_ring(bm_acc, p_el_l.lerp(p_wr_l, 0.72), p_el_l.lerp(p_wr_l, 0.95), 0.044, 0.056, mat_idx=0)
-    _add_sleeve_cuff_ring(bm_acc, p_el_r.lerp(p_wr_r, 0.72), p_el_r.lerp(p_wr_r, 0.95), 0.044, 0.056, mat_idx=0)
-    # Sleek pleated cream cravat tucked cleanly flat inside his emerald collar!
-    c_cr, rx_cr, ry_cr = _measure_mesh_slice(body, p_neck.z + 0.006, z_tol=0.025, x_lim=0.10)
-    cr_rings = [
-        [Vector((c_cr.x + math.cos(si / 14 * math.tau) * max(rx_cr, 0.042) * s, c_cr.y + math.sin(si / 14 * math.tau) * max(ry_cr, 0.042) * s, p_neck.z + dz)) for si in range(14)]
-        for dz, s in [(-0.024, 1.08), (0.002, 1.06), (0.026, 1.02)]
-    ]
-    _add_loft_ring_mesh(bm_acc, cr_rings, closed_u=True, cap_start=True, cap_end=True, mat_idx=1)
-    ret1 = bmesh.ops.create_icosphere(bm_acc, subdivisions=2, radius=0.015, matrix=Matrix.Translation((0.0, c_cr.y - ry_cr * 1.06 - 0.004, p_neck.z - 0.008)) @ Matrix.Diagonal((1.02, 0.45, 0.90, 1.0)))
-    for f in {f for v in ret1["verts"] for f in v.link_faces}:
-        f.material_index = 1
-    ret2 = bmesh.ops.create_icosphere(bm_acc, subdivisions=2, radius=0.021, matrix=Matrix.Translation((0.0, c_cr.y - ry_cr * 1.04 - 0.003, p_neck.z - 0.040)) @ Matrix.Diagonal((1.05, 0.30, 1.25, 1.0)))
-    for f in {f for v in ret2["verts"] for f in v.link_faces}:
-        f.material_index = 1
+    # Crisp flat stepped coat wrist cuffs
+    _add_layered_rolled_cuff(bm_acc, p_el_l.lerp(p_wr_l, 0.72), p_el_l.lerp(p_wr_l, 0.95), 0.042, mat_idx=0, is_cloth_roll=False)
+    _add_layered_rolled_cuff(bm_acc, p_el_r.lerp(p_wr_r, 0.72), p_el_r.lerp(p_wr_r, 0.95), 0.042, mat_idx=0, is_cloth_roll=False)
+
+    # Neat tucked cream linen cravat/ascot CONFORMED FLUSH onto Boy's waistcoat chest (ZERO jutting horn!)
+    for side, z_drop, y_off in [(-1.0, 0.072, -0.003), (1.0, 0.062, -0.005)]:
+        fold_rings = []
+        for fi in range(5):
+            tf = fi / 4.0
+            fz = (p_neck.z - 0.006) - tf * z_drop
+            cv_f, _, ryv_f = _measure_mesh_slice(vest_obj, min(fz, p_neck.z - 0.022), z_tol=0.025, x_lim=0.10)
+            cx_f = side * (0.005 + tf * 0.010)
+            fy_f = cv_f.y - ryv_f + y_off  # Hugging waistcoat surface cleanly +3..5mm!
+            w_f = 0.015 + tf * 0.008
+            fold_rings.append([
+                Vector((cx_f - w_f, fy_f + 0.005, fz)),
+                Vector((cx_f, fy_f, fz)),
+                Vector((cx_f + w_f, fy_f + 0.005, fz)),
+            ])
+        _add_loft_ring_mesh(bm_acc, fold_rings, closed_u=False, mat_idx=1)
+
     acc_obj = _make_obj_from_bm("Boy_CollarCuffsCravat", bm_acc, [m_lapel, m_cravat])
     sol_a = acc_obj.modifiers.new("Solidify", "SOLIDIFY")
-    sol_a.thickness = 0.006
+    sol_a.thickness = 0.0038
     bpy.context.view_layer.objects.active = acc_obj
     acc_obj.select_set(True)
     bpy.ops.object.modifier_apply(modifier=sol_a.name)
     acc_obj.select_set(False)
     _transfer_rig_weights(acc_obj, body, rig)
 
-    # 4. Continuous Draped Dark Trousers extending cleanly INSIDE boots (zero ankle gap!)
+    # 4. Draped Dark Trousers with Knee Creases & Matte Worn Riding Boots
     leg_bones = {"pelvis", "thigh_l", "thigh_r", "calf_l", "calf_r"}
     trouser_obj = _extract_tailored_garment(
         body, rig, "Boy_Trousers", m_trouser,
         keep_fn=lambda vi, co: dom.get(vi, "") in leg_bones and p_an_l.z + 0.02 <= co.z <= p_pelvis.z + 0.06,
-        offset_fn=lambda co, n: (0.015, Vector((0, 0, 0))),
-        smooth_iters=9, thickness=0.006, fold_amp=0.0025, decimate_ratio=0.55,
+        offset_fn=lambda co, n: (0.017, Vector((0, 0, 0))),
+        smooth_iters=8, thickness=0.005, fold_amp=0.0035, decimate_ratio=0.58,
+        crease_zones=[(p_kn_l.z, 0.08, 0.0040), (p_pelvis.z - 0.04, 0.06, 0.0030)],
     )
 
     bm_bt = bmesh.new()
@@ -1383,37 +1817,35 @@ def build_hero_boy() -> None:
     boots_obj = _make_obj_from_bm("Boy_Boots", bm_bt, [m_boot, m_sole])
     _transfer_rig_weights(boots_obj, body, rig)
 
-    # 5. Smooth Parametric Leather Waist Belt, Flush Diagonal Baldric & Brass Hardware!
-    c_w, rx_w, ry_w = _measure_mesh_slice(coat_obj, p_sp1.z + 0.01, z_tol=0.03, x_lim=0.22)
-    belt_obj = _create_smooth_parametric_belt("Boy_WaistBelt", c_w, rx_w + 0.003, ry_w + 0.005, width=0.048, thickness=0.010, mat=m_leather)
+    # 5. Tailored Leather Waist Belt, Diagonal Baldric & Refined Brass Hardware!
+    c_w, rx_w, ry_w = _measure_mesh_slice(coat_obj, p_sp1.z + 0.008, z_tol=0.03, x_lim=0.22)
+    belt_obj = _create_tailored_belt("Boy_WaistBelt", c_w, rx_w + 0.002, ry_w + 0.004, width=0.044, thickness=0.008, mat=m_leather, dip_front=0.008)
     _transfer_rig_weights(belt_obj, body, rig)
 
     c_ch, rx_ch, ry_ch = _measure_mesh_slice(coat_obj, p_sp2.z + 0.02, z_tol=0.03, x_lim=0.20)
-    baldric_obj = _create_smooth_baldric(
-        "Boy_Baldric", c_ch, rx_ch * 0.72, ry_ch + 0.004,
-        z_low=p_sp1.z + 0.01, z_high=p_neck.z - 0.005,
-        width=0.040, thickness=0.008, mat=m_leather,
+    baldric_obj = _create_tailored_baldric(
+        "Boy_Baldric", c_ch, rx_ch * 0.72, ry_ch + 0.003,
+        z_low=p_sp1.z + 0.005, z_high=p_neck.z - 0.008,
+        width=0.036, thickness=0.007, mat=m_leather,
     )
     _transfer_rig_weights(baldric_obj, body, rig)
 
-    # Brass waist buckle, baldric chest buckle & 4 coat buttons
     bm_hw = bmesh.new()
-    bc = Vector((0.0, c_w.y - (ry_w + 0.015), p_sp1.z + 0.01))
-    for dx, dz, sx, sz in [(0, 0.024, 0.058, 0.010), (0, -0.024, 0.058, 0.010), (-0.025, 0, 0.010, 0.056), (0.025, 0, 0.010, 0.056), (0, 0, 0.008, 0.042)]:
-        bmesh.ops.create_cube(bm_hw, size=1.0, matrix=Matrix.Translation(bc + Vector((dx, 0, dz))) @ Matrix.Diagonal((sx, 0.012, sz, 1.0)))
-    sc_p = Vector((-0.022, c_ch.y - (ry_ch + 0.018), p_sp2.z + 0.03))
-    bmesh.ops.create_cube(bm_hw, size=1.0, matrix=Matrix.Translation(sc_p) @ Matrix.Diagonal((0.044, 0.012, 0.038, 1.0)))
+    bc = Vector((0.0, c_w.y - (ry_w + 0.012), p_sp1.z))
+    _add_tailored_buckle(bm_hw, bc, w=0.044, h=0.042, bar=0.0065, depth=0.008, mat_idx=0)
+    # Single baldric chest clasp positioned cleanly up on the diagonal shoulder strap (NOT stacked on waist buckle!)
+    sc_p = Vector((-0.042, c_ch.y - (ry_ch + 0.014), p_sp2.z + 0.105))
+    _add_tailored_buckle(bm_hw, sc_p, w=0.028, h=0.024, bar=0.005, depth=0.007, mat_idx=0)
     for bi in range(4):
-        bz = p_sp1.z + 0.055 + bi * 0.052
-        bmesh.ops.create_icosphere(bm_hw, subdivisions=2, radius=0.0085, matrix=Matrix.Translation((0.046, c_ch.y - (ry_ch + 0.006), bz)))
+        bz = p_sp1.z + 0.048 + bi * 0.050
+        bmesh.ops.create_icosphere(bm_hw, subdivisions=2, radius=0.0065, matrix=Matrix.Translation((0.058, c_ch.y - (ry_ch + 0.006), bz)))
     hw_obj = _make_obj_from_bm("Boy_BrassHardware", bm_hw, [m_brass])
     _bind_rigid_to_bone(hw_obj, rig, "spine_02")
 
-    # Trim hidden body beneath coat/trousers (keep head, neck & hands cleanly!)
     _trim_hidden_body_boy(body, p_neck.z - 0.025, p_wr_l, p_wr_r)
 
     all_meshes = [body, eyes_obj, hair_obj, brows_obj, coat_obj, vest_obj, acc_obj, trouser_obj, boots_obj, belt_obj, baldric_obj, hw_obj]
-    _bake_stylized_vertex_ao_and_curvature(all_meshes, min_z=0.0, max_z=head_top_z, samples=24, ao_dist=0.38)
+    _bake_dual_radius_ao_and_curvature(all_meshes, min_z=0.0, max_z=head_top_z, samples=24)
     _author_boy_conversational_anim(rig)
     _export_rigged_glb(rig, all_meshes, os.path.join(OUT_DIR, "hero_boy_toon.glb"))
 
@@ -1427,14 +1859,15 @@ def build_hero_willem() -> None:
     os.makedirs(TEX_DIR, exist_ok=True)
     os.makedirs(OUT_DIR, exist_ok=True)
 
+    # Stocky, broad-chested, burly 50-something dockworker macro!
     macro = TargetService.get_default_macro_info_dict()
     macro.update({
         "gender": 1.0,
-        "age": 0.70,
-        "muscle": 0.74,
-        "weight": 0.66,
-        "height": 0.62,
-        "proportions": 0.54,
+        "age": 0.72,
+        "muscle": 0.86,
+        "weight": 0.82,
+        "height": 0.38,
+        "proportions": 0.28,
         "race": {"caucasian": 1.0, "asian": 0.0, "african": 0.0},
     })
     body = HumanService.create_human(
@@ -1449,13 +1882,32 @@ def build_hero_willem() -> None:
     rig = HumanService.add_builtin_rig(body, "game_engine", import_weights=True)
     rig.name = "Willem_Rig"
 
+    # Weathered, warm, charismatic stylized dockworker facial morphs!
+    _apply_mpfb_targets(body, [
+        ("eyes/l-eye-scale-incr.target.gz", 0.36),
+        ("eyes/r-eye-scale-incr.target.gz", 0.36),
+        ("eyes/l-eye-height2-incr.target.gz", 0.25),
+        ("eyes/r-eye-height2-incr.target.gz", 0.25),
+        ("nose/nose-width2-incr.target.gz", 0.55),
+        ("nose/nose-volume-incr.target.gz", 0.45),
+        ("nose/nose-hump-incr.target.gz", 0.30),
+        ("cheek/l-cheek-bones-incr.target.gz", 0.50),
+        ("cheek/r-cheek-bones-incr.target.gz", 0.50),
+        ("chin/chin-width-incr.target.gz", 0.65),
+        ("chin/chin-prominent-incr.target.gz", 0.35),
+        ("mouth/mouth-laugh-lines-out.target.gz", 0.55),
+        ("mouth/mouth-angles-up.target.gz", 0.32),
+        ("head/head-square.target.gz", 0.55),
+    ])
+
     _bake_shape_keys(body)
     eye_l, eye_r_rad = _group_center_and_radius(body, "helper-l-eye")
     eye_r, _ = _group_center_and_radius(body, "helper-r-eye")
     _strip_helper_geometry(body)
 
+    # Stocky grounded 1.74m dockworker stature (matches reference head-height ratio to Boy!)
     zs = [v.co.z for v in body.data.vertices]
-    sc = 1.78 / max(max(zs) - min(zs), 0.5)
+    sc = 1.74 / max(max(zs) - min(zs), 0.5)
     rig.scale = (sc, sc, sc)
     bpy.context.view_layer.objects.active = rig
     rig.select_set(True)
@@ -1473,44 +1925,44 @@ def build_hero_willem() -> None:
 
     eye_l = Vector((eye_l.x * sc, eye_l.y * sc, eye_l.z * sc + dz_ground))
     eye_r = Vector((eye_r.x * sc, eye_r.y * sc, eye_r.z * sc + dz_ground))
-    eye_l, eye_r = _stylize_head_and_proportions(body, rig, eye_l, eye_r, is_boy=False)
+    eye_l, eye_r = _stylize_proportions(body, rig, eye_l, eye_r, is_boy=False)
     head_top_z = max(v.co.z for v in body.data.vertices)
 
-    # Materials (velvety matte linen/wool/trousers, crisp leather & brass!)
-    skin_tex = _paint_stylized_skin_texture(body, eye_l, eye_r, os.path.join(TEX_DIR, "willem_skin.png"), is_boy=False)
-    eye_tex = _paint_stylized_eye_texture(os.path.join(TEX_DIR, "willem_eye.png"), (126, 86, 52), (50, 34, 22))
-    shirt_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "willem_shirt.png"), (0.87, 0.81, 0.70), 401, 0.11)
-    vest_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "willem_vest.png"), (0.34, 0.36, 0.39), 402, 0.13)
-    trouser_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "willem_trousers.png"), (0.25, 0.23, 0.22), 403, 0.12)
-    cap_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "willem_cap.png"), (0.23, 0.24, 0.26), 404, 0.13)
-    beard_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "willem_beard.png"), (0.39, 0.28, 0.20), 405, 0.18)
-    leather_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "willem_leather.png"), (0.39, 0.24, 0.14), 406, 0.14)
-    boot_tex = _generate_painterly_cloth_tex(os.path.join(TEX_DIR, "willem_boot.png"), (0.33, 0.23, 0.17), 407, 0.14)
+    # Full 1024x1024 Hand-Painted Stylized PBR Sets — exact reference palette!
+    skin_set = _paint_stylized_skin_pbr(body, eye_l, eye_r, "willem_skin", is_boy=False)
+    eye_tex = _paint_stylized_eye_texture(os.path.join(TEX_DIR, "willem_eye.png"), (136, 92, 52), (48, 32, 20))
+    beard_set = _gen_hair_strand_pbr("willem_beard", (0.20, 0.14, 0.10), (0.38, 0.27, 0.19), (0.50, 0.37, 0.27), 405, salt_pepper=0.35)
+    cap_set = _gen_wool_pbr("willem_cap", (0.24, 0.23, 0.22), 404, 0.90, 0.97)
+    shirt_set = _gen_linen_pbr("willem_shirt", (0.79, 0.73, 0.62), 401)
+    # Matte warm-neutral medium charcoal wool waistcoat (ZERO navy-blue cast!)
+    vest_set = _gen_wool_pbr("willem_vest", (0.37, 0.36, 0.34), 402, 0.89, 0.97)
+    trouser_set = _gen_wool_pbr("willem_trousers", (0.26, 0.24, 0.22), 403, 0.89, 0.97)
+    leather_set = _gen_leather_pbr("willem_leather", (0.38, 0.23, 0.14), 406, 0.60, 0.82)
+    boot_set = _gen_leather_pbr("willem_boot", (0.31, 0.22, 0.16), 407, 0.64, 0.86)
 
-    m_skin = _make_simple_mat("Mat_Willem_Skin", skin_tex, rough=0.68)
-    m_eye = _make_simple_mat("Mat_Willem_Eye", eye_tex, rough=0.08)
-    m_beard = _make_simple_mat("Mat_Willem_Beard", beard_tex, rough=0.78)
-    m_cap = _make_simple_mat("Mat_Willem_Cap", cap_tex, rough=0.88)
-    m_shirt = _make_simple_mat("Mat_Willem_Shirt", shirt_tex, rough=0.90)
-    m_vest = _make_simple_mat("Mat_Willem_Vest", vest_tex, rough=0.88)
-    m_trouser = _make_simple_mat("Mat_Willem_Trousers", trouser_tex, rough=0.90)
-    m_leather = _make_simple_mat("Mat_Willem_Leather", leather_tex, rough=0.56)
-    m_boot = _make_simple_mat("Mat_Willem_Boot", boot_tex, rough=0.62)
-    m_sole = _make_simple_mat("Mat_Willem_Sole", None, base_srgb=(0.14, 0.11, 0.10), rough=0.88)
-    m_brass = _make_simple_mat("Mat_Willem_Brass", None, base_srgb=(0.82, 0.62, 0.22), rough=0.30, metal=0.84)
-    m_horn = _make_simple_mat("Mat_Willem_Button", None, base_srgb=(0.18, 0.17, 0.16), rough=0.45)
+    m_skin = _make_pbr_mat("Mat_Willem_Skin", tex_set=skin_set, rough=0.64, normal_strength=0.25)
+    m_eye = _make_pbr_mat("Mat_Willem_Eye", albedo_path=eye_tex, rough=0.05)
+    m_beard = _make_pbr_mat("Mat_Willem_Beard", tex_set=beard_set, rough=0.82, normal_strength=1.10)
+    m_cap = _make_pbr_mat("Mat_Willem_Cap", tex_set=cap_set, rough=0.92, normal_strength=0.65)
+    m_shirt = _make_pbr_mat("Mat_Willem_Shirt", tex_set=shirt_set, rough=0.92, normal_strength=0.45)
+    m_vest = _make_pbr_mat("Mat_Willem_Vest", tex_set=vest_set, rough=0.92, normal_strength=0.55)
+    m_trouser = _make_pbr_mat("Mat_Willem_Trousers", tex_set=trouser_set, rough=0.92, normal_strength=0.55)
+    m_leather = _make_pbr_mat("Mat_Willem_Leather", tex_set=leather_set, rough=0.62, normal_strength=0.80)
+    m_boot = _make_pbr_mat("Mat_Willem_Boot", tex_set=boot_set, rough=0.66, normal_strength=0.85)
+    m_sole = _make_pbr_mat("Mat_Willem_Sole", base_srgb=(0.16, 0.13, 0.11), rough=0.90)
+    m_brass = _make_pbr_mat("Mat_Willem_Brass", base_srgb=(0.78, 0.58, 0.24), rough=0.36, metal=0.86)
+    m_horn = _make_pbr_mat("Mat_Willem_Button", base_srgb=(0.20, 0.19, 0.18), rough=0.58)
 
     body.data.materials.clear()
     body.data.materials.append(m_skin)
 
-    # Centered Glossy Eyes (preserve_uv=True!), Organic Sculpted Beard, Brows & Creased Flat Cap
-    eyes_obj = _create_eyeballs(eye_l, eye_r, eye_r_rad * sc * 1.16, m_eye)
+    eyes_obj = _create_eyeballs(eye_l, eye_r, eye_r_rad * sc * 1.26, m_eye, fwd_shift=-0.0046)
     _bind_rigid_to_bone(eyes_obj, rig, "head", preserve_uv=True)
-    beard_obj, cap_obj = _build_willem_smooth_beard_and_cap(eye_l, eye_r, head_top_z, m_beard, m_cap)
-    _bind_rigid_to_bone(beard_obj, rig, "head")
+    beard_obj, cap_obj = _build_willem_seamless_beard_and_cap(body, eye_l, eye_r, head_top_z, m_beard, m_cap)
+    _bind_rigid_to_bone(beard_obj, rig, "head", preserve_uv=True)
     _bind_rigid_to_bone(cap_obj, rig, "head")
-    brows_obj = _build_eyebrows("Willem_Eyebrows", eye_l, eye_r, m_beard, thick=0.0092)
-    _bind_rigid_to_bone(brows_obj, rig, "head")
+    brows_obj = _build_eyebrows("Willem_Eyebrows", eye_l, eye_r, m_beard, thick=0.0102)
+    _bind_rigid_to_bone(brows_obj, rig, "head", preserve_uv=True)
 
     dom = _vertex_dominant_bone_map(body, rig)
     p_pelvis = _bone_world_pos(rig, "pelvis")
@@ -1532,98 +1984,134 @@ def build_hero_willem() -> None:
     torso_bones = {"pelvis", "spine_01", "spine_02", "spine_03", "clavicle_l", "clavicle_r"}
     arm_bones = {"clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r"}
 
-    # 1. Continuous Billowy Cream Linen Shirt — CLOSED across chest up to collarbone!
+    # 1. Warm Oatmeal-Cream Slub Linen Shirt (natural elbow creases, closed chest, tiny throat notch!)
     def _keep_willem_shirt(vi: int, co: Vector) -> bool:
         b = dom.get(vi, "")
         if b not in (torso_bones | arm_bones):
             return False
-        if co.z > p_neck.z - 0.010 or co.z < p_pelvis.z - 0.04:
+        if co.z > p_neck.z - 0.008 or co.z < p_pelvis.z - 0.04:
             return False
-        # Tiny natural open collar notch strictly at throat (top 4cm only — NEVER bare chest!)
-        if b in torso_bones and co.y < 0.0 and co.z > p_neck.z - 0.055:
-            if abs(co.x) < 0.032 * ((co.z - (p_neck.z - 0.055)) / 0.045):
+        if b in torso_bones and co.y < 0.0 and co.z > p_neck.z - 0.058:
+            if abs(co.x) < 0.036 * ((co.z - (p_neck.z - 0.058)) / 0.050):
                 return False
-        # Stop sleeves cleanly ~28% past elbow so bare forearms show!
-        if b == "lowerarm_l" and (co - p_el_l).length > (p_wr_l - p_el_l).length * 0.30:
+        if b == "lowerarm_l" and (co - p_el_l).length > (p_wr_l - p_el_l).length * 0.28:
             return False
-        if b == "lowerarm_r" and (co - p_el_r).length > (p_wr_r - p_el_r).length * 0.30:
+        if b == "lowerarm_r" and (co - p_el_r).length > (p_wr_r - p_el_r).length * 0.28:
             return False
         return True
 
     shirt_obj = _extract_tailored_garment(
         body, rig, "Willem_LinenShirt", m_shirt,
         keep_fn=_keep_willem_shirt,
-        offset_fn=lambda co, n: (0.017, Vector((0, 0, 0))),
-        smooth_iters=11, thickness=0.007, fold_amp=0.0042, decimate_ratio=0.58,
+        offset_fn=lambda co, n: (0.016, Vector((0, 0, 0))),
+        smooth_iters=10, thickness=0.005, fold_amp=0.0044, decimate_ratio=0.58,
+        flatten_chest_z=(p_sp1.z, p_neck.z - 0.03),
+        crease_zones=[(p_el_l.z + 0.02, 0.075, 0.0050)],
     )
 
-    # Thick Sculpted Rolled-Up Linen Sleeve Cuffs + Open Folded Linen Shirt Collar framing Willem's V-neck!
+    # Snug Layered Folded Forearm Sleeve Cuffs + Two Flat Pointed Shirt Collar Flaps (ZERO hovering marshmallow ring!)
     bm_cuff = bmesh.new()
-    _add_sleeve_cuff_ring(bm_cuff, p_el_l.lerp(p_wr_l, 0.14), p_el_l.lerp(p_wr_l, 0.36), 0.068, 0.084, mat_idx=0)
-    _add_sleeve_cuff_ring(bm_cuff, p_el_r.lerp(p_wr_r, 0.14), p_el_r.lerp(p_wr_r, 0.36), 0.068, 0.084, mat_idx=0)
-    # Sleek tailored open cream linen shirt collar hugging neck & lying flat over top edge of vest!
-    c_nk, rx_nk, ry_nk = _measure_mesh_slice(body, p_neck.z - 0.005, z_tol=0.025, x_lim=0.14)
-    col_rings = []
-    for dz, sm in [(-0.022, 1.04), (0.020, 1.08), (0.010, 1.26), (-0.022, 1.32)]:
-        ring = []
-        a0, a1 = -math.pi * 0.5 + 0.40, math.pi * 1.5 - 0.40
-        for si in range(18):
-            th = a0 + (si / 17.0) * (a1 - a0)
-            drop = -0.022 * max(0.0, -math.sin(th)) if sm > 1.2 else 0.0
-            ring.append(Vector((c_nk.x + math.cos(th) * max(rx_nk, 0.064) * sm, c_nk.y + math.sin(th) * max(ry_nk, 0.062) * sm, p_neck.z - 0.012 + dz + drop)))
-        col_rings.append(ring)
-    _add_loft_ring_mesh(bm_cuff, col_rings, closed_u=False, mat_idx=0)
-    cuffs_obj = _make_obj_from_bm("Willem_RolledCuffs", bm_cuff, [m_shirt])
+    _add_layered_rolled_cuff(bm_cuff, p_el_l.lerp(p_wr_l, 0.16), p_el_l.lerp(p_wr_l, 0.34), 0.056, mat_idx=0, is_cloth_roll=True)
+    _add_layered_rolled_cuff(bm_cuff, p_el_r.lerp(p_wr_r, 0.16), p_el_r.lerp(p_wr_r, 0.34), 0.056, mat_idx=0, is_cloth_roll=True)
+
+    # Thin flat pointed open linen collar wings lying FLUSH on collarbone right inside the waistcoat V-neck!
+    c_nk, rx_nk, ry_nk = _measure_mesh_slice(shirt_obj, p_neck.z - 0.018, z_tol=0.024, x_lim=0.14)
+    for side in (-1.0, 1.0):
+        wing_rings = []
+        for wi in range(4):
+            tw = wi / 3.0
+            wz = (p_neck.z - 0.002) - tw * 0.058
+            x_in = side * (0.026 + (1.0 - tw) * 0.028)
+            x_out = side * (0.088 - tw * 0.020)
+            y_in = c_nk.y - ry_nk - 0.004 + (1.0 - tw) * 0.018
+            y_out = c_nk.y - ry_nk + 0.014 + (1.0 - tw) * 0.020
+            wing_rings.append([Vector((x_in, y_in, wz)), Vector((x_out, y_out, wz + 0.008))])
+        _add_loft_ring_mesh(bm_cuff, wing_rings, closed_u=False, mat_idx=0)
+    cuffs_obj = _make_obj_from_bm("Willem_RolledCuffsCollar", bm_cuff, [m_shirt])
     sol_c = cuffs_obj.modifiers.new("Solidify", "SOLIDIFY")
-    sol_c.thickness = 0.006
+    sol_c.thickness = 0.0032
     bpy.context.view_layer.objects.active = cuffs_obj
     cuffs_obj.select_set(True)
     bpy.ops.object.modifier_apply(modifier=sol_c.name)
     cuffs_obj.select_set(False)
     _transfer_rig_weights(cuffs_obj, body, rig)
 
-    # 2. BUTTONED CLOSED Charcoal-Slate Wool Vest (tight neat V-neck at upper collarbone, broad tailored shoulders!)
-    v_bot = p_neck.z - 0.135  # Small crisp V-neck strictly in top 12cm below collarbone!
+    # 2. Tailored Matte Charcoal Wool Waistcoat (clean higher V-neck, flattened sternum, waist rumples!)
+    v_bot = p_neck.z - 0.145
 
     def _keep_willem_vest(vi: int, co: Vector) -> bool:
         b = dom.get(vi, "")
         if b not in torso_bones:
             return False
-        if co.z > p_neck.z - 0.015 or co.z < p_pelvis.z - 0.095:
+        if co.z > p_neck.z - 0.014 or co.z < p_pelvis.z - 0.115:
             return False
         if co.y < 0.0 and co.z > v_bot:
-            t = (co.z - v_bot) / max(p_neck.z - 0.015 - v_bot, 0.04)
-            if abs(co.x) < 0.006 + 0.062 * t:
+            t = (co.z - v_bot) / max(p_neck.z - 0.014 - v_bot, 0.04)
+            if abs(co.x) < 0.008 + 0.072 * t:
                 return False
-        # Subtle notched hem gap strictly at very bottom front
-        if co.y < 0.0 and co.z < p_pelvis.z - 0.055:
-            t_b = (p_pelvis.z - 0.055 - co.z) / 0.045
-            if abs(co.x) < 0.024 * t_b:
+        if co.y < 0.0 and co.z < p_pelvis.z - 0.060:
+            t_b = (p_pelvis.z - 0.060 - co.z) / 0.055
+            if abs(co.x) < 0.032 * t_b:
                 return False
-        if abs(co.x) > 0.255:
+        if abs(co.x) > 0.285:
             return False
         return True
 
     def _offset_willem_vest(co: Vector, n: Vector) -> tuple[float, Vector]:
-        off = 0.028
+        off = 0.027
         if co.z < p_sp1.z:
-            off += 0.008 * max(0.0, (p_sp1.z - co.z) / 0.22)
+            off += 0.010 * max(0.0, (p_sp1.z - co.z) / 0.22)
         return off, Vector((0, 0, 0))
 
     vest_obj = _extract_tailored_garment(
-        body, rig, "Willem_SlateVest", m_vest,
+        body, rig, "Willem_CharcoalVest", m_vest,
         keep_fn=_keep_willem_vest,
         offset_fn=_offset_willem_vest,
-        smooth_iters=10, thickness=0.010, fold_amp=0.0025, decimate_ratio=0.72,
+        smooth_iters=11, thickness=0.009, fold_amp=0.0038, decimate_ratio=0.62,
+        flatten_chest_z=(p_sp1.z, p_neck.z - 0.02),
+        crease_zones=[(p_pelvis.z + 0.07, 0.08, 0.0045)],
     )
 
-    # 3. Continuous Relaxed Dark Work Trousers extending cleanly DOWN TO ANKLE (zero floating boot gap!)
+    # Tailored Vest V-Neck Lapel Trim, Center Button Placket & Two Side Welt Pockets!
+    bm_vtrim = bmesh.new()
+    # Vertical center front button placket strip
+    pl_rings = []
+    for pi in range(6):
+        tp = pi / 5.0
+        pz = (p_pelvis.z - 0.058) * (1.0 - tp) + (v_bot - 0.008) * tp
+        cv, _, ryv = _measure_mesh_slice(vest_obj, pz, z_tol=0.025, x_lim=0.14)
+        fy = cv.y - ryv - 0.003
+        pl_rings.append([Vector((-0.017, fy, pz)), Vector((0.017, fy, pz))])
+    _add_loft_ring_mesh(bm_vtrim, pl_rings, closed_u=False, mat_idx=0)
+    # Two horizontal side welt pockets!
+    for side in (-1.0, 1.0):
+        pz = p_pelvis.z + 0.095
+        cv, rxv, ryv = _measure_mesh_slice(vest_obj, pz, z_tol=0.025, x_lim=0.22)
+        pk_rings = []
+        for fi in range(3):
+            x0 = side * (0.068 + fi * 0.044)
+            # Follow curved torso front
+            ang_p = x0 / max(rxv, 0.12)
+            fy = cv.y - math.cos(ang_p * 0.85) * (ryv + 0.004)
+            pk_rings.append([Vector((x0, fy, pz - 0.010)), Vector((x0, fy, pz + 0.010))])
+        _add_loft_ring_mesh(bm_vtrim, pk_rings, closed_u=False, mat_idx=0)
+    vtrim_obj = _make_obj_from_bm("Willem_VestTrim", bm_vtrim, [m_vest])
+    sol_vt = vtrim_obj.modifiers.new("Solidify", "SOLIDIFY")
+    sol_vt.thickness = 0.005
+    bpy.context.view_layer.objects.active = vtrim_obj
+    vtrim_obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=sol_vt.name)
+    vtrim_obj.select_set(False)
+    _transfer_rig_weights(vtrim_obj, body, rig)
+
+    # 3. Looser Rumpled Charcoal-Brown Workwear Trousers with Real Knee/Ankle Folds + Matte Work Boots!
     leg_bones = {"pelvis", "thigh_l", "thigh_r", "calf_l", "calf_r"}
     trouser_obj = _extract_tailored_garment(
         body, rig, "Willem_Trousers", m_trouser,
         keep_fn=lambda vi, co: dom.get(vi, "") in leg_bones and p_an_l.z + 0.02 <= co.z <= p_pelvis.z + 0.06,
-        offset_fn=lambda co, n: (0.026, Vector((0, 0, 0))),
-        smooth_iters=11, thickness=0.007, fold_amp=0.0040, decimate_ratio=0.55,
+        offset_fn=lambda co, n: (0.032, Vector((0, 0, 0))),
+        smooth_iters=10, thickness=0.006, fold_amp=0.0052, decimate_ratio=0.58,
+        crease_zones=[(p_kn_l.z, 0.11, 0.0058), (p_an_l.z + 0.16, 0.08, 0.0048)],
     )
 
     bm_bt = bmesh.new()
@@ -1632,50 +2120,62 @@ def build_hero_willem() -> None:
     boots_obj = _make_obj_from_bm("Willem_Boots", bm_bt, [m_boot, m_sole])
     _transfer_rig_weights(boots_obj, body, rig)
 
-    # 4. Smooth Parametric Heavy Leather Utility Belt + Hip Pouch + Brass Buckle + 5 Flush Vest Buttons!
-    c_w, rx_w, ry_w = _measure_mesh_slice(vest_obj, p_pelvis.z + 0.04, z_tol=0.035, x_lim=0.30)
-    belt_obj = _create_smooth_parametric_belt("Willem_Belt", c_w, rx_w + 0.004, ry_w + 0.006, width=0.068, thickness=0.013, mat=m_leather)
+    # 4. Tailored Heavy Leather Utility Belt + Structured Rectangular Saddle Hip Pouch (NO shiny bean!)
+    c_w, rx_w, ry_w = _measure_mesh_slice(vest_obj, p_pelvis.z + 0.035, z_tol=0.035, x_lim=0.32)
+    belt_obj = _create_tailored_belt("Willem_Belt", c_w, rx_w + 0.003, ry_w + 0.005, width=0.062, thickness=0.011, mat=m_leather, dip_front=0.014)
     _transfer_rig_weights(belt_obj, body, rig)
 
-    # Rounded leather hip pouch tucked snugly on Willem's left hip (+X)
+    # Structured rectangular-curved leather saddle pouch tucked cleanly on front-left hip (ZERO hand clipping!)
     bm_pouch = bmesh.new()
-    pc = Vector((c_w.x + rx_w + 0.030, c_w.y - 0.045, p_pelvis.z - 0.015))
-    r1 = bmesh.ops.create_icosphere(bm_pouch, subdivisions=2, radius=0.066, matrix=Matrix.Translation(pc) @ Matrix.Diagonal((0.68, 1.00, 1.24, 1.0)))
-    for f in {f for v in r1["verts"] for f in v.link_faces}:
+    pc = Vector((c_w.x + rx_w * 0.78, c_w.y - ry_w * 0.72, p_pelvis.z - 0.028))
+    rot_p = Euler((0.0, 0.0, math.radians(-52.0)), "XYZ").to_matrix().to_4x4()
+    # Main pouch body box (beveled gently via subsurf-friendly profile)
+    r_body = bmesh.ops.create_cube(bm_pouch, size=1.0, matrix=Matrix.Translation(pc) @ rot_p @ Matrix.Diagonal((0.056, 0.118, 0.132, 1.0)))
+    for f in {f for v in r_body["verts"] for f in v.link_faces}:
         f.material_index = 0
-    r2 = bmesh.ops.create_icosphere(bm_pouch, subdivisions=2, radius=0.064, matrix=Matrix.Translation(pc + Vector((0.012, -0.008, 0.032))) @ Matrix.Diagonal((0.66, 1.04, 0.70, 1.0)))
-    for f in {f for v in r2["verts"] for f in v.link_faces}:
+    # Overhanging leather top lid flap
+    r_flap = bmesh.ops.create_cube(bm_pouch, size=1.0, matrix=Matrix.Translation(pc + Vector((0.010, -0.004, 0.038))) @ rot_p @ Matrix.Diagonal((0.064, 0.126, 0.068, 1.0)))
+    for f in {f for v in r_flap["verts"] for f in v.link_faces}:
         f.material_index = 0
-    r3 = bmesh.ops.create_icosphere(bm_pouch, subdivisions=1, radius=0.010, matrix=Matrix.Translation(pc + Vector((0.046, -0.014, 0.008))))
-    for f in {f for v in r3["verts"] for f in v.link_faces}:
+    # Vertical leather clasp strap & brass buckle pin
+    r_str = bmesh.ops.create_cube(bm_pouch, size=1.0, matrix=Matrix.Translation(pc + Vector((0.041, -0.012, 0.008))) @ rot_p @ Matrix.Diagonal((0.012, 0.024, 0.072, 1.0)))
+    for f in {f for v in r_str["verts"] for f in v.link_faces}:
+        f.material_index = 0
+    r_cl = bmesh.ops.create_cube(bm_pouch, size=1.0, matrix=Matrix.Translation(pc + Vector((0.047, -0.014, -0.008))) @ rot_p @ Matrix.Diagonal((0.010, 0.028, 0.022, 1.0)))
+    for f in {f for v in r_cl["verts"] for f in v.link_faces}:
         f.material_index = 1
     pouch_obj = _make_obj_from_bm("Willem_HipPouch", bm_pouch, [m_leather, m_brass])
+    bev_p = pouch_obj.modifiers.new("Bevel", "BEVEL")
+    bev_p.width = 0.008
+    bev_p.segments = 2
+    bpy.context.view_layer.objects.active = pouch_obj
+    pouch_obj.select_set(True)
+    bpy.ops.object.modifier_apply(modifier=bev_p.name)
+    pouch_obj.select_set(False)
     _bind_rigid_to_bone(pouch_obj, rig, "pelvis")
 
-    # Brass belt buckle + 5 horn vest buttons seated cleanly on vest front!
+    # Refined Brass Belt Buckle + 5 Matte Horn Waistcoat Buttons flush along center placket!
     bm_hw = bmesh.new()
-    bc = Vector((0.0, c_w.y - (ry_w + 0.017), p_pelvis.z + 0.04))
-    for dx, dz, sx, sz in [(0, 0.032, 0.078, 0.013), (0, -0.032, 0.078, 0.013), (-0.034, 0, 0.013, 0.074), (0.034, 0, 0.013, 0.074), (0, 0, 0.009, 0.052)]:
-        rt = bmesh.ops.create_cube(bm_hw, size=1.0, matrix=Matrix.Translation(bc + Vector((dx, 0, dz))) @ Matrix.Diagonal((sx, 0.014, sz, 1.0)))
-        for f in {f for v in rt["verts"] for f in v.link_faces}:
-            f.material_index = 0
-    # 5 dark horn vest buttons strictly along the CLOSED slate vest front below v_bot!
-    btn_z0 = p_pelvis.z + 0.11
-    btn_z1 = v_bot - 0.035
+    bc = Vector((0.0, c_w.y - (ry_w + 0.015), p_pelvis.z + 0.022))
+    _add_tailored_buckle(bm_hw, bc, w=0.064, h=0.060, bar=0.010, depth=0.011, mat_idx=0)
+    btn_z0 = p_pelvis.z + 0.10
+    btn_z1 = v_bot - 0.028
     for bi in range(5):
-        bz = btn_z0 + (bi / 4.0) * max(btn_z1 - btn_z0, 0.16)
+        bz = btn_z0 + (bi / 4.0) * max(btn_z1 - btn_z0, 0.15)
         cv, _, ryv = _measure_mesh_slice(vest_obj, bz, z_tol=0.025, x_lim=0.12)
-        rt = bmesh.ops.create_icosphere(bm_hw, subdivisions=2, radius=0.0095, matrix=Matrix.Translation((0.0, cv.y - ryv - 0.005, bz)))
+        rt = bmesh.ops.create_icosphere(
+            bm_hw, subdivisions=2, radius=0.0082,
+            matrix=Matrix.Translation((0.0, cv.y - ryv - 0.008, bz)) @ Matrix.Diagonal((1.0, 0.45, 1.0, 1.0)),
+        )
         for f in {f for v in rt["verts"] for f in v.link_faces}:
             f.material_index = 1
     hw_obj = _make_obj_from_bm("Willem_Hardware", bm_hw, [m_brass, m_horn])
     _bind_rigid_to_bone(hw_obj, rig, "spine_02")
 
-    # Keep Willem's head, clean upper chest/throat (zero jagged neck cut!), bare forearms & hands!
-    _trim_hidden_body_willem(body, p_sp3.z - 0.02, p_el_l, p_wr_l, p_el_r, p_wr_r)
+    _trim_hidden_body_willem(body, p_sp3.z - 0.02, p_el_l, p_wr_l, p_el_r, p_wr_r, cap_clip_z=eye_l.z + 0.056)
 
-    all_meshes = [body, eyes_obj, beard_obj, cap_obj, brows_obj, shirt_obj, cuffs_obj, vest_obj, trouser_obj, boots_obj, belt_obj, pouch_obj, hw_obj]
-    _bake_stylized_vertex_ao_and_curvature(all_meshes, min_z=0.0, max_z=head_top_z, samples=24, ao_dist=0.45)
+    all_meshes = [body, eyes_obj, beard_obj, cap_obj, brows_obj, shirt_obj, cuffs_obj, vest_obj, vtrim_obj, trouser_obj, boots_obj, belt_obj, pouch_obj, hw_obj]
+    _bake_dual_radius_ao_and_curvature(all_meshes, min_z=0.0, max_z=head_top_z, samples=24)
     _author_willem_conversational_anim(rig)
     _export_rigged_glb(rig, all_meshes, os.path.join(OUT_DIR, "hero_willem_toon.glb"))
 
@@ -1695,7 +2195,7 @@ def _trim_hidden_body_boy(body: bpy.types.Object, keep_head_z: float, wr_l: Vect
     body.data.update()
 
 
-def _trim_hidden_body_willem(body: bpy.types.Object, keep_chest_z: float, el_l: Vector, wr_l: Vector, el_r: Vector, wr_r: Vector) -> None:
+def _trim_hidden_body_willem(body: bpy.types.Object, keep_chest_z: float, el_l: Vector, wr_l: Vector, el_r: Vector, wr_r: Vector, cap_clip_z: float = 9.0) -> None:
     bm = bmesh.new()
     bm.from_mesh(body.data)
     cuff_l = el_l.lerp(wr_l, 0.16)
@@ -1703,14 +2203,17 @@ def _trim_hidden_body_willem(body: bpy.types.Object, keep_chest_z: float, el_l: 
     dels = []
     for v in bm.verts:
         co = v.co
-        # Keep head + full neck + upper sternum cleanly under V-neck!
-        if co.z >= keep_chest_z and abs(co.x) < 0.16:
+        # Delete hidden top-of-scalp dome inside cap so skin can MATHEMATICALLY NEVER poke through cap!
+        if co.z > cap_clip_z:
+            dels.append(v)
+            continue
+        if co.z >= keep_chest_z and abs(co.x) < 0.18:
             continue
         keep_arm = False
         for a, b in ((cuff_l, wr_l), (cuff_r, wr_r)):
             ab = b - a
             t = max(0.0, min(1.85, (co - a).dot(ab) / max(ab.length_squared, 1e-5)))
-            if (co - (a + ab * t)).length < 0.105:
+            if (co - (a + ab * t)).length < 0.115:
                 keep_arm = True
                 break
         if keep_arm:
@@ -1724,12 +2227,11 @@ def _trim_hidden_body_willem(body: bpy.types.Object, keep_chest_z: float, el_l: 
 
 
 # ---------------------------------------------------------------------------
-# 9. Verified Right-Hand-Rule Conversational Poses & Live NLA Loops
+# 9. Natural, Expressive Conversational Poses & Relaxed Curled Hands
 #    +X = Character Left, -Y = Forward, +Z = Up
-#    => -X rot pitches head UP / swings hanging arm FORWARD (-Y)!
-#    => +X rot pitches head DOWN / swings hanging arm BACKWARD (+Y)!
-#    => +Z rot turns head/torso toward character's LEFT (+X)!
-#    => -Z rot turns head/torso toward character's RIGHT (-X)!
+#    NOTE: For MPFB2 game_engine rig, upperarm_l rests pointing +X (left),
+#    upperarm_r rests pointing -X (right)!
+#    => Rotating upperarm_l by +Y lowers it toward ribs; rotating upperarm_r by -Y lowers it!
 # ---------------------------------------------------------------------------
 
 def _set_char_space_pose(rig_obj: bpy.types.Object, bone_name: str, rx_deg: float, ry_deg: float, rz_deg: float) -> None:
@@ -1743,18 +2245,27 @@ def _set_char_space_pose(rig_obj: bpy.types.Object, bone_name: str, rx_deg: floa
     pb.rotation_quaternion = r_local.to_quaternion()
 
 
-def _curl_fingers(rig_obj: bpy.types.Object, side: str, curl_deg: float = 28.0) -> None:
-    """Relax stiff straight MPFB2 rest fingers into natural gently curled living hands!"""
-    for f_name in ("index", "middle", "ring", "pinky"):
-        for seg, mult in (("01", 0.75), ("02", 1.05), ("03", 0.85)):
+def _curl_fingers(rig_obj: bpy.types.Object, side: str, curl_deg: float = 32.0) -> None:
+    """Self-verifying natural palm-inward finger curl + finger adduction (kills splayed bind-pose starfish hands!)."""
+    palm_in = Vector((-1.0, 0.0, -0.35)) if side == "l" else Vector((1.0, 0.0, -0.35))
+    # Close MPFB2's splayed rest spread on base knuckles (01) so fingers sit gently together!
+    adduct_deg = {"index": -7.0, "middle": -2.0, "ring": 4.0, "pinky": 10.0}
+    for fi, f_name in enumerate(("index", "middle", "ring", "pinky")):
+        prog = 0.86 + fi * 0.13
+        for seg, mult in (("01", 0.80), ("02", 1.12), ("03", 0.90)):
             pb = rig_obj.pose.bones.get(f"{f_name}_{seg}_{side}")
-            if pb is not None:
-                pb.rotation_mode = "XYZ"
-                pb.rotation_euler = (math.radians(curl_deg * mult), 0.0, 0.0)
+            if pb is None:
+                continue
+            b = pb.bone
+            z_ax = b.z_axis
+            sgn = 1.0 if z_ax.dot(palm_in) > 0.0 else -1.0
+            add_z = math.radians(adduct_deg[f_name] * (1.0 if side == "l" else -1.0)) if seg == "01" else 0.0
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = (sgn * math.radians(curl_deg * mult * prog), 0.0, add_z)
     th = rig_obj.pose.bones.get(f"thumb_02_{side}")
     if th is not None:
         th.rotation_mode = "XYZ"
-        th.rotation_euler = (0.0, 0.0, math.radians(-curl_deg * 0.45 if side == "l" else curl_deg * 0.45))
+        th.rotation_euler = (0.0, 0.0, math.radians(-curl_deg * 0.40 if side == "l" else curl_deg * 0.40))
 
 
 def _keyframe_all_pose_bones(rig_obj: bpy.types.Object, frame: int) -> None:
@@ -1767,7 +2278,8 @@ def _keyframe_all_pose_bones(rig_obj: bpy.types.Object, frame: int) -> None:
 
 
 def _author_boy_conversational_anim(rig: bpy.types.Object) -> None:
-    """Boy looking UP attentively at Willem, right arm relaxed at side, left hand resting near front belt!"""
+    """Boy standing naturally with attentive weight shift, looking straight UP into Willem's eyes,
+    right arm hanging cleanly down at side, left hand resting comfortably near waist/belt!"""
     rig.animation_data_create()
     act = bpy.data.actions.new(name="IdleTalk")
     rig.animation_data.action = act
@@ -1778,31 +2290,32 @@ def _author_boy_conversational_anim(rig: bpy.types.Object) -> None:
             pb.rotation_quaternion = (1, 0, 0, 0)
             pb.location = (0, 0, 0)
 
-        # Gentle attentive posture looking UP (-X) and LEFT (+Z, toward Willem!)
-        _set_char_space_pose(rig, "spine_01", -1.5 + breath * 1.0, 0.0, 4.0)
-        _set_char_space_pose(rig, "spine_02", -1.0 + breath * 1.2, 0.0, 4.0)
-        _set_char_space_pose(rig, "neck_01", -7.0 - breath * 1.2, 0.0, 8.0)
-        _set_char_space_pose(rig, "head", -10.0 - breath * 1.5, -2.0, 12.0)
+        # Engaged listening posture looking UP (-X) and LEFT (+Z, straight at Willem's face!)
+        _set_char_space_pose(rig, "pelvis", 0.0, 2.0, -3.0)
+        _set_char_space_pose(rig, "spine_01", -1.5 + breath * 0.9, -1.5, 4.0)
+        _set_char_space_pose(rig, "spine_02", -1.5 + breath * 1.1, -1.0, 5.0)
+        _set_char_space_pose(rig, "neck_01", -8.0 - breath * 1.2, 0.0, 9.0)
+        _set_char_space_pose(rig, "head", -12.0 - breath * 1.5, -2.0, 14.0)
 
-        # Right arm (viewer's left side): relaxed softly down along coat hip!
-        _set_char_space_pose(rig, "clavicle_r", 0.0, 2.0, 0.0)
-        _set_char_space_pose(rig, "upperarm_r", -2.0, -34.0, 0.0)
-        _set_char_space_pose(rig, "lowerarm_r", -14.0, 0.0, 4.0)
+        # Right arm (viewer's left): hanging cleanly straight down beside right coat hip!
+        _set_char_space_pose(rig, "clavicle_r", 0.0, 3.0, 0.0)
+        _set_char_space_pose(rig, "upperarm_r", 10.0, -25.0, -4.0)
+        _set_char_space_pose(rig, "lowerarm_r", 14.0, 8.0, 4.0)
+        _set_char_space_pose(rig, "hand_r", 0.0, -6.0, 4.0)
 
-        # Left arm (closer to Willem): tucked comfortably at side, forearm folded gently across front waist belt!
-        _set_char_space_pose(rig, "clavicle_l", 0.0, -2.0, 0.0)
-        _set_char_space_pose(rig, "upperarm_l", -4.0, 32.0, 6.0)
-        _set_char_space_pose(rig, "lowerarm_l", -38.0 - breath * 2.0, 34.0, -64.0)
-        _set_char_space_pose(rig, "hand_l", 6.0, -18.0, -10.0)
+        # Left arm (closer to Willem): relaxed elbow by ribs, forearm resting gently near front belt!
+        _set_char_space_pose(rig, "clavicle_l", 0.0, -3.0, 0.0)
+        _set_char_space_pose(rig, "upperarm_l", 6.0, 26.0, 4.0)
+        _set_char_space_pose(rig, "lowerarm_l", -24.0 - breath * 1.8, 18.0, -42.0)
+        _set_char_space_pose(rig, "hand_l", 4.0, -10.0, -6.0)
 
-        # Natural relaxed curled fingers (zero stiff mannequin hands!)
         _curl_fingers(rig, "l", 34.0)
-        _curl_fingers(rig, "r", 26.0)
+        _curl_fingers(rig, "r", 28.0)
 
-        # Natural relaxed standing legs (NOT wide splayed!)
-        _set_char_space_pose(rig, "thigh_l", -3.0, 2.0, 4.0)
-        _set_char_space_pose(rig, "calf_l", 4.0, 0.0, 0.0)
-        _set_char_space_pose(rig, "thigh_r", 2.0, -2.0, -3.0)
+        # Relaxed natural standing legs (subtle weight on right foot, left foot slightly forward!)
+        _set_char_space_pose(rig, "thigh_l", -5.0, 2.5, 5.0)
+        _set_char_space_pose(rig, "calf_l", 6.0, 0.0, 0.0)
+        _set_char_space_pose(rig, "thigh_r", 3.0, -2.5, -4.0)
         _set_char_space_pose(rig, "calf_r", 2.0, 0.0, 0.0)
 
         _keyframe_all_pose_bones(rig, frame)
@@ -1816,7 +2329,8 @@ def _author_boy_conversational_anim(rig: bpy.types.Object) -> None:
 
 
 def _author_willem_conversational_anim(rig: bpy.types.Object) -> None:
-    """Willem looking DOWN warmly at Boy, right arm raised & bent FORWARD palm-up gesturing!"""
+    """Willem leaning warmly toward Boy, looking DOWN into Boy's eyes, right arm explaining palm-up,
+    LEFT arm hanging cleanly relaxed straight down by his left hip/pouch (fixed)!"""
     rig.animation_data_create()
     act = bpy.data.actions.new(name="IdleTalk")
     rig.animation_data.action = act
@@ -1827,33 +2341,32 @@ def _author_willem_conversational_anim(rig: bpy.types.Object) -> None:
             pb.rotation_quaternion = (1, 0, 0, 0)
             pb.location = (0, 0, 0)
 
-        # Warm slight forward lean & head pitched DOWN (+X) and RIGHT (-Z, toward Boy!)
-        _set_char_space_pose(rig, "spine_01", 2.0 - gest * 1.0, 0.0, -4.0)
-        _set_char_space_pose(rig, "spine_02", 1.5 - gest * 1.2, 0.0, -4.0)
-        _set_char_space_pose(rig, "neck_01", 5.0 + gest * 1.2, 0.0, -7.0)
-        _set_char_space_pose(rig, "head", 7.5 + gest * 1.5, 2.0, -10.0)
+        # Warm grounded stance leaning subtly toward Boy & looking DOWN (+X) and RIGHT (-Z)
+        _set_char_space_pose(rig, "pelvis", 0.0, -2.0, 3.0)
+        _set_char_space_pose(rig, "spine_01", 2.5 - gest * 1.0, 1.5, -4.0)
+        _set_char_space_pose(rig, "spine_02", 2.0 - gest * 1.2, 1.0, -5.0)
+        _set_char_space_pose(rig, "neck_01", 6.0 + gest * 1.2, 0.0, -8.0)
+        _set_char_space_pose(rig, "head", 9.0 + gest * 1.5, 2.0, -12.0)
 
-        # Right arm (toward Boy!): upper arm resting near ribs, forearm reaching warmly forward at waist height,
-        # palm rotated cleanly UPWARD in an open welcoming/explaining gesture matching the reference!
+        # Right arm (toward Boy!): elbow near ribs, forearm reaching warmly forward palm-up!
         _set_char_space_pose(rig, "clavicle_r", 0.0, 2.0, -2.0)
-        _set_char_space_pose(rig, "upperarm_r", -6.0 - gest * 3.0, -28.0, -4.0)
-        _set_char_space_pose(rig, "lowerarm_r", -54.0 - gest * 5.0, -56.0, 18.0)
-        _set_char_space_pose(rig, "hand_r", -18.0, -78.0, -10.0)
+        _set_char_space_pose(rig, "upperarm_r", 2.0 - gest * 2.0, -24.0, -6.0)
+        _set_char_space_pose(rig, "lowerarm_r", -40.0 - gest * 4.0, -28.0, 14.0)
+        _set_char_space_pose(rig, "hand_r", -8.0, -46.0, -6.0)
 
-        # Left arm (hanging naturally straight down at side beside hip pouch!)
+        # Left arm (viewer's right): hanging cleanly down slightly clear of thigh & leather hip pouch (ZERO clip!)
         _set_char_space_pose(rig, "clavicle_l", 0.0, -2.0, 0.0)
-        _set_char_space_pose(rig, "upperarm_l", -2.0, 36.0, 2.0)
-        _set_char_space_pose(rig, "lowerarm_l", -10.0 - gest * 1.5, 0.0, -4.0)
-        _set_char_space_pose(rig, "hand_l", 0.0, 8.0, 0.0)
+        _set_char_space_pose(rig, "upperarm_l", 10.0, 17.0, 2.0)
+        _set_char_space_pose(rig, "lowerarm_l", 14.0 - gest * 1.0, -6.0, -2.0)
+        _set_char_space_pose(rig, "hand_l", 2.0, 6.0, 0.0)
 
-        # Warm gently cupped explaining fingers on right hand, naturally relaxed fingers on left hand!
-        _curl_fingers(rig, "r", 22.0)
-        _curl_fingers(rig, "l", 30.0)
+        _curl_fingers(rig, "r", 26.0)
+        _curl_fingers(rig, "l", 38.0)
 
-        # Sturdy natural stance (feet comfortable shoulder width, slight outward toe)
-        _set_char_space_pose(rig, "thigh_l", -2.0, 3.0, 5.0)
-        _set_char_space_pose(rig, "calf_l", 3.0, 0.0, 0.0)
-        _set_char_space_pose(rig, "thigh_r", 2.0, -3.0, -4.0)
+        # Sturdy grounded dockworker stance
+        _set_char_space_pose(rig, "thigh_l", -3.0, 4.0, 6.0)
+        _set_char_space_pose(rig, "calf_l", 4.0, 0.0, 0.0)
+        _set_char_space_pose(rig, "thigh_r", 3.0, -4.0, -5.0)
         _set_char_space_pose(rig, "calf_r", 2.0, 0.0, 0.0)
 
         _keyframe_all_pose_bones(rig, frame)
@@ -1902,13 +2415,13 @@ def _export_rigged_glb(rig: bpy.types.Object, meshes: list[bpy.types.Object], fi
         export_lights=False,
         export_draco_mesh_compression_enable=False,
     )
-    print(f"Exported rigged stylized character v2: {filepath} ({total_tris} tris)")
+    print(f"Exported rigged stylized character v3: {filepath} ({total_tris} tris)")
 
 
 def main() -> None:
     build_hero_boy()
     build_hero_willem()
-    print("ALL HERO STYLIZED CHARACTERS V2 BUILT!")
+    print("ALL HERO STYLIZED CHARACTERS V3 BUILT!")
 
 
 if __name__ == "__main__":

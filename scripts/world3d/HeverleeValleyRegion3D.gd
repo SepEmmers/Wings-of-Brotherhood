@@ -21,6 +21,11 @@ const SandboxPhysicsScript := preload("res://scripts/world3d/SandboxPhysics3D.gd
 const WorldClock3DScript := preload("res://scripts/world3d/WorldClock3D.gd")
 const FarmAndHoardScript := preload("res://scripts/world3d/FarmAndHoard3D.gd")
 const TitheCaperScript := preload("res://scripts/world3d/TitheCaper3D.gd")
+const NavMeshBuilderScript := preload("res://scripts/world3d/NavMeshBuilder3D.gd")
+const DiegeticPromptScript := preload("res://scripts/world3d/DiegeticPrompt3D.gd")
+const BorderPortalScript := preload("res://scripts/world3d/BorderPortal3D.gd")
+
+const WEST_PORTAL_XZ := Vector2(-71.5, 17.2)
 
 var asset_loader
 var world_builder
@@ -34,6 +39,9 @@ var interior_mgr = null
 var sandbox_physics = null
 var farm_hoard = null
 var tithe_caper = null
+var nav_region: NavigationRegion3D = null
+var diegetic_prompts = null
+var west_border_portal = null
 
 var _controls_enabled: bool = true
 var _last_status: String = ""
@@ -58,10 +66,13 @@ func enter_region(main_director, _opts: Dictionary = {}) -> void:
 	ledge_system = LedgeSystemScript.new()
 	ledge_system.build_ledges(self, world_builder, rage_bridge)
 
+	var spawn_id := str(_opts.get("spawn_id", "default"))
+	var spawn_xf := get_spawn_transform(spawn_id)
+
 	player = PlayerScript.new()
 	player.rage_bridge = rage_bridge
 	player.surface_check_cb = Callable(world_builder, "sample_surface_type")
-	player.setup(asset_loader, Vector3(-3.4, 0.15, 3.6))
+	player.setup(asset_loader, spawn_xf.origin)
 	add_child(player)
 	player.disturbance_created.connect(_on_disturbance_created)
 	player.prop_grab_changed.connect(_on_prop_grab_changed)
@@ -110,6 +121,20 @@ func enter_region(main_director, _opts: Dictionary = {}) -> void:
 	add_child(tithe_caper)
 	tithe_caper.setup(world_builder, farm_hoard)
 	tithe_caper.caper_completed.connect(_on_tithe_caper_completed)
+
+	_setup_west_border_portal()
+	_setup_diegetic_prompts()
+
+	var doors_arr: Array = interior_mgr.push_doors if (interior_mgr != null and "push_doors" in interior_mgr) else []
+	for n in npcs:
+		if n != null and is_instance_valid(n) and ("push_doors_ref" in n):
+			n.push_doors_ref = doors_arr
+	nav_region = NavMeshBuilderScript.build_for_region(self, self, {
+		"waterline_y": -0.45,
+		"half_extent": 152.0,
+		"push_doors": doors_arr,
+		"cell_size": 0.55,
+	})
 
 	# Ensure default GameState values for the playable 3D world
 	GameState.current_region_id = region_id
@@ -163,6 +188,8 @@ func step_region(delta: float) -> void:
 		farm_hoard.step_farm(delta, player, dragon)
 	if tithe_caper != null:
 		tithe_caper.step_caper(delta, player, dragon)
+	if diegetic_prompts != null and player != null and is_instance_valid(player):
+		diegetic_prompts.step_prompts(delta, player.global_position, not _controls_enabled)
 	_update_dynamic_soundtrack()
 
 
@@ -206,10 +233,96 @@ func get_spawn_transform(spawn_id: String = "default") -> Transform3D:
 		"kerkstraat":
 			pos = Vector3(-2.0, world_builder.sample_ground_y(-2.0, -14.0) + 0.18, -14.0)
 			yaw = 0.0
+		"west_gate":
+			pos = Vector3(-60.5, world_builder.sample_ground_y(-60.5, 14.0) + 0.20, 14.0)
+			yaw = deg_to_rad(90.0)
 		_:
 			pos = Vector3(-3.4, 0.15, 3.6)
 			yaw = 0.0
 	return Transform3D(Basis(Vector3.UP, yaw), pos)
+
+
+func _setup_west_border_portal() -> void:
+	west_border_portal = BorderPortalScript.new()
+	var py: float = world_builder.sample_ground_y(WEST_PORTAL_XZ.x, WEST_PORTAL_XZ.y) if world_builder != null else 0.0
+	west_border_portal.position = Vector3(WEST_PORTAL_XZ.x, py, WEST_PORTAL_XZ.y)
+	west_border_portal.rotation_degrees = Vector3(0.0, 73.0, 0.0)
+	add_child(west_border_portal)
+	west_border_portal.setup({
+		"portal_id": "west_steenweg",
+		"portal_kind": "road",
+		"target_region": "brabant_fens",
+		"target_spawn": "east_gate",
+		"banner_title": "BRABANT MILL-WEIR",
+		"banner_sub": "Reed-Fens • Water-Mill & Inquisitor Bastion",
+		"sign_text": "WEST STEENWEG\n← BRABANT FENS",
+	})
+	west_border_portal.portal_triggered.connect(_on_portal_triggered)
+
+
+func _on_portal_triggered(target_region: String, target_spawn: String, banner_title: String, banner_sub: String) -> void:
+	if director == null:
+		return
+	if director.has_method("transition_to_region"):
+		director.transition_to_region(target_region, target_spawn, banner_title, banner_sub)
+		return
+	if director.ui != null and director.ui.has_method("play_border_transition"):
+		director.ui.play_border_transition(banner_title, banner_sub)
+	if director.has_method("load_region"):
+		director.load_region(target_region, {"spawn_id": target_spawn, "skip_intro": true})
+
+
+func _setup_diegetic_prompts() -> void:
+	diegetic_prompts = DiegeticPromptScript.new()
+	add_child(diegetic_prompts)
+	if west_border_portal != null and is_instance_valid(west_border_portal):
+		diegetic_prompts.register_prompt(
+			"west_border_arch",
+			west_border_portal.position,
+			"border",
+			Callable(),
+			12.5,
+			4.5,
+			2.6,
+			true
+		)
+	var tithe_y: float = world_builder.sample_ground_y(28.5, 62.0) if world_builder != null else 0.0
+	diegetic_prompts.register_prompt(
+		"tithe_cart_camp",
+		Vector3(28.5, tithe_y, 62.0),
+		"chest",
+		Callable(),
+		10.5,
+		4.0,
+		1.8,
+		true
+	)
+	var farm_y: float = world_builder.sample_ground_y(-98.0, 16.0) if world_builder != null else 0.0
+	diegetic_prompts.register_prompt(
+		"west_farm_crops",
+		Vector3(-98.0, farm_y, 16.0),
+		"crop",
+		Callable(),
+		11.0,
+		4.2,
+		1.7,
+		true
+	)
+	if interior_mgr != null and "push_doors" in interior_mgr:
+		var idx := 0
+		for d in interior_mgr.push_doors:
+			if d != null and is_instance_valid(d) and (d is Node3D):
+				diegetic_prompts.register_prompt(
+					"push_door_%d" % idx,
+					(d as Node3D).global_position,
+					"door",
+					Callable(),
+					7.5,
+					2.8,
+					1.85,
+					false
+				)
+				idx += 1
 
 
 func teleport_player(spawn_id: String) -> void:

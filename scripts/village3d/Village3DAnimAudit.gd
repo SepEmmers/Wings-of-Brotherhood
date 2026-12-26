@@ -133,10 +133,12 @@ static func run_static_clip_audit(player, dragon) -> Dictionary:
 					rear_arms_ok = false
 					errors.append("Hands colliding in %s @ %.2fs (d=%.3f)" % [clip, t, ha_l.distance_to(ha_r)])
 
-			# SwimIdle MUST stay upright so head never dips underwater!
+			# SwimIdle MUST stay upright so head never dips underwater (scaled to character height)!
 			if clip == "SwimIdle" and i_head >= 0 and i_hips >= 0:
 				var upright_dy := p_sk.get_bone_global_pose(i_head).origin.y - p_sk.get_bone_global_pose(i_hips).origin.y
-				if upright_dy < 0.58:
+				var rest_dy := p_sk.get_bone_global_rest(i_head).origin.y - p_sk.get_bone_global_rest(i_hips).origin.y
+				var min_upright := minf(0.58, maxf(0.42, rest_dy * 0.80))
+				if upright_dy < min_upright:
 					errors.append("SwimIdle torso pitched too low @ %.2fs (head-hips=%.3f)" % [t, upright_dy])
 
 		if clip in ["Walk", "Run"] and (ft_l_z_max - ft_l_z_min) < 0.28:

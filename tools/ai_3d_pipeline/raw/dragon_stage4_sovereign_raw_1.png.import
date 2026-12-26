@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://cao5pvp4had2l"
+path="res://.godot/imported/dragon_stage4_sovereign_raw_1.png-7f98f0a461650bb8f634c55460a7532a.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "ac4ab62d7e138a714f8aaaea00f2e843"
+}
+
+[deps]
+
+source_file="res://tools/ai_3d_pipeline/raw/dragon_stage4_sovereign_raw_1.png"
+dest_files=["res://.godot/imported/dragon_stage4_sovereign_raw_1.png-7f98f0a461650bb8f634c55460a7532a.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

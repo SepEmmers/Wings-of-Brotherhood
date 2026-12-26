@@ -1,0 +1,116 @@
+{
+  "skip_heverlee_extras": true,
+  "tree_seed": 442910,
+  "buildings": [
+    { "id": "Korenlei_Guild_N3", "glb": "rowhouse_step_a", "pos": [-26.5, -36.0], "yaw": 90.0, "scale": 1.05, "col_size": [8.6, 8.6, 6.4], "smoke": true, "smoke_pos": [1.8, 10.2, -0.8] },
+    { "id": "Korenlei_Guild_N2", "glb": "rowhouse_step_b", "pos": [-26.0, -24.5], "yaw": 90.0, "scale": 1.02, "col_size": [8.0, 8.4, 6.2] },
+    { "id": "Korenlei_Guild_N1", "glb": "rowhouse_step_a", "pos": [-24.5, -13.0], "yaw": 90.0, "scale": 1.0, "col_size": [8.6, 8.2, 6.4], "smoke": true, "smoke_pos": [1.8, 9.6, -0.8] },
+    { "id": "Korenlei_Guild_S1", "glb": "rowhouse_step_b", "pos": [-24.0, 13.0], "yaw": 90.0, "scale": 1.0, "col_size": [8.0, 8.4, 6.2] },
+    { "id": "Korenlei_Guild_S2", "glb": "rowhouse_step_a", "pos": [-24.5, 24.5], "yaw": 90.0, "scale": 1.04, "col_size": [8.6, 8.6, 6.4], "smoke": true, "smoke_pos": [1.8, 9.9, -0.8] },
+    { "id": "Korenlei_CraneWarehouse", "glb": "quay_warehouse_crane", "pos": [-23.5, 39.0], "yaw": 90.0, "scale": 1.0, "col_size": [9.6, 8.8, 7.6] },
+    { "id": "Korenlei_SouthShed", "glb": "timber_shed_slate", "pos": [-24.0, 56.0], "yaw": 90.0, "scale": 1.0, "col_size": [6.0, 5.4, 5.0] },
+    { "id": "Korenlei_Boatbuilder", "glb": "boatbuilder_shed", "pos": [-24.5, 69.0], "yaw": 84.0, "scale": 1.0, "col_size": [8.6, 5.8, 6.0] },
+
+    { "id": "Graslei_Guild_N3", "glb": "rowhouse_step_b", "pos": [21.0, -42.0], "yaw": -90.0, "scale": 1.04, "col_size": [8.0, 8.5, 6.2] },
+    { "id": "Graslei_Guild_N2", "glb": "rowhouse_step_a", "pos": [22.0, -25.0], "yaw": -90.0, "scale": 1.02, "col_size": [8.6, 8.4, 6.4], "smoke": true, "smoke_pos": [1.8, 9.8, -0.8] },
+    { "id": "Graslei_Guild_N1", "glb": "rowhouse_step_b", "pos": [23.5, -13.5], "yaw": -90.0, "scale": 1.0, "col_size": [8.0, 8.2, 6.2] },
+    { "id": "Graslei_Guild_S1", "glb": "rowhouse_step_a", "pos": [26.0, 14.0], "yaw": -90.0, "scale": 1.03, "col_size": [8.6, 8.5, 6.4], "smoke": true, "smoke_pos": [1.8, 10.0, -0.8] },
+    { "id": "Graslei_Guild_S2", "glb": "rowhouse_step_b", "pos": [27.0, 26.0], "yaw": -90.0, "scale": 1.0, "col_size": [8.0, 8.2, 6.2] },
+    { "id": "Graslei_Bakery", "glb": "village_bakery", "pos": [28.0, 40.0], "yaw": -90.0, "scale": 1.0, "col_size": [9.0, 7.2, 7.0], "smoke": true, "smoke_pos": [2.0, 9.6, -0.8] },
+    { "id": "Graslei_Cooperage", "glb": "village_cooperage", "pos": [28.0, 54.0], "yaw": -90.0, "scale": 1.0, "col_size": [9.0, 5.8, 6.2] },
+
+    { "id": "StNicholas_Church", "glb": "parish_church", "pos": [46.0, -48.0], "yaw": -90.0, "scale": 1.05, "col_size": [22.0, 18.0, 10.8] },
+    { "id": "StNicholas_Lychgate", "glb": "church_lychgate", "pos": [46.0, -32.0], "yaw": 0.0, "scale": 1.0, "col_size": [5.4, 4.8, 2.6] },
+    { "id": "StNicholas_Parsonage", "glb": "village_parsonage", "pos": [70.0, -46.0], "yaw": -115.0, "scale": 1.0, "col_size": [8.4, 8.6, 6.8], "smoke": true, "smoke_pos": [2.0, 9.8, -0.8] },
+
+    { "id": "crooked_loom_tavern", "glb": "village_tavern", "pos": [-44.0, 16.0], "yaw": 0.0, "scale": 1.0, "col_size": [10.2, 7.8, 7.2], "smoke": true, "smoke_pos": [2.1, 10.6, -0.6] },
+    { "id": "Patershol_TavernTable1", "glb": "tavern_table_bench", "pos": [-40.5, 22.8], "yaw": 4.0, "scale": 1.0, "col_size": [2.0, 0.9, 1.7] },
+    { "id": "Patershol_TavernTable2", "glb": "tavern_table_bench", "pos": [-47.5, 22.8], "yaw": -6.0, "scale": 1.0, "col_size": [2.0, 0.9, 1.7] },
+    { "id": "Patershol_CottageA", "glb": "flemish_cottage_a", "pos": [-58.0, 14.0], "yaw": 72.0, "scale": 1.0, "col_size": [6.8, 5.6, 5.8] },
+    { "id": "Patershol_CottageB", "glb": "flemish_cottage_b", "pos": [-56.0, 28.0], "yaw": 54.0, "scale": 1.0, "col_size": [7.2, 5.8, 6.0], "smoke": true, "smoke_pos": [1.5, 7.2, -0.5] },
+    { "id": "Patershol_Smithy", "glb": "smithy_workshop", "pos": [-41.0, 32.0], "yaw": -162.0, "scale": 1.0, "col_size": [7.2, 5.8, 5.6], "smoke": true, "smoke_pos": [1.5, 7.8, -0.4] },
+    { "id": "Patershol_Shrine", "glb": "wayside_shrine", "pos": [-34.0, 9.0], "yaw": 120.0, "scale": 1.0, "col_size": [1.5, 4.6, 1.5] },
+
+    { "id": "gravensteen_bailiff_hall", "glb": "guildhall_bailiff", "pos": [64.0, -8.0], "yaw": -90.0, "scale": 1.0, "col_size": [10.2, 10.8, 7.6], "smoke": true, "smoke_pos": [1.8, 12.2, -0.6] },
+    { "id": "Vrijdag_Stall1", "glb": "market_stall", "pos": [44.0, -15.5], "yaw": 25.0, "scale": 1.0, "col_size": [3.4, 2.6, 1.8] },
+    { "id": "Vrijdag_Stall2", "glb": "market_stall", "pos": [52.0, -17.5], "yaw": 0.0, "scale": 1.0, "col_size": [3.4, 2.6, 1.8] },
+    { "id": "Vrijdag_Stall3", "glb": "market_stall", "pos": [44.0, -0.5], "yaw": 155.0, "scale": 1.0, "col_size": [3.4, 2.6, 1.8] },
+    { "id": "Vrijdag_Stall4", "glb": "market_stall", "pos": [52.5, 1.5], "yaw": 180.0, "scale": 1.0, "col_size": [3.4, 2.6, 1.8] },
+    { "id": "Vrijdag_Well", "glb": "village_stone_well", "pos": [48.5, -8.0], "yaw": 12.0, "scale": 1.0, "col_size": [2.6, 3.2, 2.6] },
+    { "id": "Vrijdag_Noticeboard", "glb": "bruges_noticeboard", "pos": [56.5, -13.5], "yaw": -35.0, "scale": 1.0, "col_size": [2.3, 2.4, 0.7] },
+    { "id": "Vrijdag_HorseCart", "glb": "wooden_horse_cart", "pos": [41.5, -8.0], "yaw": 88.0, "scale": 1.0, "col_size": [1.9, 1.5, 3.4] },
+    { "id": "Vrijdag_Bunting1", "glb": "bunting_garland", "pos": [48.5, -14.0], "yaw": 18.0, "scale": 1.0, "y_offset": 4.9, "no_collider": true },
+    { "id": "Vrijdag_Bunting2", "glb": "bunting_garland", "pos": [49.0, -2.0], "yaw": -22.0, "scale": 1.0, "y_offset": 4.9, "no_collider": true },
+    { "id": "Korenlei_Bunting", "glb": "bunting_garland", "pos": [-19.5, 18.5], "yaw": 90.0, "scale": 1.0, "y_offset": 5.1, "no_collider": true },
+
+    { "id": "Brabantpoort_WatchHut", "glb": "toll_watch_hut", "pos": [92.0, -5.0], "yaw": -16.0, "scale": 1.0, "col_size": [5.6, 6.2, 5.2], "smoke": true, "smoke_pos": [1.2, 6.4, -0.5] },
+    { "id": "Brabantpoort_Stables", "glb": "tavern_stables", "pos": [82.0, 15.5], "yaw": -165.0, "scale": 1.0, "col_size": [9.8, 5.4, 5.8] }
+  ],
+  "push_doors": [
+    {
+      "id": "crooked_loom_tavern",
+      "label": "The Crooked Loom Tavern",
+      "building_pos": [-44.0, 16.0],
+      "yaw_deg": 0.0,
+      "door_local": [0.0, 0.62, 4.28],
+      "door_size": [1.50, 2.30],
+      "room_size": [8.6, 3.1, 5.4],
+      "floor_y_local": 0.62,
+      "preset": "tavern",
+      "camera_dist": 2.45,
+      "has_embers": true,
+      "hearth_local": [2.75, 1.45, -2.25]
+    },
+    {
+      "id": "gravensteen_bailiff_hall",
+      "label": "Ghent Bailiff's Guildhall",
+      "building_pos": [64.0, -8.0],
+      "yaw_deg": -90.0,
+      "door_local": [0.0, 0.58, 4.48],
+      "door_size": [1.50, 2.35],
+      "room_size": [8.4, 3.4, 5.6],
+      "floor_y_local": 0.58,
+      "preset": "guildhouse",
+      "camera_dist": 2.45,
+      "has_embers": false,
+      "hearth_local": [2.4, 1.4, -2.1]
+    }
+  ],
+  "fences": [
+    { "p0": [-78.0, 24.0], "p1": [-66.0, 24.0], "posts": 4, "skip_start": false, "skip_end": false },
+    { "p0": [-78.0, 24.0], "p1": [-78.0, 38.0], "posts": 4, "skip_start": true, "skip_end": false },
+    { "p0": [64.0, -34.0], "p1": [78.0, -34.0], "posts": 4, "skip_start": false, "skip_end": false },
+    { "p0": [88.0, 12.0], "p1": [104.0, 12.0], "posts": 5, "skip_start": false, "skip_end": false }
+  ],
+  "lanterns": [
+    [-16.0, 8.5, 90.0], [-16.0, -8.5, 90.0], [-16.5, -24.0, 90.0], [-16.0, 24.0, 90.0], [-15.5, 42.0, 90.0],
+    [13.5, 8.5, -90.0], [13.5, -8.5, -90.0], [13.0, -24.0, -90.0], [14.5, 24.0, -90.0], [15.5, 42.0, -90.0],
+    [-40.0, 20.5, 180.0], [-48.0, 20.5, 180.0], [-32.0, 14.0, -90.0],
+    [40.0, -14.0, 45.0], [56.0, -16.0, -45.0], [56.0, 0.0, -135.0], [40.0, -2.0, 135.0],
+    [84.0, 0.0, 180.0], [98.0, 0.0, 180.0], [98.0, 8.0, 0.0],
+    [-28.0, -50.5, 0.0], [-28.0, -57.5, 180.0], [46.0, -29.0, 180.0]
+  ],
+  "trees": [
+    [-92.0, -88.0, 18.0, 1.24, "oak"], [-104.0, -72.0, 94.0, 1.30, "oak"],
+    [-108.0, -46.0, 162.0, 1.26, "birch"], [-98.0, -24.0, 224.0, 1.22, "oak"],
+    [-86.0, -14.0, 48.0, 1.18, "willow"], [-76.0, -96.0, 132.0, 1.24, "oak"],
+    [-52.0, -94.0, 210.0, 1.28, "birch"], [-30.0, -92.0, 286.0, 1.16, "willow"],
+    [-18.0, -80.0, 62.0, 1.12, "willow"], [-16.0, 74.0, 140.0, 1.10, "willow"],
+    [-38.0, 84.0, 222.0, 1.22, "oak"], [-68.0, 78.0, 304.0, 1.26, "birch"],
+    [-92.0, 56.0, 36.0, 1.24, "oak"], [-106.0, 22.0, 118.0, 1.32, "oak"],
+    [-102.0, -4.0, 196.0, 1.28, "birch"],
+    [22.0, 78.0, 42.0, 1.12, "willow"], [46.0, 76.0, 128.0, 1.24, "oak"],
+    [72.0, 74.0, 210.0, 1.26, "birch"], [96.0, 62.0, 290.0, 1.22, "oak"],
+    [108.0, 38.0, 78.0, 1.28, "oak"], [114.0, -22.0, 154.0, 1.30, "oak"],
+    [104.0, -56.0, 232.0, 1.26, "birch"], [86.0, -82.0, 310.0, 1.28, "oak"],
+    [56.0, -88.0, 52.0, 1.24, "oak"], [28.0, -86.0, 134.0, 1.14, "willow"]
+  ],
+  "bushes": [
+    [-86.0, -68.0, 24.0, 0.92], [-88.0, -44.0, 96.0, 0.90], [-74.0, -86.0, 168.0, 0.94],
+    [-46.0, -84.0, 240.0, 0.88], [-32.0, -76.0, 312.0, 0.92], [-30.0, -34.0, 42.0, 0.88],
+    [-68.0, 34.0, 114.0, 0.94], [-66.0, 46.0, 186.0, 0.92], [-48.0, 48.0, 258.0, 0.90],
+    [-28.0, 82.0, 330.0, 0.92], [38.0, 66.0, 52.0, 0.90], [64.0, 62.0, 124.0, 0.92],
+    [88.0, 44.0, 196.0, 0.94], [98.0, -26.0, 268.0, 0.92], [86.0, -66.0, 340.0, 0.94],
+    [60.0, -72.0, 62.0, 0.90], [32.0, -68.0, 134.0, 0.88], [32.0, -34.0, 206.0, 0.86]
+  ]
+}

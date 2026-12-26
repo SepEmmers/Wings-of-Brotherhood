@@ -25,6 +25,16 @@ const RIGHT_HAND_BONES := [
 	"Wrist_R",
 ]
 
+const LEFT_HAND_BONES := [
+	"mixamorig:LeftHand",
+	"LeftHand",
+	"HandL",
+	"Hand_L",
+	"hand.L",
+	"DEF-hand.L",
+	"Wrist_L",
+]
+
 const HEAD_BONES := [
 	"mixamorig:Head",
 	"Head",
@@ -112,6 +122,7 @@ func _setup_equipment_sockets() -> void:
 	if visual_root == null:
 		return
 	sockets["RightHand"] = _create_bone_socket("RightHandSocket", RIGHT_HAND_BONES, Vector3(0.28, 0.92, 0.14))
+	sockets["LeftHand"] = _create_bone_socket("LeftHandSocket", LEFT_HAND_BONES, Vector3(-0.28, 0.92, 0.14))
 	sockets["Head"] = _create_bone_socket("HeadSocket", HEAD_BONES, Vector3(0.0, 1.56, 0.0))
 
 
@@ -163,6 +174,11 @@ func _upgrade_character_materials(root: Node) -> void:
 						continue
 					var smat := mat as StandardMaterial3D
 					smat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					if using_external_glb:
+						smat.metallic_specular = minf(smat.metallic_specular, 0.28)
+						if smat.roughness_texture == null:
+							smat.roughness = maxf(smat.roughness, 0.72)
+						continue
 					var mname := smat.resource_name.to_lower()
 					if mname.find("skin") != -1 or mname.find("face") != -1 or mname.find("head") != -1:
 						smat.roughness_texture = null

@@ -1536,6 +1536,14 @@ func start_tax_collector_raid(asset_loader = null, player_ref = null) -> int:
 		col.position = Vector3(0.0, 0.89, 0.0)
 		rbody.add_child(col)
 
+		var nav_ag := NavigationAgent3D.new()
+		nav_ag.name = "NavAgent3D"
+		nav_ag.path_desired_distance = 0.90
+		nav_ag.target_desired_distance = 0.90
+		nav_ag.path_max_distance = 4.0
+		nav_ag.avoidance_enabled = false
+		rbody.add_child(nav_ag)
+
 		var vis: Node3D = null
 		if _asset_loader != null and _asset_loader.has_method("instantiate_glb"):
 			vis = _asset_loader.instantiate_glb(glb_names[i % glb_names.size()])
@@ -1556,6 +1564,8 @@ func start_tax_collector_raid(asset_loader = null, player_ref = null) -> int:
 		active_raiders.append({
 			"id": "raider_%d" % i,
 			"node": rbody,
+			"nav_agent": nav_ag,
+			"repath_t": 0.0,
 			"hp": 3,
 			"speed": 2.45 + float(i % 2) * 0.30,
 			"vel": Vector3.ZERO,
@@ -1964,10 +1974,31 @@ func _step_traps_and_raiders(delta: float, player, dragon) -> void:
 						r["launched"] = true
 
 			if not bool(r["launched"]):
-				var step_x := float(r["speed"]) * speed_mult * delta
-				rnode.global_position.x -= step_x
-				rnode.global_position.z = lerpf(rnode.global_position.z, 10.0, minf(1.0, delta * 1.5))
-				rnode.global_position.y = _sample_y(rnode.global_position.x, rnode.global_position.z)
+				var step_dist := float(r["speed"]) * speed_mult * delta
+				var target_pos := Vector3(-39.0, _sample_y(-39.0, 10.0), 10.0)
+				var moved_via_nav := false
+				var nav_ag = r.get("nav_agent")
+				if nav_ag is NavigationAgent3D and is_instance_valid(nav_ag) and rnode.is_inside_tree():
+					var repath_t := float(r.get("repath_t", 0.0)) - delta
+					if repath_t <= 0.0:
+						(nav_ag as NavigationAgent3D).target_position = target_pos
+						repath_t = 0.35
+					r["repath_t"] = repath_t
+					var map_rid: RID = (nav_ag as NavigationAgent3D).get_navigation_map()
+					if map_rid.is_valid() and NavigationServer3D.map_get_iteration_id(map_rid) > 0 and not (nav_ag as NavigationAgent3D).is_navigation_finished():
+						var next_pt: Vector3 = (nav_ag as NavigationAgent3D).get_next_path_position()
+						var dir_xz := Vector2(next_pt.x - rnode.global_position.x, next_pt.z - rnode.global_position.z)
+						if next_pt.is_finite() and dir_xz.length() > 0.15 and next_pt.distance_to(rnode.global_position) < 48.0:
+							var dn := dir_xz.normalized()
+							rnode.global_position.x += dn.x * step_dist
+							rnode.global_position.z += dn.y * step_dist
+							rnode.global_position.y = _sample_y(rnode.global_position.x, rnode.global_position.z)
+							rnode.rotation.y = lerp_angle(rnode.rotation.y, atan2(dn.x, dn.y), minf(1.0, delta * 7.0))
+							moved_via_nav = true
+				if not moved_via_nav:
+					rnode.global_position.x -= step_dist
+					rnode.global_position.z = lerpf(rnode.global_position.z, 10.0, minf(1.0, delta * 1.5))
+					rnode.global_position.y = _sample_y(rnode.global_position.x, rnode.global_position.z)
 				# If raider reaches the farm gate (-36), repel them out after skimming 10 coins
 				if rnode.global_position.x <= -38.0:
 					defeated = true

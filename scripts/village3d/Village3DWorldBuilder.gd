@@ -258,12 +258,12 @@ func update_ambient_motion(time_sec: float) -> void:
 	if settlement_layout != null:
 		if settlement_layout.moored_boat_north != null and is_instance_valid(settlement_layout.moored_boat_north):
 			var bn: Node3D = settlement_layout.moored_boat_north
-			bn.position.y = -0.42 + cos(time_sec * 1.32) * 0.025
-			bn.rotation.z = cos(time_sec * 1.05) * 0.024
+			bn.position.y = -0.39 + cos(time_sec * 1.32) * 0.020
+			bn.rotation.z = cos(time_sec * 1.05) * 0.022
 		if settlement_layout.moored_boat_south != null and is_instance_valid(settlement_layout.moored_boat_south):
 			var bs: Node3D = settlement_layout.moored_boat_south
-			bs.position.y = -0.42 + sin(time_sec * 1.18 + 1.1) * 0.025
-			bs.rotation.z = sin(time_sec * 0.96 + 0.7) * 0.024
+			bs.position.y = -0.39 + sin(time_sec * 1.18 + 1.1) * 0.020
+			bs.rotation.z = sin(time_sec * 0.96 + 0.7) * 0.022
 
 
 func update_water_swimmer(pos: Vector3, vel: Vector3, in_water: bool, splash_pulse: float = 0.0) -> void:

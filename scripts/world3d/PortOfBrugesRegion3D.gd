@@ -19,6 +19,9 @@ const SandboxPhysicsScript := preload("res://scripts/world3d/SandboxPhysics3D.gd
 const WorldClock3DScript := preload("res://scripts/world3d/WorldClock3D.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
 const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
+const NavMeshBuilderScript := preload("res://scripts/world3d/NavMeshBuilder3D.gd")
+const DiegeticPromptScript := preload("res://scripts/world3d/DiegeticPrompt3D.gd")
+const BorderPortalScript := preload("res://scripts/world3d/BorderPortal3D.gd")
 
 const CLEAT_POS := Vector3(-14.45, 1.38, 2.0)
 const BOLLARD_POS := Vector3(-10.85, 0.85, 2.0)
@@ -28,12 +31,16 @@ const PULPIT_POS := Vector3(9.5, 0.0, -2.5)
 const COTTAGE_POS := Vector3(24.0, 0.0, 16.0)
 const BED_POS := Vector3(25.2, 0.56, 13.8)
 const KNOT_CLUE_POS := Vector3(21.6, 0.66, 16.0)
+const BARGE_PORTAL_POS := Vector3(-9.8, 0.0, 18.0)
 
 var asset_loader
 var world_builder
 var rage_bridge
 var interior_mgr = null
 var sandbox_physics = null
+var nav_region: NavigationRegion3D = null
+var diegetic_prompts = null
+var barge_portal = null
 
 var npcs: Array = []
 var watchmen: Array = []
@@ -142,11 +149,33 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 	player.world_props_ref = world_builder.physics_props
 	player.npcs_ref = npcs
 
+	_setup_barge_portal()
+	_setup_diegetic_prompts()
+
+	var doors_arr: Array = interior_mgr.push_doors if (interior_mgr != null and "push_doors" in interior_mgr) else []
+	for n in npcs:
+		if n != null and is_instance_valid(n) and ("push_doors_ref" in n):
+			n.push_doors_ref = doors_arr
+	nav_region = NavMeshBuilderScript.build_for_region(self, self, {
+		"waterline_y": -0.45,
+		"half_extent": 60.0,
+		"push_doors": doors_arr,
+		"cell_size": 0.45,
+	})
+
 	_build_prompt_hud()
 
 	GameState.current_region_id = region_id
 	var beat := str(opts.get("beat", "ch1_ship_arrival"))
-	apply_beat(beat, bool(opts.get("skip_intro", true)))
+	var skip_intro: bool = (opts.get("skip_intro", true) == true)
+	var spawn_id := str(opts.get("spawn_id", ""))
+	if skip_intro and not spawn_id.is_empty():
+		apply_beat("ch1_harbor_errands", true)
+		var xf := get_spawn_transform(spawn_id)
+		player.global_position = xf.origin
+		player.velocity = Vector3.ZERO
+	else:
+		apply_beat(beat, skip_intro)
 
 
 func _exit_tree() -> void:
@@ -498,6 +527,9 @@ func step_region(delta: float) -> void:
 	):
 		_trigger_brotherhood_ambush(false)
 
+	if diegetic_prompts != null and player != null and is_instance_valid(player):
+		diegetic_prompts.step_prompts(delta, player.global_position, not _controls_enabled)
+
 	_update_interact_prompt()
 
 
@@ -680,6 +712,8 @@ func _get_nearest_interactable() -> Dictionary:
 		candidates.append({"id": "bed", "label": "Rest on Straw Pallet"})
 	if not GameState.shuttle_pouch_recovered and ppos.distance_to(SHUTTLE_POUCH_POS) < 3.0:
 		candidates.append({"id": "shuttle", "label": "Recover Brass Shuttle"})
+	if barge_portal != null and is_instance_valid(barge_portal) and barge_portal.is_player_near(ppos, 4.2):
+		candidates.append({"id": "barge", "label": "Hail Zwin Canal Barge"})
 	for pair in [
 		[npc_hendrick, "hendrick", "Speak"],
 		[npc_vos, "vos", "Deliver Cargo" if not GameState.cargo_delivered else "Speak"],
@@ -750,6 +784,9 @@ func try_interact() -> bool:
 			return true
 		"bed":
 			_start_sleep_cutscene()
+			return true
+		"barge":
+			_open_zwin_barge_dialogue()
 			return true
 		"hendrick":
 			if ui != null:
@@ -837,8 +874,125 @@ func get_spawn_transform(spawn_id: String = "default") -> Transform3D:
 			return Transform3D(Basis.IDENTITY, Vector3(-8.4, 0.15, 4.0))
 		"cottage":
 			return Transform3D(Basis.IDENTITY, Vector3(19.4, 0.18, 16.0))
+		"barge_landing":
+			return Transform3D(Basis(Vector3.UP, deg_to_rad(90.0)), Vector3(-7.4, 0.15, 16.5))
 		_:
 			return Transform3D(Basis.IDENTITY, Vector3(-16.2, 0.85, 4.6))
+
+
+func _setup_barge_portal() -> void:
+	barge_portal = BorderPortalScript.new()
+	barge_portal.position = BARGE_PORTAL_POS
+	barge_portal.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	add_child(barge_portal)
+	barge_portal.setup({
+		"portal_id": "zwin_harbor_barge",
+		"portal_kind": "barge",
+		"target_region": "ghent_city",
+		"target_spawn": "barge_landing",
+		"banner_title": "GRAND CITY OF GHENT",
+		"banner_sub": "Korenlei Quay • River Leie & Gravensteen",
+		"sign_text": "ZWIN CANAL BARGE\nGHENT • BRABANT",
+		"arm_delay": 0.0,
+	})
+	barge_portal.portal_triggered.connect(_on_portal_triggered)
+
+
+func _on_portal_triggered(target_region: String, target_spawn: String, banner_title: String, banner_sub: String) -> void:
+	if director == null:
+		return
+	if director.has_method("transition_to_region"):
+		director.transition_to_region(target_region, target_spawn, banner_title, banner_sub)
+		return
+	if director.ui != null and director.ui.has_method("play_border_transition"):
+		director.ui.play_border_transition(banner_title, banner_sub)
+	if director.has_method("load_region"):
+		director.load_region(target_region, {"spawn_id": target_spawn, "skip_intro": true})
+
+
+func _open_zwin_barge_dialogue() -> void:
+	if director == null or director.ui == null or not director.ui.has_method("show_dialogue"):
+		if barge_portal != null and is_instance_valid(barge_portal):
+			barge_portal.trigger_now()
+		return
+	var lines: Array = [
+		{
+			"speaker": "Zwin Bargeman",
+			"text": "Tide's turning up the canal, %s. Where are you booking passage today?" % GameState.player_name,
+			"choices": [
+				{
+					"label": "Sail east to Ghent Korenlei",
+					"callback": func(): _on_portal_triggered("ghent_city", "barge_landing", "GRAND CITY OF GHENT", "Korenlei Quay • River Leie & Gravensteen"),
+				},
+				{
+					"label": "Pole inland to Brabant Mill-Weir",
+					"callback": func(): _on_portal_triggered("brabant_fens", "smuggler", "BRABANT MILL-WEIR", "Smuggler's Reed Quay • Water-Mill"),
+				},
+				{
+					"label": "Stay in Bruges",
+					"callback": Callable(),
+				},
+			],
+		}
+	]
+	director.ui.show_dialogue(lines)
+	if director.has_method("_sync_mouse_and_controls"):
+		director._sync_mouse_and_controls()
+
+
+func _setup_diegetic_prompts() -> void:
+	diegetic_prompts = DiegeticPromptScript.new()
+	add_child(diegetic_prompts)
+	diegetic_prompts.register_prompt(
+		"de_zwaan_cleat",
+		CLEAT_POS,
+		"knot",
+		func() -> bool: return not GameState.ship_moored and GameState.current_step == GameState.QuestStep.ON_THE_SHIP,
+		9.0,
+		3.6,
+		1.35,
+		false
+	)
+	diegetic_prompts.register_prompt(
+		"harbor_noticeboard",
+		NOTICEBOARD_POS,
+		"poster",
+		Callable(),
+		9.0,
+		3.6,
+		1.85,
+		true
+	)
+	diegetic_prompts.register_prompt(
+		"shuttle_pouch",
+		SHUTTLE_POUCH_POS,
+		"chest",
+		func() -> bool: return not GameState.shuttle_pouch_recovered,
+		10.0,
+		3.8,
+		1.25,
+		false
+	)
+	diegetic_prompts.register_prompt(
+		"dawn_knot_clue",
+		KNOT_CLUE_POS,
+		"poster",
+		func() -> bool: return GameState.current_step == GameState.QuestStep.DAWN_MISSING_CLARA and not GameState.inspected_knot_clue,
+		8.5,
+		3.2,
+		1.25,
+		true
+	)
+	diegetic_prompts.register_prompt(
+		"zwin_barge_bell",
+		BARGE_PORTAL_POS,
+		"barge",
+		Callable(),
+		11.0,
+		4.2,
+		2.35,
+		true
+	)
 
 
 func get_camera_orbit_target() -> Vector3:

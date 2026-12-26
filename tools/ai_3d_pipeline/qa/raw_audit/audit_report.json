@@ -1,0 +1,163 @@
+[
+  {
+    "name": "villager_mentor_raw",
+    "file": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\raw\\villager_mentor_raw.glb",
+    "mb": 4.08,
+    "meshes": 1,
+    "verts": 74837,
+    "tris": 55867,
+    "non_manifold_edges": 71930,
+    "boundary_edges": 71829,
+    "dims": [
+      0.635,
+      0.251,
+      0.995
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\qa\\raw_audit\\villager_mentor_raw_sheet.png"
+  },
+  {
+    "name": "town_woman_raw",
+    "file": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\raw\\town_woman_raw.glb",
+    "mb": 3.97,
+    "meshes": 1,
+    "verts": 72902,
+    "tris": 52327,
+    "non_manifold_edges": 67226,
+    "boundary_edges": 67083,
+    "dims": [
+      0.562,
+      0.314,
+      0.998
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\qa\\raw_audit\\town_woman_raw_sheet.png"
+  },
+  {
+    "name": "town_guard_raw",
+    "file": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\raw\\town_guard_raw.glb",
+    "mb": 3.87,
+    "meshes": 1,
+    "verts": 64083,
+    "tris": 44168,
+    "non_manifold_edges": 60186,
+    "boundary_edges": 60096,
+    "dims": [
+      0.577,
+      0.236,
+      0.983
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\qa\\raw_audit\\town_guard_raw_sheet.png"
+  },
+  {
+    "name": "dragon_stage1_hatchling_raw",
+    "file": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\raw\\dragon_stage1_hatchling_raw.glb",
+    "mb": 3.94,
+    "meshes": 1,
+    "verts": 64821,
+    "tris": 51685,
+    "non_manifold_edges": 57697,
+    "boundary_edges": 57493,
+    "dims": [
+      0.994,
+      0.898,
+      0.51
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\qa\\raw_audit\\dragon_stage1_hatchling_raw_sheet.png"
+  },
+  {
+    "name": "dragon_stage2_fledgling_raw",
+    "file": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\raw\\dragon_stage2_fledgling_raw.glb",
+    "mb": 3.59,
+    "meshes": 1,
+    "verts": 64147,
+    "tris": 57192,
+    "non_manifold_edges": 61809,
+    "boundary_edges": 61664,
+    "dims": [
+      0.995,
+      0.914,
+      0.47
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\qa\\raw_audit\\dragon_stage2_fledgling_raw_sheet.png"
+  },
+  {
+    "name": "dragon_stage3_adolescent_raw",
+    "file": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\raw\\dragon_stage3_adolescent_raw.glb",
+    "mb": 3.71,
+    "meshes": 1,
+    "verts": 61418,
+    "tris": 57040,
+    "non_manifold_edges": 58171,
+    "boundary_edges": 58015,
+    "dims": [
+      0.974,
+      0.995,
+      0.48
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\qa\\raw_audit\\dragon_stage3_adolescent_raw_sheet.png"
+  },
+  {
+    "name": "dragon_stage4_sovereign_raw",
+    "file": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\raw\\dragon_stage4_sovereign_raw.glb",
+    "mb": 4.12,
+    "meshes": 1,
+    "verts": 64895,
+    "tris": 57241,
+    "non_manifold_edges": 62360,
+    "boundary_edges": 62167,
+    "dims": [
+      0.981,
+      0.653,
+      0.492
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\qa\\raw_audit\\dragon_stage4_sovereign_raw_sheet.png"
+  }
+]

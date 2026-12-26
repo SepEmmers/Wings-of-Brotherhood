@@ -70,84 +70,88 @@ func _setup_environment() -> void:
 	var env := Environment.new()
 	var sky := Sky.new()
 	_sky_mat = ProceduralSkyMaterial.new()
-	# Warm golden-hour coastal Flanders sky matching target screenshot
-	_sky_mat.sky_top_color = Color(0.46, 0.56, 0.72)
-	_sky_mat.sky_horizon_color = Color(1.0, 0.89, 0.72)
-	_sky_mat.sky_curve = 0.30
+	# Luminous golden-hour coastal Flanders sky: soft slate-blue zenith melting into warm amber-peach horizon!
+	_sky_mat.sky_top_color = Color(0.38, 0.50, 0.68)
+	_sky_mat.sky_horizon_color = Color(1.0, 0.85, 0.62)
+	_sky_mat.sky_curve = 0.22
 	_sky_mat.ground_bottom_color = Color(0.24, 0.22, 0.24)
-	_sky_mat.ground_horizon_color = Color(0.94, 0.82, 0.66)
-	_sky_mat.sun_angle_max = 24.0
-	_sky_mat.sun_curve = 0.18
+	_sky_mat.ground_horizon_color = Color(0.96, 0.80, 0.60)
+	_sky_mat.sun_angle_max = 30.0
+	_sky_mat.sun_curve = 0.16
 	sky.sky_material = _sky_mat
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 
+	# Cool lavender-blue sky ambient -> creates rich warm-key vs cool-shadow contrast matching reference!
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.46, 0.48, 0.68)
-	env.ambient_light_sky_contribution = 0.38
+	env.ambient_light_color = Color(0.46, 0.50, 0.68)
+	env.ambient_light_sky_contribution = 0.42
 	env.ambient_light_energy = 0.44
 
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.12
-	env.tonemap_white = 5.4
+	env.tonemap_exposure = 1.16
+	env.tonemap_white = 5.0
 
-	# Subtle warm golden-peach coastal mist (foreground & midground crisp, distant harbor glows!)
+	# Restrained warm golden-peach distance haze ONLY in the far harbor & horizon (midground stays 100% crisp!)
 	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.98, 0.86, 0.70)
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(1.0, 0.86, 0.64)
 	env.fog_light_energy = 1.15
-	env.fog_sun_scatter = 0.60
-	env.fog_density = 0.0048
-	env.fog_aerial_perspective = 0.62
-	env.fog_sky_affect = 0.26
+	env.fog_sun_scatter = 0.78
+	env.fog_depth_begin = 28.0
+	env.fog_depth_end = 110.0
+	env.fog_depth_curve = 1.15
+	env.fog_aerial_perspective = 0.28
+	env.fog_sky_affect = 0.16
 
-	# Forward+ SSAO (soft grounded contact crevices) + subtle HDR Glow (lantern halo)
+	# Forward+ SSAO (crisp dark contact grounding under boots/barrels/posts!) + soft lantern bloom!
 	var is_rd := RenderingServer.get_rendering_device() != null
 	if is_rd:
 		env.ssao_enabled = true
-		env.ssao_radius = 0.78
-		env.ssao_intensity = 1.55
-		env.ssao_power = 1.45
-		env.ssao_detail = 0.45
+		env.ssao_radius = 0.54
+		env.ssao_intensity = 1.95
+		env.ssao_power = 1.60
+		env.ssao_detail = 0.55
 		env.ssao_horizon = 0.08
-		env.ssil_enabled = false  # Keep Intel UHD fast & responsive!
+		env.ssil_enabled = false
 		env.glow_enabled = true
 		env.glow_normalized = true
-		env.glow_intensity = 0.34
-		env.glow_strength = 0.68
-		env.glow_bloom = 0.14
-		env.glow_hdr_threshold = 1.25
+		env.glow_intensity = 0.45
+		env.glow_strength = 0.76
+		env.glow_bloom = 0.22
+		env.glow_hdr_threshold = 1.15
 		env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.03
-	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 1.10
+	env.adjustment_contrast = 1.10
+	env.adjustment_saturation = 1.06
 
 	_world_env.environment = env
 	add_child(_world_env)
 
-	# Low golden late-afternoon sun from upper-left-front shining right-forward, illuminating the
-	# golden barn roof, cobbles, Boy & Willem, while casting crisp long cool-violet shadows right/back!
+	# Low golden late-afternoon sun from UPPER-RIGHT matching reference shadows:
+	# casts BOLD diagonal cool-slate shadows left-forward across cobbles, rakes golden light across
+	# Boy's face, Willem's sleeves/shoulders, golden barn roof & brick quoins!
 	_sun = DirectionalLight3D.new()
 	_sun.name = "GoldenHourSun"
-	_sun.rotation_degrees = Vector3(-25.0, -58.0, 0.0)
-	_sun.light_color = Color(1.0, 0.89, 0.70)
-	_sun.light_energy = 1.88
+	_sun.rotation_degrees = Vector3(-24.0, 96.0, 0.0)
+	_sun.light_color = Color(1.0, 0.87, 0.65)
+	_sun.light_energy = 2.48
 	_sun.shadow_enabled = true
-	_sun.shadow_bias = 0.025
-	_sun.shadow_normal_bias = 1.05
-	_sun.shadow_blur = 2.2
+	_sun.shadow_bias = 0.045
+	_sun.shadow_normal_bias = 1.80
+	_sun.shadow_blur = 1.5
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	_sun.directional_shadow_max_distance = 72.0
+	_sun.directional_shadow_max_distance = 38.0
 	_sun.directional_shadow_blend_splits = true
 	add_child(_sun)
 
-	# Gentle cool Flemish sky bounce from opposite side
+	# Restrained cool-warm cobble bounce fill (keeps shaded wood/brick readable WITHOUT washing out cast shadows!)
 	_fill_light = DirectionalLight3D.new()
-	_fill_light.name = "CoolSkyBounce"
-	_fill_light.rotation_degrees = Vector3(-20.0, 130.0, 0.0)
-	_fill_light.light_color = Color(0.54, 0.62, 0.88)
+	_fill_light.name = "WarmBounceFill"
+	_fill_light.rotation_degrees = Vector3(-22.0, -78.0, 0.0)
+	_fill_light.light_color = Color(0.68, 0.66, 0.78)
 	_fill_light.light_energy = 0.16
 	_fill_light.shadow_enabled = false
 	add_child(_fill_light)
@@ -211,16 +215,21 @@ func _setup_ground_and_water() -> void:
 	var alb := _load_tex(SLICE_DIR + "textures/cobble_albedo.png")
 	var nrm := _load_tex(SLICE_DIR + "textures/cobble_normal.png")
 	var rgh := _load_tex(SLICE_DIR + "textures/cobble_rough.png")
+	var hgt := _load_tex(SLICE_DIR + "textures/cobble_height.png")
 	if alb != null:
 		cmat.set_shader_parameter("albedo_tex", alb)
 	if nrm != null:
 		cmat.set_shader_parameter("normal_tex", nrm)
 	if rgh != null:
 		cmat.set_shader_parameter("rough_tex", rgh)
-	cmat.set_shader_parameter("tile_scale", 0.54)
-	cmat.set_shader_parameter("normal_strength", 0.92)
+	if hgt != null:
+		cmat.set_shader_parameter("height_tex", hgt)
+		cmat.set_shader_parameter("use_height_tex", true)
+	cmat.set_shader_parameter("tile_scale", 0.40)
+	cmat.set_shader_parameter("parallax_depth", 0.026)
+	cmat.set_shader_parameter("normal_strength", 1.35)
 	cmat.set_shader_parameter("sheen_strength", 0.24)
-	cmat.set_shader_parameter("cobble_tint", Color(1.05, 0.99, 0.92))
+	cmat.set_shader_parameter("cobble_tint", Color(1.00, 0.96, 0.91))
 	pm.material = cmat
 	ground.mesh = pm
 	ground.position = Vector3(0.0, 0.0, -6.0)
@@ -282,8 +291,8 @@ func _setup_architecture_and_props() -> void:
 	_place_glb(VILLAGE_DIR + "market_stall.glb", "BackMarketStall", Vector3(-6.8, 0.0, -13.4), 12.0, 0.94)
 
 	# 5. Midground Left Golden-Thatched Timber Barn + Fence + Slender Church Spire silhouetted against open golden sky!
-	var barn := _place_glb(VILLAGE_DIR + "farm_timber_barn.glb", "LeftThatchedBarn", Vector3(-12.6, 0.0, -14.8), 32.0, 0.78)
-	# Bright sunlit golden-yellow thatch roof tint matching the reference!
+	var barn := _place_glb(VILLAGE_DIR + "farm_timber_barn.glb", "LeftThatchedBarn", Vector3(-13.2, 0.0, -15.6), 30.0, 0.80)
+	# Warm sunlit straw-ochre thatch tint (NOT radioactive cheddar-yellow!) + lighter readable barn walls
 	for mi in barn.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
 		if m.mesh == null:
@@ -291,29 +300,62 @@ func _setup_architecture_and_props() -> void:
 		for si in range(m.mesh.get_surface_count()):
 			var sm := m.get_surface_override_material(si) as ShaderMaterial
 			var orig := m.mesh.surface_get_material(si)
-			if sm != null and orig != null and ("thatch" in orig.resource_name.to_lower() or "roof" in orig.resource_name.to_lower() or "straw" in orig.resource_name.to_lower()):
-				sm.set_shader_parameter("albedo_tint", Color(1.95, 1.68, 0.85))
-	_place_glb(VILLAGE_DIR + "timber_fence_section.glb", "BarnFenceA", Vector3(-8.4, 0.0, -12.6), 22.0, 0.96)
-	# Slender church spire scaled cleanly in distance so luminous golden sky shines across the top!
-	_place_glb(VILLAGE_DIR + "distant_church_spire.glb", "BackgroundChurchSpire", Vector3(-10.8, 0.0, -30.5), 14.0, 0.56)
+			if sm != null and orig != null:
+				var nm := orig.resource_name.to_lower()
+				if "thatch" in nm or "roof" in nm or "straw" in nm:
+					sm.set_shader_parameter("albedo_tint", Color(1.36, 1.22, 0.78))
+				else:
+					sm.set_shader_parameter("albedo_tint", Color(1.35, 1.25, 1.15))
+	_place_glb(VILLAGE_DIR + "timber_fence_section.glb", "BarnFenceA", Vector3(-8.8, 0.0, -13.2), 22.0, 0.96)
+	var spire_path := SLICE_DIR + "hero_church_spire.glb"
+	if not FileAccess.file_exists(ProjectSettings.globalize_path(spire_path)):
+		spire_path = VILLAGE_DIR + "distant_church_spire.glb"
+	_place_glb(spire_path, "BackgroundChurchSpire", Vector3(-11.4, 0.0, -32.0), 14.0, 0.72)
 
-	# 6. Center-Back Stepped-Gable Flemish Guildhouses framing LEFT side of the open harbor gap
-	_place_glb(VILLAGE_DIR + "rowhouse_step_a.glb", "BackStepGableLeft", Vector3(-7.8, 0.0, -22.2), 6.0, 0.92)
-	_place_glb(VILLAGE_DIR + "rowhouse_step_b.glb", "BackStepGableCenter", Vector3(-2.6, 0.0, -23.0), 3.0, 0.92)
+	# 6. Center-Back Stepped-Gable Flemish Guildhouses pushed slightly back for spacious harbor plaza depth!
+	_place_glb(VILLAGE_DIR + "rowhouse_step_a.glb", "BackStepGableLeft", Vector3(-8.2, 0.0, -25.2), 6.0, 0.94)
+	_place_glb(VILLAGE_DIR + "rowhouse_step_b.glb", "BackStepGableCenter", Vector3(-2.9, 0.0, -25.8), 3.0, 0.94)
 
-	# 7. Far Right Alley House tucked cleanly right so harbor water, cog ship & tree shine clearly!
-	_place_glb(VILLAGE_DIR + "cottage_plaster_terra.glb", "AlleyHouseRight", Vector3(9.6, 0.0, -20.0), -16.0, 0.94)
+	# 7. Far Right Alley House with muted weathered terracotta roof (kills loud red checkerboard!)
+	var alley_h := _place_glb(VILLAGE_DIR + "cottage_plaster_terra.glb", "AlleyHouseRight", Vector3(10.2, 0.0, -21.5), -16.0, 0.94)
+	for mi in alley_h.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		for si in range(m.mesh.get_surface_count()):
+			var sm := m.get_surface_override_material(si) as ShaderMaterial
+			var orig := m.mesh.surface_get_material(si)
+			if sm != null and orig != null and ("roof" in orig.resource_name.to_lower() or "tile" in orig.resource_name.to_lower()):
+				sm.set_shader_parameter("albedo_tint", Color(0.68, 0.56, 0.48))
 
-	# 8. Harbor Gap Focal Landmarks: Medieval Cog Ship Mast & Rigging + Sunlit Coastal Tree!
-	_place_glb(VILLAGE_DIR + "cog_de_zwaan.glb", "HarborCogShip", Vector3(1.2, -0.30, -27.2), -118.0, 1.06)
-	_place_glb(VILLAGE_DIR + "stylized_oak_tree.glb", "HarborCoastalTree", Vector3(4.55, 0.0, -23.2), 25.0, 1.05)
+	# 8. Harbor Gap Focal Landmarks: Graceful Distant Flemish Tall Ship + Sunlit Coastal Tree!
+	var cog_path := SLICE_DIR + "hero_distant_cog.glb"
+	if not FileAccess.file_exists(ProjectSettings.globalize_path(cog_path)):
+		cog_path = VILLAGE_DIR + "cog_de_zwaan.glb"
+	_place_glb(cog_path, "HarborCogShip", Vector3(1.85, 0.25, -28.0), -22.0, 1.05)
+	var tree := _place_glb(VILLAGE_DIR + "stylized_oak_tree.glb", "HarborCoastalTree", Vector3(5.05, 0.0, -24.0), 25.0, 1.06)
+	for mi in tree.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		for si in range(m.mesh.get_surface_count()):
+			var bm := m.get_active_material(si) as BaseMaterial3D
+			if bm != null and ("leaf" in bm.resource_name.to_lower() or "foliage" in bm.resource_name.to_lower()):
+				bm.albedo_color = Color(1.16, 1.12, 0.84)
 
-	# 9. Storytelling midground townspeople (playing Idle loop!) & quay barrel matching the reference!
+	# 9. Storytelling midground townswoman (integrated cleanly into alley shadow!) & quay barrel (removed black/yellow pillar!)
 	_place_glb(VILLAGE_DIR + "physics_barrel.glb", "DistantQuayBarrel", Vector3(1.55, 0.0, -15.2), 15.0, 0.95)
-	var clara := _place_glb(VILLAGE_DIR + "char_clara_3d.glb", "BgTownswomanRight", Vector3(4.95, 0.0, -10.2), -38.0, 0.94, true, true)
+	var clara := _place_glb(VILLAGE_DIR + "char_clara_3d.glb", "BgTownswomanRight", Vector3(5.35, 0.0, -11.4), -34.0, 0.92, true, true)
+	for mi in clara.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		for si in range(m.mesh.get_surface_count()):
+			var sm := m.get_surface_override_material(si) as ShaderMaterial
+			if sm != null:
+				var cur_t: Color = sm.get_shader_parameter("albedo_tint")
+				sm.set_shader_parameter("albedo_tint", Color(cur_t.r * 0.58, cur_t.g * 0.55, cur_t.b * 0.52, 1.0))
 	_play_idle_loop(clara)
-	var preacher := _place_glb(VILLAGE_DIR + "char_inquisitor_3d.glb", "BgPreacherLeft", Vector3(-5.8, 0.0, -10.8), 18.0, 0.96, true, true)
-	_play_idle_loop(preacher)
 
 
 func _setup_hero_characters() -> void:
@@ -393,7 +435,7 @@ func _apply_stylized_shader_recursive(node: Node, is_character: bool) -> void:
 			if bm.normal_enabled and bm.normal_texture != null:
 				sm.set_shader_parameter("normal_tex", bm.normal_texture)
 				sm.set_shader_parameter("use_normal_tex", true)
-				sm.set_shader_parameter("normal_strength", 0.55 if is_character else 0.85)
+				sm.set_shader_parameter("normal_strength", 0.24 if "skin" in mname else (0.58 if is_character else 0.95))
 			else:
 				sm.set_shader_parameter("use_normal_tex", false)
 
@@ -403,7 +445,7 @@ func _apply_stylized_shader_recursive(node: Node, is_character: bool) -> void:
 			else:
 				sm.set_shader_parameter("use_rough_tex", false)
 
-			sm.set_shader_parameter("roughness_val", clampf(bm.roughness, 0.14, 0.96))
+			sm.set_shader_parameter("roughness_val", clampf(bm.roughness, 0.14, 0.98))
 			sm.set_shader_parameter("metallic_val", bm.metallic)
 
 			if bm.emission_enabled and bm.emission_energy_multiplier > 0.01:
@@ -413,21 +455,24 @@ func _apply_stylized_shader_recursive(node: Node, is_character: bool) -> void:
 			var fmt: int = mi.mesh.surface_get_format(si)
 			sm.set_shader_parameter("use_vertex_color", (fmt & Mesh.ARRAY_FORMAT_COLOR) != 0)
 
-			# Slightly softer wrap & gentler rim on characters so faces/clothes look warm & appealing!
+			# Matte painterly discipline: warm-key vs cool-shadow contrast, subtle skin SSS & warm rim!
 			if is_character:
-				sm.set_shader_parameter("wrap_diffuse", 0.24 if "skin" in mname else 0.18)
-				sm.set_shader_parameter("shadow_tint", Color(0.46, 0.42, 0.56) if "skin" in mname else Color(0.38, 0.40, 0.56))
-				sm.set_shader_parameter("shadow_lift", 0.16 if "skin" in mname else 0.10)
-				sm.set_shader_parameter("rim_strength", 0.20)
+				var is_skin := "skin" in mname
+				sm.set_shader_parameter("wrap_diffuse", 0.22 if is_skin else 0.16)
+				sm.set_shader_parameter("shadow_tint", Color(0.48, 0.43, 0.54) if is_skin else Color(0.38, 0.40, 0.54))
+				sm.set_shader_parameter("shadow_lift", 0.18 if is_skin else 0.15)
+				sm.set_shader_parameter("sss_strength", 0.20 if is_skin else 0.0)
+				sm.set_shader_parameter("char_rim_strength", 0.24 if is_skin else 0.20)
 				sm.set_shader_parameter("world_macro_var", 0.0)
-				sm.set_shader_parameter("saturation_boost", 1.05)
+				sm.set_shader_parameter("saturation_boost", 1.02)
 			else:
-				sm.set_shader_parameter("wrap_diffuse", 0.14)
-				sm.set_shader_parameter("shadow_tint", Color(0.36, 0.38, 0.56))
-				sm.set_shader_parameter("shadow_lift", 0.08)
-				sm.set_shader_parameter("rim_strength", 0.12)
-				sm.set_shader_parameter("world_macro_var", 0.045)
-				sm.set_shader_parameter("saturation_boost", 1.08)
+				sm.set_shader_parameter("wrap_diffuse", 0.12)
+				sm.set_shader_parameter("shadow_tint", Color(0.36, 0.39, 0.54))
+				sm.set_shader_parameter("shadow_lift", 0.14)
+				sm.set_shader_parameter("sss_strength", 0.0)
+				sm.set_shader_parameter("char_rim_strength", 0.0)
+				sm.set_shader_parameter("world_macro_var", 0.055)
+				sm.set_shader_parameter("saturation_boost", 1.02)
 
 			mi.set_surface_override_material(si, sm)
 
@@ -447,12 +492,12 @@ func _setup_camera() -> void:
 func _apply_camera_preset(idx: int) -> void:
 	_cam_mode = idx
 	if idx == 0:
-		# Exact reference screenshot composition: full boots with cobble breathing room + ~20% golden sky/spire/cog!
-		_orbit_target = Vector3(0.20, 1.66, -1.65)
+		# Exact reference screenshot composition: spacious Flemish harbor plaza, upper right timbered story & left barn visible!
+		_orbit_target = Vector3(0.24, 1.62, -1.65)
 		_orbit_yaw = 0.025
 		_orbit_pitch = -0.090
-		_orbit_dist = 7.55
-		_cam.fov = 46.0
+		_orbit_dist = 7.35
+		_cam.fov = 47.0
 	elif idx == 1:
 		# Character portrait close-up (for ruthless face, hair, collar, vest & hands QA!)
 		_orbit_target = Vector3(0.10, 1.24, 1.12)

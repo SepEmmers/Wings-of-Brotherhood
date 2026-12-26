@@ -1,0 +1,45 @@
+[
+  {
+    "name": "boy_protagonist_raw",
+    "file": "tools\\ai_3d_pipeline\\raw\\boy_protagonist_raw.glb",
+    "mb": 3.78,
+    "meshes": 1,
+    "verts": 68343,
+    "tris": 57096,
+    "non_manifold_edges": 65066,
+    "boundary_edges": 64952,
+    "dims": [
+      0.61,
+      0.213,
+      0.999
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "tools\\ai_3d_pipeline\\qa\\boy_sources\\boy_protagonist_raw_sheet.png"
+  },
+  {
+    "name": "boy_protagonist_d3d",
+    "file": "tools\\ai_3d_pipeline\\refined\\boy_protagonist_d3d.glb",
+    "mb": 2.72,
+    "meshes": 1,
+    "verts": 78224,
+    "tris": 158658,
+    "non_manifold_edges": 1136,
+    "boundary_edges": 1133,
+    "dims": [
+      0.611,
+      0.211,
+      0.997
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [],
+    "sheet": "tools\\ai_3d_pipeline\\qa\\boy_sources\\boy_protagonist_d3d_sheet.png"
+  }
+]

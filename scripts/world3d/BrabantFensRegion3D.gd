@@ -30,6 +30,9 @@ const WorldCapersScript := preload("res://scripts/world3d/WorldCapers3D.gd")
 const WorldCaperDirectorScript := preload("res://scripts/systems/WorldCaperDirector.gd")
 const SaveManagerScript := preload("res://scripts/systems/SaveManager3D.gd")
 const KnotCatalogScript := preload("res://scripts/data/KnotCatalog.gd")
+const NavMeshBuilderScript := preload("res://scripts/world3d/NavMeshBuilder3D.gd")
+const DiegeticPromptScript := preload("res://scripts/world3d/DiegeticPrompt3D.gd")
+const BorderPortalScript := preload("res://scripts/world3d/BorderPortal3D.gd")
 
 const LAYOUT_JSON_PATH := "res://data/brabant_fens_layout.json"
 const BUILDER_SCRIPT_PATH := "res://scripts/world3d/BrabantFensBuilder3D.gd"
@@ -60,6 +63,9 @@ const PASTURE_XZ := Vector2(-90.0, -82.0)
 const SMUGGLER_BELL_XZ := Vector2(-44.0, 88.0)
 const SMUGGLER_BARGE_XZ := Vector2(-34.0, 88.0)
 const SHRINE_XZ := Vector2(92.0, 74.0)
+const EAST_BORDER_XZ := Vector2(122.0, 10.0)
+const WEST_BORDER_XZ := Vector2(-104.0, 14.0)
+const BARGE_PORTAL_XZ := Vector2(-47.5, 84.8)
 
 var asset_loader = null
 var world_builder = null
@@ -70,6 +76,11 @@ var crime_mgr = null
 var living_world = null
 var farm_mgr_3d = null
 var capers_3d = null
+var nav_region: NavigationRegion3D = null
+var diegetic_prompts = null
+var east_border_portal: Node3D = null
+var west_border_portal: Node3D = null
+var barge_portal: Node3D = null
 
 var npcs: Array = []
 var watchmen: Array = []
@@ -261,6 +272,25 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 	capers_3d.caper_completed.connect(func(_cid, title): _emit_status("Caper Complete: %s!" % title))
 	capers_3d.parchment_letter_ready.connect(_on_parchment_letter_ready)
 
+	# 13. Seamless Overworld BorderPortals (East Steenweg, West Ghent Road, Smuggler's Quay Barge)
+	_build_border_portals()
+
+	# 14. Runtime 3D NavigationMesh + PushDoor3D links & dynamic NPC door opening
+	var doors_arr: Array = interior_mgr.push_doors if (interior_mgr != null and "push_doors" in interior_mgr) else []
+	nav_region = NavMeshBuilderScript.build_for_region(self, self, {
+		"waterline_y": WATERLINE_Y,
+		"half_extent": HALF_EXTENT,
+		"push_doors": doors_arr,
+		"cell_size": 0.50,
+		"cell_height": 0.25,
+	})
+	for n in npcs:
+		if is_instance_valid(n) and "push_doors_ref" in n:
+			n.push_doors_ref = doors_arr
+
+	# 15. 3D Spatial Diegetic Affordance Prompts (zero words / zero keycaps)
+	_setup_diegetic_prompts()
+
 	# Wire CampfirePanel callbacks cleanly (once)
 	_wire_campfire_panel_signals()
 
@@ -407,6 +437,10 @@ func step_region(delta: float) -> void:
 		farm_mgr_3d.step_farm(delta, player, dragon)
 	if capers_3d != null:
 		capers_3d.step_capers(delta, player, dragon)
+	if diegetic_prompts != null and is_instance_valid(diegetic_prompts) and player != null and is_instance_valid(player):
+		if world_builder != null and "horse_mount_node" in world_builder and world_builder.horse_mount_node != null and is_instance_valid(world_builder.horse_mount_node):
+			diegetic_prompts.update_prompt_pos("warhorse_mount", world_builder.horse_mount_node.global_position)
+		diegetic_prompts.step_prompts(delta, player.global_position, not _controls_enabled)
 	_update_dynamic_soundtrack()
 
 
@@ -692,8 +726,8 @@ func try_interact() -> bool:
 		_interact_dragon_shrine()
 		return true
 
-	# 9. Smuggler's River Barge Bell-Post (<3.8m of (-44, +88)) -> River Barge Travel
-	if Vector2(ppos.x - SMUGGLER_BELL_XZ.x, ppos.z - SMUGGLER_BELL_XZ.y).length() < 3.8:
+	# 9. Smuggler's River Barge Bell-Post (<3.8m of (-44, +88) or Barge Portal) -> River Barge Travel
+	if Vector2(ppos.x - SMUGGLER_BELL_XZ.x, ppos.z - SMUGGLER_BELL_XZ.y).length() < 3.8 or (barge_portal != null and is_instance_valid(barge_portal) and barge_portal.is_player_near(ppos, 4.2)):
 		_open_river_barge_travel_dialogue()
 		return true
 
@@ -742,12 +776,16 @@ func _open_river_barge_travel_dialogue() -> void:
 			"text": "The tide on the Dijle is turning, %s. Where shall we pole the river barge tonight?" % GameState.player_name,
 			"choices": [
 				{
+					"label": "Pole west to Ghent Korenlei",
+					"callback": func(): _sail_by_barge("ghent_city", "barge_landing", "GRAND CITY OF GHENT", "Korenlei Quay • River Leie"),
+				},
+				{
 					"label": "Sail downriver to Port of Bruges",
-					"callback": func(): _sail_by_barge("port_of_bruges", "PORT OF BRUGES", "Flemish Harbor • Merchants & Ropewalk"),
+					"callback": func(): _sail_by_barge("port_of_bruges", "default", "PORT OF BRUGES", "Flemish Harbor • Merchants & Ropewalk"),
 				},
 				{
 					"label": "Pole upstream to Heverlee Valley",
-					"callback": func(): _sail_by_barge("heverlee_valley", "HEVERLEE VALLEY", "Brabant Mill-Crossroads"),
+					"callback": func(): _sail_by_barge("heverlee_valley", "default", "HEVERLEE MILL-CROSSROADS", "Brabant Valley • Market Square & Windmill Ridge"),
 				},
 				{
 					"label": "Stay in Brabant Mill-Weir",
@@ -759,13 +797,226 @@ func _open_river_barge_travel_dialogue() -> void:
 	director.ui.show_dialogue(lines)
 
 
-func _sail_by_barge(target_region_id: String, banner_title: String, banner_sub: String) -> void:
+func _sail_by_barge(target_region_id: String, target_spawn: String, banner_title: String, banner_sub: String) -> void:
+	_on_border_portal_triggered(target_region_id, target_spawn, banner_title, banner_sub)
+
+
+func _build_border_portals() -> void:
+	east_border_portal = BorderPortalScript.new()
+	east_border_portal.position = _grounded_v3(EAST_BORDER_XZ.x, EAST_BORDER_XZ.y, 0.0)
+	east_border_portal.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	add_child(east_border_portal)
+	east_border_portal.setup({
+		"portal_id": "brabant_east_heverlee",
+		"portal_kind": "road",
+		"target_region": "heverlee_valley",
+		"target_spawn": "west_gate",
+		"banner_title": "HEVERLEE MILL-CROSSROADS",
+		"banner_sub": "Brabant Valley • Market Square & Windmill Ridge",
+		"sign_text": "EAST STEENWEG\nHEVERLEE →",
+	})
+	east_border_portal.portal_triggered.connect(_on_border_portal_triggered)
+
+	west_border_portal = BorderPortalScript.new()
+	west_border_portal.position = _grounded_v3(WEST_BORDER_XZ.x, WEST_BORDER_XZ.y, 0.0)
+	west_border_portal.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	add_child(west_border_portal)
+	west_border_portal.setup({
+		"portal_id": "brabant_west_ghent",
+		"portal_kind": "road",
+		"target_region": "ghent_city",
+		"target_spawn": "brabant_gate",
+		"banner_title": "GRAND CITY OF GHENT",
+		"banner_sub": "Korenlei & Graslei • River Leie & Gravensteen",
+		"sign_text": "WEST ROAD\n← GHENT KORENLEI",
+	})
+	west_border_portal.portal_triggered.connect(_on_border_portal_triggered)
+
+	barge_portal = BorderPortalScript.new()
+	barge_portal.position = _grounded_v3(BARGE_PORTAL_XZ.x, BARGE_PORTAL_XZ.y, 0.0)
+	barge_portal.rotation_degrees = Vector3(0.0, 0.0, 0.0)
+	add_child(barge_portal)
+	barge_portal.setup({
+		"portal_id": "brabant_smuggler_barge",
+		"portal_kind": "barge",
+		"target_region": "ghent_city",
+		"target_spawn": "barge_landing",
+		"banner_title": "GRAND CITY OF GHENT",
+		"banner_sub": "Korenlei Quay • River Leie",
+		"sign_text": "REED QUAY BARGE\nGHENT • BRUGES",
+	})
+	barge_portal.portal_triggered.connect(_on_border_portal_triggered)
+
+
+func _on_border_portal_triggered(target_region: String, target_spawn: String, banner_title: String, banner_sub: String) -> void:
 	if director == null:
 		return
-	if director.ui != null and director.ui.has_method("play_border_transition"):
-		director.ui.play_border_transition(banner_title, banner_sub)
-	if director.has_method("load_region"):
-		director.load_region(target_region_id, {"skip_intro": true})
+	if director.has_method("transition_to_region"):
+		director.transition_to_region(target_region, target_spawn, banner_title, banner_sub)
+	elif director.has_method("load_region"):
+		if director.ui != null and director.ui.has_method("play_border_transition"):
+			director.ui.play_border_transition(banner_title, banner_sub)
+		director.load_region(target_region, {"skip_intro": true, "spawn_id": target_spawn})
+
+
+func _setup_diegetic_prompts() -> void:
+	diegetic_prompts = DiegeticPromptScript.new()
+	diegetic_prompts.name = "DiegeticPrompts3D"
+	add_child(diegetic_prompts)
+
+	# 1. Weir Winch & Culvert Grate (Copper Boiler Caper)
+	diegetic_prompts.register_prompt(
+		"weir_winch",
+		_grounded_v3(WorldCapersScript.WEIR_WINCH_XZ.x, WorldCapersScript.WEIR_WINCH_XZ.y, 0.0),
+		"winch",
+		func() -> bool:
+			if GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER):
+				return false
+			if capers_3d != null and is_instance_valid(capers_3d) and (capers_3d.sluice_pulled == true):
+				return false
+			return true,
+		10.5, 4.0, 1.85, true
+	)
+	diegetic_prompts.register_prompt(
+		"weir_culvert",
+		_grounded_v3(WorldCapersScript.CULVERT_ENTRY_XZ.x, WorldCapersScript.CULVERT_ENTRY_XZ.y, 0.0),
+		"culvert",
+		func() -> bool:
+			return not GameState.is_caper_complete(WorldCaperDirectorScript.CAPER_COPPER_BOILER),
+		10.5, 4.0, 1.65, true
+	)
+
+	# 2. Campfire, Ropewalk, Timber Crane, Dragon Shrine
+	diegetic_prompts.register_prompt(
+		"campfire_roost",
+		_grounded_v3(CAMPFIRE_XZ.x, CAMPFIRE_XZ.y, 0.0),
+		"campfire",
+		Callable(), 9.5, 3.8, 1.65, true
+	)
+	diegetic_prompts.register_prompt(
+		"ropewalk_post",
+		_grounded_v3(ROPEWALK_POST_XZ.x, ROPEWALK_POST_XZ.y, 0.0),
+		"knot",
+		Callable(), 9.0, 3.5, 1.65, true
+	)
+	diegetic_prompts.register_prompt(
+		"timber_crane",
+		_grounded_v3(TIMBER_CRANE_XZ.x, TIMBER_CRANE_XZ.y, 0.0),
+		"crane",
+		Callable(), 11.0, 4.2, 2.05, true
+	)
+	diegetic_prompts.register_prompt(
+		"dragon_shrine",
+		_grounded_v3(SHRINE_XZ.x, SHRINE_XZ.y, 0.0),
+		"shrine",
+		func() -> bool:
+			return not _shrine_blessed,
+		12.0, 4.4, 2.15, true
+	)
+
+	# 3. Homestead Ledger & Farm Crops
+	var ledger_xz := HOMESTEAD_XZ + Vector2(3.5, 4.5)
+	diegetic_prompts.register_prompt(
+		"homestead_ledger",
+		_grounded_v3(ledger_xz.x, ledger_xz.y, 0.0),
+		"ledger",
+		Callable(), 9.5, 3.8, 1.65, true
+	)
+	diegetic_prompts.register_prompt(
+		"homestead_crops",
+		_grounded_v3(-68.0, 26.0, 0.0),
+		"crop",
+		Callable(), 9.5, 3.8, 1.55, true
+	)
+
+	# 4. Crime & Stealth Landmarks (Alarm Bells, Cloak Dye Tub, Evidence Chest, Wanted Posters)
+	diegetic_prompts.register_prompt(
+		"alarm_bell_1",
+		_grounded_v3(ALARM_BELL_1_XZ.x, ALARM_BELL_1_XZ.y, 0.0),
+		"bell",
+		Callable(), 9.5, 3.8, 2.25, true
+	)
+	diegetic_prompts.register_prompt(
+		"alarm_bell_2",
+		_grounded_v3(ALARM_BELL_2_XZ.x, ALARM_BELL_2_XZ.y, 0.0),
+		"bell",
+		Callable(), 9.5, 3.8, 2.25, true
+	)
+	diegetic_prompts.register_prompt(
+		"cloak_dye_tub",
+		_grounded_v3(DYE_TUB_XZ.x, DYE_TUB_XZ.y, 0.0),
+		"dye",
+		Callable(), 9.0, 3.5, 1.55, true
+	)
+	diegetic_prompts.register_prompt(
+		"evidence_chest",
+		_grounded_v3(EVIDENCE_CHEST_XZ.x, EVIDENCE_CHEST_XZ.y, 0.56),
+		"chest",
+		func() -> bool:
+			return GameState.city_heat > 0.0,
+		9.0, 3.5, 1.45, true
+	)
+	if crime_mgr != null and "_posters" in crime_mgr:
+		for i in range(crime_mgr._posters.size()):
+			var p_entry: Dictionary = crime_mgr._posters[i]
+			var p_pos: Vector3 = p_entry.get("pos", Vector3.ZERO)
+			var poster_idx: int = i
+			diegetic_prompts.register_prompt(
+				"wanted_poster_%d" % poster_idx,
+				p_pos,
+				"poster",
+				func() -> bool:
+					if GameState.city_heat < OrganicCrimeScript.HEAT_POSTER_THRESHOLD:
+						return false
+					if crime_mgr == null or not is_instance_valid(crime_mgr):
+						return false
+					if poster_idx >= crime_mgr._posters.size():
+						return false
+					return (crime_mgr._posters[poster_idx].get("torn", false) != true),
+				8.5, 3.4, 0.85, false
+			)
+
+	# 5. Smuggler's Quay Barge Landing
+	var smuggler_y := maxf(_sample_ground_y(SMUGGLER_BELL_XZ.x, SMUGGLER_BELL_XZ.y), 0.68)
+	diegetic_prompts.register_prompt(
+		"smuggler_barge",
+		Vector3(SMUGGLER_BELL_XZ.x, smuggler_y, SMUGGLER_BELL_XZ.y),
+		"barge",
+		Callable(), 11.0, 4.2, 2.15, true
+	)
+
+	# 6. Rideable Warhorse (position updated each frame in step_region)
+	if world_builder != null and "horse_mount_node" in world_builder and world_builder.horse_mount_node != null and is_instance_valid(world_builder.horse_mount_node):
+		diegetic_prompts.register_prompt(
+			"warhorse_mount",
+			world_builder.horse_mount_node.global_position,
+			"horse",
+			func() -> bool:
+				if player == null or not is_instance_valid(player):
+					return false
+				var riding_horse: bool = (
+					(player.move_state == PlayerScript.MoveState.RIDING or player.move_state == PlayerScript.MoveState.MOUNTING)
+					and player._riding_mount_kind == "horse"
+				)
+				return not riding_horse,
+			9.5, 3.8, 2.10, true
+		)
+
+	# 7. Road Border Archways (East Steenweg & West Ghent Road)
+	if east_border_portal != null and is_instance_valid(east_border_portal):
+		diegetic_prompts.register_prompt(
+			"border_east_heverlee",
+			east_border_portal.global_position,
+			"border",
+			Callable(), 16.0, 6.0, 2.40, true
+		)
+	if west_border_portal != null and is_instance_valid(west_border_portal):
+		diegetic_prompts.register_prompt(
+			"border_west_ghent",
+			west_border_portal.global_position,
+			"border",
+			Callable(), 16.0, 6.0, 2.40, true
+		)
 
 
 # ==============================================================================
@@ -800,6 +1051,12 @@ func get_spawn_transform(spawn_id: String = "default") -> Transform3D:
 		"campfire":
 			xz = Vector2(CAMPFIRE_XZ.x - 2.5, CAMPFIRE_XZ.y - 2.5)
 			yaw = deg_to_rad(30.0)
+		"east_gate":
+			xz = Vector2(112.0, 10.0)
+			yaw = deg_to_rad(-90.0)
+		"west_gate":
+			xz = Vector2(-94.0, 14.0)
+			yaw = deg_to_rad(90.0)
 		_:
 			xz = SPAWN_DEFAULT_XZ
 			yaw = 0.0

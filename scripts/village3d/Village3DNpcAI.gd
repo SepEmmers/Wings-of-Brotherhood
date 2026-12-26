@@ -80,6 +80,11 @@ var _bind_rope_mesh: MeshInstance3D = null
 
 var player_ref = null
 var watchmen_ref: Array = []
+var nav_agent: NavigationAgent3D = null
+var push_doors_ref: Array = []
+var _nav_repath_timer: float = 0.0
+var _nav_last_target: Vector3 = Vector3.INF
+var _door_check_timer: float = 0.0
 var _investigate_pos: Vector3 = Vector3.ZERO
 var patrol_enabled: bool = true
 var custom_interact_cb: Callable = Callable()
@@ -118,6 +123,14 @@ func setup(
 	col.shape = cap
 	col.position = Vector3(0.0, 0.86, 0.0)
 	add_child(col)
+
+	nav_agent = NavigationAgent3D.new()
+	nav_agent.name = "NavAgent3D"
+	nav_agent.path_desired_distance = 0.95
+	nav_agent.target_desired_distance = 0.95
+	nav_agent.path_max_distance = 4.0
+	nav_agent.avoidance_enabled = false
+	add_child(nav_agent)
 
 	var model_name := glb_override if not glb_override.is_empty() else ("char_watchman_3d" if is_watchman else "char_villager_3d")
 	var resolved_slug := ai_slug
@@ -789,14 +802,20 @@ func _physics_process(delta: float) -> void:
 			if _state_timer <= 0.0:
 				state = State.PATROL
 
-	var to_t := target - global_position
+	var horiz_goal_dist := Vector2(target.x - global_position.x, target.z - global_position.z).length()
+	var steer_target := target
+	if allow_move and _knock_vel.length() <= 0.3 and horiz_goal_dist > 0.45:
+		steer_target = _get_nav_steer_point(target, delta)
+		_check_nearby_push_doors(delta, move_spd)
+
+	var to_t := steer_target - global_position
 	to_t.y = 0.0
 	if _knock_vel.length() > 0.3:
 		velocity.x = _knock_vel.x
 		velocity.z = _knock_vel.z
 		velocity.y = maxf(velocity.y, _knock_vel.y)
 		_knock_vel = _knock_vel.lerp(Vector3.ZERO, minf(1.0, delta * 5.0))
-	elif allow_move and to_t.length() > 0.45:
+	elif allow_move and horiz_goal_dist > 0.45 and to_t.length() > 0.12:
 		var dir := to_t.normalized()
 		velocity.x = lerpf(velocity.x, dir.x * move_spd, minf(1.0, delta * 8.0))
 		velocity.z = lerpf(velocity.z, dir.z * move_spd, minf(1.0, delta * 8.0))
@@ -809,6 +828,36 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 	_animate_npc(delta)
+
+
+func _get_nav_steer_point(goal: Vector3, delta: float) -> Vector3:
+	if nav_agent == null or not is_inside_tree():
+		return goal
+	_nav_repath_timer = maxf(0.0, _nav_repath_timer - delta)
+	if _nav_repath_timer <= 0.0 or not _nav_last_target.is_finite() or _nav_last_target.distance_squared_to(goal) > 1.8:
+		nav_agent.target_position = goal
+		_nav_last_target = goal
+		_nav_repath_timer = 0.32
+	var map_rid: RID = nav_agent.get_navigation_map()
+	if map_rid.is_valid() and NavigationServer3D.map_get_iteration_id(map_rid) > 0 and not nav_agent.is_navigation_finished():
+		var next_pt: Vector3 = nav_agent.get_next_path_position()
+		if next_pt.is_finite() and Vector2(next_pt.x - global_position.x, next_pt.z - global_position.z).length() > 0.15 and next_pt.distance_to(global_position) < 48.0:
+			return next_pt
+	return goal
+
+
+func _check_nearby_push_doors(delta: float, move_spd: float) -> void:
+	_door_check_timer = maxf(0.0, _door_check_timer - delta)
+	if _door_check_timer > 0.0 or move_spd <= 0.5 or push_doors_ref.is_empty():
+		return
+	_door_check_timer = 0.14
+	for d in push_doors_ref:
+		if d == null or not is_instance_valid(d) or not (d is Node3D):
+			continue
+		var door := d as Node3D
+		if Vector2(door.global_position.x - global_position.x, door.global_position.z - global_position.z).length() < 2.35 and absf(door.global_position.y - global_position.y) < 2.2:
+			if door.has_method("nudge_open_from"):
+				door.call("nudge_open_from", global_position, move_spd)
 
 
 func _compute_daily_routine_target() -> Dictionary:

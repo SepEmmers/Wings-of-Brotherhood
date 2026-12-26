@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://btcpknsn1y8lv"
+path="res://.godot/imported/hero_guildhouse_right_plaster_normal.png-5e6e6e88b8cbff4fea07265f4d14c255.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "dd7f356438e3a07b97dfa6eeebb8ccb2"
+}
+
+[deps]
+
+source_file="res://assets/models/toon_slice/hero_guildhouse_right_plaster_normal.png"
+dest_files=["res://.godot/imported/hero_guildhouse_right_plaster_normal.png-5e6e6e88b8cbff4fea07265f4d14c255.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1
