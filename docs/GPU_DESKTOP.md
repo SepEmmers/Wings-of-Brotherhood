@@ -4,20 +4,22 @@ Use this guide whenever an agent needs heavy GPU compute (neural audio generatio
 
 ## 1. Topology & SSH Access
 
-| Role | Hostname / Alias | LAN IP | User | Hardware / Notes |
-|---|---|---|---|---|
-| Dev Laptop (Repo + Godot + Antigravity) | local | `192.168.68.56` | `seppi` | Primary workspace (`Temeraire game`) |
-| **GPU Desktop** | `gpu-desktop` (`DESKTOP-SKRU4SD`) | `192.168.68.63` | `seppi` | **RTX 3070 Ti (8 GB VRAM)**, Node v24.14, Python 3.10, Docker, OpenSSH Server (LAN `192.168.68.0/22` only). Mirli installed at `C:\Users\seppi\mirli-server`. |
+| Role | Hostname / Alias | LAN IP | Tailscale IP / MagicDNS | User | Hardware / Notes |
+|---|---|---|---|---|---|
+| Dev Laptop (Repo + Godot + Antigravity) | local | `192.168.68.59` | — | `seppi` | Primary workspace (`Temeraire game`) |
+| **GPU Desktop** | `gpu-desktop` / `gpu-desktop-ts` (`DESKTOP-SKRU4SD`) | `192.168.68.58` | `100.80.94.2` (`gpu-desktop.tailb1e64f.ts.net`) | `seppi` | **RTX 3070 Ti (8 GB VRAM)**, Node v24.14, Python 3.10, Docker, OpenSSH Server (LAN `192.168.68.0/22` + Tailscale `100.64.0.0/10`), Tailscale unattended service. Mirli installed at `C:\Users\seppi\mirli-server`. |
 
 SSH aliases are configured in `C:\Users\seppi\.ssh\config` using key `C:\Users\seppi\.ssh\id_ed25519`:
-- **`gpu-desktop`** — remote command execution, `nvidia-smi`, `scp`, installing/launching GPU services.
-- **`gpu-mirli-tunnel`** — dedicated encrypted local port-forward (`127.0.0.1:17494` → `gpu-desktop:127.0.0.1:17494`).
+- **`gpu-desktop`** / **`gpu-desktop-ts`** — remote command execution, `nvidia-smi`, `scp`, installing/launching GPU services (LAN vs. Tailscale from outside the home network).
+- **`gpu-mirli-tunnel`** / **`gpu-mirli-tunnel-ts`** — dedicated encrypted local port-forward (`127.0.0.1:17494` → `gpu-desktop:127.0.0.1:17494`).
 
 ### Quick Health Check (Run First)
 ```powershell
 ssh -o BatchMode=yes -o ConnectTimeout=5 gpu-desktop "hostname; nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv,noheader"
+# Or from outside the home LAN (over Tailscale):
+ssh -o BatchMode=yes -o ConnectTimeout=5 gpu-desktop-ts "hostname; nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv,noheader"
 ```
-If SSH times out or is refused (port 22 closed), the one-time desktop bootstrap has not been run yet — run `tools\audio\setup_gpu_desktop.ps1` in an **Administrator PowerShell** on the GPU desktop (`192.168.68.63`).
+If SSH times out or is refused (port 22 closed), the one-time desktop bootstrap has not been run yet — run `tools\audio\setup_gpu_desktop.ps1` in an **Administrator PowerShell** on the GPU desktop.
 
 ## 2. Security & Port-Forwarding Pattern (For Any GPU Service)
 
@@ -66,5 +68,5 @@ ssh -N -L 127.0.0.1:<LOCAL_PORT>:127.0.0.1:<REMOTE_PORT> gpu-desktop
 ## 4. Agent Best Practices & Gotchas
 - **Serialize VRAM-Heavy Jobs:** Do not run Mirli audio diffusion, ComfyUI 3D generation, and Blender Cycles concurrently on the GPU desktop — check `nvidia-smi` free VRAM before starting a second job.
 - **No Unattended Remote File Paths:** Mirli MCP tools return filesystem paths on the *desktop* (`C:\Users\seppi\.mirli\...`). Either fetch WAVs over the tunnel (`POST /api/render` or `GET http://127.0.0.1:17494/files/<SOUND_ID>.wav`) or pull via `scp gpu-desktop:"<path>" <local_dest>`.
-- **DHCP IP Drift:** If `192.168.68.63` ever changes after a router reboot, update `HostName` in `C:\Users\seppi\.ssh\config` (or assign a DHCP reservation on the router at `192.168.68.1`).
+- **DHCP IP Drift:** If the LAN IP (`192.168.68.58`) changes after a router reboot, update `HostName` in `C:\Users\seppi\.ssh\config` (or use `gpu-desktop-ts` / `100.80.94.2` over Tailscale, which never changes with DHCP).
 - **Always Sync Into Repo & Verify:** After pulling generated audio/3D/texture assets onto the laptop, run Godot headless `--import` and `powershell -ExecutionPolicy Bypass -File tools\smoke_test.ps1`.
