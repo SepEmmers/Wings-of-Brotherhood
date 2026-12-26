@@ -2,10 +2,10 @@ class_name SandboxPhysics3D
 extends Node3D
 
 ## TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood:
-##   - Universal 2-point catenary rope tethering ([F] anchor A -> B, up to 16m, 6 active; hold [F] / press [V] to clear)
-##   - Systemic 3D Fire / Oil / Powder-Keg chain chemistry ([R] / Dragon Flame)
-##   - Canal water dousing (y < WATERLINE_Y)
-##   - Collectible Shiny Trinkets feeding GameState.inventory & the 3D Dragon Hoard
+##   - 4 KnotCatalog tactical rope modes + universal 2-point catenary rope tethering ([F] anchor A -> B, up to 16m, 6 active)
+##   - Winch cranking, NPC bind/yank/snare/grapple, and live livestock towing lead ropes
+##   - Systemic 3D Fire / Oil / Powder-Keg chain chemistry ([R] / Dragon Flame) with organic spreading & water dousing
+##   - Gold-Sense shimmer beacons & Collectible Shiny Trinkets feeding GameState.inventory & the 3D Dragon Hoard
 
 signal loot_collected(item_id: String, value: int)
 signal explosion_triggered(origin: Vector3, radius: float)
@@ -13,11 +13,17 @@ signal explosion_triggered(origin: Vector3, radius: float)
 const WATERLINE_Y := -0.46
 const MAX_TETHERS := 6
 const MAX_ROPE_DIST := 16.0
+const MAX_FIRE_ZONES := 12
 
 var region = null
 var player = null
 var world_builder = null
 var interior_mgr = null
+
+var water_check_cb: Callable = Callable()
+var waterline_y: float = -0.46
+var winches_ref: Array = []
+var livestock_ref: Array = []
 
 var _tethers: Array[Dictionary] = []
 var _pending_anchor_a: Dictionary = {}
@@ -26,6 +32,8 @@ var _rope_mat: StandardMaterial3D = null
 var _fire_zones: Array[Dictionary] = []
 var _keg_fuses: Array[Dictionary] = []
 var _shiny_pickups: Array[Dictionary] = []
+var _gold_beacons: Array[Dictionary] = []
+var _player_fire_dmg_cd: float = 0.0
 var _elapsed: float = 0.0
 
 
@@ -58,6 +66,59 @@ func setup(p_region, p_player, p_wb, p_interior_mgr = null, spawn_default_trinke
 		_spawn_shiny_trinkets()
 
 
+func set_water_config(water_y: float, water_cb: Callable = Callable()) -> void:
+	waterline_y = water_y
+	water_check_cb = water_cb
+
+
+func _is_in_water_3d(pos: Vector3) -> bool:
+	if pos.y < waterline_y:
+		return true
+	if water_check_cb.is_valid():
+		return bool(water_check_cb.call(pos))
+	return false
+
+
+func spawn_trinkets(defs: Array) -> void:
+	for d in defs:
+		var raw_pos = d.get("pos", Vector3.ZERO)
+		var pos3 := Vector3.ZERO
+		if raw_pos is Vector3:
+			pos3 = raw_pos as Vector3
+		elif raw_pos is Vector2:
+			var p2 := raw_pos as Vector2
+			var gy: float = world_builder.sample_ground_y(p2.x, p2.y) if world_builder != null else 0.0
+			pos3 = Vector3(p2.x, gy + 0.38, p2.y)
+		var col: Color = d.get("col", Color(0.96, 0.76, 0.20))
+		var tid := str(d.get("id", "trinket_%d" % _shiny_pickups.size()))
+		var node := MeshInstance3D.new()
+		node.name = "Shiny_%s" % tid
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.16
+		cm.bottom_radius = 0.10
+		cm.height = 0.30
+		cm.radial_segments = 10
+		node.mesh = cm
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = col
+		mat.metallic = 0.92
+		mat.roughness = 0.22
+		mat.emission_enabled = true
+		mat.emission = col
+		mat.emission_energy_multiplier = 0.45
+		node.material_override = mat
+		add_child(node)
+		node.global_position = pos3
+		_shiny_pickups.append({
+			"id": tid,
+			"label": str(d.get("label", tid)),
+			"value": int(d.get("value", 25)),
+			"node": node,
+			"base_y": pos3.y,
+			"collected": false,
+		})
+
+
 func _spawn_shiny_trinkets() -> void:
 	var defs: Array[Dictionary] = [
 		{"id": "gold_goblet", "label": "Golden Goblet", "value": 45, "pos": Vector2(-10.0, -7.2), "col": Color(0.96, 0.76, 0.20)},
@@ -66,35 +127,33 @@ func _spawn_shiny_trinkets() -> void:
 		{"id": "brass_astrolabe", "label": "Brass Astrolabe", "value": 55, "pos": Vector2(-21.0, -6.5), "col": Color(0.86, 0.64, 0.26)},
 		{"id": "church_censer", "label": "Gilded Censer", "value": 75, "pos": Vector2(-14.5, -101.0), "col": Color(0.98, 0.82, 0.30)},
 	]
-	for d in defs:
-		var p2: Vector2 = d["pos"]
-		var gy: float = world_builder.sample_ground_y(p2.x, p2.y) if world_builder != null else 0.0
-		var node := MeshInstance3D.new()
-		node.name = "Shiny_%s" % str(d["id"])
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.16
-		cm.bottom_radius = 0.10
-		cm.height = 0.30
-		cm.radial_segments = 10
-		node.mesh = cm
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = d["col"]
-		mat.metallic = 0.92
-		mat.roughness = 0.22
-		mat.emission_enabled = true
-		mat.emission = d["col"]
-		mat.emission_energy_multiplier = 0.45
-		node.material_override = mat
-		add_child(node)
-		node.global_position = Vector3(p2.x, gy + 0.38, p2.y)
-		_shiny_pickups.append({
-			"id": str(d["id"]),
-			"label": str(d["label"]),
-			"value": int(d["value"]),
-			"node": node,
-			"base_y": gy + 0.38,
-			"collected": false,
-		})
+	spawn_trinkets(defs)
+
+
+func cycle_knot_mode() -> Dictionary:
+	var order := KnotCatalog.KNOT_ORDER
+	GameState.active_knot_index = (GameState.active_knot_index + 1) % order.size()
+	GameState.equipped_knot = order[GameState.active_knot_index]
+	if SoundManager != null and SoundManager.has_method("play_blip"):
+		SoundManager.play_blip(1.35)
+	return get_active_knot_info()
+
+
+func get_active_knot_info() -> Dictionary:
+	var order := KnotCatalog.KNOT_ORDER
+	var idx := clampi(GameState.active_knot_index, 0, order.size() - 1)
+	var kid: String = order[idx]
+	var kdata: Dictionary = KnotCatalog.KNOT_DATA.get(kid, {})
+	return {
+		"id": kid,
+		"name": str(kdata.get("name", kid)),
+		"desc": str(kdata.get("desc", "")),
+	}
+
+
+func _play_rope_sfx(pos: Vector3) -> void:
+	if SoundManager != null and SoundManager.has_method("play_sfx_3d"):
+		SoundManager.play_sfx_3d("sfx_rope", pos, self, -4.0, 22.0)
 
 
 func try_tether_from_camera() -> String:
@@ -108,20 +167,122 @@ func try_tether_from_camera() -> String:
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
 		return ""
+	var hit_pos: Vector3 = hit.get("position", Vector3.ZERO)
+	var col_node = hit.get("collider", null)
+
+	# 1. Check winches near raycast hit (<2.6m)
+	for w in winches_ref:
+		var wpos: Vector3 = w.get("pos", Vector3.ZERO)
+		if wpos.distance_to(hit_pos) < 2.6:
+			w["triggered"] = true
+			var cb = w.get("on_pull", Callable())
+			if cb is Callable and (cb as Callable).is_valid():
+				(cb as Callable).call()
+			_play_rope_sfx(wpos)
+			return "Winch cranked: %s" % str(w.get("id", "winch"))
+
+	var knot_info := get_active_knot_info()
+	var knot_id: String = str(knot_info["id"])
+
+	# 2. Check NPCs near raycast hit (<1.8m)
+	if region != null and "npcs" in region:
+		var hit_npc = null
+		var best_nd := 1.8
+		for npc in region.npcs:
+			if not is_instance_valid(npc) or not (npc is Node3D):
+				continue
+			if npc == col_node:
+				hit_npc = npc
+				break
+			var d := (npc as Node3D).global_position.distance_to(hit_pos)
+			if d < best_nd:
+				best_nd = d
+				hit_npc = npc
+		if hit_npc != null:
+			var npc_node := hit_npc as Node3D
+			if knot_id == "clove_hitch":
+				if hit_npc.has_method("apply_rope_bind"):
+					hit_npc.apply_rope_bind(5.0)
+				create_tether(
+					{"node": npc_node, "pos": npc_node.global_position + Vector3(0.0, 0.9, 0.0), "local_offset": Vector3(0.0, 0.9, 0.0)},
+					{"node": null, "pos": npc_node.global_position, "local_offset": Vector3.ZERO},
+					0.9
+				)
+				_play_rope_sfx(npc_node.global_position)
+				return "Clove Hitch bound %s" % str(npc_node.name)
+			elif knot_id == "bruges_whipping":
+				var pull: Vector3 = player.global_position - npc_node.global_position
+				var flat := Vector3(pull.x, 0.0, pull.z)
+				var yank_dir := (flat.normalized() if flat.length_squared() > 0.001 else Vector3.FORWARD)
+				var yank_vec := (yank_dir + Vector3(0.0, 0.36, 0.0)).normalized() * 11.5
+				if hit_npc.has_method("apply_knockback_impulse"):
+					hit_npc.apply_knockback_impulse(yank_vec)
+				elif hit_npc.has_method("on_rope_yanked"):
+					hit_npc.on_rope_yanked(yank_vec)
+				_play_rope_sfx(npc_node.global_position)
+				return "Bruges Whipping yanked %s" % str(npc_node.name)
+			elif knot_id == "bowline":
+				var snared := 0
+				for n in region.npcs:
+					if snared >= 2:
+						break
+					if not is_instance_valid(n) or not (n is Node3D):
+						continue
+					if (n as Node3D).global_position.distance_to(hit_pos) <= 3.5:
+						if n.has_method("apply_rope_bind"):
+							n.apply_rope_bind(3.8)
+						snared += 1
+				_play_rope_sfx(hit_pos)
+				return "Bowline snared %d" % snared
+			elif knot_id == "dragon_splice":
+				var gdir: Vector3 = (npc_node.global_position - player.global_position).normalized()
+				player.velocity = gdir * 13.5 + Vector3.UP * 5.2
+				_play_rope_sfx(npc_node.global_position)
+				return "Dragon Splice grapple!"
+
+	# 3. Check livestock near raycast hit (<2.4m) — live towing lead rope
+	var best_animal: Node3D = null
+	var best_ad := 2.4
+	for animal in livestock_ref:
+		if not is_instance_valid(animal) or not (animal is Node3D):
+			continue
+		var d := (animal as Node3D).global_position.distance_to(hit_pos)
+		if d < best_ad:
+			best_ad = d
+			best_animal = animal as Node3D
+	if best_animal != null:
+		best_animal.set_meta("tethered_to", player)
+		create_tether(
+			{"node": player, "pos": player.global_position + Vector3(0.0, 0.9, 0.0), "local_offset": Vector3(0.0, 0.9, 0.0)},
+			{"node": best_animal, "pos": best_animal.global_position + Vector3(0.0, 0.7, 0.0), "local_offset": Vector3(0.0, 0.7, 0.0)},
+			3.2
+		)
+		_play_rope_sfx(best_animal.global_position)
+		return "Leading %s" % str(best_animal.name)
+
+	# 4. Dragon Splice grapple zip-pull toward high ledges / posts
+	if knot_id == "dragon_splice" and not (col_node is RigidBody3D) and _pending_anchor_a.is_empty():
+		var gdist: float = player.global_position.distance_to(hit_pos)
+		if gdist >= 2.2:
+			var gdir: Vector3 = (hit_pos - player.global_position).normalized()
+			player.velocity = gdir * 13.5 + Vector3.UP * 5.2
+			_play_rope_sfx(hit_pos)
+			return "Dragon Splice grapple!"
+
+	# 5. Standard 2-point RigidBody3D & static catenary spring tethers
 	var anchor := {
-		"node": hit.get("collider", null),
-		"pos": hit.get("position", Vector3.ZERO),
+		"node": col_node,
+		"pos": hit_pos,
 		"local_offset": Vector3.ZERO,
 	}
-	var col_node = anchor["node"]
 	if col_node is Node3D:
-		anchor["local_offset"] = (col_node as Node3D).to_local(anchor["pos"])
+		anchor["local_offset"] = (col_node as Node3D).to_local(hit_pos)
 	if _pending_anchor_a.is_empty():
 		_pending_anchor_a = anchor
-		_pending_marker.global_position = anchor["pos"]
+		_pending_marker.global_position = hit_pos
 		_pending_marker.visible = true
 		return "Rope anchor A set"
-	var dist := (_pending_anchor_a["pos"] as Vector3).distance_to(anchor["pos"] as Vector3)
+	var dist := (_pending_anchor_a["pos"] as Vector3).distance_to(hit_pos)
 	if dist < 0.4 or dist > MAX_ROPE_DIST + 2.0:
 		_pending_anchor_a.clear()
 		_pending_marker.visible = false
@@ -129,8 +290,7 @@ func try_tether_from_camera() -> String:
 	create_tether(_pending_anchor_a, anchor, maxf(0.8, dist * 0.94))
 	_pending_anchor_a.clear()
 	_pending_marker.visible = false
-	if SoundManager != null and SoundManager.has_method("play_sfx_3d"):
-		SoundManager.play_sfx_3d("sfx_rope", anchor["pos"], self, -4.0, 22.0)
+	_play_rope_sfx(hit_pos)
 	return "Rope tethered (%d/%d)" % [_tethers.size(), MAX_TETHERS]
 
 
@@ -157,6 +317,9 @@ func clear_all_tethers() -> int:
 		if is_instance_valid(t["mesh"]):
 			t["mesh"].queue_free()
 	_tethers.clear()
+	for animal in livestock_ref:
+		if is_instance_valid(animal) and animal.has_meta("tethered_to"):
+			animal.remove_meta("tethered_to")
 	_pending_anchor_a.clear()
 	if _pending_marker != null:
 		_pending_marker.visible = false
@@ -169,7 +332,7 @@ func get_tether_count() -> int:
 
 func ignite_sphere(origin: Vector3, radius: float = 2.8) -> int:
 	var count := 0
-	if origin.y < WATERLINE_Y:
+	if _is_in_water_3d(origin):
 		return 0
 	_spawn_fire_zone(origin, 4.5)
 	count += 1
@@ -179,18 +342,23 @@ func ignite_sphere(origin: Vector3, radius: float = 2.8) -> int:
 				continue
 			if prop.global_position.distance_to(origin) <= radius:
 				var pname: String = str(prop.name).to_lower()
-				if pname.find("keg") != -1 or pname.find("powder") != -1:
+				if pname.find("keg") != -1 or pname.find("powder") != -1 or bool(prop.get_meta("explosive", false)):
 					_queue_keg_fuse(prop, 0.85)
 					count += 1
-				elif prop.global_position.y >= WATERLINE_Y:
-					_spawn_fire_zone(prop.global_position, 3.6)
+				elif not _is_in_water_3d(prop.global_position):
+					var burn_life := 5.5 if pname.find("oil") != -1 else 3.8
+					_spawn_fire_zone(prop.global_position, burn_life)
 					count += 1
 	return count
 
 
 func _spawn_fire_zone(pos: Vector3, life: float = 4.0) -> void:
-	if pos.y < WATERLINE_Y:
+	if _is_in_water_3d(pos) or _fire_zones.size() >= MAX_FIRE_ZONES:
 		return
+	for existing in _fire_zones:
+		if (existing["pos"] as Vector3).distance_to(pos) < 1.1:
+			existing["life"] = maxf(float(existing["life"]), life)
+			return
 	var p := CPUParticles3D.new()
 	p.amount = 18
 	p.lifetime = 0.65
@@ -220,6 +388,19 @@ func _spawn_fire_zone(pos: Vector3, life: float = 4.0) -> void:
 	light.global_position = pos + Vector3(0.0, 0.55, 0.0)
 
 	_fire_zones.append({"pos": pos, "life": life, "particles": p, "light": light, "spread_cd": 1.2})
+	if SoundManager != null and SoundManager.has_method("play_sfx_3d"):
+		SoundManager.play_sfx_3d("sfx_fire_ignite", pos, self, -4.5, 24.0)
+
+
+func _is_flammable_prop_name(pname: String) -> bool:
+	return (
+		pname.find("crate") != -1
+		or pname.find("barrel") != -1
+		or pname.find("hay") != -1
+		or pname.find("oil") != -1
+		or pname.find("keg") != -1
+		or pname.find("powder") != -1
+	)
 
 
 func _queue_keg_fuse(prop: RigidBody3D, delay: float) -> void:
@@ -227,12 +408,13 @@ func _queue_keg_fuse(prop: RigidBody3D, delay: float) -> void:
 		if k["body"] == prop:
 			return
 	_keg_fuses.append({"body": prop, "timer": delay})
+	if SoundManager != null and SoundManager.has_method("play_sfx_3d") and is_instance_valid(prop):
+		SoundManager.play_sfx_3d("sfx_keg_fuse", prop.global_position, self, -3.5, 26.0)
 
 
 func trigger_explosion(origin: Vector3, radius: float = 6.5, force: float = 16.0) -> void:
 	if SoundManager != null and SoundManager.has_method("play_sfx_3d"):
-		SoundManager.play_sfx_3d("sfx_hit_thud", origin, self, 2.0, 48.0, 0.72)
-		SoundManager.play_sfx_3d("sfx_hatch_rumble", origin, self, -1.0, 52.0, 0.90)
+		SoundManager.play_sfx_3d("sfx_explosion_keg", origin, self, 2.5, 60.0, randf_range(0.94, 1.06))
 	if world_builder != null:
 		for prop in world_builder.physics_props:
 			if not is_instance_valid(prop):
@@ -243,11 +425,130 @@ func trigger_explosion(origin: Vector3, radius: float = 6.5, force: float = 16.0
 				prop.apply_central_impulse((dvec.normalized() + Vector3(0.0, 0.65, 0.0)) * force * (1.0 - d / (radius * 1.3)))
 	if interior_mgr != null and interior_mgr.has_method("apply_blast_to_doors"):
 		interior_mgr.apply_blast_to_doors(origin, radius + 2.0, 14.0)
-	if region != null:
+	var p_pos: Vector3 = player.global_position if (player != null and is_instance_valid(player)) else origin
+	if region != null and "npcs" in region:
 		for npc in region.npcs:
-			if is_instance_valid(npc) and npc.has_method("notify_disturbance"):
-				npc.notify_disturbance(origin, "blast", 1.0)
+			if not is_instance_valid(npc):
+				continue
+			if npc.has_method("on_disturbance"):
+				npc.on_disturbance(origin, "blast", 1.0, p_pos)
+			if npc is Node3D:
+				var dvec_n: Vector3 = (npc as Node3D).global_position - origin
+				var dn := dvec_n.length()
+				if dn <= radius and npc.has_method("apply_knockback_impulse"):
+					var flat := Vector3(dvec_n.x, 0.0, dvec_n.z)
+					var push_dir := (flat.normalized() if flat.length_squared() > 0.001 else Vector3.FORWARD)
+					var falloff := clampf(1.0 - dn / (radius * 1.2), 0.25, 1.0)
+					npc.apply_knockback_impulse((push_dir + Vector3(0.0, 0.48, 0.0)).normalized() * force * 0.85 * falloff)
+	if player != null and is_instance_valid(player) and player.global_position.distance_to(origin) <= radius * 0.55:
+		GameState.damage_boy(1)
 	explosion_triggered.emit(origin, radius)
+
+
+func pulse_gold_sense(origin: Vector3, radius: float = 22.0) -> int:
+	var count := 0
+	for s in _shiny_pickups:
+		if bool(s["collected"]):
+			continue
+		var sn: Node3D = s["node"]
+		if is_instance_valid(sn) and sn.global_position.distance_to(origin) <= radius:
+			_spawn_gold_beacon(sn.global_position, Color(1.0, 0.84, 0.22, 0.65), 6.0)
+			count += 1
+	if world_builder != null:
+		for prop in world_builder.physics_props:
+			if not is_instance_valid(prop):
+				continue
+			var pname := str(prop.name).to_lower()
+			if (pname.find("keg") != -1 or pname.find("powder") != -1 or bool(prop.get_meta("explosive", false))) and prop.global_position.distance_to(origin) <= radius:
+				_spawn_gold_beacon(prop.global_position, Color(1.0, 0.45, 0.14, 0.62), 6.0)
+				count += 1
+	for w in winches_ref:
+		var wpos: Vector3 = w.get("pos", Vector3.ZERO)
+		if wpos.distance_to(origin) <= radius:
+			_spawn_gold_beacon(wpos, Color(0.98, 0.78, 0.30, 0.62), 6.0)
+			count += 1
+	return count
+
+
+func _spawn_gold_beacon(pos: Vector3, col: Color, duration: float = 6.0) -> void:
+	var mi := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.05
+	cyl.bottom_radius = 0.22
+	cyl.height = 3.2
+	cyl.radial_segments = 10
+	mi.mesh = cyl
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = col
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	add_child(mi)
+	mi.global_position = pos + Vector3(0.0, 1.6, 0.0)
+	_gold_beacons.append({
+		"node": mi,
+		"mat": mat,
+		"life": duration,
+		"max_life": duration,
+		"base_alpha": col.a,
+	})
+
+
+func _step_fire_zones(delta: float) -> void:
+	_player_fire_dmg_cd = maxf(0.0, _player_fire_dmg_cd - delta)
+	var keep_fires: Array[Dictionary] = []
+	var new_ignitions: Array[Dictionary] = []
+	var has_p: bool = (player != null and is_instance_valid(player))
+	var has_npcs: bool = (region != null and "npcs" in region)
+
+	for fz in _fire_zones:
+		fz["life"] = float(fz["life"]) - delta
+		fz["spread_cd"] = float(fz.get("spread_cd", 1.2)) - delta
+		var fp: Vector3 = fz["pos"]
+		if fz["life"] <= 0.0 or _is_in_water_3d(fp):
+			if is_instance_valid(fz["particles"]):
+				fz["particles"].queue_free()
+			if is_instance_valid(fz["light"]):
+				fz["light"].queue_free()
+			continue
+
+		fz["light"].light_energy = 2.1 + sin(_elapsed * 14.0) * 0.45
+
+		# Organic spread to nearby flammable props
+		if float(fz["spread_cd"]) <= 0.0:
+			fz["spread_cd"] = 1.2
+			if world_builder != null and (_fire_zones.size() + new_ignitions.size()) < MAX_FIRE_ZONES:
+				for prop in world_builder.physics_props:
+					if not is_instance_valid(prop):
+						continue
+					if prop.global_position.distance_to(fp) <= 3.4:
+						var pname := str(prop.name).to_lower()
+						if pname.find("keg") != -1 or pname.find("powder") != -1 or bool(prop.get_meta("explosive", false)):
+							_queue_keg_fuse(prop, 0.85)
+						elif _is_flammable_prop_name(pname) and not _is_in_water_3d(prop.global_position):
+							new_ignitions.append({
+								"pos": prop.global_position,
+								"life": 5.5 if pname.find("oil") != -1 else 4.0,
+							})
+
+		# Ignite nearby NPCs (<2.1m)
+		if has_npcs:
+			for npc in region.npcs:
+				if is_instance_valid(npc) and npc is Node3D and (npc as Node3D).global_position.distance_to(fp) <= 2.1:
+					if npc.has_method("set_on_fire"):
+						npc.set_on_fire(3.5)
+
+		# Damage player if standing right inside active fire zone (<1.2m)
+		if has_p and _player_fire_dmg_cd <= 0.0 and player.global_position.distance_to(fp) < 1.2:
+			_player_fire_dmg_cd = 1.0
+			GameState.damage_boy(1)
+
+		keep_fires.append(fz)
+
+	_fire_zones = keep_fires
+	for ni in new_ignitions:
+		_spawn_fire_zone(ni["pos"], float(ni["life"]))
 
 
 func get_active_fire_count() -> int:
@@ -280,6 +581,10 @@ func step_physics(delta: float) -> void:
 				(na as RigidBody3D).apply_central_force(pull_dir * tension)
 			if nb is RigidBody3D and is_instance_valid(nb):
 				(nb as RigidBody3D).apply_central_force(-pull_dir * tension)
+			elif nb is Node3D and is_instance_valid(nb) and nb.get_meta("tethered_to", null) == na:
+				var flat_pull := Vector3(-pull_dir.x, 0.0, -pull_dir.z)
+				if flat_pull.length_squared() > 0.001:
+					(nb as Node3D).global_position += flat_pull.normalized() * minf(dist - rest, delta * 4.8)
 		# Draw sagging catenary line
 		var im: ImmediateMesh = t["mesh"].mesh as ImmediateMesh
 		im.clear_surfaces()
@@ -293,20 +598,24 @@ func step_physics(delta: float) -> void:
 			im.surface_add_vertex(pt)
 		im.surface_end()
 
-	# 2. Update fire zones & water dousing
-	var keep_fires: Array[Dictionary] = []
-	for fz in _fire_zones:
-		fz["life"] = float(fz["life"]) - delta
-		var fp: Vector3 = fz["pos"]
-		if fz["life"] <= 0.0 or fp.y < WATERLINE_Y:
-			if is_instance_valid(fz["particles"]):
-				fz["particles"].queue_free()
-			if is_instance_valid(fz["light"]):
-				fz["light"].queue_free()
-		else:
-			fz["light"].light_energy = 2.1 + sin(_elapsed * 14.0) * 0.45
-			keep_fires.append(fz)
-	_fire_zones = keep_fires
+	# 2. Update fire zones, organic spread, NPC/player burn & water dousing
+	_step_fire_zones(delta)
+
+	# 2b. Update Gold-Sense shimmer beacons
+	if not _gold_beacons.is_empty():
+		var keep_beacons: Array[Dictionary] = []
+		for b in _gold_beacons:
+			b["life"] = float(b["life"]) - delta
+			var mi: MeshInstance3D = b["node"]
+			if float(b["life"]) <= 0.0 or not is_instance_valid(mi):
+				if is_instance_valid(mi):
+					mi.queue_free()
+			else:
+				var ratio := clampf(float(b["life"]) / float(b["max_life"]), 0.0, 1.0)
+				var pulse := 0.75 + 0.25 * sin(_elapsed * 7.0)
+				(b["mat"] as StandardMaterial3D).albedo_color.a = float(b["base_alpha"]) * ratio * pulse
+				keep_beacons.append(b)
+		_gold_beacons = keep_beacons
 
 	# 3. Update powder keg fuses
 	var keep_fuses: Array[Dictionary] = []
@@ -334,7 +643,7 @@ func step_physics(delta: float) -> void:
 			GameState.dragon_hoard_value += int(s["value"])
 			GameState.add_item(str(s["label"]))
 			if SoundManager != null and SoundManager.has_method("play_sfx_3d"):
-				SoundManager.play_sfx_3d("sfx_chime", sn.global_position, self, -2.0, 18.0)
+				SoundManager.play_sfx_3d("sfx_coins", sn.global_position, self, -2.5, 18.0)
 			loot_collected.emit(str(s["id"]), int(s["value"]))
 
 
@@ -347,10 +656,10 @@ func run_smoke_check() -> Dictionary:
 	clear_all_tethers()
 
 	# Fire + water douse test
-	ignite_sphere(Vector3(0, 0.2, 0), 1.0)
+	ignite_sphere(Vector3(0, maxf(0.2, waterline_y + 1.0), 0), 1.0)
 	var fire_ok := get_active_fire_count() > 0
-	var under_water_count := ignite_sphere(Vector3(16.0, WATERLINE_Y - 0.5, 0.0), 1.0)
-	var douse_ok := (under_water_count == 0)
+	var under_water_count := ignite_sphere(Vector3(16.0, waterline_y - 0.5, 0.0), 1.0)
+	var douse_ok := (under_water_count == 0) and _is_in_water_3d(Vector3(16.0, waterline_y - 0.5, 0.0))
 
 	# Explosion test (silent/safe)
 	trigger_explosion(Vector3(0, 0.5, 0), 4.0, 8.0)

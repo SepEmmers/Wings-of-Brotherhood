@@ -24,7 +24,7 @@ if (Test-Path $LogFile) {
 
 Write-Host "Running headless Full-3D Main Game smoke suite..." -ForegroundColor Cyan
 $proc = Start-Process -FilePath $GodotGui `
-    -ArgumentList @("--headless", "--verbose", "--path", ".", "--quit-after", "240", "--log-file", $LogFile, "--", "--smoke-3d-main") `
+    -ArgumentList @("--headless", "--verbose", "--path", ".", "--quit-after", "480", "--log-file", $LogFile, "--", "--smoke-3d-main") `
     -Wait -PassThru -NoNewWindow
 
 $exitCode = $proc.ExitCode
@@ -36,7 +36,7 @@ if (-not (Test-Path $LogFile)) {
     exit 1
 }
 
-$summaryMatches = @(Select-String -Path $LogFile -Pattern "MAIN3D_ZFIGHT_SUMMARY|MAIN3D_COLLISION_SUMMARY|MAIN3D_ANIM_AUDIT_PASS|MAIN3D_FOLIAGE_SUMMARY|MAIN3D_INTERIOR_PASS|MAIN3D_SANDBOX_PASS|MAIN3D_CLOCK_PASS|MAIN3D_FARM_PASS|MAIN3D_CAPER_PASS")
+$summaryMatches = @(Select-String -Path $LogFile -Pattern "MAIN3D_ZFIGHT_SUMMARY|MAIN3D_COLLISION_SUMMARY|MAIN3D_ANIM_AUDIT_PASS|MAIN3D_FOLIAGE_SUMMARY|MAIN3D_INTERIOR_PASS|MAIN3D_SANDBOX_PASS|MAIN3D_CLOCK_PASS|MAIN3D_FARM_PASS|MAIN3D_CAPER_PASS|BRABANT_ZFIGHT_SUMMARY|BRABANT_COLLISION_SUMMARY|BRABANT_SYSTEMS_PASS|BRUGES_ZFIGHT_SUMMARY|BRUGES_COLLISION_SUMMARY")
 foreach ($sm in $summaryMatches) { Write-Host $sm.Line -ForegroundColor Cyan }
 
 $errMatches = @(Select-String -Path $LogFile -Pattern "SCRIPT ERROR|Parse Error|MAIN3D_SMOKE_FAIL|Failed to load")
@@ -61,9 +61,9 @@ if (-not $KeepLog -and (Test-Path $LogFile)) {
 if ($Capture) {
     $LogCap = "tools\main3d_capture.log"
     if (Test-Path $LogCap) { Remove-Item $LogCap -Force }
-    Write-Host "Capturing Full-3D Main Game screenshots..." -ForegroundColor Cyan
+    Write-Host "Capturing Full-3D Main Game screenshots (Forward+)..." -ForegroundColor Cyan
     $capProc = Start-Process -FilePath $GodotGui `
-        -ArgumentList @("--path", ".", "--quit-after", "320", "--log-file", $LogCap, "--", "--capture-main-3d") `
+        -ArgumentList @("--rendering-method", "forward_plus", "--path", ".", "--quit-after", "460", "--log-file", $LogCap, "--", "--capture-main-3d") `
         -Wait -PassThru -NoNewWindow
     Start-Sleep -Milliseconds 300
     if (Test-Path $LogCap) {

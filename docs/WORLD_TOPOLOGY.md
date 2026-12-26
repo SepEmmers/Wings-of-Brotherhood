@@ -1,12 +1,16 @@
 # Wings of the Brotherhood — World Topology & Gate Reference
 
-> **Full-3D Main Game Pivot (Current `main`):** `scenes/Main.tscn` now boots natively into Full-3D using `scripts/world3d/WorldAtlas3D.gd` (`2400m x 1600m` metric world). The complete legacy HD-2D game is archived intact on git branch `legacy-hd2d` / tag `v1.0-hd2d-archive`.
+> **Full-3D Main Game Pivot (Current `main`):** `scenes/Main.tscn` now boots natively into Full-3D (Forward+) using `scripts/world3d/WorldAtlas3D.gd` (`2400m x 1600m` metric world). The complete legacy HD-2D game is archived intact on git branch `legacy-hd2d` / tag `v1.0-hd2d-archive`.
 > - **Active Playable 3D Regions:**
+>   - `brabant_fens` (*Brabant Mill-Weir & Reed-Fens — Flagship 3D Sandbox*, `384m x 384m`, `world_origin = Vector3(1140, 0, 910)`, default boot region):
+>     - **5 Sculpted Elevation Tiers (`-0.50m` to `+9.60m`)** carved by a sinuous NE→SW river + curving West Millrace loop (`BrabantTerrainMath3D.gd`, `data/brabant_fens_layout.json`).
+>     - **Seamless Walk-In Interiors (GTA Push-Doors):** `Brabant Water-Mill Hall` (`[-54, 14]`, Dragon Shiny Hoard Mound, Homestead Ledger Desk, Rest Cot), `The Reed & Flagon Tavern` (`[26, -14]`, NPC shelter/gossip hub), `Bailiff's Guildhouse` (`[56, 6]`, Confiscated Evidence Chest & Bailiff bribery).
+>     - **Key Landmarks & Translated Systems:** Water-Mill Homestead Island (`[-58, 14]`, 8 `FarmHomesteadManager` crop beds, 3 animated livestock pens, spinning Waterwheel, Dragon-Fired Copper Boiler Still, Overhead Rope-Pulley Chute, Lazy Hendrik, 4 Rube Goldberg Causeway Traps & Tax-Collector Raid Bell), Mill-Weir Crossroads (`[34, 10]`, Campfire & Butcher Roost `[18, 30]`, Ropewalk Knot Post `[12, 22]`, Timber Hoist Crane `[52, -34]`, rideable Flemish Warhorse `[32, 24]`, Cloak Dye Tub `[44, 22]`, Wanted Posters & Alarm Bells), Inquisitor Weir-Bastion & Blood-Barge Quay (`[64, -84]`, Caper #1 Weir Sluice Winch + Stage-1 Culvert + Blood Reliquary), NW Noble Pasture (`[-90, -82]`, Caper #2 Prize Flemish Bull), SW Smuggler's Reed Quay (`[-56, 88]`, Caper #3 Moonshine Run & inter-region River Barge travel), and SE St. Dymphna's Ridge (`[102, 86]`, Parish Church, Post-Windmill & Ancient Golden Dragon Shrine `[92, 74]`).
 >   - `port_of_bruges` (*Port of Bruges — Chapter I*, `world_origin = Vector3(260, 0, 380)`): *De Zwaan* cog arrival & Clove Hitch mooring, Harbor Noticeboard, Bruges Ropewalk, Baker Pieter, Church Inquisitor pulpit, walk-in **Uncle Willem & Clara's Cottage** (GTA push-door), dawn watchman patrols, and the Brotherhood Ambush (*Virelai*) bridging into Heverlee Valley.
 >   - `heverlee_valley` (*Heverlee Mill-Crossroads*, `304m x 304m`, `world_origin = Vector3(1340, 0, 820)`):
 >     - **Seamless Walk-In Interiors (GTA Push-Doors):** `Boy's Cottage` (`[27.0, -18.5]`, Hoard Alcove), `The Golden Goose Tavern` (`[-11.2, -10.8]`, Rain/Evening shelter).
 >     - **Key Landmarks:** Market Square (`[0, 0]`), West Farmstead (`[-98, 16]`, 4 crop beds + Copper Still pad), Windmill Ridge (`[82, -18]`), Church Hill (`[-16, -110]`), South Canal Lock (`[16, 88]`), Tithe-Cart Camp (`[28.5, 62]`).
-> - **Reserved Kingdom Atlas Slots:** `bruges_city`, `ghent_city`, `brabant_fens`, `louvain_city`, `old_heverlee_woods`, `meuse_crossroads`, `namur_citadel`, `sanctuary_cliffs`.
+> - **Reserved Kingdom Atlas Slots:** `bruges_city`, `ghent_city`, `louvain_city`, `old_heverlee_woods`, `meuse_crossroads`, `namur_citadel`, `sanctuary_cliffs`.
 
 > **Purpose:** Authoritative spatial map and **1:1 bidirectional gate registry** for all interconnected regions, interiors, and aerial routes. Consult and update this file whenever adding a region, shifting a gate coordinate, or extending the overworld.
 

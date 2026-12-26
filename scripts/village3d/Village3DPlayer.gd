@@ -12,6 +12,10 @@ extends CharacterBody3D
 signal disturbance_created(world_pos: Vector3, kind: String, severity: float)
 signal prop_grab_changed(prop_name: String)
 signal move_state_changed(state_name: String)
+signal player_defeated(reason: String, knocked_out_by_watch: bool)
+signal player_damaged(amount: int, remaining_hp: int, source_kind: String)
+signal stealth_tool_requested(tool_kind: String)
+signal social_action_requested(kind: String)
 
 enum MoveState { GROUND, CLIMB_HANG, MANTLE, SWIM, MOUNTING, RIDING }
 
@@ -39,8 +43,8 @@ const SWIM_SPRINT_SPEED := 5.0
 const JUMP_VEL := 6.2
 const GRAVITY := 18.0
 const WATERLINE_Y := -0.46
-const SWIM_IDLE_OFFSET := -1.48
-const SWIM_FWD_OFFSET := -1.16
+const SWIM_IDLE_OFFSET := -1.10
+const SWIM_FWD_OFFSET := -0.96
 
 var loader
 var visual_root: Node3D
@@ -50,12 +54,20 @@ var camera: Camera3D
 
 const FootIKScript := preload("res://scripts/village3d/Village3DFootIK.gd")
 const RigWrapperScript := preload("res://scripts/3d/character_rig_wrapper.gd")
+const CombatScript := preload("res://scripts/world3d/PlayerCombat3D.gd")
 
 var rig_wrapper = null
 var rage_bridge = null
 var sandbox_physics_ref = null
+var interior_mgr_ref = null
+var surface_check_cb: Callable = Callable()
+var combat_helper: CombatScript = null
 var _foot_ik = FootIKScript.new()
 var dragon_ref = null
+var horse_ref: Node3D = null
+var _riding_mount_kind: String = ""
+var region_half_extent: float = 148.0
+var _interior_cam_dist_override: float = 0.0
 
 var move_state: int = MoveState.GROUND
 var _anim_t: float = 0.0
@@ -68,6 +80,9 @@ var _shake_timer: float = 0.0
 var _shake_strength: float = 0.0
 
 var carried_prop: RigidBody3D = null
+var _carried_npc: Node3D = null
+var _carried_npc_prev_layer: int = 1
+var _carried_npc_prev_mask: int = 1
 var _rope_mesh_inst: MeshInstance3D = null
 var _rope_timer: float = 0.0
 var _rope_target: Node3D = null
@@ -107,9 +122,17 @@ var _climb_ik_state: Dictionary = {"active": false}
 # Crouch & Swim smoothing state
 var is_crouching: bool = false
 var _swim_move_blend: float = 0.0
+var _swim_stroke_phase: float = 0.0
+var _swim_stroke_cd: float = 0.0
+var _swim_bob_t: float = 0.0
+var _swim_splash_timer: float = 0.0
+var _swim_pitch: float = 0.0
+var _swim_roll: float = 0.0
+var _fall_peak_vy: float = 0.0
 
 # Dragon mounting transition state
 var _mount_t: float = 0.0
+var _horse_hoof_cd: float = 0.0
 var _mount_start_pos: Vector3 = Vector3.ZERO
 var _mount_duration: float = 0.52
 
@@ -139,16 +162,20 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 
 	_body_col = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.34
-	cap.height = 1.68
+	cap.radius = 0.30
+	cap.height = 1.50
 	_body_col.shape = cap
-	_body_col.position = Vector3(0.0, 0.84, 0.0)
+	_body_col.position = Vector3(0.0, 0.75, 0.0)
 	add_child(_body_col)
 
 	rig_wrapper = RigWrapperScript.new()
 	visual_root = rig_wrapper.load_character(loader, "boy_protagonist", "char_boy_3d")
 	add_child(visual_root)
+	loader.attach_contact_shadow(self, 0.92, 0.52)
 	_cache_rig_parts()
+
+	combat_helper = CombatScript.new()
+	combat_helper.attach_knife_to_player(self)
 
 	# Over-the-shoulder SpringArm3D camera rig
 	camera_pivot = Node3D.new()
@@ -280,6 +307,11 @@ func _set_move_state(new_state: int) -> void:
 		is_crouching = false
 	if move_state != MoveState.SWIM:
 		_swim_move_blend = 0.0
+		_swim_pitch = 0.0
+		_swim_roll = 0.0
+		if visual_root != null:
+			visual_root.rotation.x = 0.0
+			visual_root.rotation.z = 0.0
 	if _splash_particles != null:
 		_splash_particles.emitting = (move_state == MoveState.SWIM)
 	_update_body_collider()
@@ -295,17 +327,17 @@ func _update_body_collider() -> void:
 		return
 	if move_state == MoveState.SWIM:
 		# Compact swim capsule keeps head safely below low bridge undersides!
-		cap.radius = 0.32
-		cap.height = 0.72
-		_body_col.position = Vector3(0.0, 1.18, 0.0)
+		cap.radius = 0.30
+		cap.height = 0.68
+		_body_col.position = Vector3(0.0, 1.02, 0.0)
 	elif move_state == MoveState.GROUND and is_crouching:
-		cap.radius = 0.34
-		cap.height = 1.08
-		_body_col.position = Vector3(0.0, 0.54, 0.0)
+		cap.radius = 0.30
+		cap.height = 0.98
+		_body_col.position = Vector3(0.0, 0.49, 0.0)
 	else:
-		cap.radius = 0.34
-		cap.height = 1.68
-		_body_col.position = Vector3(0.0, 0.84, 0.0)
+		cap.radius = 0.30
+		cap.height = 1.50
+		_body_col.position = Vector3(0.0, 0.75, 0.0)
 
 
 func _can_stand_up() -> bool:
@@ -326,10 +358,14 @@ func set_crouching(enabled: bool) -> bool:
 	if move_state != MoveState.GROUND:
 		return is_crouching
 	if enabled:
+		if not is_crouching and SoundManager != null:
+			SoundManager.play_crouch()
 		is_crouching = true
 		_update_body_collider()
 		return true
 	if _can_stand_up():
+		if is_crouching and SoundManager != null:
+			SoundManager.play_crouch()
 		is_crouching = false
 		_update_body_collider()
 		return true
@@ -363,6 +399,75 @@ func set_camera_angles(yaw: float, pitch: float = -0.24) -> void:
 		camera_pivot.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)
 
 
+func set_interior_camera_override(dist: float) -> void:
+	_interior_cam_dist_override = dist
+
+
+func set_region_bounds(half_extent: float) -> void:
+	region_half_extent = maxf(8.0, half_extent)
+	global_position.x = clampf(global_position.x, -region_half_extent, region_half_extent)
+	global_position.z = clampf(global_position.z, -region_half_extent, region_half_extent)
+
+
+func is_invulnerable() -> bool:
+	if _roll_timer > 0.0:
+		return true
+	if combat_helper != null and combat_helper.is_invulnerable():
+		return true
+	return false
+
+
+func get_stealth_factor() -> float:
+	if is_crouching:
+		return 0.42
+	if _is_sprinting_cached:
+		return 1.35
+	return 1.0
+
+
+func take_damage(amount: int, knockback: Vector3 = Vector3.ZERO, source_kind: String = "guard") -> void:
+	if amount <= 0 or is_invulnerable():
+		return
+	var defeated := GameState.damage_boy(amount)
+	if combat_helper != null:
+		combat_helper.grant_damage_iframes()
+	velocity += knockback
+	add_camera_shake(0.28, 0.30)
+	if rage_bridge != null:
+		var imp := knockback if knockback.length_squared() > 0.01 else Vector3(0.0, 1.5, 0.0)
+		rage_bridge.apply_player_impact(imp, 1.0)
+	SoundManager.play_hit()
+	SoundManager.notify_combat_activity(9.5)
+	player_damaged.emit(amount, GameState.boy_hp, source_kind)
+	if defeated or GameState.boy_hp <= 0:
+		SoundManager.clear_dynamic_music_state()
+		var by_watch := source_kind in ["watch", "guard", "inquisitor", "bailiff"]
+		player_defeated.emit(source_kind, by_watch)
+
+
+func trigger_knife_attack() -> bool:
+	if move_state != MoveState.GROUND or not GameState.has_dock_knife:
+		return false
+	if is_instance_valid(carried_prop) or is_instance_valid(_carried_npc):
+		return false
+	if combat_helper == null or not combat_helper.can_attack():
+		return false
+	var res: Dictionary = combat_helper.trigger_attack(self, npcs_ref, sandbox_physics_ref)
+	if int(res.get("hits", 0)) > 0:
+		SoundManager.notify_combat_activity(9.5)
+	var combo_idx := int(res.get("combo", 1))
+	if combo_idx >= 3:
+		trigger_action_anim("Shove", 0.44, 1.15)
+	else:
+		trigger_action_anim("Shove", 0.28, 1.75)
+	disturbance_created.emit(global_position, "melee_slash", 0.55)
+	return true
+
+
+func _is_in_water(pos: Vector3) -> bool:
+	return is_in_canal_water(pos)
+
+
 func is_in_canal_water(pos: Vector3) -> bool:
 	if water_check_cb.is_valid():
 		return bool(water_check_cb.call(pos))
@@ -385,23 +490,24 @@ func handle_input_event(event: InputEvent) -> void:
 			_cam_dist = clampf(_cam_dist - 0.35, 2.2, 8.0)
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_cam_dist = clampf(_cam_dist + 0.35, 2.2, 8.0)
-		elif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-			if is_instance_valid(carried_prop):
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and (Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED or DisplayServer.get_name() == "headless"):
+			if is_instance_valid(carried_prop) or is_instance_valid(_carried_npc):
 				_throw_carried_prop()
+			elif move_state == MoveState.GROUND and GameState.has_dock_knife:
+				trigger_knife_attack()
 	elif event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
 			if ke.physical_keycode == KEY_B:
-				toggle_mount_dragon()
+				toggle_mount_nearest()
 			elif ke.physical_keycode == KEY_E:
 				if move_state == MoveState.RIDING:
-					if dragon_ref != null and (dragon_ref.airlift_body != null or dragon_ref.global_position.y > 2.2 or dragon_ref.toggle_airlift_grab() != null):
-						if dragon_ref.airlift_body != null and dragon_ref.global_position.y > 2.2:
-							dragon_ref.toggle_airlift_grab()
-					else:
-						dismount_dragon()
-				elif _is_closer_to_dragon_than_prop():
-					toggle_mount_dragon()
+					if _riding_mount_kind == "horse":
+						dismount_mount()
+					elif dragon_ref != null and is_instance_valid(dragon_ref):
+						dragon_ref.toggle_airlift_grab()
+				elif _is_closer_to_mount_than_prop():
+					toggle_mount_nearest()
 				else:
 					_toggle_grab_or_throw()
 			elif ke.physical_keycode == KEY_F:
@@ -416,28 +522,97 @@ func handle_input_event(event: InputEvent) -> void:
 				if move_state == MoveState.GROUND:
 					set_crouching(not is_crouching)
 			elif ke.physical_keycode == KEY_G:
-				_social_ping(true)
+				social_action_requested.emit("greet")
+				if social_action_requested.get_connections().is_empty():
+					_social_ping(true)
 			elif ke.physical_keycode == KEY_H:
-				_social_ping(false)
+				social_action_requested.emit("antagonize")
+				if social_action_requested.get_connections().is_empty():
+					_social_ping(false)
+			elif ke.physical_keycode == KEY_U:
+				social_action_requested.emit("defuse")
+			elif ke.physical_keycode == KEY_T:
+				stealth_tool_requested.emit("auto")
 
 
-func _is_closer_to_dragon_than_prop() -> bool:
-	if dragon_ref == null or not is_instance_valid(dragon_ref) or is_instance_valid(carried_prop):
+func _get_active_mount() -> Node3D:
+	if _riding_mount_kind == "horse" and horse_ref != null and is_instance_valid(horse_ref):
+		return horse_ref
+	if dragon_ref != null and is_instance_valid(dragon_ref):
+		return dragon_ref as Node3D
+	return null
+
+
+func _is_closer_to_mount_than_prop() -> bool:
+	if is_instance_valid(carried_prop) or is_instance_valid(_carried_npc):
 		return false
-	var d_dragon := global_position.distance_to(dragon_ref.global_position)
-	if d_dragon > 4.2:
+	var best_mount_d := 9999.0
+	if horse_ref != null and is_instance_valid(horse_ref):
+		var dh := global_position.distance_to(horse_ref.global_position)
+		if dh < 3.6:
+			best_mount_d = minf(best_mount_d, dh)
+	if dragon_ref != null and is_instance_valid(dragon_ref):
+		var dd := global_position.distance_to(dragon_ref.global_position)
+		if dd <= 4.2:
+			best_mount_d = minf(best_mount_d, dd)
+	if best_mount_d > 9000.0:
 		return false
 	for p in world_props_ref:
-		if is_instance_valid(p) and global_position.distance_to(p.global_position) < minf(2.6, d_dragon):
+		if is_instance_valid(p) and global_position.distance_to(p.global_position) < minf(2.6, best_mount_d):
 			return false
 	return true
 
 
+func toggle_mount_nearest() -> bool:
+	if move_state == MoveState.RIDING or move_state == MoveState.MOUNTING:
+		dismount_mount()
+		return false
+	var horse_d := 9999.0
+	if horse_ref != null and is_instance_valid(horse_ref):
+		horse_d = global_position.distance_to(horse_ref.global_position)
+	var dragon_d := 9999.0
+	if dragon_ref != null and is_instance_valid(dragon_ref):
+		dragon_d = global_position.distance_to(dragon_ref.global_position)
+	if horse_d < 3.6 and horse_d <= dragon_d:
+		return try_mount_horse()
+	return try_mount_dragon()
+
+
 func toggle_mount_dragon() -> bool:
 	if move_state == MoveState.RIDING or move_state == MoveState.MOUNTING:
-		dismount_dragon()
+		dismount_mount()
 		return false
 	return try_mount_dragon()
+
+
+func _release_carried_before_mount() -> void:
+	if is_instance_valid(carried_prop):
+		carried_prop.freeze = false
+		carried_prop.collision_layer = 1
+		carried_prop.collision_mask = 1
+		carried_prop = null
+		prop_grab_changed.emit("")
+	if is_instance_valid(_carried_npc):
+		_release_carried_npc(false)
+
+
+func try_mount_horse() -> bool:
+	if horse_ref == null or not is_instance_valid(horse_ref):
+		return false
+	if move_state != MoveState.GROUND and move_state != MoveState.SWIM:
+		return false
+	if global_position.distance_to(horse_ref.global_position) > 3.8:
+		return false
+	_release_carried_before_mount()
+	_riding_mount_kind = "horse"
+	if horse_ref.has_method("set_mounted"):
+		horse_ref.call("set_mounted", true)
+	_mount_start_pos = global_position
+	_mount_t = 0.0
+	_set_move_state(MoveState.MOUNTING)
+	_play_anim("MountDragon", 0.08, 1.12, true)
+	SoundManager.play_dragon_mount()
+	return true
 
 
 func try_mount_dragon() -> bool:
@@ -447,42 +622,44 @@ func try_mount_dragon() -> bool:
 		return false
 	if global_position.distance_to(dragon_ref.global_position) > 5.5:
 		return false
-	if is_instance_valid(carried_prop):
-		carried_prop.freeze = false
-		carried_prop.collision_layer = 1
-		carried_prop.collision_mask = 1
-		carried_prop = null
-		prop_grab_changed.emit("")
+	_release_carried_before_mount()
+	_riding_mount_kind = "dragon"
 	dragon_ref.set_mounted(true)
 	_mount_start_pos = global_position
 	_mount_t = 0.0
 	_set_move_state(MoveState.MOUNTING)
 	_play_anim("MountDragon", 0.08, 1.0, true)
-	SoundManager.play_dodge()
+	SoundManager.play_dragon_mount()
 	return true
 
 
-func dismount_dragon() -> void:
+func dismount_mount() -> void:
 	if move_state != MoveState.RIDING and move_state != MoveState.MOUNTING:
 		return
-	var d_pos: Vector3 = dragon_ref.global_position if (dragon_ref != null and is_instance_valid(dragon_ref)) else global_position
-	var side_dir: Vector3 = -dragon_ref.global_transform.basis.x if (dragon_ref != null and is_instance_valid(dragon_ref)) else Vector3.LEFT
+	var mount := _get_active_mount()
+	var m_pos: Vector3 = mount.global_position if mount != null else global_position
+	var side_dir: Vector3 = -mount.global_transform.basis.x if mount != null else Vector3.LEFT
 	side_dir.y = 0.0
-	if side_dir.length_squared() < 0.01:
-		side_dir = Vector3.LEFT
-	else:
-		side_dir = side_dir.normalized()
-	if dragon_ref != null and is_instance_valid(dragon_ref):
-		dragon_ref.set_mounted(false)
-	global_position = d_pos + side_dir * 1.45 + Vector3(0.0, 0.25, 0.0)
+	side_dir = side_dir.normalized() if side_dir.length_squared() >= 0.01 else Vector3.LEFT
+	if mount != null and mount.has_method("set_mounted"):
+		mount.call("set_mounted", false)
+	var offset_dist := 1.15 if _riding_mount_kind == "horse" else 1.45
+	_riding_mount_kind = ""
+	global_position = m_pos + side_dir * offset_dist + Vector3(0.0, 0.25, 0.0)
 	velocity = Vector3.ZERO
 	_climb_ik_state = {"active": false}
-	if is_in_canal_water(global_position):
+	if _is_in_water(global_position):
 		_set_move_state(MoveState.SWIM)
 		_play_anim("SwimIdle", 0.14, 1.0)
+		SoundManager.play_water_enter()
 	else:
 		_set_move_state(MoveState.GROUND)
 		_play_anim("Idle", 0.14, 1.0)
+		SoundManager.play_land(false)
+
+
+func dismount_dragon() -> void:
+	dismount_mount()
 
 
 func try_grab_ledge(search_mode: int = 0) -> bool:
@@ -533,6 +710,7 @@ func try_grab_ledge(search_mode: int = 0) -> bool:
 		force_update_transform()
 		_set_move_state(MoveState.CLIMB_HANG)
 		_play_anim("ClimbHang", 0.10, 1.0)
+		SoundManager.play_ledge_grab()
 	return true
 
 
@@ -636,6 +814,7 @@ func _begin_mantle() -> void:
 		_mantle_body.freeze = true
 	_set_move_state(MoveState.MANTLE)
 	_play_anim("MantleUp", 0.08, 1.15 if dh <= 1.05 else 1.0, true)
+	SoundManager.play_mantle()
 
 
 func _drop_from_ledge() -> void:
@@ -656,11 +835,14 @@ func _physics_process(delta: float) -> void:
 		if _rope_timer <= 0.0:
 			_rope_mesh_inst.visible = false
 
-	# Keyboard camera orbit fallback
+	if combat_helper != null:
+		combat_helper.step(delta)
+
+	# Keyboard camera orbit (arrow keys free [Q] for Wing-Gust and [Z] for Knot Cycle!)
 	if input_enabled and not manual_control_override:
-		if Input.is_physical_key_pressed(KEY_Q):
+		if Input.is_physical_key_pressed(KEY_LEFT):
 			_cam_yaw += 1.9 * delta
-		if Input.is_physical_key_pressed(KEY_Z):
+		if Input.is_physical_key_pressed(KEY_RIGHT):
 			_cam_yaw -= 1.9 * delta
 
 	var move_input := override_move_input if manual_control_override else Vector2.ZERO
@@ -672,9 +854,9 @@ func _physics_process(delta: float) -> void:
 			move_input.y -= 1.0
 		if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
 			move_input.y += 1.0
-		if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
+		if Input.is_physical_key_pressed(KEY_A):
 			move_input.x -= 1.0
-		if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
+		if Input.is_physical_key_pressed(KEY_D):
 			move_input.x += 1.0
 		is_sprinting = Input.is_physical_key_pressed(KEY_SHIFT)
 		space_down = Input.is_physical_key_pressed(KEY_SPACE)
@@ -697,6 +879,10 @@ func _physics_process(delta: float) -> void:
 		_:
 			_step_ground(delta, move_input, is_sprinting, space_pressed)
 
+	if move_state != MoveState.CLIMB_HANG and move_state != MoveState.MANTLE:
+		global_position.x = clampf(global_position.x, -region_half_extent, region_half_extent)
+		global_position.z = clampf(global_position.z, -region_half_extent, region_half_extent)
+
 	_apply_camera_rig(delta)
 
 	# Step native C++20 3D RAGE Euphoria physics springs (zero yaw_rate when grounded so character never leans with camera!)
@@ -705,9 +891,13 @@ func _physics_process(delta: float) -> void:
 	if rage_bridge != null:
 		var g_nrm := get_floor_normal() if is_on_floor() else Vector3.UP
 		var sub := clampf((WATERLINE_Y - global_position.y) / 1.2, 0.0, 1.2) if move_state == MoveState.SWIM else 0.0
+		var grounded_for_rage: bool = is_on_floor() if move_state == MoveState.GROUND else (
+			(_riding_mount_kind == "horse") or (dragon_ref != null and not dragon_ref.is_airborne())
+			if move_state == MoveState.RIDING else false
+		)
 		_last_pose_snap = rage_bridge.step_euphoria_3d(
 			delta, global_position, velocity, visual_root.rotation.y, yaw_rate,
-			(is_on_floor() if move_state == MoveState.GROUND else (dragon_ref != null and not dragon_ref.is_airborne() if move_state == MoveState.RIDING else false)),
+			grounded_for_rage,
 			g_nrm, sub, move_state
 		)
 
@@ -725,18 +915,28 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 	else:
 		in_water = (global_position.x > 12.42 and global_position.x < 19.58 and global_position.y < (WATERLINE_Y - 0.52))
 	if in_water:
-		velocity.y = maxf(velocity.y * 0.35, -1.5)
+		var plunge_speed := maxf(0.0, -velocity.y)
+		velocity.y = clampf(velocity.y * 0.45, -4.6, -0.5)
+		velocity.x *= 0.65
+		velocity.z *= 0.65
+		_swim_splash_timer = clampf(0.55 + plunge_speed * 0.12, 0.55, 1.0)
+		_swim_bob_t = 0.0
+		_swim_stroke_cd = 0.35
 		_set_move_state(MoveState.SWIM)
+		SoundManager.play_water_enter()
 		return
 
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
+		_fall_peak_vy = minf(_fall_peak_vy, velocity.y)
 		if space_pressed and try_grab_ledge(0):
 			return
 	elif space_pressed:
 		if try_grab_ledge(0):
 			return
 		velocity.y = JUMP_VEL
+		_fall_peak_vy = 0.0
+		SoundManager.play_jump()
 
 	var cam_basis := Basis(Vector3.UP, _cam_yaw)
 	var forward := -cam_basis.z
@@ -763,6 +963,17 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 
 	move_and_slide()
 
+	# Surface-aware neural foley footsteps (uses SoundManager AudioStreamRandomizer banks)
+	if is_on_floor() and _roll_timer <= 0.0 and SoundManager != null:
+		var hspeed := Vector2(velocity.x, velocity.z).length()
+		if not _was_on_floor:
+			SoundManager.play_land(_fall_peak_vy < -7.5)
+			SoundManager.step_cooldown = 0.22
+			_fall_peak_vy = 0.0
+		elif hspeed > 0.75:
+			SoundManager.play_step(is_sprinting and not is_crouching, _detect_floor_surface(), is_crouching)
+			_fall_peak_vy = 0.0
+
 	# Detect moving AnimatableBody3D machinery collisions (rotating windmill blades / watermill wheel!)
 	if _impact_cooldown <= 0.0:
 		for i in range(get_slide_collision_count()):
@@ -777,6 +988,42 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 				add_camera_shake(0.11, 0.24)
 				_impact_cooldown = 0.45
 				break
+
+
+func _detect_floor_surface() -> String:
+	# 1. Walk-in interiors always have oak floorboards
+	if interior_mgr_ref != null and is_instance_valid(interior_mgr_ref) and interior_mgr_ref.has_method("get_inside_zone_id"):
+		if not str(interior_mgr_ref.call("get_inside_zone_id")).is_empty():
+			return "wood"
+
+	# 2. Check explicit structure colliders first (bridges, ships, docks, stairs, stonework)
+	var on_terrain := false
+	for i in range(get_slide_collision_count()):
+		var c := get_slide_collision(i)
+		if c.get_normal().y < 0.55:
+			continue
+		var node := c.get_collider() as Node
+		var chain := ""
+		var depth := 0
+		while node != null and depth < 4:
+			chain += " " + node.name.to_lower()
+			node = node.get_parent()
+			depth += 1
+		if chain.contains("westterrain") or chain.contains("eastterrain") or chain.contains("terrain_bruges"):
+			on_terrain = true
+			continue
+		if chain.contains("footbridge") or chain.contains("gangplank") or chain.contains("zwaan") or chain.contains("ship") or chain.contains("boat") or chain.contains("wood") or chain.contains("plank") or chain.contains("dock") or chain.contains("pier") or chain.contains("deck") or chain.contains("porch") or chain.contains("interior") or chain.contains("tavern") or chain.contains("barn") or chain.contains("crate") or chain.contains("cart"):
+			return "wood"
+		if chain.contains("bridge") or chain.contains("cobble") or chain.contains("stone") or chain.contains("brick") or chain.contains("road") or chain.contains("plaza") or chain.contains("quay") or chain.contains("coping") or chain.contains("street") or chain.contains("stair") or chain.contains("market") or chain.contains("square") or chain.contains("harbor") or chain.contains("wall") or chain.contains("plinth"):
+			return "cobble"
+
+	# 3. Query analytical terrain splatmap surface (cobble / dirt / grass) for sculpted terrain banks
+	if surface_check_cb.is_valid():
+		var sampled := str(surface_check_cb.call(global_position))
+		if not sampled.is_empty():
+			return sampled
+
+	return "cobble" if on_terrain else "grass"
 
 
 func _step_climb_hang(delta: float, move_input: Vector2, space_pressed: bool) -> void:
@@ -852,16 +1099,22 @@ func _step_mantle(delta: float) -> void:
 		_play_anim("Idle", 0.14, 1.0)
 
 
+func get_swim_splash_pulse() -> float:
+	return _swim_splash_timer
+
+
 func _step_swim(delta: float, move_input: Vector2, is_sprinting: bool, space_pressed: bool) -> void:
 	_climb_ik_state = {"active": false}
+	_swim_bob_t += delta
+	_swim_splash_timer = maxf(0.0, _swim_splash_timer - delta * 0.85)
 
 	# Climb straight out onto either canal quay coping kerb!
 	if space_pressed:
 		if try_grab_ledge(2):
 			return
 
-	# Check if exited canal onto land/stairs
-	if global_position.x <= 12.15 or global_position.x >= 19.85:
+	# Check if exited water onto land/stairs (region-agnostic!)
+	if not _is_in_water(global_position):
 		_set_move_state(MoveState.GROUND)
 		return
 
@@ -874,52 +1127,118 @@ func _step_swim(delta: float, move_input: Vector2, is_sprinting: bool, space_pre
 		wish_dir = wish_dir.normalized()
 
 	var spd := SWIM_SPRINT_SPEED if is_sprinting else SWIM_SPEED
+	var prev_yaw := visual_root.rotation.y
 	if wish_dir != Vector3.ZERO:
-		velocity.x = lerpf(velocity.x, wish_dir.x * spd, minf(1.0, delta * 6.5))
-		velocity.z = lerpf(velocity.z, wish_dir.z * spd, minf(1.0, delta * 6.5))
-		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, atan2(wish_dir.x, wish_dir.z), minf(1.0, delta * 7.5))
+		# Rhythmic breaststroke/freestyle forward propulsion surge synced to swim stroke cadence
+		var stroke_hz := 1.55 if is_sprinting else 1.15
+		_swim_stroke_phase = fmod(_swim_stroke_phase + delta * stroke_hz, 1.0)
+		var stroke_surge := 1.0 + 0.14 * sin(_swim_stroke_phase * TAU)
+		var target_vx := wish_dir.x * spd * stroke_surge
+		var target_vz := wish_dir.z * spd * stroke_surge
+		# Water resistance gives smooth acceleration & responsive directional control
+		var accel_k := 5.8 if is_sprinting else 4.8
+		velocity.x = lerpf(velocity.x, target_vx, minf(1.0, delta * accel_k))
+		velocity.z = lerpf(velocity.z, target_vz, minf(1.0, delta * accel_k))
+		var target_yaw := atan2(wish_dir.x, wish_dir.z)
+		visual_root.rotation.y = lerp_angle(visual_root.rotation.y, target_yaw, minf(1.0, delta * 6.4))
 	else:
-		velocity.x = lerpf(velocity.x, 0.0, minf(1.0, delta * 5.0))
-		velocity.z = lerpf(velocity.z, 0.0, minf(1.0, delta * 5.0))
+		# Physical quadratic + linear water drag: smooth forward glide before settling into treading water
+		var h_vel := Vector2(velocity.x, velocity.z)
+		var h_spd := h_vel.length()
+		if h_spd > 0.001:
+			var drag := (2.6 + 0.38 * h_spd) * delta
+			var new_spd := maxf(0.0, h_spd - h_spd * minf(0.95, drag))
+			var scale_v := new_spd / h_spd
+			velocity.x *= scale_v
+			velocity.z *= scale_v
+		else:
+			velocity.x = 0.0
+			velocity.z = 0.0
 
-	# Buoyancy: upright SwimIdle holds head/neck high above -0.46m; SwimForward skims surface cleanly!
+	# Subtle downstream canal current (+Z matches CanalWater shader flow) when floating inside the canal
+	if global_position.x > 12.65 and global_position.x < 19.35:
+		var current_z := 0.22
+		velocity.z = lerpf(velocity.z, velocity.z + current_z, minf(1.0, delta * 0.65))
+
+	# Second-order spring-damped buoyancy: smooth plunge recovery + gentle treading bob
 	var actual_h_speed := Vector2(velocity.x, velocity.z).length()
 	var swim_tgt_blend := 1.0 if actual_h_speed > 0.55 else 0.0
 	_swim_move_blend = lerpf(_swim_move_blend, swim_tgt_blend, minf(1.0, delta * 6.0))
-	var target_y := WATERLINE_Y + lerpf(SWIM_IDLE_OFFSET, SWIM_FWD_OFFSET, _swim_move_blend)
+	var treading_bob := sin(_swim_bob_t * 2.5) * 0.028 * (1.0 - _swim_move_blend)
+	var stroke_bob := sin(_swim_stroke_phase * TAU) * 0.024 * _swim_move_blend
+	var target_y := WATERLINE_Y + lerpf(SWIM_IDLE_OFFSET, SWIM_FWD_OFFSET, _swim_move_blend) + treading_bob + stroke_bob
 	var sub_err := target_y - global_position.y
-	velocity.y = lerpf(velocity.y, clampf(sub_err * 9.5, -3.5, 4.5), minf(1.0, delta * 11.0))
+	# Spring-damper force (k=38, c=7.6): brisk buoyant lift on deep water entry + organic damped bob
+	var buoy_accel := sub_err * 38.0 - velocity.y * 7.6
+	velocity.y = clampf(velocity.y + buoy_accel * delta, -4.8, 5.8)
+
+	# Dynamic body pitch & turn banking in water
+	var turn_vel := wrapf(visual_root.rotation.y - prev_yaw, -PI, PI) / maxf(delta, 0.001)
+	var target_pitch := lerpf(0.0, 0.08, _swim_move_blend) + clampf(velocity.y * 0.04, -0.10, 0.10)
+	var target_roll := clampf(-turn_vel * 0.065, -0.22, 0.22) + sin(_swim_stroke_phase * TAU) * 0.045 * _swim_move_blend
+	_swim_pitch = lerpf(_swim_pitch, target_pitch, minf(1.0, delta * 7.5))
+	_swim_roll = lerpf(_swim_roll, target_roll, minf(1.0, delta * 7.5))
 
 	move_and_slide()
+	_swim_stroke_cd = maxf(0.0, _swim_stroke_cd - delta)
+	if actual_h_speed > 0.65 and _swim_stroke_cd <= 0.0 and SoundManager != null:
+		SoundManager.play_swim_stroke(is_sprinting)
+		_swim_stroke_cd = 0.56 if is_sprinting else 0.78
 	if _splash_particles != null:
 		_splash_particles.position = Vector3(0.0, WATERLINE_Y - global_position.y + 0.04, 0.0)
+		var splash_boost := _swim_splash_timer * 1.4
+		_splash_particles.initial_velocity_min = 0.75 + actual_h_speed * 0.16 + splash_boost * 0.7
+		_splash_particles.initial_velocity_max = 1.45 + actual_h_speed * 0.28 + splash_boost * 1.4
+		_splash_particles.emitting = (actual_h_speed > 0.35 or _swim_splash_timer > 0.08)
+
+
+func _get_mount_saddle_transform(mount: Node3D) -> Transform3D:
+	if mount.has_method("get_saddle_global_transform"):
+		return mount.call("get_saddle_global_transform") as Transform3D
+	return Transform3D(mount.global_basis, mount.global_position + Vector3(0.0, 1.35, 0.0))
 
 
 func _step_mounting(delta: float) -> void:
 	_climb_ik_state = {"active": false}
-	if dragon_ref == null or not is_instance_valid(dragon_ref):
+	var mount := _get_active_mount()
+	if mount == null:
+		_riding_mount_kind = ""
 		_set_move_state(MoveState.GROUND)
 		return
 	_mount_t = minf(1.0, _mount_t + delta / _mount_duration)
-	var saddle_xf: Transform3D = dragon_ref.get_saddle_global_transform()
+	var saddle_xf := _get_mount_saddle_transform(mount)
 	var e := _mount_t * _mount_t * (3.0 - 2.0 * _mount_t)
 	var arc := Vector3(0.0, sin(_mount_t * PI) * 0.45, 0.0)
 	global_position = _mount_start_pos.lerp(saddle_xf.origin, e) + arc
-	visual_root.rotation.y = lerp_angle(visual_root.rotation.y, dragon_ref.rotation.y, minf(1.0, delta * 12.0))
+	visual_root.rotation.y = lerp_angle(visual_root.rotation.y, mount.rotation.y, minf(1.0, delta * 12.0))
 	if _mount_t >= 1.0:
 		_set_move_state(MoveState.RIDING)
 
 
 func _step_riding(delta: float, move_input: Vector2, is_sprinting: bool, ascend: bool, descend: bool, takeoff_pressed: bool) -> void:
 	_climb_ik_state = {"active": false}
-	if dragon_ref == null or not is_instance_valid(dragon_ref):
+	var mount := _get_active_mount()
+	if mount == null:
+		_riding_mount_kind = ""
 		_set_move_state(MoveState.GROUND)
 		return
-	dragon_ref.control_mounted(delta, move_input, _cam_yaw, _cam_pitch, is_sprinting, ascend, descend, takeoff_pressed)
-	var saddle_xf: Transform3D = dragon_ref.get_saddle_global_transform()
+	if mount.has_method("control_mounted"):
+		mount.call("control_mounted", delta, move_input, _cam_yaw, _cam_pitch, is_sprinting, ascend, descend, takeoff_pressed)
+	var saddle_xf := _get_mount_saddle_transform(mount)
 	global_position = saddle_xf.origin
-	visual_root.rotation.y = dragon_ref.rotation.y
-	velocity = dragon_ref._vel
+	visual_root.rotation.y = mount.rotation.y
+	if "_vel" in mount:
+		velocity = mount._vel
+	elif mount is CharacterBody3D:
+		velocity = (mount as CharacterBody3D).velocity
+	elif mount.has_method("get_velocity"):
+		velocity = mount.call("get_velocity") as Vector3
+	if _riding_mount_kind == "horse" and SoundManager != null:
+		_horse_hoof_cd = maxf(0.0, _horse_hoof_cd - delta)
+		var hspd := Vector2(velocity.x, velocity.z).length()
+		if hspd > 0.9 and _horse_hoof_cd <= 0.0:
+			SoundManager.play_horse_hoof(is_sprinting)
+			_horse_hoof_cd = 0.24 if is_sprinting else 0.38
 
 
 func _process(delta: float) -> void:
@@ -935,14 +1254,21 @@ func _apply_camera_rig(delta: float = 0.016) -> void:
 	if camera_pivot == null or spring_arm == null or camera == null:
 		return
 	var target_dist := _cam_dist
-	var target_pivot_y := 1.56
-	if move_state == MoveState.RIDING and dragon_ref != null:
-		target_dist = 6.8 if dragon_ref.is_airborne() else 4.9
-		target_pivot_y = 1.85
+	var target_pivot_y := 1.40
+	if _interior_cam_dist_override > 0.0:
+		target_dist = _interior_cam_dist_override
+		target_pivot_y = 1.34
+	elif move_state == MoveState.RIDING:
+		if _riding_mount_kind == "horse":
+			target_dist = 4.6
+			target_pivot_y = 1.66
+		elif dragon_ref != null:
+			target_dist = 6.8 if dragon_ref.is_airborne() else 4.9
+			target_pivot_y = 1.78
 	elif move_state == MoveState.SWIM:
-		target_pivot_y = 1.44
+		target_pivot_y = 1.28
 	elif move_state == MoveState.GROUND and is_crouching:
-		target_pivot_y = 1.14
+		target_pivot_y = 1.02
 	camera_pivot.position.y = lerpf(camera_pivot.position.y, target_pivot_y, minf(1.0, delta * 8.0))
 	camera_pivot.rotation = Vector3(_cam_pitch, _cam_yaw, 0.0)
 	spring_arm.spring_length = lerpf(spring_arm.spring_length, target_dist, minf(1.0, delta * 10.0))
@@ -958,7 +1284,7 @@ func _apply_camera_rig(delta: float = 0.016) -> void:
 
 func _animate_body(delta: float, is_sprinting: bool) -> void:
 	var h_speed := Vector2(velocity.x, velocity.z).length()
-	var carry_pose := is_instance_valid(carried_prop)
+	var carry_pose := is_instance_valid(carried_prop) or is_instance_valid(_carried_npc)
 	var on_floor := is_on_floor()
 
 	if move_state == MoveState.GROUND:
@@ -970,8 +1296,13 @@ func _animate_body(delta: float, is_sprinting: bool) -> void:
 		visual_root.scale = Vector3(1.0 + sq * 0.65, 1.0 - sq, 1.0 + sq * 0.65)
 		_turn_bank = 0.0
 		visual_root.rotation.z = 0.0
+	elif move_state == MoveState.SWIM:
+		visual_root.scale = visual_root.scale.lerp(Vector3.ONE, minf(1.0, delta * 12.0))
+		visual_root.rotation.x = lerpf(visual_root.rotation.x, _swim_pitch, minf(1.0, delta * 10.0))
+		visual_root.rotation.z = lerpf(visual_root.rotation.z, _swim_roll, minf(1.0, delta * 10.0))
 	else:
 		visual_root.scale = visual_root.scale.lerp(Vector3.ONE, minf(1.0, delta * 12.0))
+		visual_root.rotation.x = lerpf(visual_root.rotation.x, 0.0, minf(1.0, delta * 10.0))
 		visual_root.rotation.z = lerpf(visual_root.rotation.z, 0.0, minf(1.0, delta * 10.0))
 
 	if _action_anim_timer > 0.0:
@@ -981,7 +1312,14 @@ func _animate_body(delta: float, is_sprinting: bool) -> void:
 		if move_state == MoveState.MOUNTING:
 			_play_anim("MountDragon", 0.08, 1.05)
 		elif move_state == MoveState.RIDING:
-			if dragon_ref != null and dragon_ref.is_airborne():
+			if _riding_mount_kind == "horse":
+				var h_mount := _get_active_mount()
+				var m_spd: float = float(h_mount.call("get_horizontal_speed")) if (h_mount != null and h_mount.has_method("get_horizontal_speed")) else h_speed
+				if m_spd > 4.2:
+					_play_anim("RideRun", 0.16, 1.08)
+				else:
+					_play_anim("RideIdle", 0.20, 1.0)
+			elif dragon_ref != null and dragon_ref.is_airborne():
 				_play_anim("RideAir", 0.20, 1.0)
 			elif dragon_ref != null and dragon_ref.get_horizontal_speed() > 6.5:
 				_play_anim("RideRun", 0.16, 1.08)
@@ -1030,6 +1368,10 @@ func _animate_body(delta: float, is_sprinting: bool) -> void:
 func _trigger_dodge_roll() -> void:
 	if _roll_timer > 0.0 or not is_on_floor():
 		return
+	if combat_helper != null and not combat_helper.can_dodge():
+		return
+	if combat_helper != null:
+		combat_helper.consume_dodge_stamina()
 	var fwd := visual_root.global_transform.basis.z
 	fwd.y = 0.0
 	_roll_dir = fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
@@ -1039,7 +1381,7 @@ func _trigger_dodge_roll() -> void:
 
 
 func _toggle_grab_or_throw() -> void:
-	if is_instance_valid(carried_prop):
+	if is_instance_valid(carried_prop) or is_instance_valid(_carried_npc):
 		_throw_carried_prop()
 		return
 	var best: RigidBody3D = null
@@ -1058,18 +1400,76 @@ func _toggle_grab_or_throw() -> void:
 		carried_prop.collision_mask = 0
 		SoundManager.play_crate_pickup()
 		prop_grab_changed.emit(str(carried_prop.get_meta("prop_kind", "crate")))
+		return
+
+	# Check unconscious NPCs to carry over the shoulder!
+	var best_npc: Node3D = null
+	var best_npc_d := 2.6
+	for npc in npcs_ref:
+		if npc == null or not is_instance_valid(npc) or not (npc is Node3D):
+			continue
+		if not (npc.has_method("is_unconscious") and bool(npc.call("is_unconscious"))):
+			continue
+		var d := global_position.distance_to((npc as Node3D).global_position)
+		if d < best_npc_d:
+			best_npc_d = d
+			best_npc = npc as Node3D
+	if best_npc != null:
+		_carried_npc = best_npc
+		if _carried_npc is CollisionObject3D:
+			var co := _carried_npc as CollisionObject3D
+			_carried_npc_prev_layer = co.collision_layer
+			_carried_npc_prev_mask = co.collision_mask
+			co.collision_layer = 0
+			co.collision_mask = 0
+		if _carried_npc.has_method("set_carried"):
+			_carried_npc.call("set_carried", true)
+		SoundManager.play_crate_pickup()
+		prop_grab_changed.emit("unconscious_npc")
 
 
 func _update_carried_prop(delta: float) -> void:
-	if not is_instance_valid(carried_prop):
+	if is_instance_valid(carried_prop):
+		var fwd := visual_root.global_transform.basis.z
+		var hold_pos := global_position + Vector3(0.0, 1.15, 0.0) + fwd * 0.85
+		carried_prop.global_position = carried_prop.global_position.lerp(hold_pos, minf(1.0, delta * 18.0))
+		carried_prop.rotation.y = visual_root.rotation.y
+	if is_instance_valid(_carried_npc):
+		var right := visual_root.global_transform.basis.x
+		var shoulder_pos := global_position + Vector3(0.0, 1.48, 0.0) + right * 0.34
+		_carried_npc.global_position = _carried_npc.global_position.lerp(shoulder_pos, minf(1.0, delta * 18.0))
+		_carried_npc.rotation = Vector3(0.0, visual_root.rotation.y + PI * 0.5, PI * 0.46)
+
+
+func _release_carried_npc(toss: bool) -> void:
+	if not is_instance_valid(_carried_npc):
+		_carried_npc = null
 		return
-	var fwd := visual_root.global_transform.basis.z
-	var hold_pos := global_position + Vector3(0.0, 1.15, 0.0) + fwd * 0.85
-	carried_prop.global_position = carried_prop.global_position.lerp(hold_pos, minf(1.0, delta * 18.0))
-	carried_prop.rotation.y = visual_root.rotation.y
+	var npc := _carried_npc
+	_carried_npc = null
+	if npc is CollisionObject3D:
+		var co := npc as CollisionObject3D
+		co.collision_layer = _carried_npc_prev_layer
+		co.collision_mask = _carried_npc_prev_mask
+	npc.rotation = Vector3(0.0, visual_root.rotation.y, 0.0)
+	if npc.has_method("set_carried"):
+		npc.call("set_carried", false)
+	if toss:
+		var aim_dir := get_aim_direction()
+		if npc is CharacterBody3D:
+			(npc as CharacterBody3D).velocity = aim_dir * 6.5 + Vector3(0.0, 2.8, 0.0)
+		elif npc.has_method("on_rope_yanked"):
+			npc.call("on_rope_yanked", aim_dir * 5.0 + Vector3(0.0, 2.0, 0.0))
+		SoundManager.play_throw()
+		trigger_action_anim("Shove", 0.38, 1.25)
+		disturbance_created.emit(npc.global_position, "body_drop", 0.55)
+	prop_grab_changed.emit("")
 
 
 func _throw_carried_prop() -> void:
+	if is_instance_valid(_carried_npc):
+		_release_carried_npc(true)
+		return
 	if not is_instance_valid(carried_prop):
 		return
 	var prop := carried_prop
@@ -1080,7 +1480,7 @@ func _throw_carried_prop() -> void:
 	var aim_dir := get_aim_direction()
 	prop.linear_velocity = velocity * 0.4 + (aim_dir * 12.5 + Vector3(0.0, 3.8, 0.0))
 	prop.angular_velocity = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
-	SoundManager.play_slash()
+	SoundManager.play_throw()
 	trigger_action_anim("Shove", 0.42, 1.35)
 	prop_grab_changed.emit("")
 	disturbance_created.emit(prop.global_position, "crate_throw", 0.65)

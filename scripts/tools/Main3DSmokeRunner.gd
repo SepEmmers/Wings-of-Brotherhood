@@ -9,6 +9,7 @@ const ZFightAuditScript := preload("res://scripts/village3d/Village3DZFightAudit
 const CollisionAuditScript := preload("res://scripts/village3d/Village3DCollisionAudit.gd")
 const AnimAuditScript := preload("res://scripts/village3d/Village3DAnimAudit.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
+const SaveManager3DScript := preload("res://scripts/systems/SaveManager3D.gd")
 
 var main_dir = null
 var _smoke: bool = false
@@ -41,29 +42,33 @@ func _physics_process(_delta: float) -> void:
 
 	if _smoke:
 		if _phase == 0 and _frame >= 18:
-			_run_bruges_smoke()
-			# Switch region cleanly to verify zero shutdown crash & zero Heverlee regressions!
-			main_dir.load_region("heverlee_valley")
+			_run_brabant_smoke()
+			main_dir.load_region("port_of_bruges", {"skip_intro": true})
 			_phase = 1
 			_frame = 0
 		elif _phase == 1 and _frame >= 18:
+			_run_bruges_smoke()
+			main_dir.load_region("heverlee_valley")
+			_phase = 2
+			_frame = 0
+		elif _phase == 2 and _frame >= 18:
 			_run_heverlee_smoke()
 			_done = true
 			if _fails.is_empty():
-				print("MAIN3D_SMOKE_PASS regions=port_of_bruges,heverlee_valley")
+				print("MAIN3D_SMOKE_PASS regions=brabant_fens,port_of_bruges,heverlee_valley")
 			else:
 				for f in _fails:
 					print("MAIN3D_SMOKE_FAIL ", f)
 			get_tree().quit(0 if _fails.is_empty() else 1)
 
 
-func _run_bruges_smoke() -> void:
+func _run_brabant_smoke() -> void:
 	var region = main_dir.active_region
-	if region == null or region.region_id != "port_of_bruges":
-		_fails.append("expected default active_region=port_of_bruges, got %s" % (region.region_id if region != null else "null"))
+	if region == null or region.region_id != "brabant_fens":
+		_fails.append("expected default active_region=brabant_fens, got %s" % (region.region_id if region != null else "null"))
 		return
-	if not WorldAtlas3DScript.is_playable("port_of_bruges"):
-		_fails.append("WorldAtlas3D port_of_bruges not playable")
+	if not WorldAtlas3DScript.is_playable("brabant_fens"):
+		_fails.append("WorldAtlas3D brabant_fens not playable")
 
 	# 1. Title screen -> Embark flow
 	if main_dir.ui == null or not main_dir.ui.is_title_visible():
@@ -82,23 +87,93 @@ func _run_bruges_smoke() -> void:
 	mm.relative = Vector2(40.0, -25.0)
 	main_dir._input(mm)
 	if absf(p._cam_yaw - yaw0) < 0.05 or absf(p._cam_pitch - pitch0) < 0.03:
-		_fails.append("Camera mouse look failed via Main._input: dyaw=%.4f dpitch=%.4f" % [p._cam_yaw - yaw0, p._cam_pitch - pitch0])
+		_fails.append("Brabant camera mouse look failed: dyaw=%.4f dpitch=%.4f" % [p._cam_yaw - yaw0, p._cam_pitch - pitch0])
 	else:
 		print("MAIN3D_CAM_LOOK_PASS dyaw=%.3f dpitch=%.3f" % [p._cam_yaw - yaw0, p._cam_pitch - pitch0])
 
-	# 3. No-speaker-name dialogue & floating bark verification
+	# 3. Clean dialogue & floating bark verification
 	main_dir.ui.show_dialogue([
 		{"speaker": "Guard", "portrait": "portrait_watchman.png", "text": "Guard: Move along, lad."}
 	])
 	var dbox = main_dir.ui.dialogue_panel
 	if dbox.speaker_label.visible or not dbox.speaker_label.text.is_empty():
-		_fails.append("DialogueBox still shows speaker label: '%s' vis=%s" % [dbox.speaker_label.text, str(dbox.speaker_label.visible)])
-	if dbox.dialogue_full_text.begins_with("Guard:") or dbox.dialogue_full_text.begins_with("Watchman:"):
-		_fails.append("DialogueBox did not strip speaker prefix: '%s'" % dbox.dialogue_full_text)
+		_fails.append("DialogueBox still shows speaker label")
+	if dbox.dialogue_full_text.begins_with("Guard:"):
+		_fails.append("DialogueBox did not strip speaker prefix")
 	main_dir.ui.advance_dialogue()
 	main_dir.ui.advance_dialogue()
 	if main_dir.ui.dialogue_active:
 		_fails.append("DialogueBox did not close after advancing")
+
+	# 4. Z-fighting & solid collision audit on the brand-new Brabant 3D map
+	if region.world_builder != null:
+		region.world_builder.step_environment(0.0, p.global_position, region.dragon.global_position, 1.0)
+	var zf = ZFightAuditScript.run_audit(region)
+	var zf_h: int = int(zf.get("h_hits", 0))
+	var zf_v: int = int(zf.get("v_hits", 0))
+	print("BRABANT_ZFIGHT_SUMMARY h_hits=%d v_hits=%d checked_meshes=%d checked_tris=%d" % [
+		zf_h, zf_v, int(zf.get("checked_meshes", 0)), int(zf.get("checked_tris", 0))
+	])
+	if zf_h > 0 or zf_v > 0:
+		for h in zf.get("clusters", []):
+			print("  BRABANT_ZFIGHT_HIT ", h)
+		_fails.append("Brabant Z-fighting detected h=%d v=%d" % [zf_h, zf_v])
+
+	var col_res = CollisionAuditScript.run_audit(region, region.world_builder)
+	print("BRABANT_COLLISION_SUMMARY solid_meshes=%d covered=%d missing=%d" % [
+		int(col_res.get("solid_meshes", 0)), int(col_res.get("covered", 0)), int(col_res.get("missing", 0))
+	])
+	if int(col_res.get("missing", 0)) > 0:
+		for mn in col_res.get("missing_names", []):
+			print("  BRABANT_MISSING_COL ", mn)
+		_fails.append("Brabant missing collisions: %d" % int(col_res.get("missing", 0)))
+
+	# 5. All Translated 3D Gameplay Systems Verification
+	var i_res: Dictionary = region.interior_mgr.run_smoke_check(p) if region.interior_mgr != null else {}
+	if not bool(i_res.get("ok", false)) or int(i_res.get("doors", 0)) < 3:
+		_fails.append("Brabant interiors failed: %s" % str(i_res))
+
+	var s_res: Dictionary = region.sandbox_physics.run_smoke_check() if region.sandbox_physics != null else {}
+	if not bool(s_res.get("ok", false)):
+		_fails.append("Brabant SandboxPhysics3D failed: %s" % str(s_res))
+	var kinfo: Dictionary = region.sandbox_physics.cycle_knot_mode()
+	if str(kinfo.get("id", "")).is_empty():
+		_fails.append("Brabant knot cycle failed")
+
+	var f_res: Dictionary = region.farm_mgr_3d.run_smoke_check() if region.farm_mgr_3d != null else {}
+	if not bool(f_res.get("ok", false)):
+		_fails.append("BrabantFarm3D failed: %s" % str(f_res))
+
+	var c_res: Dictionary = region.capers_3d.run_smoke_check() if region.capers_3d != null else {}
+	if not bool(c_res.get("ok", false)):
+		_fails.append("WorldCapers3D failed: %s" % str(c_res))
+
+	# Combat, Dragon tactical commands, Organic Crime, Living World & Save/Load roundtrip
+	var atk_ok: bool = p.trigger_knife_attack()
+	var gs_cmd: String = region.dragon.trigger_tactical_command()
+	var crime_ok: bool = region.crime_mgr != null and region.crime_mgr.drop_resonance_chime(p.global_position) and region.crime_mgr.throw_smoke_pellet(p.global_position)
+	var enc_res: Dictionary = region.living_world.trigger_random_encounter("tax_shakedown") if region.living_world != null else {}
+	var enc_ok: bool = not str(enc_res.get("id", "")).is_empty()
+	var sv_res: Dictionary = SaveManager3DScript.save_game("brabant_fens", p.global_position)
+	var ld_res: Dictionary = SaveManager3DScript.load_game()
+	var save_ok: bool = bool(sv_res.get("ok", false)) and bool(ld_res.get("ok", false))
+	SaveManager3DScript.delete_save()
+
+	if not atk_ok or gs_cmd.is_empty() or not crime_ok or not enc_ok or not save_ok:
+		_fails.append("Brabant systems failed atk=%s dragon=%s crime=%s enc=%s save=%s" % [str(atk_ok), gs_cmd, str(crime_ok), str(enc_ok), str(save_ok)])
+	else:
+		print("BRABANT_SYSTEMS_PASS interiors=%d plots=%d pens=%d traps=%d capers=3 atk=1 dragon=%s crime=1 enc=%s save=1" % [
+			int(i_res.get("doors", 0)), int(f_res.get("plots", 0)), int(f_res.get("pens", 0)), int(f_res.get("traps", 0)), gs_cmd, str(enc_res.get("id", ""))
+		])
+
+
+func _run_bruges_smoke() -> void:
+	var region = main_dir.active_region
+	if region == null or region.region_id != "port_of_bruges":
+		_fails.append("failed to switch to port_of_bruges, got %s" % (region.region_id if region != null else "null"))
+		return
+	if not WorldAtlas3DScript.is_playable("port_of_bruges"):
+		_fails.append("WorldAtlas3D port_of_bruges not playable")
 
 	if not region.npcs.is_empty():
 		var test_npc = region.npcs[0]
@@ -246,13 +321,13 @@ func _setup_capture_shots() -> void:
 	_cap_cam.far = 1200.0
 	add_child(_cap_cam)
 	_cap_shots = [
-		{"name": "ch1_title_harbor.png", "region": "port_of_bruges", "mode": "title"},
-		{"name": "ch1_de_zwaan_wharf.png", "region": "port_of_bruges", "mode": "bruges_wharf"},
-		{"name": "ch1_dialogue_clean.png", "region": "port_of_bruges", "mode": "bruges_dialogue"},
-		{"name": "ch1_willem_cottage_interior.png", "region": "port_of_bruges", "mode": "bruges_cottage_interior"},
-		{"name": "ch1_dawn_patrol_quay.png", "region": "port_of_bruges", "mode": "bruges_dawn"},
-		{"name": "ch1_ambush_virelai.png", "region": "port_of_bruges", "mode": "bruges_ambush"},
-		{"name": "main3d_cottage_interior.png", "region": "heverlee_valley", "mode": "heverlee_cottage_interior"},
+		{"name": "brabant_01_title_valley.png", "region": "brabant_fens", "mode": "title"},
+		{"name": "brabant_02_crossroads_bridge.png", "region": "brabant_fens", "mode": "brabant_crossroads"},
+		{"name": "brabant_03_watermill_farmstead.png", "region": "brabant_fens", "mode": "brabant_farmstead"},
+		{"name": "brabant_04_watermill_interior.png", "region": "brabant_fens", "mode": "brabant_watermill_interior"},
+		{"name": "brabant_05_weir_bastion_barge.png", "region": "brabant_fens", "mode": "brabant_bastion"},
+		{"name": "brabant_06_ridge_shrine_panorama.png", "region": "brabant_fens", "mode": "brabant_ridge"},
+		{"name": "brabant_07_causeway_traps_dragon.png", "region": "brabant_fens", "mode": "brabant_traps_dragon"},
 	]
 	_cap_idx = 0
 	_frame = 0
@@ -279,7 +354,47 @@ func _step_capture() -> void:
 			main_dir.ui.hide_all_overlays()
 			main_dir.ui.set_hud_visible(true)
 			_cap_cam.current = true
-			if m == "bruges_wharf":
+			if m == "brabant_crossroads":
+				if region.world_clock != null:
+					region.world_clock.set_time_and_weather(16.8, false)
+				_cap_cam.global_position = Vector3(17.5, 7.2, 16.5)
+				_cap_cam.look_at(Vector3(36.0, 2.5, -4.0), Vector3.UP)
+			elif m == "brabant_farmstead":
+				if region.farm_mgr_3d != null:
+					region.farm_mgr_3d.install_copper_still()
+				_cap_cam.global_position = Vector3(-34.0, 14.0, 52.0)
+				_cap_cam.look_at(Vector3(-62.0, 2.4, 16.0), Vector3.UP)
+			elif m == "brabant_watermill_interior" and region.interior_mgr != null:
+				var c: Vector3 = region.interior_mgr.get_interior_zone_floor_pos("watermill_hall")
+				var d = region.interior_mgr.get_door_by_id("watermill_hall")
+				var fwd: Vector3 = d.global_transform.basis.z if d != null else Vector3.RIGHT
+				var right: Vector3 = d.global_transform.basis.x if d != null else Vector3.BACK
+				if region.player != null:
+					region.player.global_position = c + Vector3(0.0, 0.1, 0.0)
+				_cap_cam.global_position = c + fwd * 1.9 - right * 2.1 + Vector3(0.0, 1.6, 0.0)
+				_cap_cam.look_at(c - fwd * 1.1 + right * 0.6 + Vector3(0.0, 0.9, 0.0), Vector3.UP)
+			elif m == "brabant_bastion":
+				_cap_cam.global_position = Vector3(14.0, 13.5, -52.0)
+				_cap_cam.look_at(Vector3(52.0, 4.2, -84.0), Vector3.UP)
+			elif m == "brabant_ridge":
+				if region.dragon != null:
+					GameState.set_dragon_max_stage(4)
+					region.dragon.set_stage(4)
+					var ry: float = region.world_builder.sample_ground_y(88.0, 72.0)
+					region.dragon.global_position = Vector3(88.0, ry + 0.1, 72.0)
+				_cap_cam.global_position = Vector3(122.0, 24.0, 114.0)
+				_cap_cam.look_at(Vector3(28.0, 3.0, 16.0), Vector3.UP)
+			elif m == "brabant_traps_dragon":
+				if region.farm_mgr_3d != null:
+					region.farm_mgr_3d.build_all_defenses_demo()
+				if region.dragon != null:
+					GameState.set_dragon_max_stage(3)
+					region.dragon.set_stage(3)
+					var dy: float = region.world_builder.sample_ground_y(-30.0, 14.0)
+					region.dragon.global_position = Vector3(-30.0, dy + 0.1, 14.0)
+				_cap_cam.global_position = Vector3(-8.0, 7.2, 24.5)
+				_cap_cam.look_at(Vector3(-24.0, 2.2, 10.0), Vector3.UP)
+			elif m == "bruges_wharf":
 				region.apply_beat("ch1_harbor_errands", true)
 				_cap_cam.global_position = Vector3(-4.0, 5.4, 15.5)
 				_cap_cam.look_at(Vector3(-12.5, 2.2, 1.0), Vector3.UP)

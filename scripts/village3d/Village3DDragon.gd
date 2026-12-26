@@ -14,6 +14,12 @@ signal dragon_tackled_npc(npc)
 enum MoveMode { GROUND, FLYING }
 
 const STAGE_SCALES := {1: 0.45, 2: 0.92, 3: 1.68, 4: 2.55}
+const STAGE_GLBS := {
+	1: "res://assets/3d/dragons/dragon_stage1_hatchling.glb",
+	2: "res://assets/3d/dragons/dragon_stage2_fledgling.glb",
+	3: "res://assets/3d/dragons/dragon_stage3_adolescent.glb",
+	4: "res://assets/3d/dragons/dragon_stage4_sovereign.glb",
+}
 const STAGE_NAMES := {
 	1: "Stage 1 — Hatchling",
 	2: "Stage 2 — Fledgling",
@@ -43,6 +49,9 @@ var stage: int = 2
 var move_mode: int = MoveMode.GROUND
 var force_sky_orbit: bool = false
 var player = null
+var _asset_loader = null
+var _stage_visuals: Dictionary = {}
+var _active_visual_stage: int = -1
 var visual_root: Node3D
 var _body: Node3D
 var _wing_l: Node3D
@@ -92,37 +101,107 @@ var npcs_ref: Array = []
 func setup(asset_loader, owner_player) -> void:
 	name = "GoldenDragon3D"
 	player = owner_player
-	visual_root = asset_loader.instantiate_glb("dragon_golden_3d")
-	add_child(visual_root)
+	_asset_loader = asset_loader
 	asset_loader.attach_contact_shadow(self, 2.35, 0.56)
+	_apply_stage_visual(stage)
+
+	# Start grounded on all four paws beside the protagonist!
+	position = player.global_position + Vector3(-2.1, 0.0, 1.3)
+	_grounded_y = position.y
+	_stay_anchor = position
+	_cur_scale = float(STAGE_SCALES[stage])
+	scale = Vector3.ONE * _cur_scale
+
+	_setup_flame_vfx()
+
+
+func _exit_tree() -> void:
+	for s_key in _stage_visuals.keys():
+		var node := _stage_visuals[s_key] as Node3D
+		if node != null and is_instance_valid(node) and node.get_parent() == null:
+			node.queue_free()
+	_stage_visuals.clear()
+
+
+func _instantiate_stage_visual(target_stage: int) -> Node3D:
+	var res_path := str(STAGE_GLBS.get(target_stage, ""))
+	var root: Node3D = null
+	if not res_path.is_empty():
+		if ResourceLoader.exists(res_path):
+			var packed := load(res_path) as PackedScene
+			if packed != null:
+				root = packed.instantiate() as Node3D
+		if root == null:
+			var abs_path := ProjectSettings.globalize_path(res_path)
+			if FileAccess.file_exists(abs_path):
+				var gltf := GLTFDocument.new()
+				var st := GLTFState.new()
+				if gltf.append_from_file(abs_path, st) == OK:
+					root = gltf.generate_scene(st) as Node3D
+	if root == null and _asset_loader != null:
+		root = _asset_loader.instantiate_glb("dragon_golden_3d")
+	if root != null:
+		root.name = "DragonStage%dVisual" % target_stage
+		_polish_dragon_materials(root)
+	return root
+
+
+func _polish_dragon_materials(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if mi.mesh != null:
+			for si in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(si)
+				if mat is StandardMaterial3D:
+					var smat := mat as StandardMaterial3D
+					smat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+					smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for ch in node.get_children():
+		_polish_dragon_materials(ch)
+
+
+func _apply_stage_visual(target_stage: int) -> void:
+	var clamped := clampi(target_stage, 1, 4)
+	if _active_visual_stage == clamped and visual_root != null and is_instance_valid(visual_root):
+		return
+
+	var prev_anim := _cur_anim if not _cur_anim.is_empty() else "GroundIdle"
+	if visual_root != null and is_instance_valid(visual_root) and visual_root.get_parent() == self:
+		remove_child(visual_root)
+
+	var next_root := _stage_visuals.get(clamped, null) as Node3D
+	if next_root == null or not is_instance_valid(next_root):
+		next_root = _instantiate_stage_visual(clamped)
+		_stage_visuals[clamped] = next_root
+
+	visual_root = next_root
+	_active_visual_stage = clamped
+	if visual_root != null:
+		add_child(visual_root)
+		visual_root.rotation.z = _bank_roll
+		visual_root.rotation.x = _pitch_tilt
 
 	_anim_player = _find_animation_player(visual_root)
+	_cur_anim = ""
 	if _anim_player != null:
 		for loop_clip in ["FlyHover", "FlyFast", "FlyGlide", "GroundIdle", "GroundWalk", "GroundRun"]:
 			if _anim_player.has_animation(loop_clip):
 				_anim_player.get_animation(loop_clip).loop_mode = Animation.LOOP_LINEAR
 		if _anim_player.has_animation("FlameBreath"):
 			_anim_player.get_animation("FlameBreath").loop_mode = Animation.LOOP_NONE
-		_play_anim("GroundIdle", 0.0, 1.0)
+		_play_anim(prev_anim, 0.0, 1.0, true)
 
 	_skeleton = _find_skeleton(visual_root)
-	if _skeleton != null:
-		_chest_bone_idx = _skeleton.find_bone("Chest")
+	_chest_bone_idx = _skeleton.find_bone("Chest") if _skeleton != null else -1
 
-	_body = visual_root.find_child("Body", true, false) as Node3D
-	_neck_head = visual_root.find_child("NeckHead", true, false) as Node3D
-	_wing_l = visual_root.find_child("WingL", true, false) as Node3D
-	_wing_r = visual_root.find_child("WingR", true, false) as Node3D
-	_tail_1 = visual_root.find_child("Tail1", true, false) as Node3D
-	_tail_2 = visual_root.find_child("Tail2", true, false) as Node3D
-
-	# Start grounded on all four paws beside the protagonist!
-	position = player.global_position + Vector3(-2.1, 0.0, 1.3)
-	_grounded_y = position.y
-	_stay_anchor = position
-	scale = Vector3.ONE * STAGE_SCALES[stage]
-
-	_setup_flame_vfx()
+	_body = visual_root.find_child("Body", true, false) as Node3D if visual_root != null else null
+	_neck_head = visual_root.find_child("NeckHead", true, false) as Node3D if visual_root != null else null
+	_wing_l = visual_root.find_child("WingL", true, false) as Node3D if visual_root != null else null
+	_wing_r = visual_root.find_child("WingR", true, false) as Node3D if visual_root != null else null
+	_tail_1 = visual_root.find_child("Tail1", true, false) as Node3D if visual_root != null else null
+	_tail_2 = visual_root.find_child("Tail2", true, false) as Node3D if visual_root != null else null
+	_set_wings_visible(posture != "sling")
 
 
 func set_region_config(half_extent: float, water_cb: Callable = Callable(), sandbox_ref = null) -> void:
@@ -160,6 +239,7 @@ func cycle_posture() -> String:
 		force_sky_orbit = false
 		if stage != 1:
 			stage = 1
+			_apply_stage_visual(stage)
 			GameState.set_dragon_stage(1)
 			stage_changed.emit(stage)
 		_set_wings_visible(false)
@@ -316,6 +396,7 @@ func cycle_stage() -> int:
 		posture = "assist"
 		GameState.dragon_posture = posture
 		_set_wings_visible(true)
+	_apply_stage_visual(stage)
 	GameState.set_dragon_stage(stage)
 	if stage == 1:
 		SoundManager.play_hatch_chirp()
@@ -331,6 +412,7 @@ func set_stage(new_stage: int) -> void:
 		posture = "assist"
 		GameState.dragon_posture = posture
 		_set_wings_visible(true)
+	_apply_stage_visual(stage)
 	GameState.set_dragon_stage(stage)
 	_cur_scale = float(STAGE_SCALES[stage])
 	scale = Vector3.ONE * _cur_scale
@@ -424,7 +506,7 @@ func trigger_tactical_command() -> String:
 				continue
 			if npc.has_method("is_unconscious") and npc.is_unconscious():
 				continue
-			var is_target := bool(npc.get("is_watchman")) or bool(npc.get("is_hostile")) or bool(npc.get("is_inquisitor"))
+			var is_target: bool = (npc.get("is_watchman") == true) or (npc.get("is_hostile") == true) or (npc.get("is_inquisitor") == true)
 			if not is_target and npc.has_method("is_hostile"):
 				is_target = bool(npc.is_hostile())
 			if not is_target:
@@ -681,6 +763,7 @@ func set_mounted(active: bool) -> void:
 			_set_wings_visible(true)
 		if stage < 2:
 			stage = 2
+			_apply_stage_visual(stage)
 			GameState.set_dragon_stage(stage)
 			stage_changed.emit(stage)
 		_vel = Vector3.ZERO

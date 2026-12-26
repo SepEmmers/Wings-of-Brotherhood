@@ -10,14 +10,16 @@ const GhentInteriorsMap = null
 ## Zelda-style Unified Open-World Topographic Map, Fast-Travel Charter &
 ## Multi-Floor Dungeon Map Renderer for [M] (`ForestMapPanel.gd`).
 
-const WORLD_MAP_BOUNDS := Rect2(-1200.0, -900.0, 23600.0, 10800.0)
+const WORLD_MAP_BOUNDS := Rect2(0.0, 0.0, 2400.0, 1600.0)
 
 const REGION_TO_REALM_NODE := {
+	"port_of_bruges": "bruges_port",
 	"bruges": "bruges_port",
 	"house": "bruges_port",
 	"bruges_city": "bruges_city",
 	"outskirts": "bruges_sanctuary",
 	"sanctuary": "bruges_sanctuary",
+	"sanctuary_cliffs": "bruges_sanctuary",
 	"anna_ch1_sanctuary": "bruges_sanctuary",
 	"wilds": "whispering_pines",
 	"hearth": "whispering_pines",
@@ -27,30 +29,46 @@ const REGION_TO_REALM_NODE := {
 	"brabant_fens": "brabant_fens",
 	"anna_ch1_raid": "brabant_fens",
 	"louvain": "louvain",
+	"louvain_city": "louvain",
 	"louvain_catacombs": "louvain",
+	"heverlee_valley": "old_heverlee",
 	"old_heverlee": "old_heverlee",
+	"old_heverlee_woods": "old_heverlee",
 	"old_heverlee_shrine": "old_heverlee",
 	"meuse_crossroads": "hesbaye_uplands",
 	"hesbaye_uplands": "hesbaye_uplands",
+	"namur_citadel": "namur_citadel",
+}
+
+const REALM_NODE_TO_ATLAS_REGION := {
+	"bruges_port": "port_of_bruges",
+	"bruges_city": "bruges_city",
+	"bruges_sanctuary": "sanctuary_cliffs",
+	"whispering_pines": "old_heverlee_woods",
+	"ghent_city": "ghent_city",
+	"brabant_fens": "brabant_fens",
+	"louvain": "louvain_city",
+	"old_heverlee": "heverlee_valley",
+	"hesbaye_uplands": "meuse_crossroads",
+	"namur_citadel": "namur_citadel",
 }
 
 const EASTERN_FRONTIER_POS := {
-	"namur_citadel": Vector2(19980.0, 7950.0),
-	"ardennes_ridge": Vector2(21100.0, 8450.0),
-	"blood_citadel": Vector2(21650.0, 6200.0),
+	"namur_citadel": Vector2(2080.0, 1260.0),
+	"ardennes_ridge": Vector2(2220.0, 1380.0),
+	"blood_citadel": Vector2(2280.0, 1020.0),
 }
 
 const ROAD_CHAINS := [
 	["bruges_port", "bruges_city"],
 	["bruges_city", "bruges_sanctuary"],
-	["bruges_sanctuary", "whispering_pines"],
 	["bruges_city", "ghent_city"],
-	["whispering_pines", "ghent_city"],
-	["whispering_pines", "brabant_fens"],
 	["ghent_city", "brabant_fens"],
-	["brabant_fens", "louvain"],
-	["louvain", "old_heverlee"],
-	["old_heverlee", "hesbaye_uplands"],
+	["ghent_city", "louvain"],
+	["brabant_fens", "old_heverlee"],
+	["old_heverlee", "louvain"],
+	["old_heverlee", "whispering_pines"],
+	["whispering_pines", "hesbaye_uplands"],
 	["hesbaye_uplands", "namur_citadel"],
 	["namur_citadel", "ardennes_ridge"],
 	["ardennes_ridge", "blood_citadel"],
@@ -59,33 +77,33 @@ const ROAD_CHAINS := [
 const GLOBAL_RIVERS := [
 	{
 		"name": "Zwin Estuary",
-		"width": 3.4,
-		"label_pos": Vector2(3900.0, 1180.0),
-		"pts": [Vector2(1300.0, 2900.0), Vector2(2800.0, 1800.0), Vector2(4100.0, 1280.0), Vector2(5200.0, 620.0)],
+		"width": 3.2,
+		"label_pos": Vector2(360.0, 210.0),
+		"pts": [Vector2(180.0, 390.0), Vector2(310.0, 320.0), Vector2(440.0, 210.0), Vector2(560.0, 90.0)],
 	},
 	{
 		"name": "Bruges–Ghent Canal",
-		"width": 2.6,
-		"label_pos": Vector2(4200.0, 3260.0),
-		"pts": [Vector2(1800.0, 2100.0), Vector2(3600.0, 3100.0), Vector2(5400.0, 4100.0), Vector2(7200.0, 4700.0)],
+		"width": 2.4,
+		"label_pos": Vector2(580.0, 540.0),
+		"pts": [Vector2(280.0, 410.0), Vector2(460.0, 550.0), Vector2(690.0, 590.0), Vector2(920.0, 610.0)],
 	},
 	{
 		"name": "Scheldt & Leie",
-		"width": 3.4,
-		"label_pos": Vector2(8550.0, 3920.0),
-		"pts": [Vector2(5600.0, 6400.0), Vector2(7700.0, 5050.0), Vector2(9200.0, 3800.0), Vector2(10700.0, 2400.0)],
+		"width": 3.2,
+		"label_pos": Vector2(960.0, 480.0),
+		"pts": [Vector2(640.0, 920.0), Vector2(820.0, 720.0), Vector2(940.0, 560.0), Vector2(1090.0, 340.0)],
 	},
 	{
 		"name": "Dijle River",
 		"width": 2.8,
-		"label_pos": Vector2(14700.0, 4920.0),
-		"pts": [Vector2(11800.0, 3600.0), Vector2(13400.0, 4250.0), Vector2(14900.0, 4450.0), Vector2(15450.0, 5750.0), Vector2(15450.0, 6900.0)],
+		"label_pos": Vector2(1260.0, 770.0),
+		"pts": [Vector2(1080.0, 1020.0), Vector2(1140.0, 910.0), Vector2(1340.0, 820.0), Vector2(1480.0, 640.0), Vector2(1540.0, 460.0)],
 	},
 	{
 		"name": "Meuse River",
-		"width": 3.8,
-		"label_pos": Vector2(18700.0, 6500.0),
-		"pts": [Vector2(17800.0, 7800.0), Vector2(18650.0, 6950.0), Vector2(19850.0, 7450.0), Vector2(21100.0, 6100.0), Vector2(22000.0, 4600.0)],
+		"width": 3.6,
+		"label_pos": Vector2(1920.0, 1180.0),
+		"pts": [Vector2(1740.0, 1340.0), Vector2(1860.0, 1120.0), Vector2(2080.0, 1240.0), Vector2(2220.0, 1020.0), Vector2(2320.0, 760.0)],
 	},
 ]
 
@@ -115,25 +133,29 @@ static func screen_to_world(spos: Vector2, view_rect: Rect2, cam_center: Vector2
 
 
 static func get_realm_node_global_pos(node_id: String) -> Vector2:
+	if REALM_NODE_TO_ATLAS_REGION.has(node_id):
+		var rid := str(REALM_NODE_TO_ATLAS_REGION[node_id])
+		if WorldAtlas.REGIONS.has(rid):
+			return WorldAtlas.get_region_center_global(rid)
 	if EASTERN_FRONTIER_POS.has(node_id):
 		return Vector2(EASTERN_FRONTIER_POS[node_id])
 	for rid: String in WorldAtlas.OVERWORLD_REGION_ORDER:
 		if str(REGION_TO_REALM_NODE.get(rid, "")) == node_id:
-			if node_id == "bruges_sanctuary" and rid != "sanctuary":
-				continue
 			return WorldAtlas.get_region_center_global(rid)
-	return WorldAtlas.get_region_center_global("bruges")
+	return WorldAtlas.get_region_center_global(WorldAtlas.ACTIVE_REGION_ID)
 
 
 static func get_caper_global_pos(caper: Dictionary) -> Vector2:
 	var rid := str(caper.get("region_id", ""))
 	if rid == "brabant_fens":
-		return WorldAtlas.local_to_global("brabant_fens", Vector2(1820.0, 760.0))
+		return WorldAtlas.local_to_global("brabant_fens", Vector2(74.0, -84.0))
+	if rid == "heverlee_valley":
+		return WorldAtlas.local_to_global("heverlee_valley", Vector2(28.5, 62.0))
 	if rid == "meuse_crossroads":
-		return WorldAtlas.local_to_global("meuse_crossroads", Vector2(1860.0, 620.0))
+		return WorldAtlas.local_to_global("meuse_crossroads", Vector2(36.0, -28.0))
 	if rid == "bruges_city":
-		return WorldAtlas.local_to_global("bruges_city", Vector2(1420.0, 1780.0))
-	return get_realm_node_global_pos(str(caper.get("realm_node_id", "bruges_port")))
+		return WorldAtlas.local_to_global("bruges_city", Vector2(24.0, 18.0))
+	return get_realm_node_global_pos(str(caper.get("realm_node_id", "brabant_fens")))
 
 
 static func hit_test_node(local_pos: Vector2, w: float, h: float, cam_center: Vector2 = Vector2.INF, zoom: float = 1.0) -> Dictionary:
@@ -157,10 +179,11 @@ static func hit_test_landmark_world(local_pos: Vector2, w: float, h: float, cam_
 	var best_d := 16.0
 	for lm: Dictionary in WorldAtlas.BORDERLAND_LANDMARKS:
 		var lid := str(lm.get("id", ""))
-		var kind := str(lm.get("kind", ""))
+		var kind := str(lm.get("kind", lm.get("icon", "landmark")))
 		if not GameState.is_landmark_discovered(lid) and kind == "fingerpost":
 			continue
-		var pt := world_to_screen(Vector2(lm["pos"]), rect, cam_center, zoom)
+		var lm_pos := Vector2(lm.get("pos", lm.get("global", Vector2.ZERO)))
+		var pt := world_to_screen(lm_pos, rect, cam_center, zoom)
 		var d := local_pos.distance_to(pt)
 		if d < best_d:
 			best_d = d
@@ -219,7 +242,7 @@ static func draw_zelda_world_map(canvas, font: Font, w: float, h: float, state: 
 
 	# 1. Faint Cartographic Latitude / Longitude Survey Grid
 	var grid_col := Color(0.32, 0.24, 0.14, 0.12)
-	var step_w := 2400.0
+	var step_w := 240.0
 	var gx := floorf(WORLD_MAP_BOUNDS.position.x / step_w) * step_w
 	while gx <= WORLD_MAP_BOUNDS.end.x:
 		var sx := world_to_screen(Vector2(gx, 0.0), rect, cam_center, zoom).x
@@ -235,24 +258,24 @@ static func draw_zelda_world_map(canvas, font: Font, w: float, h: float, state: 
 
 	# 2. North Sea & Zwin Coastal Wash
 	var sea_world := [
-		Vector2(-1200.0, -900.0), Vector2(5600.0, -900.0), Vector2(5200.0, 520.0),
-		Vector2(3100.0, 740.0), Vector2(2600.0, 2100.0), Vector2(700.0, 2650.0),
-		Vector2(650.0, 3900.0), Vector2(-1200.0, 4400.0),
+		Vector2(0.0, 0.0), Vector2(680.0, 0.0), Vector2(610.0, 120.0),
+		Vector2(420.0, 210.0), Vector2(280.0, 320.0), Vector2(160.0, 460.0),
+		Vector2(110.0, 680.0), Vector2(0.0, 780.0),
 	]
 	var sea_pts := PackedVector2Array()
 	for sp: Vector2 in sea_world:
 		sea_pts.append(world_to_screen(sp, rect, cam_center, zoom))
 	canvas.draw_colored_polygon(sea_pts, Color(0.20, 0.39, 0.54, 0.34))
 	canvas.draw_polyline(sea_pts, Color(0.14, 0.29, 0.42, 0.72), 2.0, true)
-	canvas._draw_ink_text(font, world_to_screen(Vector2(-480.0, 520.0), rect, cam_center, zoom), "NORTH SEA", 12, Color(0.14, 0.30, 0.46))
+	canvas._draw_ink_text(font, world_to_screen(Vector2(56.0, 140.0), rect, cam_center, zoom), "NORTH SEA", 12, Color(0.14, 0.30, 0.46))
 
 	# 3. BOTW-style Topographic Elevation Contours
 	var ridges := [
-		{"c": Vector2(6200.0, 1280.0), "rx": 1150.0, "ry": 640.0, "rings": 3},
-		{"c": Vector2(9350.0, 1080.0), "rx": 1580.0, "ry": 1150.0, "rings": 4},
-		{"c": Vector2(15450.0, 6630.0), "rx": 1240.0, "ry": 820.0, "rings": 3},
-		{"c": Vector2(18470.0, 7010.0), "rx": 1420.0, "ry": 920.0, "rings": 4},
-		{"c": Vector2(21100.0, 8100.0), "rx": 1500.0, "ry": 1000.0, "rings": 4},
+		{"c": Vector2(360.0, 1180.0), "rx": 180.0, "ry": 110.0, "rings": 3},
+		{"c": Vector2(1140.0, 910.0), "rx": 240.0, "ry": 180.0, "rings": 3},
+		{"c": Vector2(1540.0, 960.0), "rx": 210.0, "ry": 140.0, "rings": 3},
+		{"c": Vector2(1860.0, 1080.0), "rx": 220.0, "ry": 150.0, "rings": 4},
+		{"c": Vector2(2160.0, 1280.0), "rx": 240.0, "ry": 170.0, "rings": 4},
 	]
 	for rg: Dictionary in ridges:
 		var c2 := world_to_screen(Vector2(rg["c"]), rect, cam_center, zoom)
@@ -311,10 +334,11 @@ static func draw_zelda_world_map(canvas, font: Font, w: float, h: float, state: 
 		var nid := str(REGION_TO_REALM_NODE.get(rid, "bruges_port"))
 		var node := RealmData.get_node_by_id(nid)
 		var known := node.is_empty() or RealmData.is_node_discovered(node)
-		var fill := _region_biome_tint(rid, known)
-		var edge := Color(0.24, 0.17, 0.10, 0.86) if known else Color(0.42, 0.34, 0.24, 0.40)
+		var playable := WorldAtlas.is_playable(rid)
+		var fill := _region_biome_tint(rid, known or playable)
+		var edge := Color(0.76, 0.56, 0.18, 0.94) if playable else (Color(0.24, 0.17, 0.10, 0.86) if known else Color(0.42, 0.34, 0.24, 0.40))
 
-		if rid == "louvain":
+		if rid in ["louvain", "louvain_city"]:
 			var lc := srect.get_center()
 			var lrad := minf(srect.size.x, srect.size.y) * 0.46
 			var oct := PackedVector2Array()
@@ -353,8 +377,10 @@ static func draw_zelda_world_map(canvas, font: Font, w: float, h: float, state: 
 		if is_sel:
 			canvas.draw_arc(pt, r_sz + 6.0, 0.0, TAU, 24, Color(0.98, 0.82, 0.30, 0.96), 2.4)
 
-		if known and GameState.free_travel_unlocked and not EASTERN_FRONTIER_POS.has(nid):
-			# Zelda-style diamond Travel Gate Medallion halo
+		var atlas_rid := str(REALM_NODE_TO_ATLAS_REGION.get(nid, ""))
+		var is_playable_node := (not atlas_rid.is_empty()) and WorldAtlas.is_playable(atlas_rid)
+		if is_playable_node and GameState.free_travel_unlocked:
+			# Zelda-style diamond Travel Gate Medallion halo for playable 3D regions
 			var dia := PackedVector2Array([pt + Vector2(0, -11), pt + Vector2(11, 0), pt + Vector2(0, 11), pt + Vector2(-11, 0)])
 			canvas.draw_colored_polygon(dia, Color(0.14, 0.58, 0.64, 0.35))
 			canvas.draw_polyline(dia, Color(0.18, 0.78, 0.84, 0.92), 1.6, true)
@@ -388,7 +414,7 @@ static func draw_zelda_world_map(canvas, font: Font, w: float, h: float, state: 
 	_draw_custom_pins(canvas, font, rect, cam_center, zoom, state, t_now)
 
 	# 9. Live Zelda Player Chevron + Vision Cone
-	var p_gpos: Vector2 = Vector2(state.get("player_global_pos", Vector2(1100.0, 2900.0)))
+	var p_gpos: Vector2 = Vector2(state.get("player_global_pos", WorldAtlas.get_region_center_global(WorldAtlas.ACTIVE_REGION_ID)))
 	var pin_pt := world_to_screen(p_gpos, rect, cam_center, zoom)
 	var facing: Vector2 = Vector2(state.get("player_facing", Vector2.DOWN))
 	var cam_yaw: float = float(state.get("camera_yaw", 0.0))
@@ -401,9 +427,11 @@ static func _draw_world_landmarks(canvas, font: Font, rect: Rect2, cam_center: V
 	var focus_badge: Dictionary = {}
 	for lm: Dictionary in WorldAtlas.BORDERLAND_LANDMARKS:
 		var lid := str(lm.get("id", ""))
-		var kind := str(lm.get("kind", ""))
-		var pt := world_to_screen(Vector2(lm["pos"]), rect, cam_center, zoom)
-		var discovered := GameState.is_landmark_discovered(lid)
+		var kind := str(lm.get("kind", lm.get("icon", "landmark")))
+		var lm_pos := Vector2(lm.get("pos", lm.get("global", Vector2.ZERO)))
+		var pt := world_to_screen(lm_pos, rect, cam_center, zoom)
+		var lm_region := str(lm.get("region", ""))
+		var discovered := GameState.is_landmark_discovered(lid) or WorldAtlas.is_playable(lm_region)
 		var is_focus := (lid == hov_lm or lid == sel_lm)
 		if not discovered:
 			if kind != "fingerpost":

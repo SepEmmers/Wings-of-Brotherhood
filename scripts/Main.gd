@@ -8,8 +8,10 @@ extends Node3D
 const PixelAssetsScript := preload("res://scripts/PixelAssets.gd")
 const GameUIScript := preload("res://scripts/GameUI.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
+const BrabantFensScript := preload("res://scripts/world3d/BrabantFensRegion3D.gd")
 const PortOfBrugesScript := preload("res://scripts/world3d/PortOfBrugesRegion3D.gd")
 const HeverleeValleyScript := preload("res://scripts/world3d/HeverleeValleyRegion3D.gd")
+const SaveManager3DScript := preload("res://scripts/systems/SaveManager3D.gd")
 
 var assets
 var ui: CanvasLayer
@@ -141,11 +143,14 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 		active_region = null
 
 	current_region_id = region_id
+	GameState.active_region_id = region_id
 	_status_timer = 0.0
 	if _status_toast != null:
 		_status_toast.text = ""
 		_status_toast.visible = false
 	match region_id:
+		"brabant_fens":
+			active_region = BrabantFensScript.new()
 		"port_of_bruges":
 			active_region = PortOfBrugesScript.new()
 		"heverlee_valley", _:
@@ -312,6 +317,44 @@ func _unhandled_input(event: InputEvent) -> void:
 				ui.hide_all_overlays()
 				_sync_mouse_and_controls()
 				get_viewport().set_input_as_handled()
+		elif k == KEY_I:
+			if not ui.is_blocking_gameplay():
+				ui.toggle_character_inventory()
+				_sync_mouse_and_controls()
+				get_viewport().set_input_as_handled()
+			elif ui.journal_panel != null and ui.journal_panel.visible:
+				ui.hide_all_overlays()
+				_sync_mouse_and_controls()
+				get_viewport().set_input_as_handled()
+		elif k == KEY_O:
+			if not ui.is_blocking_gameplay():
+				ui.open_farm_ledger(0)
+				_sync_mouse_and_controls()
+				get_viewport().set_input_as_handled()
+			elif ui.farm_panel != null and ui.farm_panel.visible:
+				ui.hide_all_overlays()
+				_sync_mouse_and_controls()
+				get_viewport().set_input_as_handled()
+		elif k == KEY_F5:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.player != null:
+				var sres: Dictionary = SaveManager3DScript.save_game(current_region_id, active_region.player.global_position)
+				show_toast("Game Saved (%s)" % WorldAtlas3DScript.get_region_name(current_region_id) if bool(sres.get("ok", false)) else "Save failed")
+				get_viewport().set_input_as_handled()
+		elif k == KEY_F9:
+			if not ui.is_blocking_gameplay():
+				var lres: Dictionary = SaveManager3DScript.load_game()
+				if bool(lres.get("ok", false)):
+					var target_reg: String = str(lres.get("region_id", current_region_id))
+					if target_reg != current_region_id:
+						load_region(target_reg, {"skip_intro": true})
+					if active_region != null and active_region.player != null and GameState.has_saved_pos:
+						active_region.player.global_position = GameState.active_saved_pos
+						active_region.player.velocity = Vector3.ZERO
+					show_toast("Loaded Save (%s)" % WorldAtlas3DScript.get_region_name(target_reg))
+					_sync_mouse_and_controls()
+				else:
+					show_toast("No saved game found ([F5] to quick-save)")
+				get_viewport().set_input_as_handled()
 		elif k == KEY_L:
 			if active_region != null and active_region.world_clock != null:
 				active_region.world_clock.cycle_time_preset()
@@ -324,15 +367,43 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif k == KEY_F:
 			if not ui.is_blocking_gameplay() and active_region != null and active_region.sandbox_physics != null:
-				var msg: String = active_region.sandbox_physics.try_tether_from_camera()
-				if not msg.is_empty():
-					show_toast(msg)
+				if event.shift_pressed:
+					var cleared: int = active_region.sandbox_physics.clear_all_tethers()
+					if cleared > 0:
+						show_toast("Cut %d rope tether(s)" % cleared)
+				else:
+					var msg: String = active_region.sandbox_physics.try_tether_from_camera()
+					if not msg.is_empty():
+						show_toast(msg)
+				get_viewport().set_input_as_handled()
+		elif k == KEY_Z:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.sandbox_physics != null and active_region.sandbox_physics.has_method("cycle_knot_mode"):
+				var kinfo: Dictionary = active_region.sandbox_physics.cycle_knot_mode()
+				show_toast("Knot: %s" % str(kinfo.get("name", "Clove Hitch")))
+				get_viewport().set_input_as_handled()
+		elif k == KEY_R:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.dragon != null:
+				active_region.dragon.fire_flame_breath()
+				get_viewport().set_input_as_handled()
+		elif k == KEY_X:
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.dragon != null:
+				if event.shift_pressed and active_region.dragon.has_method("cycle_posture"):
+					var pmode: String = active_region.dragon.cycle_posture()
+					show_toast("Dragon Posture: %s" % pmode.capitalize())
+				else:
+					var stg: int = active_region.dragon.cycle_stage()
+					show_toast("Dragon Stage %d / %d" % [stg, GameState.dragon_max_stage])
 				get_viewport().set_input_as_handled()
 		elif k == KEY_V:
-			if not ui.is_blocking_gameplay() and active_region != null and active_region.sandbox_physics != null:
-				var cleared: int = active_region.sandbox_physics.clear_all_tethers()
-				if cleared > 0:
-					show_toast("Cleared %d rope tether(s)" % cleared)
+			if not ui.is_blocking_gameplay() and active_region != null and active_region.dragon != null and active_region.dragon.has_method("trigger_tactical_command"):
+				var cmd: String = active_region.dragon.trigger_tactical_command()
+				match cmd:
+					"culvert":
+						show_toast("Dragon slips through the drainage culvert!")
+					"tackle":
+						show_toast("Dragon Guard Tackle!")
+					"gold_sense":
+						show_toast("Gold-Sense Pulse!")
 				get_viewport().set_input_as_handled()
 		elif k == KEY_Q:
 			if not ui.is_blocking_gameplay() and active_region != null and active_region.dragon != null and active_region.player != null:
@@ -340,14 +411,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					if active_region.dragon.trigger_wing_gust(active_region.interior_mgr):
 						show_toast("Wing-Gust!")
 					get_viewport().set_input_as_handled()
-		elif k == KEY_T:
-			if not ui.is_blocking_gameplay() and active_region != null and active_region.player != null:
-				_try_greet_nearest_npc()
-				get_viewport().set_input_as_handled()
-		elif k == KEY_H:
-			if not ui.is_blocking_gameplay() and active_region != null and active_region.player != null:
-				_try_antagonize_nearest_npc()
-				get_viewport().set_input_as_handled()
 
 
 func _find_nearest_npc(max_dist: float = 4.2):
@@ -461,6 +524,12 @@ func embark_from_title(boy_name: String = "Bram") -> void:
 		SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.2)
 		if active_region != null and active_region.has_method("apply_beat"):
 			active_region.apply_beat("ch1_ship_arrival", false)
+	elif current_region_id == "brabant_fens":
+		GameState.init_brabant_sandbox()
+		SoundManager.clear_dynamic_music_state()
+		SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.4)
+		if ui != null and DisplayServer.get_name() != "headless":
+			ui.play_border_transition("BRABANT MILL-WEIR", "Reed-Fens • Water-Mill & Inquisitor Bastion")
 	else:
 		SoundManager.clear_dynamic_music_state()
 		SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.4)
@@ -476,6 +545,55 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 		ui.hide_all_overlays()
 		ui.set_hud_visible(true)
 	_drone_active = false
+	if preset_id.begins_with("brabant_"):
+		GameState.init_brabant_sandbox()
+		if current_region_id != "brabant_fens":
+			load_region("brabant_fens", {"skip_intro": true})
+		SoundManager.clear_dynamic_music_state()
+		SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 1.8)
+		if active_region == null:
+			_sync_mouse_and_controls()
+			return
+		match preset_id:
+			"brabant_crossroads":
+				active_region.teleport_player("default")
+				if active_region.world_clock != null:
+					active_region.world_clock.set_time_and_weather(16.8, false)
+			"brabant_farmstead":
+				active_region.teleport_player("farm")
+			"brabant_copper_heist":
+				active_region.teleport_player("bastion")
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(1)
+			"brabant_prize_bull":
+				active_region.teleport_player("pasture")
+				GameState.set_dragon_max_stage(4)
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(3)
+			"brabant_tax_raid":
+				active_region.teleport_player("farm")
+				if "farm_mgr_3d" in active_region and active_region.farm_mgr_3d != null:
+					active_region.farm_mgr_3d.build_all_defenses_demo()
+					active_region.farm_mgr_3d.start_tax_collector_raid(active_region.asset_loader, active_region.player)
+			"brabant_stage4_ridge":
+				active_region.teleport_player("ridge")
+				GameState.set_dragon_max_stage(4)
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(4)
+			"brabant_crime_tavern":
+				active_region.teleport_player("guildhouse")
+				if "crime_mgr" in active_region and active_region.crime_mgr != null:
+					active_region.crime_mgr.report_witnessed_crime(active_region.player.global_position, "heist", 0.9, "Watch")
+			"brabant_campfire_minigames":
+				active_region.teleport_player("campfire")
+			"brabant_random_encounter":
+				active_region.teleport_player("default")
+				if "living_world" in active_region and active_region.living_world != null:
+					active_region.living_world.trigger_random_encounter("tax_shakedown")
+			"brabant_smuggler_quay":
+				active_region.teleport_player("smuggler")
+		_sync_mouse_and_controls()
+		return
 	if preset_id.begins_with("ch1_"):
 		if current_region_id != "port_of_bruges":
 			load_region("port_of_bruges", {"beat": preset_id, "skip_intro": true})

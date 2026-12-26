@@ -9,4 +9,4 @@ if not exist "tools\godot\Godot_v4.3-stable_win64.exe" (
     exit /b 1
 )
 
-start "" "tools\godot\Godot_v4.3-stable_win64.exe" --path "."
+start "" "tools\godot\Godot_v4.3-stable_win64.exe" --path "." --rendering-method forward_plus

@@ -22,7 +22,12 @@ var inv_detail_icon: TextureRect
 var inv_detail_title: Label
 var inv_detail_cat: Label
 var inv_detail_desc: Label
+var inv_use_btn: Button
+var inv_feedback_lbl: Label
 var selected_inv_index: int = 0
+var _selected_item_name: String = ""
+var _last_use_feedback: String = ""
+var _last_use_ok: bool = true
 
 
 func setup(assets_ref) -> void:
@@ -275,6 +280,8 @@ func _build_bag_column() -> VBoxContainer:
 		var cap_idx := s_idx
 		slot_btn.pressed.connect(func():
 			SoundManager.play_ui_click()
+			if selected_inv_index != cap_idx:
+				_last_use_feedback = ""
 			selected_inv_index = cap_idx
 			refresh()
 		)
@@ -340,7 +347,51 @@ func _build_bag_column() -> VBoxContainer:
 	inv_detail_desc.add_theme_color_override("font_color", Color(0.90, 0.88, 0.82))
 	det_v.add_child(inv_detail_desc)
 
+	var use_row := HBoxContainer.new()
+	use_row.add_theme_constant_override("separation", 10)
+	det_v.add_child(use_row)
+
+	inv_use_btn = Button.new()
+	inv_use_btn.text = "Use Item"
+	inv_use_btn.custom_minimum_size = Vector2(104, 28)
+	inv_use_btn.focus_mode = Control.FOCUS_NONE
+	inv_use_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	inv_use_btn.visible = false
+	inv_use_btn.pressed.connect(_on_use_item_pressed)
+	use_row.add_child(inv_use_btn)
+
+	inv_feedback_lbl = Label.new()
+	inv_feedback_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inv_feedback_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	inv_feedback_lbl.add_theme_font_size_override("font_size", 11)
+	inv_feedback_lbl.add_theme_color_override("font_color", Color(0.68, 0.92, 0.72))
+	inv_feedback_lbl.visible = false
+	use_row.add_child(inv_feedback_lbl)
+
 	return bag_vbox
+
+
+func _is_item_consumable(item_name: String) -> bool:
+	var low := item_name.strip_edges().to_lower()
+	if low.is_empty():
+		return false
+	for tok: String in ["bread", "rye", "loaf", "biscuit", "ration", "moonshine", "chime", "smoke", "torch"]:
+		if tok in low:
+			return true
+	return false
+
+
+func _on_use_item_pressed() -> void:
+	if _selected_item_name.is_empty():
+		return
+	var res: Dictionary = GameState.use_inventory_item(_selected_item_name)
+	_last_use_ok = bool(res.get("ok", false))
+	_last_use_feedback = str(res.get("msg", ""))
+	if _last_use_ok:
+		SoundManager.play_blip(1.35)
+	else:
+		SoundManager.play_ui_click()
+	refresh()
 
 
 func apply_slot_button_styles() -> void:
@@ -416,15 +467,15 @@ func refresh() -> void:
 	var kd: Dictionary = GameState.KNOT_DATA[GameState.equipped_knot]
 	inv_equip_rows[0]["icon"].texture = assets.get_tex("icon_knot.png")
 	inv_equip_rows[0]["title"].text = kd["name"]
-	inv_equip_rows[0]["sub"].text = "[Q] " + kd.get("ability_short", kd["throw_style"])
+	inv_equip_rows[0]["sub"].text = "[Z] " + kd.get("ability_short", kd["throw_style"])
 
 	inv_equip_rows[1]["icon"].texture = assets.get_tex("icon_knife.png" if not GameState.has_mariner_compass or GameState.current_step >= GameState.QuestStep.ACT2_SANCTUARY else "icon_compass.png")
 	if GameState.has_mariner_compass:
 		inv_equip_rows[1]["icon"].texture = assets.get_tex("icon_compass.png")
 		inv_equip_rows[1]["title"].text = "Mariner's Brass Compass"
-		inv_equip_rows[1]["sub"].text = "Dock Knife [V] + True Bearing Needle"
+		inv_equip_rows[1]["sub"].text = "Dock Knife [LMB] + True Bearing Needle"
 	else:
-		inv_equip_rows[1]["title"].text = "Flemish Dock Knife [V]"
+		inv_equip_rows[1]["title"].text = "Flemish Dock Knife [LMB]"
 		inv_equip_rows[1]["sub"].text = "Quick slash for ropes, briars & crossbows"
 
 	if GameState.has_forest_map:
@@ -465,15 +516,26 @@ func refresh() -> void:
 
 	if selected_inv_index < carried.size():
 		var sel_name: String = carried[selected_inv_index]["name"]
+		_selected_item_name = sel_name
 		var smeta: Dictionary = ItemCatalogScript.get_item_info(sel_name)
 		inv_detail_icon.texture = assets.get_tex(smeta["icon"], "icon_knot.png")
 		inv_detail_icon.modulate = Color(1, 1, 1, 1)
 		inv_detail_title.text = sel_name
 		inv_detail_cat.text = smeta["category"]
 		inv_detail_desc.text = smeta["desc"]
+		if inv_use_btn != null:
+			inv_use_btn.visible = _is_item_consumable(sel_name)
 	else:
+		_selected_item_name = ""
 		inv_detail_icon.texture = assets.get_tex("icon_knot.png")
 		inv_detail_icon.modulate = Color(1, 1, 1, 0.45)
 		inv_detail_title.text = "Empty Satchel Pocket"
 		inv_detail_cat.text = "Available Storage"
 		inv_detail_desc.text = "Pick up tools, dock supplies, Ropewalk clues, or Brotherhood gear during your journey to inspect them here."
+		if inv_use_btn != null:
+			inv_use_btn.visible = false
+
+	if inv_feedback_lbl != null:
+		inv_feedback_lbl.visible = not _last_use_feedback.is_empty()
+		inv_feedback_lbl.text = _last_use_feedback
+		inv_feedback_lbl.add_theme_color_override("font_color", Color(0.68, 0.92, 0.72) if _last_use_ok else Color(0.95, 0.72, 0.48))

@@ -13,6 +13,7 @@ const WorldCaperDirectorScript := preload("res://scripts/systems/WorldCaperDirec
 
 signal close_requested
 signal travel_requested(region_id: String)
+signal fast_travel_requested(region_id: String)
 
 var map_canvas: ForestMapCanvas
 var m_title: Label
@@ -34,9 +35,9 @@ var stamp_btns: Dictionary = {}
 var view_mode_btns: Array[Button] = []
 
 var view_mode: int = 0
-var current_region_id: String = "bruges"
+var current_region_id: String = "brabant_fens"
 var current_player_pos: Vector2 = Vector2.ZERO
-var current_global_pos: Vector2 = Vector2(1220.0, 2640.0)
+var current_global_pos: Vector2 = Vector2(1140.0, 910.0)
 var player_facing: Vector2 = Vector2.DOWN
 var camera_yaw_rad: float = 0.0
 var player_floor: int = 0
@@ -44,8 +45,8 @@ var dungeon_floor_view: int = 0
 var current_wing_id: String = "st_bavo"
 var _has_global_pos: bool = false
 
-var cam_center_world: Vector2 = Vector2(5600.0, 3200.0)
-var target_cam_center: Vector2 = Vector2(5600.0, 3200.0)
+var cam_center_world: Vector2 = Vector2(1140.0, 910.0)
+var target_cam_center: Vector2 = Vector2(1140.0, 910.0)
 var map_zoom: float = 1.45
 var target_zoom: float = 1.45
 
@@ -86,6 +87,14 @@ const LANDMARK_SURVEY_NOTES: Dictionary = {
 	"c8_trail_sign": "Woodland trailhead marker entering the shadowed oaks of Old Heverlee.",
 	"c9_meuse_beacon": "Frontier stone watch-beacon with an iron fire-basket overlooking the Hesbaye highroad.",
 	"c9_highroad_sign": "Borderland fingerpost pointing east across the gorge toward the Meuse Toll-Bridge.",
+	"watermill_homestead": "Your stone Brabant water-mill homestead: crop beds, dragon hoard alcove, and weir waterwheel.",
+	"mill_crossroads": "Busy mill-weir crossroads linking the reed dikes, tavern lane, and Bailiff's guildhouse.",
+	"reed_tavern": "The Reed & Flagon — fenland alehouse where smugglers trade whispers and warm rye loaves.",
+	"bailiff_guildhouse": "Brick guildhouse where Brabant tax bailiffs tally tithes and post bounty notices.",
+	"weir_bastion": "Fortified Inquisitor weir-bastion guarding confiscated cargo and copper boiler rigs.",
+	"smuggler_quay": "Hidden reed-bank timber quay where black-market barges offload fen contraband.",
+	"noble_pasture": "Lord Van Dalen's walled cattle pasture overlooking the northern Brabant marsh.",
+	"dymphna_ridge": "High stone ridge crowned by St. Dymphna's Wayside Shrine and golden wind-chimes.",
 }
 
 
@@ -300,7 +309,7 @@ func _process(delta: float) -> void:
 		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): pan_v.y -= 1.0
 		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): pan_v.y += 1.0
 		if pan_v.length_squared() > 0.01:
-			target_cam_center += pan_v.normalized() * (6800.0 / maxf(0.4, map_zoom)) * delta
+			target_cam_center += pan_v.normalized() * (720.0 / maxf(0.4, map_zoom)) * delta
 			_clamp_cam_target()
 		if cam_center_world.distance_squared_to(target_cam_center) > 1.0:
 			cam_center_world = cam_center_world.lerp(target_cam_center, minf(1.0, delta * 14.0))
@@ -470,7 +479,7 @@ func _sync_stamp_buttons() -> void:
 func _region_display_name(rid: String) -> String:
 	var meta := WorldAtlas.get_region_meta(rid)
 	if not meta.is_empty():
-		return str(meta.get("display_name", rid))
+		return str(meta.get("name", meta.get("display_name", rid)))
 	return "Kingdom of Flanders & Brabant"
 
 
@@ -483,15 +492,16 @@ func _get_landmark_by_id(lid: String) -> Dictionary:
 
 func _region_id_for_realm_node(node_id: String) -> String:
 	match node_id:
-		"bruges_port": return "bruges"
+		"bruges_port", "port_of_bruges": return "port_of_bruges"
 		"bruges_city": return "bruges_city"
-		"bruges_sanctuary": return "sanctuary"
-		"whispering_pines": return "wilds"
+		"bruges_sanctuary", "sanctuary_cliffs": return "sanctuary_cliffs"
+		"whispering_pines", "old_heverlee_woods": return "old_heverlee_woods"
 		"ghent_city": return "ghent_city"
 		"brabant_fens": return "brabant_fens"
-		"louvain": return "louvain"
-		"old_heverlee": return "old_heverlee"
-		"hesbaye_uplands": return "meuse_crossroads"
+		"louvain", "louvain_city": return "louvain_city"
+		"old_heverlee", "heverlee_valley": return "heverlee_valley"
+		"hesbaye_uplands", "meuse_crossroads": return "meuse_crossroads"
+		"namur_citadel": return "namur_citadel"
 		_: return ""
 
 
@@ -513,9 +523,11 @@ func _sync_inspect_card() -> void:
 	elif lm_id != "":
 		var lm := _get_landmark_by_id(lm_id)
 		if not lm.is_empty():
-			if GameState.is_landmark_discovered(lm_id):
+			var lm_rid := str(lm.get("region", ""))
+			if GameState.is_landmark_discovered(lm_id) or WorldAtlas.is_playable(lm_rid):
 				inspect_title_lbl.text = str(lm.get("name", lm_id))
 				inspect_sub_lbl.text = str(LANDMARK_SURVEY_NOTES.get(lm_id, "Charted borderland landmark."))
+				target_rid = lm_rid
 			else:
 				inspect_title_lbl.text = "Uncharted Landmark"
 				inspect_sub_lbl.text = "Explore the borderland roads to chart this landmark in ink."
@@ -523,10 +535,12 @@ func _sync_inspect_card() -> void:
 	elif nd_id != "":
 		var node := RealmChartData.get_node_by_id(nd_id)
 		if not node.is_empty():
-			if RealmChartData.is_node_discovered(node):
-				inspect_title_lbl.text = str(node["name"])
+			var mapped_rid := _region_id_for_realm_node(nd_id)
+			var is_playable_region := (not mapped_rid.is_empty()) and WorldAtlas.is_playable(mapped_rid)
+			if RealmChartData.is_node_discovered(node) or is_playable_region:
+				inspect_title_lbl.text = _region_display_name(mapped_rid) if is_playable_region else str(node["name"])
 				inspect_sub_lbl.text = "%s\n%s" % [str(node["subtitle"]), str(node["lore"])]
-				target_rid = _region_id_for_realm_node(nd_id)
+				target_rid = mapped_rid
 			else:
 				inspect_title_lbl.text = "Uncharted Province"
 				inspect_sub_lbl.text = "Journey further inland across the borderlands to lift the parchment mist."
@@ -547,7 +561,7 @@ func _sync_inspect_card() -> void:
 		inspect_card.visible = false
 
 	if travel_btn != null:
-		var can_travel := GameState.free_travel_unlocked and target_rid != "" and target_rid != current_region_id
+		var can_travel := target_rid != "" and WorldAtlas.is_playable(target_rid) and target_rid != current_region_id and GameState.free_travel_unlocked
 		travel_btn.visible = can_travel
 		if can_travel:
 			travel_btn.text = "Fast Travel to %s [E]" % _region_display_name(target_rid)
@@ -555,10 +569,14 @@ func _sync_inspect_card() -> void:
 
 func _on_travel_pressed() -> void:
 	var target_rid := _region_id_for_realm_node(selected_node_id if selected_node_id != "" else hovered_node_id)
+	if target_rid == "" and (selected_landmark_id != "" or hovered_landmark_id != ""):
+		var lm := _get_landmark_by_id(selected_landmark_id if selected_landmark_id != "" else hovered_landmark_id)
+		target_rid = str(lm.get("region", ""))
 	if target_rid == "" and (selected_caper_id != "" or hovered_caper_id != ""):
 		var cp := WorldCaperDirectorScript.get_caper(selected_caper_id if selected_caper_id != "" else hovered_caper_id)
 		target_rid = str(cp.get("region_id", ""))
-	if target_rid != "" and GameState.free_travel_unlocked:
+	if target_rid != "" and WorldAtlas.is_playable(target_rid) and GameState.free_travel_unlocked:
+		emit_signal("fast_travel_requested", target_rid)
 		emit_signal("travel_requested", target_rid)
 
 

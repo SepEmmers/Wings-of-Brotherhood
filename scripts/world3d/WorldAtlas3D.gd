@@ -7,7 +7,7 @@ extends RefCounted
 ## slot so future seamless 3D regions plug directly into this atlas without rebuilding coordinates.
 
 const WORLD_SIZE_M := Vector2(2400.0, 1600.0)
-const ACTIVE_REGION_ID := "port_of_bruges"
+const ACTIVE_REGION_ID := "brabant_fens"
 
 const REGIONS: Dictionary = {
 	"heverlee_valley": {
@@ -71,14 +71,23 @@ const REGIONS: Dictionary = {
 	},
 	"brabant_fens": {
 		"id": "brabant_fens",
-		"name": "Brabant Reed-Fens",
-		"subtitle": "Water-Mill Homestead Marshes",
+		"name": "Brabant Mill-Weir & Reed-Fens",
+		"subtitle": "Flagship 3D Sandbox • Water-Mill, Bastion & Valley",
 		"world_origin": Vector3(1140.0, 0.0, 910.0),
-		"bounds_m": Vector2(340.0, 280.0),
-		"playable": false,
+		"bounds_m": Vector2(384.0, 384.0),
+		"playable": true,
 		"biome": "fens",
-		"map_color": Color(0.36, 0.48, 0.38, 0.72),
-		"landmarks": [],
+		"map_color": Color(0.42, 0.64, 0.36, 1.0),
+		"landmarks": [
+			{"id": "watermill_homestead", "name": "Brabant Water-Mill", "local": Vector2(-62.0, 14.0), "icon": "farm"},
+			{"id": "mill_crossroads", "name": "Mill-Weir Crossroads", "local": Vector2(18.0, 12.0), "icon": "square"},
+			{"id": "reed_tavern", "name": "The Reed & Flagon", "local": Vector2(8.0, -14.0), "icon": "tavern"},
+			{"id": "bailiff_guildhouse", "name": "Bailiff's Guildhouse", "local": Vector2(42.0, 4.0), "icon": "guild"},
+			{"id": "weir_bastion", "name": "Inquisitor Weir-Bastion", "local": Vector2(74.0, -84.0), "icon": "caper"},
+			{"id": "smuggler_quay", "name": "Smuggler's Reed Quay", "local": Vector2(-84.0, 88.0), "icon": "ship"},
+			{"id": "noble_pasture", "name": "Van Dalen's Pasture", "local": Vector2(-94.0, -86.0), "icon": "caper"},
+			{"id": "dymphna_ridge", "name": "St. Dymphna's Ridge & Shrine", "local": Vector2(102.0, 86.0), "icon": "church"},
+		],
 	},
 	"louvain_city": {
 		"id": "louvain_city",
@@ -194,15 +203,23 @@ const OVERWORLD_REGION_ORDER: Array[String] = [
 	"heverlee_valley", "louvain_city", "old_heverlee_woods", "meuse_crossroads",
 ]
 const BORDERLAND_LANDMARKS: Array = [
-	{"id": "de_zwaan", "name": "De Zwaan Berth", "region": "port_of_bruges", "global": Vector2(243.2, 384.0)},
-	{"id": "willem_cottage", "name": "Uncle Willem's Cottage", "region": "port_of_bruges", "global": Vector2(284.0, 396.0)},
-	{"id": "heverlee_square", "name": "Heverlee Square", "region": "heverlee_valley", "global": Vector2(1340.0, 820.0)},
-	{"id": "player_house", "name": "Boy's Cottage", "region": "heverlee_valley", "global": Vector2(1367.0, 801.5)},
-	{"id": "tavern", "name": "The Golden Goose", "region": "heverlee_valley", "global": Vector2(1324.5, 817.5)},
-	{"id": "west_farmstead", "name": "West Farmstead", "region": "heverlee_valley", "global": Vector2(1242.0, 836.0)},
-	{"id": "windmill_ridge", "name": "Windmill Ridge", "region": "heverlee_valley", "global": Vector2(1422.0, 802.0)},
-	{"id": "church_hill", "name": "Church Hill", "region": "heverlee_valley", "global": Vector2(1324.0, 710.0)},
-	{"id": "tithe_camp", "name": "Tithe-Cart Camp", "region": "heverlee_valley", "global": Vector2(1368.5, 882.0)},
+	{"id": "de_zwaan", "name": "De Zwaan Berth", "region": "port_of_bruges", "global": Vector2(243.2, 384.0), "pos": Vector2(243.2, 384.0), "kind": "harbor"},
+	{"id": "willem_cottage", "name": "Uncle Willem's Cottage", "region": "port_of_bruges", "global": Vector2(284.0, 396.0), "pos": Vector2(284.0, 396.0), "kind": "house"},
+	{"id": "watermill_homestead", "name": "Brabant Water-Mill", "region": "brabant_fens", "global": Vector2(1078.0, 924.0), "pos": Vector2(1078.0, 924.0), "kind": "farm"},
+	{"id": "mill_crossroads", "name": "Mill-Weir Crossroads", "region": "brabant_fens", "global": Vector2(1158.0, 922.0), "pos": Vector2(1158.0, 922.0), "kind": "square"},
+	{"id": "reed_tavern", "name": "The Reed & Flagon", "region": "brabant_fens", "global": Vector2(1148.0, 896.0), "pos": Vector2(1148.0, 896.0), "kind": "tavern"},
+	{"id": "bailiff_guildhouse", "name": "Bailiff's Guildhouse", "region": "brabant_fens", "global": Vector2(1182.0, 914.0), "pos": Vector2(1182.0, 914.0), "kind": "square"},
+	{"id": "weir_bastion", "name": "Inquisitor Weir-Bastion", "region": "brabant_fens", "global": Vector2(1214.0, 826.0), "pos": Vector2(1214.0, 826.0), "kind": "fortress"},
+	{"id": "smuggler_quay", "name": "Smuggler's Reed Quay", "region": "brabant_fens", "global": Vector2(1056.0, 998.0), "pos": Vector2(1056.0, 998.0), "kind": "harbor"},
+	{"id": "noble_pasture", "name": "Van Dalen's Pasture", "region": "brabant_fens", "global": Vector2(1046.0, 824.0), "pos": Vector2(1046.0, 824.0), "kind": "farm"},
+	{"id": "dymphna_ridge", "name": "St. Dymphna's Ridge & Shrine", "region": "brabant_fens", "global": Vector2(1242.0, 996.0), "pos": Vector2(1242.0, 996.0), "kind": "shrine"},
+	{"id": "heverlee_square", "name": "Heverlee Square", "region": "heverlee_valley", "global": Vector2(1340.0, 820.0), "pos": Vector2(1340.0, 820.0), "kind": "square"},
+	{"id": "player_house", "name": "Boy's Cottage", "region": "heverlee_valley", "global": Vector2(1367.0, 801.5), "pos": Vector2(1367.0, 801.5), "kind": "house"},
+	{"id": "tavern", "name": "The Golden Goose", "region": "heverlee_valley", "global": Vector2(1324.5, 817.5), "pos": Vector2(1324.5, 817.5), "kind": "tavern"},
+	{"id": "west_farmstead", "name": "West Farmstead", "region": "heverlee_valley", "global": Vector2(1242.0, 836.0), "pos": Vector2(1242.0, 836.0), "kind": "farm"},
+	{"id": "windmill_ridge", "name": "Windmill Ridge", "region": "heverlee_valley", "global": Vector2(1422.0, 802.0), "pos": Vector2(1422.0, 802.0), "kind": "farm"},
+	{"id": "church_hill", "name": "Church Hill", "region": "heverlee_valley", "global": Vector2(1324.0, 710.0), "pos": Vector2(1324.0, 710.0), "kind": "shrine"},
+	{"id": "tithe_camp", "name": "Tithe-Cart Camp", "region": "heverlee_valley", "global": Vector2(1368.5, 882.0), "pos": Vector2(1368.5, 882.0), "kind": "fortress"},
 ]
 
 

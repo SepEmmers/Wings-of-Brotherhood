@@ -261,6 +261,9 @@ func _spawn_npcs() -> void:
 		npcs.append(npc)
 		if is_w:
 			watchmen.append(npc)
+	for npc in npcs:
+		npc.watchmen_ref = watchmen
+		npc.all_npcs_ref = npcs
 
 
 func _on_disturbance_created(world_pos: Vector3, kind: String, severity: float) -> void:

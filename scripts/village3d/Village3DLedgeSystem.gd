@@ -123,6 +123,79 @@ func _reg(next_id: int, a: Vector3, b: Vector3, n: Vector3, depth: float, kind: 
 	return next_id + 1
 
 
+# ---------------------------------------------------------------------------
+# Reusable Region-Agnostic Static Helpers (for Brabant Fens, Bruges, etc.)
+# ---------------------------------------------------------------------------
+
+static func register_quay_span(rage_bridge, p_start: Vector3, p_end: Vector3, normal: Vector3, kind: int = 1) -> int:
+	if rage_bridge == null:
+		return 0
+	var nid: int = int(rage_bridge.get_ledge_count()) + 1 if rage_bridge.has_method("get_ledge_count") else 1
+	var n_norm := normal.normalized() if normal.length_squared() > 0.0001 else Vector3.RIGHT
+	rage_bridge.register_ledge_line(nid, p_start, p_end, n_norm, 0.76, kind)
+	return nid + 1
+
+
+static func register_box_perimeter(rage_bridge, center: Vector3, half_extents: Vector2, top_y: float, kind: int = 0) -> int:
+	if rage_bridge == null:
+		return 0
+	var nid: int = int(rage_bridge.get_ledge_count()) + 1 if rage_bridge.has_method("get_ledge_count") else 1
+	var hx := absf(half_extents.x)
+	var hz := absf(half_extents.y)
+	var corners: Array[Vector3] = [
+		Vector3(center.x - hx, top_y, center.z - hz),
+		Vector3(center.x + hx, top_y, center.z - hz),
+		Vector3(center.x + hx, top_y, center.z + hz),
+		Vector3(center.x - hx, top_y, center.z + hz),
+	]
+	var normals: Array[Vector3] = [
+		Vector3(0.0, 0.0, -1.0),
+		Vector3(1.0, 0.0, 0.0),
+		Vector3(0.0, 0.0, 1.0),
+		Vector3(-1.0, 0.0, 0.0),
+	]
+	for i in range(4):
+		var c0 := corners[i]
+		var c1 := corners[(i + 1) % 4]
+		rage_bridge.register_ledge_line(nid, c0, c1, normals[i], 0.55, kind)
+		nid += 1
+	return nid
+
+
+static func register_fences_from_json(rage_bridge, json_path: String, sample_ground_cb: Callable) -> int:
+	if rage_bridge == null or json_path.is_empty() or not FileAccess.file_exists(json_path):
+		return 0
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(json_path))
+	if not (parsed is Dictionary):
+		return 0
+	var nid: int = int(rage_bridge.get_ledge_count()) + 1 if rage_bridge.has_method("get_ledge_count") else 1
+	var registered := 0
+	for fc in (parsed as Dictionary).get("fences", []):
+		if not (fc is Dictionary) or not fc.has("p0") or not fc.has("p1"):
+			continue
+		var p0: Array = fc["p0"]
+		var p1: Array = fc["p1"]
+		if p0.size() < 2 or p1.size() < 2:
+			continue
+		var a2 := Vector2(float(p0[0]), float(p0[1]))
+		var b2 := Vector2(float(p1[0]), float(p1[1]))
+		var seg := b2 - a2
+		if seg.length_squared() < 0.0001:
+			continue
+		var dir := seg.normalized()
+		var perp := Vector3(-dir.y, 0.0, dir.x)
+		var ya: float = (float(sample_ground_cb.call(a2.x, a2.y)) if sample_ground_cb.is_valid() else 0.0) + 0.90
+		var yb: float = (float(sample_ground_cb.call(b2.x, b2.y)) if sample_ground_cb.is_valid() else 0.0) + 0.90
+		var va := Vector3(a2.x, ya, a2.y)
+		var vb := Vector3(b2.x, yb, b2.y)
+		rage_bridge.register_ledge_line(nid, va, vb, perp, 0.40, 2)
+		nid += 1
+		rage_bridge.register_ledge_line(nid, va, vb, -perp, 0.40, 2)
+		nid += 1
+		registered += 2
+	return registered
+
+
 func _reg_box_perimeter(next_id: int, center: Vector3, size_xz: Vector2, top_h: float, depth: float, kind: int, yaw_deg: float = 0.0) -> int:
 	var hx := size_xz.x * 0.5
 	var hz := size_xz.y * 0.5

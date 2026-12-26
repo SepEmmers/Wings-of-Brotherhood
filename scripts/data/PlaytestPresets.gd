@@ -5,6 +5,13 @@ extends RefCounted
 
 const CHAPTERS: Array = [
 	{
+		"id": "brabant_3d",
+		"row": 0,
+		"tab_label": "Brabant 3D (Flagship)",
+		"title": "Brabant Mill-Weir & Reed-Fens — Flagship Full-3D Sandbox",
+		"subtitle": "384m sinuous river valley with Water-Mill Farmstead, Rube Goldberg traps, 3 Open-World Capers, 4-Stage Dragon, Crime AI & Minigames.",
+	},
+	{
 		"id": "ch1_bruges",
 		"row": 0,
 		"tab_label": "Ch. 1: Port of Bruges",
@@ -28,6 +35,126 @@ const CHAPTERS: Array = [
 ]
 
 const PRESETS: Array = [
+	{
+		"id": "brabant_crossroads",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B1",
+		"title": "Mill-Weir Crossroads & Stone Bridge",
+		"label": "B1: Mill-Weir Crossroads",
+		"region": "brabant_fens",
+		"location": "Crossroads Market & Warhorse",
+		"summary": "Golden-hour hub overlooking the sinuous river, Stone Arch Bridge, walk-in Reed & Flagon Tavern, Warhorse, and living NPC schedules.",
+		"kit": "Knife • Rope • Warhorse • Dragon",
+	},
+	{
+		"id": "brabant_farmstead",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B2",
+		"title": "Brabant Water-Mill & Automation Empire",
+		"label": "B2: Water-Mill Farmstead",
+		"region": "brabant_fens",
+		"location": "Water-Mill Homestead Island",
+		"summary": "8 real 3D crop plots, 3 animated livestock pens, spinning Waterwheel, Rope-Pulley Chute, Lazy Hendrik, Ledger [O] & walk-in Hoard Hall.",
+		"kit": "Crops • Livestock • Hoard • Ledger",
+	},
+	{
+		"id": "brabant_copper_heist",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B3",
+		"title": "Caper 1: Copper Boiler & Blood-Barge",
+		"label": "B3: Copper Boiler Heist",
+		"region": "brabant_fens",
+		"location": "Inquisitor Weir-Bastion Cliff",
+		"summary": "Multi-approach Zelda heist: crank the Weir Sluice Winch [F], Stage 1 Culvert Crawl [V], or aerial flame raid the Blood-Barge!",
+		"kit": "Winch • Culvert • Barge • Reliquary",
+	},
+	{
+		"id": "brabant_prize_bull",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B4",
+		"title": "Side Caper: Lord Van Dalen's Prize Bull",
+		"label": "B4: Prize Bull Raid",
+		"region": "brabant_fens",
+		"location": "NW Noble Pasture Knoll",
+		"summary": "Steal the articulated 3D Prize Flemish Bull via rope-tow [F], coax [E], or Stage 3-4 Dragon Claw-Airlift straight into your Cattle Pen!",
+		"kit": "Stage 3 Airlift • Rope-Tow • Pasture",
+	},
+	{
+		"id": "brabant_tax_raid",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B5",
+		"title": "Rube Goldberg Tax-Collector Raid!",
+		"label": "B5: Rube Goldberg Traps",
+		"region": "brabant_fens",
+		"location": "Mill Causeway Defenses",
+		"summary": "All 4 causeway contraptions armed (Tripwire, Swinging Log, Oil Sluice, Spring-Catapult) vs an incoming Inquisitor Tax-Collector squad!",
+		"kit": "4 Traps • Raid Wave • Flame",
+	},
+	{
+		"id": "brabant_stage4_ridge",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B6",
+		"title": "St. Dymphna's Ridge & Stage 4 Flight",
+		"label": "B6: Ridge & Dragon Shrine",
+		"region": "brabant_fens",
+		"location": "St. Dymphna's Ridge (+9.6m)",
+		"summary": "Panoramic hilltop church, post-windmill, and Ancient Golden Dragon Shrine with Stage 4 Apex Wyrm ready to soar across the entire valley.",
+		"kit": "Stage 4 Flight • Shrine • Panorama",
+	},
+	{
+		"id": "brabant_crime_tavern",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B7",
+		"title": "Organic Crime, Wanted Posters & Vault",
+		"label": "B7: Crime & Bailiff Vault",
+		"region": "brabant_fens",
+		"location": "Bailiff's Guildhouse Square",
+		"summary": "Test 3D LOS vision cones, tear Wanted Posters, drop Chimes/Smoke [T], bribe Bailiff, dye cloak, or raid the walk-in Evidence Chest!",
+		"kit": "Posters • Chime/Smoke • Evidence",
+	},
+	{
+		"id": "brabant_campfire_minigames",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B8",
+		"title": "Campfire, Butcher, Knots & Crane",
+		"label": "B8: Campfire & Minigames",
+		"region": "brabant_fens",
+		"location": "Riverside Campfire & Quay",
+		"summary": "Walk up [E] to the Campfire/Butcher Roost, Ropewalk Knot Post (4 knots), and Timber Hoist Crane Yard — all minigames live in 3D!",
+		"kit": "Campfire • Butcher • Knots • Crane",
+	},
+	{
+		"id": "brabant_random_encounter",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B9",
+		"title": "Living World Random Encounter & Smugglers",
+		"label": "B9: Random Encounter",
+		"region": "brabant_fens",
+		"location": "Crossroads Highroad",
+		"summary": "Triggers a live 3D Tax-Collector Shakedown roadside encounter alongside 2-NPC street gossip and faction brawls.",
+		"kit": "Encounters • Gossip • Brawls",
+	},
+	{
+		"id": "brabant_smuggler_quay",
+		"chapter": "brabant_3d",
+		"kind": "scene",
+		"tag": "B10",
+		"title": "Smuggler's Reed Quay & River Barge",
+		"label": "B10: Smuggler's Quay",
+		"region": "brabant_fens",
+		"location": "SW Reed-Fens Estuary",
+		"summary": "Deliver Fen-Moonshine crates onto the Smuggler's River Barge or ring the brass bell-post to sail directly to Bruges or Heverlee.",
+		"kit": "Smuggling • River Barge Travel",
+	},
 	{
 		"id": "ch1_ship_arrival",
 		"chapter": "ch1_bruges",
@@ -222,8 +349,8 @@ static func get_preset(preset_id: String) -> Dictionary:
 
 
 static func get_active_chapter_id() -> String:
-	return "ch1_bruges"
+	return "brabant_3d"
 
 
 static func get_active_preset_id() -> String:
-	return "ch1_ship_arrival"
+	return "brabant_crossroads"
