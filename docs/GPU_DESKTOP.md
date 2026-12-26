@@ -63,7 +63,34 @@ ssh -N -L 127.0.0.1:<LOCAL_PORT>:127.0.0.1:<REMOTE_PORT> gpu-desktop
    - Outputs 44.1 kHz 16-bit stereo WAVs (leading-silence trimmed, normalized, seamless equal-power crossfaded loops for ambience & full soundtrack tracks) into `assets/audio/sfx/<id>/`, `assets/audio/music/`, and `assets/audio/`.
    - Auto-generates Godot 4.3 **`AudioStreamRandomizer`** `.tres` banks in `assets/audio/randomizers/<id>.tres` (`playback_mode = 0` = `PLAYBACK_RANDOM_NO_REPEATS`, subtle pitch & volume jitter), loaded automatically by `scripts/SoundManager.gd`.
 
-## 4. Agent Best Practices & Gotchas
+## 4. Sleep & Scheduled Wake Timer (`tools/gpu_sleep_wake.ps1`)
+
+Put `gpu-desktop` into true S3 Sleep to save power and optionally arm a Windows RTC wake timer (`GPUDesktop-WakeTimer` as `SYSTEM`, with `RTCWAKE=1` and `UNATTENDSLEEP=0` so it stays awake after waking unattended and reconnects Tailscale automatically):
+
+```powershell
+# Interactive menu
+powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1
+
+# Sleep now & wake at a chosen time (24h HH:mm; rolls to tomorrow if passed)
+powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -WakeAt "09:00"
+
+# Sleep now & wake after a relative duration
+powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -WakeIn "2h30m"
+
+# Arm a wake timer WITHOUT sleeping yet
+powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -WakeAt "08:55" -NoSleep
+
+# Sleep now with no wake timer (manual wake later)
+powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -SleepOnly
+
+# Check armed wake timers, power policy, and GPU load / cancel a timer
+powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -Status
+powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -Cancel
+```
+- Refuses to sleep if the GPU is actively busy (`>= 20%` utilization or `>= 55 W`) unless `-Force` is passed.
+- Also supports `-Local` to run directly on the GPU desktop itself.
+
+## 5. Agent Best Practices & Gotchas
 - **Serialize VRAM-Heavy Jobs:** Do not run Mirli audio diffusion, ComfyUI 3D generation, and Blender Cycles concurrently on the GPU desktop — check `nvidia-smi` free VRAM before starting a second job.
 - **No Unattended Remote File Paths:** Mirli MCP tools return filesystem paths on the *desktop* (`C:\Users\seppi\.mirli\...`). Either fetch WAVs over the tunnel (`POST /api/render` or `GET http://127.0.0.1:17494/files/<SOUND_ID>.wav`) or pull via `scp gpu-desktop:"<path>" <local_dest>`.
 - **DHCP IP Drift:** `gpu-desktop` and `gpu-mirli-tunnel` use the static Tailscale IP (`100.80.94.2`), so home router DHCP changes no longer break SSH. Only the `gpu-desktop-lan` fallback (`192.168.68.58`) depends on LAN DHCP.
