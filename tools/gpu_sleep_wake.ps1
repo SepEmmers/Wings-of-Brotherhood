@@ -216,7 +216,7 @@ if (`$shouldSleep -and -not `$forceSleep -and (Get-Command nvidia-smi -ErrorActi
         `$parts = `$gpuLine -split ','
         `$util = [double](`$parts[0].Trim())
         `$watts = [double](`$parts[1].Trim())
-        if (`$util -ge 20 -or `$watts -ge 55) {
+        if (`$util -ge 20 -or `$watts -ge 130) {
             throw "GPU appears busy (util=`${util}%, power=`${watts}W). Aborting sleep! Re-run with -Force to override."
         }
     }

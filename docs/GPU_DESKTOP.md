@@ -87,7 +87,7 @@ powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -SleepOnly
 powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -Status
 powershell -ExecutionPolicy Bypass -File tools\gpu_sleep_wake.ps1 -Cancel
 ```
-- Refuses to sleep if the GPU is actively busy (`>= 20%` utilization or `>= 55 W`) unless `-Force` is passed.
+- Refuses to sleep if the GPU is actively busy (`>= 20%` utilization or `>= 130 W`) unless `-Force` is passed.
 - Also supports `-Local` to run directly on the GPU desktop itself.
 
 ## 5. Agent Best Practices & Gotchas
