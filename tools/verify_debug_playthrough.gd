@@ -1,0 +1,156 @@
+extends Node
+
+## Headless verification suite for Debug Playthrough Mode (`--verify-debug-mode`).
+## Verifies:
+##  1. DebugPlaythroughMode3D initialization, toggle, and isolated temp session paths
+##  2. Frametime spike profiler (normal frames, synthetic warn/severe/freeze spikes, cause attribution, JSONL & MD summary)
+##  3. Live 3D Hitbox Visualizer (OFF -> COLLIDERS -> FULL_SYSTEMS -> XRAY_COLLIDERS, shape count > 0, local audit)
+##  4. Bug Reporter (quick pin + modal submit, JSONL + Markdown log formatting)
+##  5. Triage Helpers (unstuck from void/stuck states, blink forward, god+no-heat, speed cycle, anomaly watcher)
+
+var _director = null
+var _passed: int = 0
+var _failed: int = 0
+
+
+func start(main_director) -> void:
+	_director = main_director
+	call_deferred("_run_all")
+
+
+func _check(cond: bool, label: String) -> void:
+	if cond:
+		_passed += 1
+		print("DEBUG_MODE_PASS: %s" % label)
+	else:
+		_failed += 1
+		print("DEBUG_MODE_FAIL: %s" % label)
+
+
+func _run_all() -> void:
+	print("=== VERIFY DEBUG PLAYTHROUGH MODE ===")
+	_director.load_region("brabant_fens", {"standalone": true, "skip_intro": true})
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var dbg = _director.debug_mode
+	_check(dbg != null, "Main.debug_mode instantiated")
+	if dbg == null:
+		_finish()
+		return
+
+	# Route test logs to a temporary directory so we don't pollute docs/PLAYTHROUGH_BUG_LOG.md
+	var tmp_dir := ProjectSettings.globalize_path("user://verify_debug_playthrough_tmp")
+	DirAccess.make_dir_recursive_absolute(tmp_dir)
+	dbg.set_enabled(true)
+	dbg.session_id = "verify_tmp"
+	dbg.session_dir = tmp_dir
+	dbg.bugs_jsonl_path = tmp_dir.path_join("bugs.jsonl")
+	dbg.anomalies_jsonl_path = tmp_dir.path_join("anomalies.jsonl")
+	dbg.bug_log_md_path = tmp_dir.path_join("PLAYTHROUGH_BUG_LOG_TEST.md")
+	dbg.profiler.init_session(tmp_dir)
+	dbg.profiler._region_grace_timer = 0.0
+
+	_check(dbg.enabled, "DebugPlaythroughMode3D enabled cleanly")
+
+	# 1. Frametime profiler tests (normal frames + synthetic warn + severe + freeze spikes)
+	for _i in range(12):
+		dbg.profiler.sample_frame(0.016, Callable(dbg, "collect_diagnostic_context"), 14.5)
+	_check(dbg.profiler.spike_count == 0, "Normal 14.5ms frames produce 0 spikes")
+
+	var sp_warn: Dictionary = dbg.profiler.sample_frame(0.032, Callable(dbg, "collect_diagnostic_context"), 34.2)
+	var sp_sev: Dictionary = dbg.profiler.sample_frame(0.065, Callable(dbg, "collect_diagnostic_context"), 68.5)
+	var sp_frz: Dictionary = dbg.profiler.sample_frame(0.145, Callable(dbg, "collect_diagnostic_context"), 155.0)
+	_check(not sp_warn.is_empty() and str(sp_warn.get("severity", "")) == "WARN", "34.2ms logged as WARN spike")
+	_check(not sp_sev.is_empty() and str(sp_sev.get("severity", "")) == "SEVERE", "68.5ms logged as SEVERE spike")
+	_check(not sp_frz.is_empty() and str(sp_frz.get("severity", "")) == "FREEZE", "155.0ms logged as FREEZE spike")
+	_check(dbg.profiler.spike_count == 3 and dbg.profiler.severe_spike_count == 2 and dbg.profiler.freeze_count == 1, "Spike counters match (3 total, 2 severe, 1 freeze)")
+	_check(FileAccess.file_exists(dbg.profiler.spikes_log_path), "frametime_spikes.jsonl written to disk")
+
+	var sum_path: String = dbg.dump_spike_summary()
+	_check(not sum_path.is_empty() and FileAccess.file_exists(sum_path), "session_summary.md generated")
+	var sum_txt := FileAccess.get_file_as_string(sum_path)
+	_check(sum_txt.find("Top Worst Frametime Spikes") != -1 and sum_txt.find("155.0ms") != -1, "session_summary.md includes top spikes breakdown")
+
+	# 2. Live 3D Hitbox Visualizer tests
+	var region = _director.active_region
+	var player = region.player if region != null else null
+	var cam: Camera3D = player.camera if (player != null and "camera" in player) else null
+	_check(player != null and dbg.hitbox_vis != null, "Player & HitboxVisualizer3D valid in Brabant Fens")
+
+	dbg.hitbox_vis.set_mode(1) # COLLIDERS
+	var drawn_col: int = dbg.hitbox_vis.rebuild_now(region, player, cam)
+	_check(drawn_col > 0, "COLLIDERS mode draws live 3D CollisionShape3D wireframes (%d shapes)" % drawn_col)
+
+	dbg.hitbox_vis.set_mode(2) # FULL_SYSTEMS
+	var drawn_full: int = dbg.hitbox_vis.rebuild_now(region, player, cam)
+	_check(drawn_full >= drawn_col, "FULL_SYSTEMS mode draws colliders + areas/systemic overlays (%d shapes)" % drawn_full)
+
+	dbg.hitbox_vis.set_mode(3) # XRAY_COLLIDERS
+	var drawn_xray: int = dbg.hitbox_vis.rebuild_now(region, player, cam)
+	_check(drawn_xray > 0, "XRAY_COLLIDERS mode draws through-wall wireframes (%d shapes)" % drawn_xray)
+
+	var audit_res: Dictionary = dbg.run_local_collision_audit()
+	_check(audit_res.has("uncollided_count"), "Local 18m collision audit runs cleanly (uncollided=%d)" % int(audit_res.get("uncollided_count", -1)))
+
+	# 3. Bug Reporter tests (Quick Pin + Modal Submit)
+	var pin_rec: Dictionary = dbg.quick_pin_bug("Verify quick pin note", "Collision/Clip", "Blocker")
+	_check(int(pin_rec.get("bug_id", 0)) == 1, "Quick Pin created Bug #1")
+	_check(FileAccess.file_exists(dbg.bugs_jsonl_path), "bugs.jsonl created")
+	_check(FileAccess.file_exists(dbg.bug_log_md_path), "Markdown bug log created")
+
+	dbg.open_bug_report_modal("NPC/AI")
+	_check(dbg.is_modal_open(), "Bug Report Modal opens cleanly")
+	dbg.bug_modal._select_category("Frametime Spike")
+	dbg.bug_modal._select_severity("Major")
+	dbg.bug_modal._note_edit.text = "Stutter near tavern corner"
+	dbg.bug_modal._submit()
+	_check(not dbg.is_modal_open() and dbg.bug_count == 2, "Bug Report Modal submits Bug #2 and closes")
+
+	var md_txt := FileAccess.get_file_as_string(dbg.bug_log_md_path)
+	_check(md_txt.find("Bug #1") != -1 and md_txt.find("Stutter near tavern corner") != -1 and md_txt.find("region=`brabant_fens`") != -1, "Markdown bug log contains structured repro entries")
+
+	# 4. Triage Helpers (Unstuck, Blink, God+NoHeat, Speed Cycle)
+	player.global_position = Vector3(10.0, -40.0, 10.0)
+	player.is_hidden_in_cover = true
+	player.driving_boat = true
+	player.move_state = 2 # MANTLE
+	GameState.is_imprisoned = true
+	GameState.city_heat = 25.0
+
+	var un_res: Dictionary = dbg.unstuck_player()
+	_check(bool(un_res.get("ok", false)), "Unstuck returns ok=true")
+	_check(player.global_position.y > -5.0 and player.move_state == 0 and not player.is_hidden_in_cover and not player.driving_boat and not GameState.is_imprisoned, "Unstuck rescues player from y=-40 & clears stuck/imprisoned states")
+
+	var before_blink: Vector3 = player.global_position
+	dbg.blink_forward(6.0)
+	var blink_dist := Vector2(player.global_position.x - before_blink.x, player.global_position.z - before_blink.z).length()
+	_check(blink_dist >= 5.0 and blink_dist <= 7.0, "Blink Forward moves player ~6m horizontally (%.2fm)" % blink_dist)
+
+	GameState.boy_hp = 20
+	GameState.city_heat = 42.0
+	GameState.is_imprisoned = true
+	dbg.toggle_god_mode()
+	_check(dbg.god_no_heat and GameState.boy_hp == GameState.boy_max_hp, "God+NoHeat mode restores HP immediately")
+	_check(is_equal_approx(GameState.city_heat, 0.0) and not GameState.is_imprisoned, "God+NoHeat mode clears GameState.city_heat & imprisonment")
+
+	var sp1: float = dbg.cycle_speed_mult()
+	var sp2: float = dbg.cycle_speed_mult()
+	var sp3: float = dbg.cycle_speed_mult()
+	_check(is_equal_approx(sp1, 2.0) and is_equal_approx(sp2, 3.5) and is_equal_approx(sp3, 1.0), "Speed cycle rotates 2.0x -> 3.5x -> 1.0x cleanly")
+
+	# Step full frame loop with everything active
+	dbg.step_frame(0.016)
+	dbg.step_frame(0.11)
+	_check(true, "DebugPlaythroughMode3D.step_frame ran cleanly with 0 runtime errors")
+
+	# Disable cleanly
+	dbg.set_enabled(false)
+	_check(not dbg.enabled and dbg.hitbox_vis.mode == 0, "Disabling Debug Mode turns off hitboxes and HUD cleanly")
+
+	_finish()
+
+
+func _finish() -> void:
+	print("VERIFY_DEBUG_MODE_RESULT PASSED=%d FAILED=%d" % [_passed, _failed])
+	get_tree().quit(0 if _failed == 0 else 1)

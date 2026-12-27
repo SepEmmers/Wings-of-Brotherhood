@@ -1010,7 +1010,7 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 		velocity.x = _roll_dir.x * 10.2
 		velocity.z = _roll_dir.z * 10.2
 	else:
-		var spd := (CROUCH_RUN_SPEED if is_sprinting else CROUCH_WALK_SPEED) if is_crouching else (SPRINT_SPEED if is_sprinting else WALK_SPEED)
+		var spd := ((CROUCH_RUN_SPEED if is_sprinting else CROUCH_WALK_SPEED) if is_crouching else (SPRINT_SPEED if is_sprinting else WALK_SPEED)) * clampf(GameState.playtest_speed_mult, 1.0, 5.0)
 		if wish_dir != Vector3.ZERO:
 			velocity.x = lerpf(velocity.x, wish_dir.x * spd, minf(1.0, delta * 12.0))
 			velocity.z = lerpf(velocity.z, wish_dir.z * spd, minf(1.0, delta * 12.0))
@@ -1185,7 +1185,7 @@ func _step_swim(delta: float, move_input: Vector2, is_sprinting: bool, space_pre
 	if wish_dir.length_squared() > 0.001:
 		wish_dir = wish_dir.normalized()
 
-	var spd := SWIM_SPRINT_SPEED if is_sprinting else SWIM_SPEED
+	var spd := (SWIM_SPRINT_SPEED if is_sprinting else SWIM_SPEED) * clampf(GameState.playtest_speed_mult, 1.0, 5.0)
 	var prev_yaw := visual_root.rotation.y
 	if wish_dir != Vector3.ZERO:
 		# Rhythmic breaststroke/freestyle forward propulsion surge synced to swim stroke cadence

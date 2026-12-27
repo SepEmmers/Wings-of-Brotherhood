@@ -11,6 +11,7 @@ signal quit_requested
 signal modal_state_changed
 signal companion_eat_requested(fire_pos: Vector2, on_done: Callable)
 signal fast_travel_requested(region_id: String)
+signal debug_playthrough_toggled
 
 const KnotMinigameScript := preload("res://scripts/KnotMinigame.gd")
 const ButcherMinigameScript := preload("res://scripts/ui/ButcherMinigamePanel.gd")
@@ -528,6 +529,10 @@ func _build_ui() -> void:
 	playtest_panel.setup(assets)
 	playtest_panel.jump_requested.connect(func(scene_id: String): emit_signal("playtest_jump_requested", scene_id))
 	playtest_panel.lighting_mode_changed.connect(func(mode: String): lighting_mode = mode; emit_signal("lighting_mode_changed", mode))
+	playtest_panel.debug_playthrough_requested.connect(func():
+		toggle_playtest_menu()
+		emit_signal("debug_playthrough_toggled")
+	)
 	playtest_panel.open_knot_requested.connect(func(knot_id: String): open_knot_minigame(knot_id))
 	playtest_panel.title_requested.connect(func():
 		if is_title_visible():

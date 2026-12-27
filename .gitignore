@@ -2,6 +2,7 @@
 .godot/
 tools/godot/
 tools/audit_shots/
+tools/debug_playthrough/
 tools/*.log
 books/
 __pycache__/

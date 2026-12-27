@@ -5,6 +5,7 @@ extends PanelContainer
 signal jump_requested(scene_id: String)
 signal lighting_mode_changed(mode: String)
 signal open_knot_requested(knot_id: String)
+signal debug_playthrough_requested
 signal title_requested
 signal close_requested
 
@@ -41,6 +42,7 @@ var cycle_knot_btn: Button
 var knot_board_btn: Button
 var heal_btn: Button
 var map_toggle_btn: Button
+var debug_playthrough_btn: Button
 var title_btn: Button
 var resume_btn: Button
 
@@ -336,6 +338,16 @@ func _build_right_inspector_and_tools(parent: HBoxContainer) -> void:
 		SoundManager.play_ui_click()
 		emit_signal("title_requested")
 	)
+	debug_playthrough_btn = Button.new()
+	debug_playthrough_btn.text = "Debug Playthrough Mode [F3]"
+	debug_playthrough_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	debug_playthrough_btn.custom_minimum_size = Vector2(0, 28)
+	debug_playthrough_btn.add_theme_font_size_override("font_size", 11)
+	debug_playthrough_btn.pressed.connect(func():
+		SoundManager.play_ui_click()
+		emit_signal("debug_playthrough_requested")
+	)
+	tv.add_child(debug_playthrough_btn)
 
 
 func _make_tool_btn(parent: GridContainer, cb: Callable) -> Button:
@@ -624,6 +636,10 @@ func _refresh_tool_buttons() -> void:
 	if title_btn != null:
 		title_btn.text = "Title Screen"
 		_apply_button_9slice(title_btn)
+
+	if debug_playthrough_btn != null:
+		debug_playthrough_btn.text = "Debug Playthrough [F3] (Hitboxes / Spikes / Bug Log)"
+		_apply_button_9slice(debug_playthrough_btn, Color(1.05, 0.94, 0.76))
 
 
 func _apply_button_9slice(btn: Button, mod: Color = Color.WHITE) -> void:

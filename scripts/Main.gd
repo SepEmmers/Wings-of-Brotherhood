@@ -14,9 +14,11 @@ const GhentKorenleiScript := preload("res://scripts/world3d/GhentKorenleiRegion3
 const PortOfBrugesScript := preload("res://scripts/world3d/PortOfBrugesRegion3D.gd")
 const HeverleeValleyScript := preload("res://scripts/world3d/HeverleeValleyRegion3D.gd")
 const SaveManager3DScript := preload("res://scripts/systems/SaveManager3D.gd")
+const DebugPlaythroughScript := preload("res://scripts/tools/DebugPlaythroughMode3D.gd")
 
 var assets
 var ui: CanvasLayer
+var debug_mode = null
 var active_region = null
 var current_region_id: String = WorldAtlas3DScript.ACTIVE_REGION_ID
 
@@ -40,6 +42,8 @@ func _ready() -> void:
 	_smoke_mode = all_args.has("--smoke-3d-main")
 	_capture_mode = all_args.has("--capture-main-3d")
 	var verify_systemic := all_args.has("--verify-systemic")
+	var verify_debug_mode := all_args.has("--verify-debug-mode")
+	var start_debug_playthrough := all_args.has("--debug-playthrough")
 
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_title("Wings of the Brotherhood")
@@ -57,7 +61,7 @@ func _ready() -> void:
 	SoundManager.set_music("mus_title_theme", 1.8)
 
 	# Load the playable 3D Kingdom region immediately for live 3D Title Screen
-	if not verify_systemic:
+	if not verify_systemic and not verify_debug_mode:
 		load_region(WorldAtlas3DScript.ACTIVE_REGION_ID)
 
 	# Build medieval parchment GameUI coordinator
@@ -71,6 +75,16 @@ func _ready() -> void:
 	ui.quit_requested.connect(_on_quit_requested)
 	ui.modal_state_changed.connect(_sync_mouse_and_controls)
 	ui.fast_travel_requested.connect(_on_fast_travel_requested)
+	ui.debug_playthrough_toggled.connect(func():
+		if debug_mode != null:
+			debug_mode.toggle_enabled()
+	)
+
+	debug_mode = DebugPlaythroughScript.new()
+	add_child(debug_mode)
+	debug_mode.setup(self)
+	if start_debug_playthrough:
+		debug_mode.set_enabled(true)
 
 	_build_3d_hud_extras()
 	_build_title_camera()
@@ -79,7 +93,14 @@ func _ready() -> void:
 	_sync_mouse_and_controls()
 	_boot_ready = true
 
-	if verify_systemic:
+	if verify_debug_mode:
+		var dpath := "res://tools/verify_debug_playthrough.gd"
+		if ResourceLoader.exists(dpath):
+			var DScript = load(dpath)
+			_cli_runner = DScript.new()
+			add_child(_cli_runner)
+			_cli_runner.start(self)
+	elif verify_systemic:
 		var vpath := "res://tools/verify_systemic_freedom.gd"
 		if ResourceLoader.exists(vpath):
 			var VScript = load(vpath)
@@ -154,6 +175,8 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 			active_region.teleport_to_district(region_id, sp_id, opts)
 			current_region_id = region_id
 			GameState.active_region_id = region_id
+			if debug_mode != null:
+				debug_mode.notify_region_transition(region_id)
 			return
 		if active_region != null and is_instance_valid(active_region):
 			active_region.exit_region()
@@ -173,6 +196,8 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 		var ow_opts := opts.duplicate()
 		ow_opts["region_id"] = region_id
 		active_region.enter_region(self, ow_opts)
+		if debug_mode != null:
+			debug_mode.notify_region_transition(region_id)
 		return
 
 	if active_region != null and is_instance_valid(active_region):
@@ -199,6 +224,8 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 	add_child(active_region)
 	active_region.region_status_changed.connect(_on_region_status_changed)
 	active_region.enter_region(self, opts)
+	if debug_mode != null:
+		debug_mode.notify_region_transition(region_id)
 
 
 func transition_to_region(region_id: String, spawn_id: String = "default", banner_title: String = "", banner_sub: String = "") -> void:
@@ -212,6 +239,8 @@ func transition_to_region(region_id: String, spawn_id: String = "default", banne
 		})
 		current_region_id = region_id
 		GameState.active_region_id = region_id
+		if debug_mode != null:
+			debug_mode.notify_region_transition(region_id)
 		if ui != null:
 			ui.hide_all_overlays()
 			ui.set_hud_visible(true)
@@ -248,7 +277,11 @@ func _process(delta: float) -> void:
 	if ui != null and ui.is_title_visible():
 		_update_title_camera(delta)
 	elif active_region != null:
-		active_region.step_region(delta)
+		if debug_mode == null or not debug_mode.is_modal_open():
+			active_region.step_region(delta)
+
+	if debug_mode != null:
+		debug_mode.step_frame(delta)
 
 	if _status_timer > 0.0:
 		_status_timer -= delta
@@ -273,6 +306,8 @@ func _update_title_camera(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not _boot_ready or ui == null:
+		return
+	if debug_mode != null and debug_mode.is_modal_open():
 		return
 	if ui.is_title_visible():
 		return
@@ -327,6 +362,9 @@ func _input(event: InputEvent) -> void:
 	if ui.is_blocking_gameplay():
 		return
 
+	if debug_mode != null and debug_mode.wants_mouse_cursor():
+		return
+
 	# 2. Re-capture mouse on click when playing in windowed mode
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -353,6 +391,12 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _boot_ready or ui == null:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if debug_mode != null and debug_mode.handle_shortcut_key(event as InputEventKey):
+			get_viewport().set_input_as_handled()
+			return
+	if debug_mode != null and debug_mode.is_modal_open():
 		return
 	if ui.is_title_visible():
 		return
@@ -560,7 +604,9 @@ func _toggle_drone_mode() -> void:
 
 
 func _sync_mouse_and_controls() -> void:
-	var blocked: bool = (ui != null and ui.is_blocking_gameplay())
+	var dbg_modal: bool = (debug_mode != null and debug_mode.is_modal_open())
+	var dbg_cursor: bool = (debug_mode != null and debug_mode.wants_mouse_cursor())
+	var blocked: bool = (ui != null and ui.is_blocking_gameplay()) or dbg_modal
 	var on_title: bool = (ui != null and ui.is_title_visible())
 	if on_title:
 		if _title_cam != null:
@@ -574,15 +620,17 @@ func _sync_mouse_and_controls() -> void:
 		return
 
 	if active_region != null:
-		active_region.set_controls_enabled(not blocked and not _drone_active)
+		active_region.set_controls_enabled(not blocked and not _drone_active and not dbg_cursor)
+		if active_region.drone_cam != null and is_instance_valid(active_region.drone_cam):
+			active_region.drone_cam.set_process(_drone_active and not blocked and not dbg_cursor)
 		if not _drone_active and active_region.player != null and active_region.player.camera != null:
 			active_region.player.camera.current = true
 
 	if _reticle != null:
-		_reticle.visible = (not blocked and not _drone_active)
+		_reticle.visible = (not blocked and not _drone_active and not dbg_cursor)
 
 	if DisplayServer.get_name() != "headless":
-		if blocked:
+		if blocked or dbg_cursor:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif _drone_active:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
