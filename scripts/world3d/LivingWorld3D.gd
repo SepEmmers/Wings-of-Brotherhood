@@ -2,18 +2,24 @@ class_name LivingWorld3D
 extends Node3D
 
 ## Region-agnostic Full-3D Living World director.
-## Drives 2-NPC Flemish street gossip, faction infighting brawls, and 7 dynamic
-## medieval random encounters (tax_shakedown, runaway_cart, smuggler_drop,
-## tavern_brawl, stray_sheep, bounty_crier, peddler_ambush).
+##   - 2-NPC earthy Flemish street gossip (crafted under creative-writing-craft + humanizer)
+##   - Live faction infighting brawls
+##   - 7 REAL SIMULATED systemic random encounters (real Village3DNpcAI actors, live RigidBody3D
+##     carts/barrels/crates, untieable boats, airliftable livestock — zero "press E to auto-resolve"!)
+##   - Extensible Unique GTA/RDR2 Stranger & Random Encounter Hook API (`register_unique_encounter`)
+##     with one-shot persistence in GameState.completed_unique_encounters.
 
 signal encounter_started(encounter_id: String, title: String, pos: Vector3)
 signal encounter_resolved(encounter_id: String, outcome: String)
+signal unique_encounter_triggered(unique_id: String, title: String, pos: Vector3)
 
-const GOSSIP_INTERVAL := 6.5
+const NpcAIScript := preload("res://scripts/village3d/Village3DNpcAI.gd")
+
+const GOSSIP_INTERVAL := 7.5
 const GOSSIP_PAIR_RADIUS := 7.0
 const GOSSIP_DURATION := 5.5
 const ENCOUNTER_INTERVAL := 55.0
-const ENCOUNTER_LIFETIME := 65.0
+const ENCOUNTER_LIFETIME := 95.0
 
 const ENCOUNTER_IDS: Array[String] = [
 	"tax_shakedown",
@@ -25,43 +31,55 @@ const ENCOUNTER_IDS: Array[String] = [
 	"peddler_ambush",
 ]
 
+# Grounded 15th-century Flemish gossip (distinct stakes, no stock ren-faire clichés or exposition dumps)
 const GOSSIP_EXCHANGES: Array = [
 	[
-		"Heard the Inquisitor's Copper Boiler Barge docked down the Dijle last night.",
-		"Aye — belching black soot and guarded by twice the usual pikes.",
+		"Abbey collector doubled the weir toll again. Took Jan's copper kettle when he came up short.",
+		"Keep your cellar bolted tonight. They're checking behind the mill too.",
 	],
 	[
-		"Lord Van Dalen's Prize Bull broke three oak rails again this morning!",
-		"Whoever fetches that beast back will earn a heavy purse.",
+		"Van Dalen's red bull kicked straight through the oak gate before dawn.",
+		"Good. Let the old bastard chase his own beef through the mud.",
 	],
 	[
-		"Saw Lazy Hendrik snoozing behind the flour sacks before midday.",
-		"The miller's going to tan his hide if the grain gets damp.",
+		"Hendrik's been asleep behind the barley sacks since Vespers.",
+		"Wake him yourself—last time I kicked his boot he dropped two stone of malt on my foot.",
 	],
 	[
-		"They say the Bailiff's Vault is stuffed with confiscated Flemish silver.",
-		"Keep your voice down — the Watch has ears on every corner.",
+		"Bailiff put three fresh locks on the guild chest after Tuesday.",
+		"Locks don't stop smoke coming through the gutter grates.",
 	],
 	[
-		"Swear on my grandmother's spindle, I saw a black-and-gold dragon glide over the eaves!",
-		"Lay off the abbey ale, friend — though the crows have been awfully quiet.",
+		"Swear I saw black wings fold down behind the reed-shed, trimmed like church brass.",
+		"Don't say that near the pikes unless you want your roof searched.",
 	],
 ]
 
+var _region_id: String = ""
 var _encounter_anchors: Array = [] # [{"pos": Vector3, "tag": String}]
 var _npcs_ref: Array = []
 var _player_ref = null
 var _crime_ref = null
+var _bus_ref = null
+var _physics_ref = null
+var _toys_ref = null
+var _world_builder_ref = null
 var _sample_ground_cb: Callable = Callable()
 var _asset_loader = null
 
-var _gossip_timer: float = 4.0
-var _encounter_timer: float = 28.0
+var _gossip_timer: float = 4.5
+var _encounter_timer: float = 30.0
 var _last_encounter_id: String = ""
-var _pending_replies: Array[Dictionary] = [] # {"npc": Node, "line": String, "t": float}
+var _pending_replies: Array[Dictionary] = []
 
 var _encounters_root: Node3D = null
-var _active_encounter: Dictionary = {} # {"id", "title", "pos", "node", "t", "resolved", "meta"}
+var _active_encounter: Dictionary = {}
+var _spawned_encounter_npcs: Array = []
+var _spawned_encounter_props: Array = []
+
+# Extensible Unique GTA/RDR2-style Random Encounter Hook Registry
+var _unique_registry: Dictionary = {} # unique_id -> def Dictionary
+var _active_unique: Dictionary = {}
 
 
 func setup(region_cfg: Dictionary) -> void:
@@ -71,17 +89,124 @@ func setup(region_cfg: Dictionary) -> void:
 	_encounters_root.name = "LivingEncounters3D"
 	add_child(_encounters_root)
 
+	_region_id = str(region_cfg.get("region_id", GameState.current_region_id))
 	_encounter_anchors = region_cfg.get("encounter_anchors", [])
 	_npcs_ref = region_cfg.get("npcs_ref", [])
 	_player_ref = region_cfg.get("player_ref", null)
 	_crime_ref = region_cfg.get("crime_ref", null)
+	_bus_ref = region_cfg.get("bus_ref", null)
+	_physics_ref = region_cfg.get("physics_ref", null)
+	_toys_ref = region_cfg.get("toys_ref", null)
+	_world_builder_ref = region_cfg.get("world_builder_ref", null)
 	_sample_ground_cb = region_cfg.get("sample_ground_cb", Callable())
 	_asset_loader = region_cfg.get("asset_loader", null)
 
-	_gossip_timer = 4.0
+	_gossip_timer = 4.5
 	_encounter_timer = 32.0
 	_pending_replies.clear()
 	_active_encounter.clear()
+	_spawned_encounter_npcs.clear()
+	_spawned_encounter_props.clear()
+	_active_unique.clear()
+
+	_register_default_unique_encounters()
+
+
+func register_unique_encounter(def: Dictionary) -> bool:
+	## Public hook API for GTA6 / RDR2-style one-shot unique random encounters!
+	## Expected fields:
+	##   id: String, title: String, region_id: String (or "" for any),
+	##   anchor_tag: String, trigger_radius: float (default 24.0),
+	##   min_dragon_stage: int (default 1), hour_min: float (0..24), hour_max: float (0..24),
+	##   require_rain: bool (optional), one_shot: bool (default true),
+	##   on_spawn: Callable(root, pos, ctx), on_step: Callable(delta, state, ctx),
+	##   on_world_event: Callable(ev_type, origin, payload, state, ctx)
+	var uid := str(def.get("id", ""))
+	if uid.is_empty():
+		return false
+	_unique_registry[uid] = def
+	return true
+
+
+func get_registered_unique_ids() -> Array[String]:
+	var out: Array[String] = []
+	for k in _unique_registry.keys():
+		out.append(str(k))
+	return out
+
+
+func _register_default_unique_encounters() -> void:
+	# Proof-of-concept Unique Stranger #1 (Brabant Fens): Drunk Brabant Knight challenging the mill
+	register_unique_encounter({
+		"id": "brabant_drunk_knight_windmill",
+		"title": "Sir Gillis vs. The Mill",
+		"region_id": "brabant_fens",
+		"anchor_tag": "road",
+		"trigger_radius": 26.0,
+		"min_dragon_stage": 1,
+		"one_shot": true,
+		"on_spawn": Callable(self, "_spawn_unique_drunk_knight"),
+	})
+	# Proof-of-concept Unique Stranger #2 (Ghent Korenlei): Forged Relic Peddler on the quay
+	register_unique_encounter({
+		"id": "ghent_forged_relic_peddler",
+		"title": "The Three-Fingered Saint's Toe",
+		"region_id": "ghent_korenlei",
+		"anchor_tag": "dock",
+		"trigger_radius": 24.0,
+		"min_dragon_stage": 1,
+		"one_shot": true,
+		"on_spawn": Callable(self, "_spawn_unique_relic_peddler"),
+	})
+
+
+func _spawn_unique_drunk_knight(root: Node3D, pos: Vector3) -> Dictionary:
+	var knight := _spawn_live_npc("Sir Gillis", "merchant", false, pos, [pos, pos + Vector3(3.0, 0.0, -2.0)], Color(0.55, 0.22, 0.18), 24, "Dented Silver Spur", true)
+	if knight != null:
+		knight.say("Come down off that axle, you wooden devil—I've got three groats left!", 4.5)
+	var jug := _spawn_live_prop("knight_oil_jug", "oil", pos + Vector3(1.3, 0.0, 0.6), true)
+	return {"actors": [knight], "props": [jug]}
+
+
+func _spawn_unique_relic_peddler(root: Node3D, pos: Vector3) -> Dictionary:
+	var peddler := _spawn_live_npc("Brother Coen", "smuggler", false, pos, [pos], Color(0.30, 0.26, 0.22), 28, "Tin Saint's Reliquary", true)
+	if peddler != null:
+		peddler.say("Genuine knucklebone of Saint Bavo. Don't squeeze it, the wax is still soft.", 4.5)
+	var crate := _spawn_live_prop("relic_crate", "wood", pos + Vector3(1.1, 0.0, 0.8), true)
+	return {"actors": [peddler], "props": [crate]}
+
+
+func trigger_unique_encounter(unique_id: String, force: bool = false) -> Dictionary:
+	if not _unique_registry.has(unique_id):
+		return {"ok": false, "reason": "unknown_id"}
+	var def: Dictionary = _unique_registry[unique_id]
+	if not force and bool(def.get("one_shot", true)) and GameState.completed_unique_encounters.has(unique_id):
+		return {"ok": false, "reason": "already_completed"}
+	var pos := _pick_anchor([str(def.get("anchor_tag", "road"))])
+	var root := Node3D.new()
+	root.name = "UniqueEncounter_%s" % unique_id
+	root.position = pos
+	_encounters_root.add_child(root)
+	var state: Dictionary = {}
+	var cb = def.get("on_spawn", Callable())
+	if cb is Callable and (cb as Callable).is_valid():
+		var res = (cb as Callable).call(root, pos)
+		if res is Dictionary:
+			state = res
+	_active_unique = {
+		"id": unique_id,
+		"title": str(def.get("title", unique_id)),
+		"def": def,
+		"root": root,
+		"pos": pos,
+		"state": state,
+		"t": 120.0,
+	}
+	if bool(def.get("one_shot", true)) and not GameState.completed_unique_encounters.has(unique_id):
+		GameState.completed_unique_encounters.append(unique_id)
+		GameState.emit_signal("state_updated")
+	unique_encounter_triggered.emit(unique_id, str(def.get("title", unique_id)), pos)
+	return {"ok": true, "id": unique_id, "title": str(def.get("title", unique_id)), "pos": pos}
 
 
 func _sample_ground(pos: Vector3) -> Vector3:
@@ -91,29 +216,50 @@ func _sample_ground(pos: Vector3) -> Vector3:
 	return pos
 
 
-func _make_mat(col: Color, rough: float = 0.86, metallic: float = 0.0, emission: Color = Color.BLACK, emit_e: float = 0.0) -> StandardMaterial3D:
+func _make_mat(col: Color, rough: float = 0.86, metallic: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = col
 	m.roughness = rough
 	m.metallic = metallic
-	if emit_e > 0.0:
-		m.emission_enabled = true
-		m.emission = emission
-		m.emission_energy_multiplier = emit_e
 	return m
 
 
-func _make_bark_label(text: String, y_offset: float = 2.0) -> Label3D:
-	var lbl := Label3D.new()
-	lbl.text = text
-	lbl.position = Vector3(0.0, y_offset, 0.0)
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.pixel_size = 0.0055
-	lbl.font_size = 32
-	lbl.outline_size = 6
-	lbl.modulate = Color(1.0, 0.94, 0.78)
-	lbl.outline_modulate = Color(0.08, 0.06, 0.05)
-	return lbl
+func _spawn_live_npc(role: String, fac: String, is_watch: bool, pos: Vector3, route: Array[Vector3], tint: Color, coins: int = 10, item: String = "", is_unique: bool = false) -> Node:
+	if _asset_loader == null:
+		return null
+	var npc := NpcAIScript.new()
+	npc.faction = fac
+	npc.pocket_coins = coins
+	npc.pocket_item = item
+	npc.crime_system_ref = _crime_ref
+	npc.bus_ref = _bus_ref
+	npc.physics_ref = _physics_ref
+	npc.all_npcs_ref = _npcs_ref
+	# Wire watchmen_ref & alarm_bell_pos so live encounter civilians report witnessed crimes!
+	var watch_list: Array = []
+	for existing in _npcs_ref:
+		if is_instance_valid(existing) and "is_watchman" in existing and bool(existing.get("is_watchman")):
+			watch_list.append(existing)
+	npc.watchmen_ref = watch_list
+	if _crime_ref != null and "_alarm_bells" in _crime_ref and not _crime_ref._alarm_bells.is_empty():
+		npc.alarm_bell_pos = _crime_ref._alarm_bells[0].get("pos", Vector3.INF)
+	npc.setup(_asset_loader, role, is_watch, route, tint, _player_ref)
+	npc.position = _sample_ground(pos)
+	_encounters_root.add_child(npc)
+	_npcs_ref.append(npc)
+	if not is_unique:
+		_spawned_encounter_npcs.append(npc)
+	return npc
+
+
+func _spawn_live_prop(prop_id: String, mat_kind: String, pos: Vector3, is_unique: bool = false) -> RigidBody3D:
+	if _toys_ref != null and _toys_ref.has_method("spawn_chemistry_prop"):
+		var rb: RigidBody3D = _toys_ref.call("spawn_chemistry_prop", prop_id, mat_kind, pos)
+		if rb != null:
+			if not is_unique:
+				_spawned_encounter_props.append(rb)
+			return rb
+	return null
 
 
 func spark_faction_brawl(instigator, victim) -> int:
@@ -129,7 +275,6 @@ func spark_faction_brawl(instigator, victim) -> int:
 	var f_b := str(victim.get("faction")) if "faction" in victim else "watch"
 	var center := ((instigator as Node3D).global_position + (victim as Node3D).global_position) * 0.5
 	var rallied := 0
-
 	for npc in _npcs_ref:
 		if rallied >= 2:
 			break
@@ -167,21 +312,33 @@ func _pick_anchor(preferred_tags: Array[String]) -> Vector3:
 		if pick is Dictionary:
 			return _sample_ground(pick.get("pos", Vector3.ZERO))
 	if is_instance_valid(_player_ref):
-		var p := (_player_ref as Node3D).global_position
-		return _sample_ground(p + Vector3(8.5, 0.0, 5.5))
+		return _sample_ground((_player_ref as Node3D).global_position + Vector3(9.0, 0.0, 6.0))
 	return Vector3.ZERO
 
 
 func _clear_active_encounter() -> void:
-	if _active_encounter.is_empty():
-		return
-	var node = _active_encounter.get("node", null)
-	if is_instance_valid(node):
-		(node as Node).queue_free()
-	_active_encounter.clear()
+	for npc in _spawned_encounter_npcs:
+		_npcs_ref.erase(npc)
+		if is_instance_valid(npc):
+			(npc as Node).queue_free()
+	_spawned_encounter_npcs.clear()
+	for pr in _spawned_encounter_props:
+		if _world_builder_ref != null and "physics_props" in _world_builder_ref:
+			_world_builder_ref.physics_props.erase(pr)
+		if is_instance_valid(pr):
+			(pr as Node).queue_free()
+	_spawned_encounter_props.clear()
+	if not _active_encounter.is_empty():
+		var node = _active_encounter.get("node", null)
+		if is_instance_valid(node):
+			(node as Node).queue_free()
+		_active_encounter.clear()
 
 
 func trigger_random_encounter(encounter_id: String = "") -> Dictionary:
+	## Spawns REAL SIMULATED systemic actors & physics props — ZERO "press E to auto-resolve"!
+	## Every encounter plays out organically based on whatever the player does (fight, rob both sides,
+	## rope-tether, burn oil, airlift livestock to farm, steal the boat, or walk past).
 	_clear_active_encounter()
 
 	var chosen := encounter_id
@@ -194,7 +351,7 @@ func trigger_random_encounter(encounter_id: String = "") -> Dictionary:
 	_last_encounter_id = chosen
 
 	var root := Node3D.new()
-	root.name = "Encounter_%s" % chosen
+	root.name = "LiveEncounter_%s" % chosen
 	_encounters_root.add_child(root)
 
 	var title := ""
@@ -203,45 +360,96 @@ func trigger_random_encounter(encounter_id: String = "") -> Dictionary:
 
 	match chosen:
 		"tax_shakedown":
-			title = "Inquisitor Tax Shakedown"
+			title = "Tithe Shakedown"
 			pos = _pick_anchor(["square", "road", "crossroads"])
 			root.position = pos
-			_build_tax_shakedown_props(root)
-			meta = {"reward_coins": 14, "help_text": "Farmer thanks you (+14 coins)!"}
+			var collector := _spawn_live_npc("Tithe Collector", "inquisitor", true, pos + Vector3(1.2, 0.0, 0.0), [pos + Vector3(1.2, 0.0, 0.0)], Color(0.24, 0.14, 0.14), 18, "Abbey Tax Roll")
+			var farmer := _spawn_live_npc("Turnip Farmer", "townfolk", false, pos + Vector3(-1.3, 0.0, 0.2), [pos + Vector3(-1.3, 0.0, 0.2)], Color(0.46, 0.40, 0.28), 9)
+			var sack := _spawn_live_prop("tithe_flour", "flour", pos + Vector3(0.0, 0.0, 1.3))
+			var crate := _spawn_live_prop("tithe_crate", "wood", pos + Vector3(-0.6, 0.0, -1.2))
+			if collector != null:
+				collector.say("Two groats short, Pieter. Empty the sack.", 3.8)
+			meta = {"collector": collector, "farmer": farmer, "props": [sack, crate]}
+
 		"runaway_cart":
 			title = "Runaway Brewer's Cart"
 			pos = _pick_anchor(["road", "steenweg", "square"])
 			root.position = pos
-			meta = _build_runaway_cart_props(root)
+			var b1 := _spawn_live_prop("runaway_oil", "oil", pos + Vector3(0.0, 0.3, 0.0))
+			var b2 := _spawn_live_prop("runaway_wood", "wood", pos + Vector3(1.4, 0.3, 0.6))
+			var b3 := _spawn_live_prop("runaway_water", "water", pos + Vector3(-1.2, 0.3, -0.5))
+			for rb in [b1, b2, b3]:
+				if rb != null:
+					rb.apply_central_impulse(Vector3(6.5, 1.0, 2.2))
+			var brewer := _spawn_live_npc("Brewer", "merchant", false, pos + Vector3(-2.6, 0.0, -1.0), [pos + Vector3(-2.6, 0.0, -1.0), pos + Vector3(4.5, 0.0, 1.5)], Color(0.50, 0.32, 0.20), 14)
+			if brewer != null:
+				brewer.say("Catch the pin! My axle snapped!", 3.6)
+			meta = {"brewer": brewer, "barrels": [b1, b2, b3]}
+
 		"smuggler_drop":
 			title = "Reedbank Smuggler Drop"
-			pos = _pick_anchor(["river", "reeds", "dock", "outskirts"])
+			pos = _pick_anchor(["dock", "river", "reeds", "outskirts"])
 			root.position = pos
-			_build_smuggler_drop_props(root)
-			meta = {"reward_coins": 18, "grant_smoke": true}
+			var s1 := _spawn_live_npc("Reed Smuggler", "smuggler", false, pos + Vector3(1.1, 0.0, 0.4), [pos + Vector3(1.1, 0.0, 0.4)], Color(0.22, 0.28, 0.24), 20, "Smuggled Salt")
+			var s2 := _spawn_live_npc("Barge Lookout", "smuggler", false, pos + Vector3(-1.4, 0.0, -0.8), [pos + Vector3(-1.4, 0.0, -0.8)], Color(0.24, 0.26, 0.20), 15)
+			var keg := _spawn_live_prop("smuggler_keg", "powder", pos + Vector3(0.2, 0.0, 1.2))
+			var oil := _spawn_live_prop("smuggler_oil", "oil", pos + Vector3(-0.8, 0.0, 1.0))
+			if s1 != null:
+				s1.say("Shut the lantern—Watch boats pass at the bend.", 3.6)
+			meta = {"smugglers": [s1, s2], "props": [keg, oil]}
+
 		"tavern_brawl":
 			title = "Tavern Yard Brawl"
 			pos = _pick_anchor(["tavern", "square"])
 			root.position = pos
-			_trigger_tavern_brawl(pos)
+			var pair: Array = []
+			for npc in _npcs_ref:
+				if is_instance_valid(npc) and "state" in npc and int(npc.get("state")) == Village3DNpcAI.State.PATROL:
+					pair.append(npc)
+				if pair.size() >= 2:
+					break
+			if pair.size() >= 2:
+				spark_faction_brawl(pair[0], pair[1])
+				if pair[0].has_method("say"):
+					pair[0].call("say", "That was my bench and you know it!", 3.2)
 			meta = {"auto_brawl": true}
+
 		"stray_sheep":
-			title = "Stray Flock Sheep"
-			pos = _pick_anchor(["crossroads", "farm", "meadow", "road"])
+			title = "Loose Pasture Sheep"
+			pos = _pick_anchor(["pasture", "crossroads", "farm", "road"])
 			root.position = pos
-			meta = _build_stray_sheep_props(root)
+			var sheep := _build_live_sheep(root)
+			sheep.set_meta("weight_tier", 3) # Stage 3+ Dragon airlift straight to Brabant pen!
+			if _physics_ref != null and "livestock_ref" in _physics_ref:
+				_physics_ref.livestock_ref.append(sheep)
+			meta = {"sheep": sheep, "wander_t": 0.0}
+
 		"bounty_crier":
-			title = "Town Bounty Crier"
+			title = "Square Crier"
 			pos = _pick_anchor(["square", "market"])
 			root.position = pos
-			_trigger_bounty_crier(root, pos)
+			var msg := "Salt tax sits at two groats through Friday."
+			if GameState.city_heat >= 55.0:
+				msg = "Ten silver for the cloaked lad from the weir—bailiff wants him before dark."
+			elif GameState.city_heat >= 15.0:
+				msg = "Fresh chalk writ up on the tavern wall. Check your pockets."
+			for npc in _npcs_ref:
+				if is_instance_valid(npc) and "state" in npc and int(npc.get("state")) == Village3DNpcAI.State.PATROL:
+					if (npc as Node3D).global_position.distance_to(pos) < 18.0 and npc.has_method("say"):
+						npc.call("say", msg, 4.5)
+						break
 			meta = {"crier": true}
+
 		"peddler_ambush":
-			title = "Steenweg Peddler Ambush"
-			pos = _pick_anchor(["steenweg", "road", "outskirts"])
+			title = "Steenweg Ambush"
+			pos = _pick_anchor(["road", "steenweg", "ridge", "outskirts"])
 			root.position = pos
-			_build_peddler_ambush_props(root)
-			meta = {"reward_coins": 15}
+			var thug := _spawn_live_npc("Road Footpad", "smuggler", false, pos + Vector3(1.5, 0.0, 0.2), [pos + Vector3(1.5, 0.0, 0.2)], Color(0.24, 0.20, 0.18), 16)
+			var peddler := _spawn_live_npc("Wool Peddler", "merchant", false, pos + Vector3(-1.4, 0.0, -0.2), [pos + Vector3(-1.4, 0.0, -0.2)], Color(0.54, 0.36, 0.24), 14, "Bolts of Bruges Wool")
+			if thug != null and peddler != null:
+				spark_faction_brawl(thug, peddler)
+				peddler.say("Get off the pack—that wool's already paid for!", 3.6)
+			meta = {"thug": thug, "peddler": peddler}
 
 	_active_encounter = {
 		"id": chosen,
@@ -256,111 +464,9 @@ func trigger_random_encounter(encounter_id: String = "") -> Dictionary:
 	return {"ok": true, "id": chosen, "title": title, "pos": pos}
 
 
-func _build_tax_shakedown_props(root: Node3D) -> void:
-	var cart := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(1.5, 0.72, 0.95)
-	cm.material = _make_mat(Color(0.38, 0.25, 0.14))
-	cart.mesh = cm
-	cart.position = Vector3(0.0, 0.52, 0.0)
-	root.add_child(cart)
-
-	var sack := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.28
-	sm.height = 0.44
-	sm.material = _make_mat(Color(0.74, 0.64, 0.42))
-	sack.mesh = sm
-	sack.position = Vector3(0.95, 0.24, 0.35)
-	root.add_child(sack)
-
-	root.add_child(_make_bark_label("Pay the tithe, farmer — every last groat!", 1.85))
-
-
-func _build_runaway_cart_props(root: Node3D) -> Dictionary:
-	var cart := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(1.7, 0.65, 1.05)
-	cm.material = _make_mat(Color(0.36, 0.24, 0.14))
-	cart.mesh = cm
-	cart.position = Vector3(0.0, 0.45, 0.0)
-	cart.rotation = Vector3(0.22, 0.35, 0.42)
-	root.add_child(cart)
-
-	var barrels: Array = []
-	var offsets := [Vector3(1.6, 0.32, 0.5), Vector3(-1.4, 0.32, 1.1), Vector3(0.7, 0.32, -1.5)]
-	for off in offsets:
-		var b := MeshInstance3D.new()
-		var bm := CylinderMesh.new()
-		bm.top_radius = 0.30
-		bm.bottom_radius = 0.30
-		bm.height = 0.68
-		bm.material = _make_mat(Color(0.44, 0.28, 0.15))
-		b.mesh = bm
-		b.position = off
-		b.rotation.z = PI * 0.5
-		root.add_child(b)
-		barrels.append(b)
-
-	var glint := MeshInstance3D.new()
-	var gm := SphereMesh.new()
-	gm.radius = 0.18
-	gm.height = 0.36
-	gm.material = _make_mat(Color(1.0, 0.84, 0.28), 0.2, 0.6, Color(1.0, 0.80, 0.22), 1.6)
-	glint.mesh = gm
-	glint.position = Vector3(1.1, 0.38, 0.9)
-	root.add_child(glint)
-	return {"barrels": barrels, "reward_coins": 12}
-
-
-func _build_smuggler_drop_props(root: Node3D) -> void:
-	var crate := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(0.95, 0.72, 0.78)
-	cm.material = _make_mat(Color(0.26, 0.19, 0.13))
-	crate.mesh = cm
-	crate.position = Vector3(0.0, 0.36, 0.0)
-	root.add_child(crate)
-
-	var lantern := OmniLight3D.new()
-	lantern.light_color = Color(1.0, 0.66, 0.26)
-	lantern.light_energy = 1.8
-	lantern.omni_range = 6.5
-	lantern.position = Vector3(0.55, 0.65, 0.35)
-	lantern.shadow_enabled = false
-	root.add_child(lantern)
-
-	var orb := MeshInstance3D.new()
-	var om := SphereMesh.new()
-	om.radius = 0.14
-	om.height = 0.28
-	om.material = _make_mat(Color(1.0, 0.78, 0.30), 0.2, 0.1, Color(1.0, 0.68, 0.22), 2.2)
-	orb.mesh = om
-	orb.position = Vector3(0.55, 0.52, 0.35)
-	root.add_child(orb)
-
-	root.add_child(_make_bark_label("Keep low... the barge men will be here by dusk.", 1.55))
-
-
-func _trigger_tavern_brawl(pos: Vector3) -> void:
-	var pair: Array = []
-	for npc in _npcs_ref:
-		if not is_instance_valid(npc):
-			continue
-		if "state" in npc and int(npc.get("state")) == Village3DNpcAI.State.PATROL:
-			pair.append(npc)
-		if pair.size() >= 2:
-			break
-	if pair.size() >= 2:
-		spark_faction_brawl(pair[0], pair[1])
-		if pair[0].has_method("say"):
-			pair[0].call("say", "You spilled my abbey ale, you lout!", 3.2)
-
-
-func _build_stray_sheep_props(root: Node3D) -> Dictionary:
+func _build_live_sheep(root: Node3D) -> Node3D:
 	var sheep := Node3D.new()
 	sheep.name = "StraySheep3D"
-
 	var body := MeshInstance3D.new()
 	var bm := SphereMesh.new()
 	bm.radius = 0.42
@@ -370,7 +476,6 @@ func _build_stray_sheep_props(root: Node3D) -> Dictionary:
 	body.scale = Vector3(0.88, 0.82, 1.25)
 	body.position = Vector3(0.0, 0.56, 0.0)
 	sheep.add_child(body)
-
 	var head := MeshInstance3D.new()
 	var hm := SphereMesh.new()
 	hm.radius = 0.20
@@ -379,108 +484,13 @@ func _build_stray_sheep_props(root: Node3D) -> Dictionary:
 	head.mesh = hm
 	head.position = Vector3(0.0, 0.68, 0.52)
 	sheep.add_child(head)
-
-	for lx in [-0.18, 0.18]:
-		for lz in [-0.26, 0.26]:
-			var leg := MeshInstance3D.new()
-			var lm := CylinderMesh.new()
-			lm.top_radius = 0.05
-			lm.bottom_radius = 0.04
-			lm.height = 0.42
-			lm.material = _make_mat(Color(0.18, 0.16, 0.15))
-			leg.mesh = lm
-			leg.position = Vector3(lx, 0.21, lz)
-			sheep.add_child(leg)
-
-	sheep.add_child(_make_bark_label("Baa!", 1.25))
 	root.add_child(sheep)
-	return {"sheep": sheep, "wander_t": 0.0}
+	return sheep
 
 
-func _trigger_bounty_crier(root: Node3D, pos: Vector3) -> void:
-	SoundManager.play_chime()
-	var msg := "Hear ye! All's peaceful on the Heverlee road today!"
-	if GameState.city_heat >= 55.0:
-		msg = "Hear ye! High bounty on a cloaked rascal — Watch on full alert!"
-	elif GameState.city_heat >= 15.0:
-		msg = "Hear ye! Chalk writs posted for a brazen troublemaker in town!"
-	elif GameState.bounty_posters_torn > 0:
-		msg = "Hear ye! Somebody's been tearing down the Bailiff's writs!"
-
-	var announced := false
-	for npc in _npcs_ref:
-		if not is_instance_valid(npc):
-			continue
-		if "state" in npc and int(npc.get("state")) == Village3DNpcAI.State.PATROL:
-			if (npc as Node3D).global_position.distance_to(pos) < 16.0 and npc.has_method("say"):
-				npc.call("say", msg, 4.5)
-				announced = true
-				break
-	if not announced:
-		root.add_child(_make_bark_label(msg, 2.0))
-
-
-func _build_peddler_ambush_props(root: Node3D) -> void:
-	var pack := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(0.85, 0.56, 0.62)
-	pm.material = _make_mat(Color(0.56, 0.26, 0.18))
-	pack.mesh = pm
-	pack.position = Vector3(0.0, 0.28, 0.0)
-	root.add_child(pack)
-
-	var spice := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(0.52, 0.42, 0.52)
-	sm.material = _make_mat(Color(0.84, 0.62, 0.24))
-	spice.mesh = sm
-	spice.position = Vector3(0.85, 0.21, 0.45)
-	root.add_child(spice)
-
-	root.add_child(_make_bark_label("Help! Cutthroats on the Steenweg!", 1.65))
-
-
-func interact_active_encounter(player_pos: Vector3) -> Dictionary:
-	if _active_encounter.is_empty() or bool(_active_encounter.get("resolved", false)):
-		return {"ok": false}
-	var e_pos: Vector3 = _active_encounter["pos"]
-	if player_pos.distance_to(e_pos) > 3.5:
-		return {"ok": false}
-
-	var eid := str(_active_encounter["id"])
-	var meta: Dictionary = _active_encounter.get("meta", {})
-	var outcome := "resolved"
-
-	match eid:
-		"tax_shakedown":
-			var coins := int(meta.get("reward_coins", 14))
-			GameState.player_coins += coins
-			outcome = "Helped the farmer (+%d coins)" % coins
-		"runaway_cart":
-			var coins := int(meta.get("reward_coins", 12))
-			GameState.player_coins += coins
-			outcome = "Salvaged spilled wares (+%d coins)" % coins
-		"smuggler_drop":
-			var coins := int(meta.get("reward_coins", 18))
-			GameState.player_coins += coins
-			GameState.smoke_pellets += 1
-			outcome = "Looted smuggler stash (+%d coins, +1 Smoke-Pellet)" % coins
-		"stray_sheep":
-			GameState.player_coins += 10
-			outcome = "Herded stray sheep safely (+10 coins)"
-		"peddler_ambush":
-			var coins := int(meta.get("reward_coins", 15))
-			GameState.player_coins += coins
-			outcome = "Rescued the traveling peddler (+%d coins)" % coins
-		_:
-			outcome = "Witnessed %s" % str(_active_encounter.get("title", eid))
-
-	_active_encounter["resolved"] = true
-	GameState.emit_signal("state_updated")
-	SoundManager.play_chime()
-	encounter_resolved.emit(eid, outcome)
-	_clear_active_encounter()
-	return {"ok": true, "id": eid, "outcome": outcome}
+func interact_active_encounter(_player_pos: Vector3) -> Dictionary:
+	# Kept for backward API compatibility — live encounters NEVER auto-resolve from a single [E] tap!
+	return {"ok": false}
 
 
 func _try_trigger_gossip() -> void:
@@ -498,8 +508,7 @@ func _try_trigger_gossip() -> void:
 		for j in range(i + 1, idle_civs.size()):
 			var a = idle_civs[i]
 			var b = idle_civs[j]
-			var d := (a as Node3D).global_position.distance_to((b as Node3D).global_position)
-			if d <= GOSSIP_PAIR_RADIUS:
+			if (a as Node3D).global_position.distance_to((b as Node3D).global_position) <= GOSSIP_PAIR_RADIUS:
 				a.set("state", Village3DNpcAI.State.GOSSIP)
 				b.set("state", Village3DNpcAI.State.GOSSIP)
 				a.set("gossip_partner", b)
@@ -508,45 +517,80 @@ func _try_trigger_gossip() -> void:
 				b.set("gossip_timer", GOSSIP_DURATION)
 				var ex: Array = GOSSIP_EXCHANGES[randi() % GOSSIP_EXCHANGES.size()]
 				if a.has_method("say"):
-					a.call("say", str(ex[0]), 3.0)
-				_pending_replies.append({"npc": b, "line": str(ex[1]), "t": 2.3})
+					a.call("say", str(ex[0]), 3.4)
+				_pending_replies.append({"npc": b, "line": str(ex[1]), "t": 2.6})
 				return
 
 
+func _check_unique_encounter_triggers() -> void:
+	if not _active_unique.is_empty() or not is_instance_valid(_player_ref):
+		return
+	var p_pos := (_player_ref as Node3D).global_position
+	for uid in _unique_registry.keys():
+		var def: Dictionary = _unique_registry[uid]
+		var target_reg := str(def.get("region_id", ""))
+		if not target_reg.is_empty() and target_reg != _region_id:
+			continue
+		if bool(def.get("one_shot", true)) and GameState.completed_unique_encounters.has(uid):
+			continue
+		if GameState.dragon_stage < int(def.get("min_dragon_stage", 1)):
+			continue
+		var anchor := _pick_anchor([str(def.get("anchor_tag", "road"))])
+		if p_pos.distance_to(anchor) <= float(def.get("trigger_radius", 24.0)):
+			trigger_unique_encounter(uid)
+			return
+
+
 func step_living_world(delta: float) -> void:
-	# Step delayed gossip replies
+	# 1. Step delayed gossip replies
 	for i in range(_pending_replies.size() - 1, -1, -1):
 		_pending_replies[i]["t"] = float(_pending_replies[i]["t"]) - delta
 		if float(_pending_replies[i]["t"]) <= 0.0:
 			var target_npc = _pending_replies[i]["npc"]
 			if is_instance_valid(target_npc) and "state" in target_npc and int(target_npc.get("state")) == Village3DNpcAI.State.GOSSIP:
 				if target_npc.has_method("say"):
-					target_npc.call("say", str(_pending_replies[i]["line"]), 3.0)
+					target_npc.call("say", str(_pending_replies[i]["line"]), 3.4)
 			_pending_replies.remove_at(i)
 
-	# 2-NPC Street Gossip cadence
+	# 2. Gossip cadence
 	_gossip_timer -= delta
 	if _gossip_timer <= 0.0:
 		_gossip_timer = GOSSIP_INTERVAL
 		_try_trigger_gossip()
 
-	# Active encounter animation & lifetime
+	# 3. Check Unique GTA/RDR2 Stranger Encounter proximity hooks
+	_check_unique_encounter_triggers()
+	if not _active_unique.is_empty():
+		_active_unique["t"] = float(_active_unique["t"]) - delta
+		if float(_active_unique["t"]) <= 0.0:
+			var ust: Dictionary = _active_unique.get("state", {})
+			for a in ust.get("actors", []):
+				_npcs_ref.erase(a)
+				if is_instance_valid(a):
+					(a as Node).queue_free()
+			for pr in ust.get("props", []):
+				if _world_builder_ref != null and "physics_props" in _world_builder_ref:
+					_world_builder_ref.physics_props.erase(pr)
+				if is_instance_valid(pr):
+					(pr as Node).queue_free()
+			var uroot = _active_unique.get("root", null)
+			if is_instance_valid(uroot):
+				(uroot as Node).queue_free()
+			_active_unique.clear()
+
+	# 4. Step live simulated random encounter
 	if not _active_encounter.is_empty():
 		_active_encounter["t"] = float(_active_encounter["t"]) - delta
 		var eid := str(_active_encounter["id"])
 		var meta: Dictionary = _active_encounter.get("meta", {})
 		if eid == "stray_sheep" and meta.has("sheep"):
 			var sheep := meta["sheep"] as Node3D
-			if is_instance_valid(sheep):
+			if is_instance_valid(sheep) and not bool(sheep.get_meta("airlifted", false)) and not sheep.has_meta("tethered_to"):
 				meta["wander_t"] = float(meta.get("wander_t", 0.0)) + delta
 				var wt := float(meta["wander_t"])
-				sheep.position.x = sin(wt * 0.7) * 1.8
-				sheep.position.z = cos(wt * 0.5) * 1.4
-				sheep.rotation.y = atan2(cos(wt * 0.7) * 1.26, -sin(wt * 0.5) * 0.7)
-		elif eid == "runaway_cart" and meta.has("barrels"):
-			for b in meta["barrels"]:
-				if is_instance_valid(b):
-					(b as Node3D).rotation.x += delta * 0.8
+				sheep.position.x = sin(wt * 0.7) * 2.2
+				sheep.position.z = cos(wt * 0.5) * 1.6
+				sheep.rotation.y = atan2(cos(wt * 0.7) * 1.54, -sin(wt * 0.5) * 0.8)
 		if float(_active_encounter["t"]) <= 0.0:
 			encounter_resolved.emit(eid, "expired")
 			_clear_active_encounter()

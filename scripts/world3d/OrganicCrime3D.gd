@@ -7,8 +7,11 @@ extends Node3D
 
 signal heat_changed(new_heat: int)
 signal alarm_rung(bell_pos: Vector3)
+signal alarm_rope_cut(bell_pos: Vector3)
 signal poster_torn(remaining: int)
 signal evidence_recovered(items: int, coins: int)
+signal lockup_entered(cell_pos: Vector3)
+signal lockup_escaped(method: String)
 
 const HEAT_POSTER_THRESHOLD := 15.0
 const CHIME_DURATION := 9.0
@@ -17,19 +20,27 @@ const SMOKE_DURATION := 10.0
 const SMOKE_RADIUS := 6.0
 const ALARM_ALERT_RADIUS := 48.0
 const BAILIFF_BRIBE_COST := 25
+const PushDoorScript := preload("res://scripts/world3d/PushDoor3D.gd")
 
 var _props_root: Node3D = null
 var _fx_root: Node3D = null
 var _sample_ground_cb: Callable = Callable()
+var bus = null
 
 var _posters: Array[Dictionary] = [] # {"node": Node3D, "pos": Vector3, "torn": bool}
-var _alarm_bells: Array[Dictionary] = [] # {"node": Node3D, "bell_pivot": Node3D, "pos": Vector3, "ring_t": float}
+var _alarm_bells: Array[Dictionary] = [] # {"node": Node3D, "bell_pivot": Node3D, "rope_mesh": MeshInstance3D, "pos": Vector3, "ring_t": float, "rope_intact": bool}
 var _chimes: Array[Dictionary] = [] # {"node": Node3D, "ring": MeshInstance3D, "pos": Vector3, "t": float, "pulse_cd": float}
 var _smoke_clouds: Array[Dictionary] = [] # {"node": Node3D, "puffs": Array, "pos": Vector3, "t": float, "radius": float}
 
 var dye_tub_pos: Vector3 = Vector3.INF
 var evidence_chest_pos: Vector3 = Vector3.INF
 var bailiff_pos: Vector3 = Vector3.INF
+var lockup_cell_pos: Vector3 = Vector3.INF
+var lockup_cell_door: Node3D = null
+var lockup_key_pos: Vector3 = Vector3.INF
+var lockup_key_node: Node3D = null
+var lockup_vent_pos: Vector3 = Vector3.INF
+var player_has_cell_key: bool = false
 
 var _chest_glint: MeshInstance3D = null
 var _confiscated_coins: int = 0
@@ -57,9 +68,12 @@ func setup(region_cfg: Dictionary) -> void:
 	_smoke_clouds.clear()
 
 	_sample_ground_cb = region_cfg.get("sample_ground_cb", Callable())
+	bus = region_cfg.get("bus", bus)
 	dye_tub_pos = region_cfg.get("dye_tub_pos", Vector3.INF)
 	evidence_chest_pos = region_cfg.get("evidence_chest_pos", Vector3.INF)
 	bailiff_pos = region_cfg.get("bailiff_pos", Vector3.INF)
+	lockup_cell_pos = region_cfg.get("lockup_cell_pos", Vector3.INF)
+	_confiscated_coins = GameState.confiscated_coins
 
 	var poster_spots: Array = region_cfg.get("poster_spots", [])
 	for i in range(poster_spots.size()):
@@ -79,6 +93,11 @@ func setup(region_cfg: Dictionary) -> void:
 
 	if evidence_chest_pos != Vector3.INF:
 		_build_evidence_chest(evidence_chest_pos)
+		if lockup_cell_pos == Vector3.INF:
+			lockup_cell_pos = _sample_ground(evidence_chest_pos + Vector3(3.4, 0.0, 1.8))
+
+	if lockup_cell_pos != Vector3.INF:
+		_build_lockup_cell(lockup_cell_pos)
 
 	_refresh_posters_visibility()
 	_refresh_chest_glint()
@@ -211,7 +230,7 @@ func _build_alarm_bell_post(pos: Vector3, idx: int) -> void:
 	bell_pivot.add_child(rope)
 
 	_props_root.add_child(root)
-	_alarm_bells.append({"node": root, "bell_pivot": bell_pivot, "pos": grounded, "ring_t": 0.0})
+	_alarm_bells.append({"node": root, "bell_pivot": bell_pivot, "rope_mesh": rope, "pos": grounded, "ring_t": 0.0, "rope_intact": true})
 
 
 func _build_dye_tub(pos: Vector3) -> void:
@@ -299,6 +318,196 @@ func _build_evidence_chest(pos: Vector3) -> void:
 	_props_root.add_child(root)
 
 
+func _build_lockup_cell(pos: Vector3) -> void:
+	## Interactive medieval Watch Lockup Cell (barred enclosure + lockable cell door
+	## + Stage-1 Dragon barred vent + hanging cell key right outside!).
+	var grounded := _sample_ground(pos)
+	lockup_cell_pos = grounded
+	var root := Node3D.new()
+	root.name = "WatchLockupCell3D"
+	root.position = grounded
+	_props_root.add_child(root)
+
+	var stone_mat := _make_mat(Color(0.32, 0.30, 0.28), 0.92)
+	var iron_mat := _make_mat(Color(0.18, 0.19, 0.22), 0.42, 0.78)
+	var gold_mat := _make_mat(Color(0.95, 0.78, 0.26), 0.25, 0.85, Color(0.96, 0.76, 0.22), 0.65)
+
+	# 3 stone walls (flush corners, zero overlap -> zero Z-fighting!)
+	var wall_defs := [
+		{"pos": Vector3(0.0, 1.35, -1.65), "size": Vector3(3.55, 2.7, 0.24)},
+		{"pos": Vector3(-1.65, 1.35, 0.06), "size": Vector3(0.24, 2.7, 3.16)},
+		{"pos": Vector3(1.65, 1.35, 0.06), "size": Vector3(0.24, 2.7, 3.16)},
+	]
+	for wd in wall_defs:
+		var sb := StaticBody3D.new()
+		sb.position = wd["pos"]
+		var col := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = wd["size"]
+		col.shape = bs
+		sb.add_child(col)
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = wd["size"]
+		bm.material = stone_mat
+		mi.mesh = bm
+		sb.add_child(mi)
+		root.add_child(sb)
+
+	var roof_body := StaticBody3D.new()
+	roof_body.name = "LockupRoof"
+	roof_body.position = Vector3(0.0, 2.82, 0.0)
+	var rcol := CollisionShape3D.new()
+	var rbs := BoxShape3D.new()
+	rbs.size = Vector3(3.6, 0.22, 3.6)
+	rcol.shape = rbs
+	roof_body.add_child(rcol)
+	var roof := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(3.6, 0.22, 3.6)
+	rm.material = stone_mat
+	roof.mesh = rm
+	roof_body.add_child(roof)
+	root.add_child(roof_body)
+
+	for sx in [-1.15, 1.15]:
+		var jamb := StaticBody3D.new()
+		jamb.position = Vector3(sx, 1.35, 1.65)
+		var jc := CollisionShape3D.new()
+		var jbs := BoxShape3D.new()
+		jbs.size = Vector3(0.95, 2.7, 0.22)
+		jc.shape = jbs
+		jamb.add_child(jc)
+		for bx in [-0.30, 0.0, 0.30]:
+			var bar := MeshInstance3D.new()
+			var bcm := CylinderMesh.new()
+			bcm.top_radius = 0.035
+			bcm.bottom_radius = 0.035
+			bcm.height = 2.65
+			bcm.material = iron_mat
+			bar.mesh = bcm
+			bar.position = Vector3(bx, 0.0, 0.0)
+			jamb.add_child(bar)
+		root.add_child(jamb)
+
+	lockup_cell_door = PushDoorScript.new()
+	lockup_cell_door.position = Vector3(0.0, 0.0, 1.65)
+	root.add_child(lockup_cell_door)
+	lockup_cell_door.setup("lockup_cell_door", 1.24, 2.28)
+	if lockup_cell_door.has_method("set_locked"):
+		lockup_cell_door.call("set_locked", true, "iron_lock")
+	if lockup_cell_door.has_signal("door_unlocked"):
+		lockup_cell_door.door_unlocked.connect(func(_id, method): _on_lockup_door_opened(method))
+	if lockup_cell_door.has_signal("door_broken"):
+		lockup_cell_door.door_broken.connect(func(_id, cause): _on_lockup_door_opened(cause))
+	if bus != null:
+		bus.lockable_doors.append(lockup_cell_door)
+
+	lockup_vent_pos = grounded + Vector3(1.15, 0.55, 1.75)
+	lockup_key_pos = grounded + Vector3(1.45, 1.32, 2.10)
+	lockup_key_node = StaticBody3D.new()
+	lockup_key_node.name = "LockupCellKey3D"
+	lockup_key_node.position = Vector3(1.45, 1.32, 2.10)
+	var kcol := CollisionShape3D.new()
+	var kbs := BoxShape3D.new()
+	kbs.size = Vector3(0.14, 0.30, 0.08)
+	kcol.shape = kbs
+	lockup_key_node.add_child(kcol)
+	var kmesh := MeshInstance3D.new()
+	var kbm := BoxMesh.new()
+	kbm.size = Vector3(0.10, 0.28, 0.04)
+	kbm.material = gold_mat
+	kmesh.mesh = kbm
+	lockup_key_node.add_child(kmesh)
+	root.add_child(lockup_key_node)
+
+	if bus != null:
+		bus.lockup_cell = {
+			"cell_pos": grounded,
+			"door": lockup_cell_door,
+			"key_pos": lockup_key_pos,
+			"key_node": lockup_key_node,
+			"vent_pos": lockup_vent_pos,
+			"evidence_chest_pos": evidence_chest_pos,
+			"active_imprisoned": false,
+		}
+
+
+func _on_lockup_door_opened(method: String) -> void:
+	if GameState.is_imprisoned:
+		GameState.is_imprisoned = false
+		if bus != null and not bus.lockup_cell.is_empty():
+			bus.lockup_cell["active_imprisoned"] = false
+		lockup_escaped.emit(method)
+
+
+func imprison_player(player_node: Node3D) -> Dictionary:
+	## Places player inside the Lockup Cell and confiscates ALL coins & ALL goods into Evidence Chest!
+	var conf := confiscate_player_loot()
+	player_has_cell_key = false
+	GameState.is_imprisoned = true
+	GameState.boy_hp = GameState.boy_max_hp
+	if lockup_cell_door != null and is_instance_valid(lockup_cell_door):
+		if lockup_cell_door.has_method("repair_door"):
+			lockup_cell_door.call("repair_door")
+		if lockup_cell_door.has_method("set_locked"):
+			lockup_cell_door.call("set_locked", true, "iron_lock")
+	if lockup_key_node != null and is_instance_valid(lockup_key_node):
+		lockup_key_node.visible = true
+	if player_node != null and is_instance_valid(player_node) and lockup_cell_pos != Vector3.INF:
+		player_node.global_position = lockup_cell_pos + Vector3(0.0, 0.15, -0.25)
+		if player_node is CharacterBody3D:
+			(player_node as CharacterBody3D).velocity = Vector3.ZERO
+	if bus != null and not bus.lockup_cell.is_empty():
+		bus.lockup_cell["active_imprisoned"] = true
+	lockup_entered.emit(lockup_cell_pos)
+	return conf
+
+
+func grant_lockup_cell_key(method: String = "dragon_stage1") -> bool:
+	player_has_cell_key = true
+	if lockup_key_node != null and is_instance_valid(lockup_key_node):
+		lockup_key_node.visible = false
+	if lockup_cell_door != null and is_instance_valid(lockup_cell_door) and lockup_cell_door.has_method("unlock_door"):
+		lockup_cell_door.call("unlock_door", method)
+	GameState.is_imprisoned = false
+	if bus != null and not bus.lockup_cell.is_empty():
+		bus.lockup_cell["active_imprisoned"] = false
+	SoundManager.play_chime()
+	lockup_escaped.emit(method)
+	return true
+
+
+func is_alarm_bell_intact(pos: Vector3) -> bool:
+	for b in _alarm_bells:
+		if (b["pos"] as Vector3).distance_to(pos) < 3.2:
+			return bool(b.get("rope_intact", true))
+	return true
+
+
+func cut_alarm_bell_rope_near(pos: Vector3, radius: float = 2.8) -> bool:
+	for b in _alarm_bells:
+		if not bool(b.get("rope_intact", true)):
+			continue
+		if (b["pos"] as Vector3).distance_to(pos) <= radius:
+			b["rope_intact"] = false
+			var rm = b.get("rope_mesh", null)
+			if is_instance_valid(rm):
+				(rm as Node3D).visible = false
+			if bus != null:
+				bus.register_repair_job("bell_rope_cut", b["pos"], b)
+			alarm_rope_cut.emit(b["pos"])
+			return true
+	return false
+
+
+func repair_alarm_bell(bell_entry: Dictionary) -> void:
+	bell_entry["rope_intact"] = true
+	var rm = bell_entry.get("rope_mesh", null)
+	if is_instance_valid(rm):
+		(rm as Node3D).visible = true
+
+
 func _refresh_posters_visibility() -> void:
 	var show_posters := GameState.city_heat >= HEAT_POSTER_THRESHOLD
 	for p in _posters:
@@ -353,6 +562,8 @@ func try_tear_nearest_poster(player_pos: Vector3) -> bool:
 
 
 func ring_alarm_bell(pos: Vector3, npcs: Array = []) -> int:
+	if not is_alarm_bell_intact(pos):
+		return 0
 	SoundManager.play_distant_bell()
 	SoundManager.notify_combat_activity(12.0)
 	GameState.add_city_heat(14.0)
@@ -387,6 +598,8 @@ func ring_alarm_bell(pos: Vector3, npcs: Array = []) -> int:
 func use_cloak_dye_tub() -> bool:
 	GameState.city_heat = 0.0
 	GameState.cloak_dyed_clean = true
+	GameState.player_soot_blood = 0.0
+	GameState.active_disguise = ""
 	GameState.emit_signal("state_updated")
 	SoundManager.play_splash()
 	_refresh_posters_visibility()
@@ -395,22 +608,18 @@ func use_cloak_dye_tub() -> bool:
 
 
 func confiscate_player_loot() -> Dictionary:
-	var stolen_coins := int(floor(float(GameState.player_coins) * 0.40))
+	## Full Lockup Confiscation: Watch seizes ALL carried coins AND ALL goods/items
+	## and locks them physically inside the region's Evidence Chest!
+	var stolen_coins := maxi(0, GameState.player_coins)
 	if stolen_coins > 0:
-		GameState.player_coins = maxi(0, GameState.player_coins - stolen_coins)
+		GameState.player_coins = 0
 		_confiscated_coins += stolen_coins
+		GameState.confiscated_coins = _confiscated_coins
 
-	var stolen_items := 0
-	var keep_items: Array[String] = []
+	var stolen_items := GameState.inventory.size()
 	for item_name in GameState.inventory:
-		var low := item_name.to_lower()
-		var is_contraband := ("contraband" in low) or ("smuggl" in low) or ("smoke" in low) or ("chime" in low) or ("stolen" in low)
-		if is_contraband:
-			GameState.confiscated_loot.append(item_name)
-			stolen_items += 1
-		else:
-			keep_items.append(item_name)
-	GameState.inventory = keep_items
+		GameState.confiscated_loot.append(item_name)
+	GameState.inventory.clear()
 	GameState.emit_signal("state_updated")
 	_refresh_chest_glint()
 	return {"items": stolen_items, "coins": stolen_coins}
@@ -422,10 +631,11 @@ func recover_evidence_chest() -> Dictionary:
 		GameState.add_item(item_name)
 	GameState.confiscated_loot.clear()
 
-	var recovered_coins := _confiscated_coins
+	var recovered_coins := maxi(_confiscated_coins, GameState.confiscated_coins)
 	if recovered_coins > 0:
 		GameState.player_coins += recovered_coins
 		_confiscated_coins = 0
+		GameState.confiscated_coins = 0
 
 	GameState.emit_signal("state_updated")
 	_refresh_chest_glint()
@@ -450,6 +660,8 @@ func drop_resonance_chime(pos: Vector3) -> bool:
 	var grounded := _sample_ground(pos)
 	var root := Node3D.new()
 	root.name = "ResonanceChime3D"
+	root.set_meta("zfight_ignore", true)
+	root.set_meta("col_audit_exempt", true)
 	root.position = grounded + Vector3(0.0, 0.12, 0.0)
 
 	var bell := MeshInstance3D.new()
@@ -499,6 +711,10 @@ func throw_smoke_pellet(pos: Vector3) -> bool:
 	var grounded := _sample_ground(pos)
 	var root := Node3D.new()
 	root.name = "SmokeCloud3D"
+	root.set_meta("zfight_ignore", true)
+	root.set_meta("col_audit_exempt", true)
+	root.set_meta("zfight_ignore", true)
+	root.set_meta("col_audit_exempt", true)
 	root.position = grounded + Vector3(0.0, 0.4, 0.0)
 
 	var particles := CPUParticles3D.new()

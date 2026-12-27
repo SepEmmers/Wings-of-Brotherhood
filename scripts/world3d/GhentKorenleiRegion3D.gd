@@ -25,6 +25,7 @@ const WorldClock3DScript := preload("res://scripts/world3d/WorldClock3D.gd")
 const OrganicCrimeScript := preload("res://scripts/world3d/OrganicCrime3D.gd")
 const LivingWorldScript := preload("res://scripts/world3d/LivingWorld3D.gd")
 const BorderPortalScript := preload("res://scripts/world3d/BorderPortal3D.gd")
+const SystemicPackScript := preload("res://scripts/world3d/SystemicRegionPack3D.gd")
 const BuilderScript := preload("res://scripts/world3d/GhentKorenleiBuilder3D.gd")
 const TerrainMath := preload("res://scripts/world3d/GhentTerrainMath3D.gd")
 
@@ -63,6 +64,7 @@ var crime_mgr = null
 var living_world = null
 var nav_region: NavigationRegion3D = null
 var nav_mesh_builder = null
+var systemic_pack = null
 var diegetic_prompts = null
 
 var brabant_portal: Node3D = null
@@ -233,6 +235,38 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 
 	# 13. Optional DiegeticPrompt3D (gracefully guarded if not present)
 	_setup_diegetic_prompts()
+
+	# 14. Unified GTA6 / RDR2 / TOTK Systemic Freedom Pack (Ghent Urban Canal Sandbox)
+	systemic_pack = SystemicPackScript.new()
+	add_child(systemic_pack)
+	systemic_pack.attach_to_region(self, {
+		"region_id": region_id,
+		"sample_ground_cb": sample_cb,
+		"waterline_y": WATERLINE_Y,
+		"water_check_cb": water_cb,
+		"handyman_home": _grounded_v3(44.0, -8.0, 0.0),
+		"boats": [
+			{"id": "korenlei_rowboat", "pos": Vector3(-5.0, WATERLINE_Y, 10.0), "yaw": 0.0, "is_barge": false},
+			{"id": "graslei_barge", "pos": Vector3(5.5, WATERLINE_Y, -14.0), "yaw": PI, "is_barge": true},
+		],
+		"stealable_horses": [
+			{"id": "vrijdag_cart_horse", "pos": _grounded_v3(46.0, -14.0, 0.0), "yaw": -1.2, "with_cart": true},
+		],
+		"wall_torches": [
+			{"id": "korenlei_torch", "pos": _grounded_v3(-16.0, 8.0, 1.65)},
+			{"id": "loom_tavern_torch", "pos": _grounded_v3(-38.0, 20.0, 1.65)},
+		],
+		"hiding_spots": [
+			{"id": "korenlei_barrel", "kind": "barrel", "pos": _grounded_v3(-17.5, 14.0, 0.0)},
+			{"id": "vrijdag_hay", "kind": "haystack", "pos": _grounded_v3(51.0, -4.0, 0.0)},
+		],
+		"chemistry_props": [
+			{"id": "quay_oil", "mat": "oil", "pos": _grounded_v3(-15.5, 10.5, 0.0)},
+			{"id": "quay_water", "mat": "water", "pos": _grounded_v3(-14.0, 10.5, 0.0)},
+			{"id": "bazaar_flour", "mat": "flour", "pos": _grounded_v3(47.0, -9.0, 0.0)},
+		],
+		"story_protected_names": ["Guildmaster", "Bailiff"],
+	})
 
 	# Canonical GameState updates
 	GameState.current_region_id = region_id
@@ -664,6 +698,9 @@ func _on_stealth_tool_requested(tool_kind: String) -> void:
 
 
 func _on_player_defeated() -> void:
+	if systemic_pack != null and systemic_pack.has_method("handle_watch_capture"):
+		systemic_pack.handle_watch_capture()
+		return
 	_emit_status("Apprehended by the Ghent Watch! Recovering at The Crooked Loom...")
 	teleport_player("tavern")
 	if player != null and is_instance_valid(player) and player.has_method("restore_health"):

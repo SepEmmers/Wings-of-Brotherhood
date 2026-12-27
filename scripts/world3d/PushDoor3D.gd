@@ -13,8 +13,22 @@ extends Node3D
 @export var max_swing_deg: float = 104.0
 @export var auto_close_delay: float = 1.6
 
+signal door_unlocked(door_id: String, method: String)
+signal door_broken(door_id: String, cause: String)
+
+var is_locked: bool = false
+var lock_kind: String = "wood_bolt" # "wood_bolt" | "iron_lock"
+var hp: float = 100.0
+var max_hp: float = 100.0
+var is_broken: bool = false
+var bus_ref = null
+var vent_pos: Vector3 = Vector3.INF
+
 var _hinge_pivot: Node3D = null
 var _trigger_area: Area3D = null
+var _lock_blocker: StaticBody3D = null
+var _lock_blocker_col: CollisionShape3D = null
+var _lock_mesh: MeshInstance3D = null
 var _angle: float = 0.0
 var _ang_vel: float = 0.0
 var _target_angle: float = 0.0
@@ -121,9 +135,110 @@ func _build_door() -> void:
 	_trigger_area.body_entered.connect(_on_body_entered)
 	_trigger_area.body_exited.connect(_on_body_exited)
 
+	# Solid blocker active ONLY while locked and intact
+	_lock_blocker = StaticBody3D.new()
+	_lock_blocker.name = "LockedDoorBlocker"
+	_lock_blocker_col = CollisionShape3D.new()
+	var lb := BoxShape3D.new()
+	lb.size = Vector3(door_width, door_height, 0.24)
+	_lock_blocker_col.shape = lb
+	_lock_blocker_col.position = Vector3(0.0, door_height * 0.5, 0.0)
+	_lock_blocker_col.disabled = true
+	_lock_blocker.add_child(_lock_blocker_col)
+	add_child(_lock_blocker)
+
+	# Visual forged-iron padlock badge on locked doors
+	_lock_mesh = MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(0.16, 0.22, door_thick + 0.10)
+	lm.material = iron_mat
+	_lock_mesh.mesh = lm
+	_lock_mesh.position = Vector3(leaf_w * 0.84, 0.94, 0.0)
+	_lock_mesh.visible = false
+	_hinge_pivot.add_child(_lock_mesh)
+	_sync_lock_state()
+
+
+func set_locked(locked: bool, p_lock_kind: String = "wood_bolt", p_bus = null, p_vent_pos: Vector3 = Vector3.INF) -> void:
+	is_locked = locked
+	lock_kind = p_lock_kind
+	if p_bus != null:
+		bus_ref = p_bus
+	if p_vent_pos != Vector3.INF:
+		vent_pos = p_vent_pos
+	_sync_lock_state()
+
+
+func _sync_lock_state() -> void:
+	var blocked := is_locked and not is_broken
+	if _lock_blocker_col != null:
+		_lock_blocker_col.disabled = not blocked
+	if _lock_mesh != null:
+		_lock_mesh.visible = blocked
+	if _hinge_pivot != null:
+		_hinge_pivot.visible = not is_broken
+
+
+func unlock_door(method: String = "key") -> bool:
+	if not is_locked and not is_broken:
+		return false
+	is_locked = false
+	_sync_lock_state()
+	_target_angle = deg_to_rad(72.0)
+	_ang_vel = 5.5
+	_close_timer = auto_close_delay + 1.5
+	_play_door_sfx(1.08)
+	door_unlocked.emit(door_id, method)
+	return true
+
+
+func try_lockpick(_actor_pos: Vector3 = Vector3.ZERO) -> bool:
+	if not is_locked or is_broken:
+		return false
+	return unlock_door("lockpick")
+
+
+func melt_iron_lock() -> bool:
+	if not is_locked or is_broken or lock_kind != "iron_lock":
+		return false
+	return unlock_door("dragon_melt")
+
+
+func apply_breach_damage(amount: float, cause: String = "melee", hit_pos: Vector3 = Vector3.ZERO) -> bool:
+	if is_broken:
+		return false
+	if lock_kind == "iron_lock" and cause == "fire":
+		return false # Iron lock requires Stage 3+ Golden Flame melt or explosion/lockpick/key!
+	hp = maxf(0.0, hp - maxf(0.0, amount))
+	if hp <= 0.0:
+		is_broken = true
+		is_locked = false
+		_sync_lock_state()
+		_play_door_sfx(0.76)
+		if bus_ref != null:
+			bus_ref.register_repair_job("door_broken", global_position, self)
+			bus_ref.emit_world_event("DOOR_BREACHED", global_position, 14.0, self, {"door_id": door_id, "cause": cause})
+		door_broken.emit(door_id, cause)
+		return true
+	# Rattle the door on partial hit
+	_ang_vel += 2.2
+	_play_door_sfx(0.88)
+	return false
+
+
+func repair_door() -> void:
+	## Called in-universe by WorldCleanupCrew3D's Town Carpenter!
+	is_broken = false
+	hp = max_hp
+	_angle = 0.0
+	_target_angle = 0.0
+	_sync_lock_state()
+
 
 func _on_body_entered(body: Node3D) -> void:
 	if body == null or not (body is CharacterBody3D):
+		return
+	if is_locked and not is_broken:
 		return
 	if not _actors_inside.has(body):
 		_actors_inside.append(body)
@@ -145,6 +260,9 @@ func _on_body_exited(body: Node3D) -> void:
 
 
 func apply_blast_impulse(origin: Vector3, strength: float = 10.0) -> void:
+	if is_locked and not is_broken and strength >= 11.0:
+		apply_breach_damage(100.0, "explosion", origin)
+		return
 	var local_o := to_local(origin)
 	var side := 1.0 if local_o.z >= 0.0 else -1.0
 	var push_dir := -side
@@ -155,6 +273,8 @@ func apply_blast_impulse(origin: Vector3, strength: float = 10.0) -> void:
 
 
 func nudge_open_from(actor_pos: Vector3, actor_speed: float = 2.4) -> void:
+	if is_locked and not is_broken:
+		return
 	var local_pos := to_local(actor_pos)
 	var side := 1.0 if local_pos.z >= 0.0 else -1.0
 	var push_dir := -side

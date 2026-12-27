@@ -271,7 +271,37 @@ func step(delta: float) -> void:
 
 func trigger_attack(player: Node3D, npcs_ref: Array, sandbox_physics_ref) -> Dictionary:
 	if player == null or _swing_cd > 0.0:
-		return {"hit_count": 0, "combo": combo_step, "knocked_out": 0}
+		return {"hit_count": 0, "combo": combo_step, "knocked_out": 0, "blocked_story_npc": false}
+
+	# Compute facing forward vector first so GTA/RDR2 story-NPC refusal triggers BEFORE lunge/stamina/VFX!
+	var fwd := Vector3.BACK
+	if "visual_root" in player and player.visual_root != null:
+		fwd = (player.visual_root as Node3D).global_transform.basis.z
+	else:
+		fwd = player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length_squared() > 0.001 else Vector3.BACK
+
+	var found_direct_story := false
+	var found_valid_target := false
+	for npc in npcs_ref:
+		if npc == null or not is_instance_valid(npc) or not (npc is Node3D):
+			continue
+		var npc_n := npc as Node3D
+		var to_npc := npc_n.global_position - player.global_position
+		var horiz := Vector3(to_npc.x, 0.0, to_npc.z)
+		var dist := horiz.length()
+		if dist > HIT_RANGE or dist < 0.01 or absf(to_npc.y) > 2.1:
+			continue
+		if fwd.dot(horiz / dist) <= HIT_CONE_DOT:
+			continue
+		if "story_protected" in npc and bool(npc.get("story_protected")):
+			found_direct_story = true
+		else:
+			found_valid_target = true
+	if found_direct_story and not found_valid_target:
+		_swing_cd = 0.22
+		return {"hit_count": 0, "combo": combo_step, "knocked_out": 0, "blocked_story_npc": true}
 
 	# Advance 1 -> 2 -> 3 combo step
 	if _combo_timer <= 0.0:
@@ -295,15 +325,6 @@ func trigger_attack(player: Node3D, npcs_ref: Array, sandbox_physics_ref) -> Dic
 	if _knife_root != null and is_instance_valid(_knife_root):
 		_knife_root.visible = true
 
-	# Compute facing forward vector
-	var fwd := Vector3.BACK
-	if "visual_root" in player and player.visual_root != null:
-		fwd = (player.visual_root as Node3D).global_transform.basis.z
-	else:
-		fwd = player.global_transform.basis.z
-	fwd.y = 0.0
-	fwd = fwd.normalized() if fwd.length_squared() > 0.001 else Vector3.BACK
-
 	# Forward micro-lunge impulse
 	if player is CharacterBody3D:
 		var cb := player as CharacterBody3D
@@ -322,9 +343,11 @@ func trigger_attack(player: Node3D, npcs_ref: Array, sandbox_physics_ref) -> Dic
 	var hit_count := 0
 	var knocked_out := 0
 
-	# 1. Hit NPCs in 2.65m forward cone (dot > 0.25)
+	# 1. Hit NPCs in 2.65m forward cone (dot > 0.25), skipping story_protected NPCs
 	for npc in npcs_ref:
 		if npc == null or not is_instance_valid(npc) or not (npc is Node3D):
+			continue
+		if "story_protected" in npc and bool(npc.get("story_protected")):
 			continue
 		var npc_n := npc as Node3D
 		var to_npc := npc_n.global_position - player.global_position
@@ -356,22 +379,32 @@ func trigger_attack(player: Node3D, npcs_ref: Array, sandbox_physics_ref) -> Dic
 
 	if hit_count > 0:
 		SoundManager.play_hit()
+		GameState.player_soot_blood = minf(1.0, GameState.player_soot_blood + 0.22)
 
-	# 2. Cut nearby rope tethers & hit crates/kegs in sandbox_physics_ref
+	# 2. Cut nearby rope tethers, boat mooring lines & alarm bell ropes + bash locked doors & props
 	var strike_center := origin + fwd * 1.15
 	_cut_nearby_tethers(sandbox_physics_ref, strike_center, HIT_RANGE)
 	_hit_nearby_props(player, fwd, sandbox_physics_ref, is_finisher)
+	if sandbox_physics_ref != null and "bus" in sandbox_physics_ref and sandbox_physics_ref.bus != null:
+		for d in sandbox_physics_ref.bus.lockable_doors:
+			if is_instance_valid(d) and (d as Node3D).global_position.distance_to(strike_center) <= HIT_RANGE:
+				if d.has_method("apply_breach_damage"):
+					d.call("apply_breach_damage", 38.0 if is_finisher else 22.0, "melee", strike_center)
 
 	return {
 		"hit_count": hit_count,
 		"combo": active_combo,
 		"knocked_out": knocked_out,
+		"blocked_story_npc": false,
 	}
 
 
 func _cut_nearby_tethers(sandbox_physics_ref, strike_center: Vector3, radius: float) -> int:
 	if sandbox_physics_ref == null:
 		return 0
+	if sandbox_physics_ref.has_method("try_cut_rope_near"):
+		var cres: Dictionary = sandbox_physics_ref.call("try_cut_rope_near", strike_center, radius)
+		return int(cres.get("tethers", 0)) + (1 if bool(cres.get("bell_rope", false)) else 0) + (1 if bool(cres.get("boat_moor", false)) else 0)
 	if sandbox_physics_ref.has_method("cut_tethers_near"):
 		return int(sandbox_physics_ref.call("cut_tethers_near", strike_center, radius))
 	if not ("_tethers" in sandbox_physics_ref):

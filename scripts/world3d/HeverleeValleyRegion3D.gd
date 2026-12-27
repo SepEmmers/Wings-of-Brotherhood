@@ -22,6 +22,7 @@ const WorldClock3DScript := preload("res://scripts/world3d/WorldClock3D.gd")
 const FarmAndHoardScript := preload("res://scripts/world3d/FarmAndHoard3D.gd")
 const TitheCaperScript := preload("res://scripts/world3d/TitheCaper3D.gd")
 const NavMeshBuilderScript := preload("res://scripts/world3d/NavMeshBuilder3D.gd")
+const SystemicPackScript := preload("res://scripts/world3d/SystemicRegionPack3D.gd")
 const DiegeticPromptScript := preload("res://scripts/world3d/DiegeticPrompt3D.gd")
 const BorderPortalScript := preload("res://scripts/world3d/BorderPortal3D.gd")
 
@@ -39,6 +40,7 @@ var interior_mgr = null
 var sandbox_physics = null
 var farm_hoard = null
 var tithe_caper = null
+var systemic_pack = null
 var nav_region: NavigationRegion3D = null
 var diegetic_prompts = null
 var west_border_portal = null
@@ -134,6 +136,23 @@ func enter_region(main_director, _opts: Dictionary = {}) -> void:
 		"half_extent": 152.0,
 		"push_doors": doors_arr,
 		"cell_size": 0.55,
+	})
+
+	systemic_pack = SystemicPackScript.new()
+	add_child(systemic_pack)
+	systemic_pack.attach_to_region(self, {
+		"region_id": region_id,
+		"sample_ground_cb": Callable(world_builder, "sample_ground_y") if world_builder != null else Callable(),
+		"waterline_y": -0.46,
+		"boats": [{"id": "heverlee_canal_skiff", "pos": Vector3(16.0, -0.46, 4.0), "yaw": 0.0, "is_barge": false}],
+		"stealable_horses": [{"id": "heverlee_cart_horse", "pos": Vector3(4.0, 0.0, 10.0), "yaw": 0.8, "with_cart": true}],
+		"wall_torches": [{"id": "heverlee_tavern_torch", "pos": Vector3(-10.0, 1.6, -8.0)}],
+		"hiding_spots": [{"id": "heverlee_hay", "kind": "haystack", "pos": Vector3(-6.0, 0.0, 8.0)}],
+		"chemistry_props": [
+			{"id": "hev_oil", "mat": "oil", "pos": Vector3(2.0, 0.0, 4.0)},
+			{"id": "hev_water", "mat": "water", "pos": Vector3(3.5, 0.0, 4.0)},
+			{"id": "hev_flour", "mat": "flour", "pos": Vector3(1.0, 0.0, 6.0)},
+		],
 	})
 
 	# Ensure default GameState values for the playable 3D world

@@ -18,6 +18,9 @@ enum State {
 	PINNED,
 	BOUND,
 	UNCONSCIOUS,
+	BUCKET_BRIGADE,
+	CHASE_COIN,
+	INTIMIDATED,
 }
 
 const GRAVITY := 18.0
@@ -28,6 +31,12 @@ var npc_name: String = "Villager"
 var is_watchman: bool = false
 var faction: String = "townfolk" # "townfolk", "merchant", "watch", "smuggler", "inquisitor"
 var is_hostile_zone: bool = false
+var story_protected: bool = false # Direct player attack blocked; indirect kill triggers GTA/RDR2 failstate!
+var hidden_in_cover: bool = false
+var pocket_coins: int = 8
+var pocket_item: String = ""
+var has_been_pickpocketed: bool = false
+var pending_crime_report: Dictionary = {} # Zero-omniscience: heat rises ONLY when witness reaches watch or rings bell!
 
 var shelter_target: Vector3 = Vector3(-11.2, 0.72, -10.8)
 var work_pos: Vector3 = Vector3.ZERO
@@ -36,6 +45,8 @@ var alarm_bell_pos: Vector3 = Vector3.INF
 var water_ref_pos: Vector3 = Vector3.INF
 
 var crime_system_ref = null
+var bus_ref = null
+var physics_ref = null
 var all_npcs_ref: Array = []
 
 var hp: float = 3.0
@@ -44,6 +55,13 @@ var unconscious_timer: float = 0.0
 var pinned_timer: float = 0.0
 var bound_timer: float = 0.0
 var on_fire_timer: float = 0.0
+var _slip_cooldown: float = 0.0
+var _weird_react_cd: float = 0.0
+var _bucket_target_fire: Vector3 = Vector3.INF
+var _bucket_has_water: bool = false
+var _coin_target: Dictionary = {}
+var _distract_target: Vector3 = Vector3.INF
+var _distract_timer: float = 0.0
 
 var brawl_target = null
 var gossip_partner = null
@@ -291,6 +309,158 @@ func is_unconscious() -> bool:
 	return state == State.UNCONSCIOUS
 
 
+func is_unhidden_body() -> bool:
+	return (state == State.UNCONSCIOUS or state == State.BOUND) and not hidden_in_cover
+
+
+func apply_indirect_damage(dmg: float, cause: String = "explosion") -> bool:
+	## Indirect systemic damage (explosions, oil-fire boilovers, falling crates, fire)
+	## hurts EVERYONE — including story_protected NPCs! If a story NPC dies, trigger GTA/RDR2 failstate.
+	if state == State.UNCONSCIOUS:
+		return true
+	hp = maxf(0.0, hp - maxf(0.0, dmg))
+	if hp <= 0.0:
+		state = State.UNCONSCIOUS
+		unconscious_timer = 45.0
+		pinned_timer = 0.0
+		bound_timer = 0.0
+		on_fire_timer = 0.0
+		pending_crime_report.clear()
+		_set_fire_fx(false)
+		_set_bind_fx(false)
+		if visual_root != null:
+			visual_root.scale = Vector3.ONE
+			visual_root.rotation.x = PI * 0.46
+		if story_protected and bus_ref != null:
+			bus_ref.notify_story_npc_killed(npc_name, cause)
+		return true
+	return false
+
+
+func apply_physics_ko(impact_pos: Vector3, impact_speed: float, cause: String = "falling_prop") -> bool:
+	var push := (global_position - impact_pos)
+	push.y = 0.0
+	var pdir := push.normalized() if push.length_squared() > 0.001 else Vector3.FORWARD
+	_knock_vel += (pdir + Vector3(0.0, 0.35, 0.0)).normalized() * clampf(impact_speed * 0.9, 4.0, 11.0)
+	return apply_indirect_damage(max_hp + 1.0, cause)
+
+
+func on_oil_slip(puddle_pos: Vector3) -> void:
+	if _slip_cooldown > 0.0 or _is_incapacitated():
+		return
+	_slip_cooldown = 3.2
+	var fwd := Vector3(velocity.x, 0.0, velocity.z)
+	var dir := fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
+	_knock_vel = dir * 5.2 + Vector3(0.0, 2.2, 0.0)
+	apply_pin_tackle(2.2)
+	say("Lamp oil—my hip!", 2.4)
+
+
+func on_tripwire_tripped(wire_pos: Vector3) -> void:
+	if _is_incapacitated():
+		return
+	var fwd := Vector3(velocity.x, 0.0, velocity.z)
+	var dir := fwd.normalized() if fwd.length_squared() > 0.01 else Vector3.FORWARD
+	_knock_vel = dir * 6.0 + Vector3(0.0, 2.5, 0.0)
+	apply_pin_tackle(3.0)
+	pending_crime_report.clear()
+	say("Ah—my shin!", 2.2)
+
+
+func on_dragon_intimidated(roar_origin: Vector3, dragon_stage: int) -> bool:
+	if _is_incapacitated() or state == State.ON_FIRE:
+		return false
+	# Stage 2 intimidates civilians/fleeing witnesses; Stage 3-4 intimidates even watchmen!
+	if _is_authority() and dragon_stage < 3:
+		return false
+	pending_crime_report.clear() # Intercepted witness drops their report!
+	var away := (global_position - roar_origin)
+	away.y = 0.0
+	var dir := away.normalized() if away.length_squared() > 0.01 else Vector3.FORWARD
+	_investigate_pos = global_position + dir * 16.0
+	state = State.INTIMIDATED
+	_state_timer = 7.5
+	if pocket_coins > 0 and not has_been_pickpocketed:
+		var dropped := maxi(2, int(pocket_coins / 2))
+		pocket_coins -= dropped
+		GameState.player_coins += dropped
+		GameState.emit_signal("state_updated")
+		say("Take the coin, just keep it back!", 3.0)
+	else:
+		say("Keep that thing off me!", 2.8)
+	return true
+
+
+func pull_to_distraction(pos: Vector3, duration: float = 10.0) -> void:
+	## GTA 6 Partner "Distract Watch" pull — draws authorities away from the player!
+	if _is_incapacitated() or state == State.ON_FIRE:
+		return
+	_suspicion = 0.0
+	_distract_target = pos
+	_distract_timer = duration
+	_investigate_pos = pos
+	state = State.CURIOUS
+	_state_timer = duration
+	say("Over by the gables—that's the beast!", 2.8)
+
+
+func try_pickpocket(player_pos: Vector3, player_crouching: bool) -> Dictionary:
+	if _is_incapacitated() or state == State.PURSUE or has_been_pickpocketed:
+		return {"ok": false, "reason": "unavailable"}
+	var to_p := player_pos - global_position
+	to_p.y = 0.0
+	var fwd := Vector3(sin(visual_root.rotation.y), 0.0, cos(visual_root.rotation.y)) if visual_root != null else Vector3.FORWARD
+	var behind := to_p.normalized().dot(fwd) < 0.15
+	if not player_crouching or not behind:
+		# Caught red-handed!
+		witness_crime(player_pos, "theft", 0.7)
+		say("Oi! Out of my coat!", 2.8)
+		return {"ok": false, "caught": true}
+	has_been_pickpocketed = true
+	var got_coins := maxi(3, pocket_coins)
+	pocket_coins = 0
+	GameState.player_coins += got_coins
+	var got_item := pocket_item
+	if not got_item.is_empty():
+		GameState.add_item(got_item)
+		pocket_item = ""
+	GameState.emit_signal("state_updated")
+	if SoundManager != null and SoundManager.has_method("play_coins"):
+		SoundManager.play_coins()
+	return {"ok": true, "coins": got_coins, "item": got_item}
+
+
+func steal_disguise() -> String:
+	if not _is_incapacitated():
+		return ""
+	var d_kind := "watch" if _is_authority() else "villager"
+	GameState.active_disguise = d_kind
+	GameState.emit_signal("state_updated")
+	return d_kind
+
+
+func witness_crime(crime_pos: Vector3, kind: String, severity: float) -> void:
+	## STRICT ZERO-OMNISCIENCE WITNESS RULE:
+	## Does NOT raise GameState.city_heat yet! Witness stores pending_crime_report and
+	## must physically reach a Watchman or intact Alarm Bell (interceptable!).
+	if _is_incapacitated() or state == State.ON_FIRE or state == State.INTIMIDATED:
+		return
+	_investigate_pos = crime_pos
+	gossip_partner = null
+	if _is_authority():
+		# Authority witnessing directly enters pursuit and logs heat immediately
+		state = State.PURSUE
+		_state_timer = 11.0
+		if crime_system_ref != null and crime_system_ref.has_method("report_witnessed_crime"):
+			crime_system_ref.call("report_witnessed_crime", crime_pos, kind, severity, npc_name)
+		say("Drop it! Stay where you are!", 2.8)
+	else:
+		pending_crime_report = {"pos": crime_pos, "kind": kind, "severity": severity}
+		state = State.FLEE_TO_WATCH
+		_state_timer = 11.0
+		say("Watch! Over here!", 2.8)
+
+
 func say(line: String, duration: float = 3.2) -> void:
 	if speech_label == null:
 		return
@@ -325,23 +495,22 @@ func apply_knockback_impulse(impulse: Vector3) -> void:
 
 
 func apply_melee_hit(dmg: float, knockback: Vector3, attacker_pos: Vector3) -> bool:
-	if state == State.UNCONSCIOUS:
-		return true
+	if state == State.UNCONSCIOUS or story_protected:
+		return false
 	hp = maxf(0.0, hp - maxf(0.0, dmg))
 	_knock_vel += knockback
 	GameState.add_npc_grudge(npc_name, 30.0)
 	_alert_nearby_allies(attacker_pos)
 	if SoundManager != null:
 		SoundManager.notify_combat_activity(9.5)
-	if crime_system_ref != null and crime_system_ref.has_method("report_witnessed_crime"):
-		crime_system_ref.call("report_witnessed_crime", global_position, "assault", 0.75, npc_name)
 
 	if hp <= 0.0:
 		state = State.UNCONSCIOUS
-		unconscious_timer = 25.0
+		unconscious_timer = 35.0
 		pinned_timer = 0.0
 		bound_timer = 0.0
 		on_fire_timer = 0.0
+		pending_crime_report.clear()
 		brawl_target = null
 		gossip_partner = null
 		_set_fire_fx(false)
@@ -349,18 +518,11 @@ func apply_melee_hit(dmg: float, knockback: Vector3, attacker_pos: Vector3) -> b
 		if visual_root != null:
 			visual_root.scale = Vector3.ONE
 			visual_root.rotation.x = PI * 0.46
-		say("Ugh...!", 2.0)
+		say("Ugh...", 1.6)
 		return true
 
-	_investigate_pos = attacker_pos
-	if _is_authority() or faction == "smuggler":
-		state = State.PURSUE
-		_state_timer = 12.0
-		say("You'll answer for that!", 2.8)
-	else:
-		state = State.FLEE_TO_WATCH
-		_state_timer = 8.5
-		say("Watch! Help! He struck me!", 3.0)
+	# Zero-omniscience: only an authority raises heat directly; civilians must flee to Watch/bell!
+	witness_crime(attacker_pos, "assault", 0.75)
 	return false
 
 
@@ -544,6 +706,8 @@ func _can_see_player() -> bool:
 	if p_node == null:
 		return false
 	var p_pos := p_node.global_position
+	if "is_hidden_in_cover" in player_ref and bool(player_ref.get("is_hidden_in_cover")):
+		return false
 	if crime_system_ref != null and crime_system_ref.has_method("is_in_smoke"):
 		if bool(crime_system_ref.call("is_in_smoke", p_pos)):
 			return false
@@ -553,6 +717,9 @@ func _can_see_player() -> bool:
 		stealth_factor = clampf(float(player_ref.call("get_stealth_factor")), 0.25, 1.5)
 	elif "is_crouching" in player_ref and bool(player_ref.get("is_crouching")):
 		stealth_factor = 0.42
+	# Stolen Watch/Villager cloak disguise sharply reduces recognition range until compromised!
+	if not GameState.active_disguise.is_empty():
+		stealth_factor *= 0.48
 
 	var max_range := 14.0 * stealth_factor
 	var to_p := p_pos - global_position
@@ -580,15 +747,77 @@ func _can_see_player() -> bool:
 
 
 func _step_vision_scan(delta: float) -> void:
-	if _is_incapacitated() or state == State.ON_FIRE or state == State.BRAWL:
-		return
-	var has_grudge := GameState.get_npc_grudge(npc_name) >= 20.0
-	if not _is_authority() and not has_grudge:
+	if _is_incapacitated() or state == State.ON_FIRE or state == State.BRAWL or state == State.INTIMIDATED or _distract_timer > 0.0:
 		return
 	_vision_timer -= delta
 	if _vision_timer > 0.0:
 		return
-	_vision_timer = 0.22
+	_vision_timer = 0.24
+
+	# 1. Spot tossed coins on the cobbles (distraction!)
+	if bus_ref != null and state in [State.PATROL, State.GOSSIP]:
+		var coin: Dictionary = bus_ref.find_nearest_coin(global_position, 10.5)
+		if not coin.is_empty():
+			_coin_target = coin
+			state = State.CHASE_COIN
+			_state_timer = 6.0
+			gossip_partner = null
+			say("Wait—was that a groat?" if not _is_authority() else "What's glinting over there?", 2.2)
+			return
+
+	# 2. Spot uncontained fires nearby -> civilians launch a Bucket Brigade!
+	if not _is_authority() and physics_ref != null and state in [State.PATROL, State.GOSSIP]:
+		for fz in physics_ref._fire_zones:
+			var fp: Vector3 = fz["pos"]
+			if fp.distance_to(global_position) <= 13.0:
+				_bucket_target_fire = fp
+				_bucket_has_water = false
+				state = State.BUCKET_BRIGADE
+				_state_timer = 14.0
+				say("Bucket! Before the eaves catch!", 2.6)
+				return
+
+	# 3. Spot unhidden KO'd/bound bodies on the street!
+	if bus_ref != null and state in [State.PATROL, State.GOSSIP, State.CURIOUS]:
+		var body = bus_ref.find_nearest_unhidden_body(global_position, 11.5, all_npcs_ref, self)
+		if body != null:
+			witness_crime((body as Node3D).global_position, "assault", 0.85)
+			say("Christ—someone's down!", 2.8)
+			return
+
+	# 4. Dynamic Weird-Behavior reactions (rooftop climbing, carrying a body, giant dragon in town, soot/blood!)
+	if _weird_react_cd <= 0.0 and is_instance_valid(player_ref) and _can_see_player():
+		var p_node := player_ref as Node3D
+		var p_pos := p_node.global_position
+		var p_carrying_body: bool = ("_carried_npc" in player_ref and is_instance_valid(player_ref.get("_carried_npc")))
+		var p_ground_y: float = bus_ref.sample_ground_y(p_pos.x, p_pos.z) if bus_ref != null else 0.0
+		var on_rooftop: bool = (p_pos.y - p_ground_y) > 3.1
+		if p_carrying_body:
+			_weird_react_cd = 9.0
+			witness_crime(p_pos, "assault", 0.90)
+			say("Who've you got over your shoulder?!", 3.0)
+			return
+		elif on_rooftop and state == State.PATROL:
+			_weird_react_cd = 10.0
+			state = State.CURIOUS
+			_investigate_pos = p_pos
+			_state_timer = 4.5
+			say("Off the slate! You'll crack my ridge!", 2.8)
+		elif GameState.player_soot_blood >= 0.65 and state == State.PATROL:
+			_weird_react_cd = 12.0
+			say("Wash yourself off, lad—you're black with soot.", 2.6)
+		elif "dragon_ref" in player_ref and is_instance_valid(player_ref.get("dragon_ref")):
+			var drg = player_ref.get("dragon_ref")
+			var drg_stage := int(drg.get("stage")) if "stage" in drg else 1
+			var drg_posture := str(drg.get("posture")) if "posture" in drg else "assist"
+			if drg_stage >= 2 and drg_posture != "sling" and (drg as Node3D).global_position.distance_to(global_position) <= 13.0:
+				_weird_react_cd = 14.0
+				if not _is_authority():
+					say("Shut the shutters—keep it off the horses!" if drg_stage >= 3 else "Is that a drake on a leash?!", 3.0)
+
+	var has_grudge := GameState.get_npc_grudge(npc_name) >= 20.0
+	if not _is_authority() and not has_grudge:
+		return
 
 	var player_committing := false
 	if is_instance_valid(player_ref) and player_ref.has_method("is_committing_crime"):
@@ -597,7 +826,7 @@ func _step_vision_scan(delta: float) -> void:
 	var should_react := GameState.city_heat >= 25.0 or is_hostile_zone or has_grudge or player_committing
 	if should_react and _can_see_player():
 		var rate := 1.45 if (GameState.city_heat >= 55.0 or player_committing or is_hostile_zone) else 0.85
-		_suspicion = minf(1.25, _suspicion + 0.22 * rate)
+		_suspicion = minf(1.25, _suspicion + 0.24 * rate)
 		if is_instance_valid(player_ref):
 			_investigate_pos = (player_ref as Node3D).global_position
 		if _suspicion >= 1.0:
@@ -605,26 +834,22 @@ func _step_vision_scan(delta: float) -> void:
 				if state != State.PURSUE:
 					state = State.PURSUE
 					_state_timer = 11.0
-					say("Halt! You're wanted by the Watch!", 3.0)
+					say("Stop right there—we've got your sketch!", 3.0)
 					if SoundManager != null:
 						SoundManager.notify_combat_activity(9.0)
 				else:
 					_state_timer = maxf(_state_timer, 6.0)
 			elif state != State.FLEE_TO_WATCH:
-				state = State.FLEE_TO_WATCH
-				_state_timer = 8.0
-				say("Watchman! There's the scoundrel!", 3.0)
-				if SoundManager != null:
-					SoundManager.notify_stealth_tension(6.0)
+				witness_crime(_investigate_pos, "wanted_spotted", 0.65)
 		elif _suspicion >= 0.45 and (state == State.PATROL or state == State.GOSSIP):
 			state = State.CURIOUS
 			_state_timer = 4.8
 			gossip_partner = null
-			say("Hold on... who's skulking there?", 2.4)
+			say("Wait—turn around, let's see your face.", 2.4)
 			if SoundManager != null:
 				SoundManager.notify_stealth_tension(5.0)
 	else:
-		_suspicion = maxf(0.0, _suspicion - 0.16 * 0.22)
+		_suspicion = maxf(0.0, _suspicion - 0.16 * 0.24)
 
 
 func _physics_process(delta: float) -> void:
@@ -632,6 +857,9 @@ func _physics_process(delta: float) -> void:
 	_brawl_cooldown = maxf(0.0, _brawl_cooldown - delta)
 	_alarm_cooldown = maxf(0.0, _alarm_cooldown - delta)
 	_fire_alert_cd = maxf(0.0, _fire_alert_cd - delta)
+	_slip_cooldown = maxf(0.0, _slip_cooldown - delta)
+	_weird_react_cd = maxf(0.0, _weird_react_cd - delta)
+	_distract_timer = maxf(0.0, _distract_timer - delta)
 	if _speech_timer > 0.0:
 		_speech_timer -= delta
 		if _speech_timer <= 0.0 and speech_label:
@@ -676,6 +904,9 @@ func _physics_process(delta: float) -> void:
 		State.ON_FIRE:
 			move_spd = 5.2
 			on_fire_timer -= delta
+			# Fire deals real indirect systemic damage (can kill story NPCs via indirect chaos!)
+			if apply_indirect_damage(delta * 0.95, "fire"):
+				return
 			if water_ref_pos != Vector3.INF:
 				target = water_ref_pos
 				if global_position.distance_to(water_ref_pos) < 2.2:
@@ -732,6 +963,43 @@ func _physics_process(delta: float) -> void:
 			_state_timer -= delta
 			if _state_timer <= 0.0 or global_position.distance_to(target) < 2.2:
 				state = State.PATROL
+		State.BUCKET_BRIGADE:
+			move_spd = 3.8
+			_state_timer -= delta
+			var water_pt := water_ref_pos if water_ref_pos != Vector3.INF else shelter_target
+			if not _bucket_has_water:
+				target = water_pt
+				if global_position.distance_to(water_pt) < 2.5:
+					_bucket_has_water = true
+			else:
+				target = _bucket_target_fire
+				if global_position.distance_to(_bucket_target_fire) < 2.6:
+					# Splash water onto the fire! (If it's an OIL FIRE -> emergent IRL boilover!)
+					if physics_ref != null and "chemistry" in physics_ref and physics_ref.chemistry != null:
+						physics_ref.chemistry.splash_water(_bucket_target_fire, 2.6, self)
+					state = State.PATROL
+			if _state_timer <= 0.0:
+				state = State.PATROL
+		State.CHASE_COIN:
+			move_spd = 3.2
+			_state_timer -= delta
+			if _coin_target.is_empty() or bool(_coin_target.get("claimed", false)) or _state_timer <= 0.0:
+				_coin_target = {}
+				state = State.PATROL
+			else:
+				target = _coin_target["pos"]
+				if global_position.distance_to(target) < 1.25:
+					_coin_target["claimed"] = true
+					pocket_coins += 1
+					_coin_target = {}
+					say("Ha—good silver.", 2.0)
+					state = State.PATROL
+		State.INTIMIDATED:
+			move_spd = 4.9
+			_state_timer -= delta
+			target = _investigate_pos
+			if _state_timer <= 0.0 or global_position.distance_to(target) < 2.0:
+				state = State.PATROL
 		State.FLEE_TO_WATCH:
 			move_spd = 4.6
 			_state_timer -= delta
@@ -746,20 +1014,36 @@ func _physics_process(delta: float) -> void:
 				target = alarm_bell_pos
 				if global_position.distance_to(alarm_bell_pos) < 2.4:
 					_alarm_cooldown = 25.0
-					if crime_system_ref != null and crime_system_ref.has_method("ring_alarm_bell"):
-						crime_system_ref.call("ring_alarm_bell", alarm_bell_pos, all_npcs_ref)
-					say("Sound the alarm bell!", 3.0)
-					state = State.SEARCH_COOLDOWN
-					_state_timer = 5.0
+					var bell_ok := true
+					if crime_system_ref != null and crime_system_ref.has_method("is_alarm_bell_intact"):
+						bell_ok = bool(crime_system_ref.call("is_alarm_bell_intact", alarm_bell_pos))
+					if not bell_ok:
+						# Player cut the bell rope! Witness panics and runs for a live watchman instead.
+						# Keep alarm_bell_pos intact (cooldown handles fallback) so repaired bells work again!
+						say("The rope's cut! Watch—WATCH!", 3.0)
+					else:
+						if crime_system_ref != null:
+							if not pending_crime_report.is_empty() and crime_system_ref.has_method("report_witnessed_crime"):
+								crime_system_ref.call("report_witnessed_crime", pending_crime_report["pos"], pending_crime_report["kind"], float(pending_crime_report["severity"]), npc_name)
+							if crime_system_ref.has_method("ring_alarm_bell"):
+								crime_system_ref.call("ring_alarm_bell", alarm_bell_pos, all_npcs_ref)
+						pending_crime_report.clear()
+						state = State.SEARCH_COOLDOWN
+						_state_timer = 5.0
 			elif nearest_w != null:
 				target = (nearest_w as Node3D).global_position
-				if global_position.distance_to(target) < 2.6 and is_instance_valid(player_ref):
-					nearest_w.alert_from_witness((player_ref as Node3D).global_position)
+				if global_position.distance_to(target) < 2.6:
+					var rpos: Vector3 = pending_crime_report.get("pos", (player_ref as Node3D).global_position if is_instance_valid(player_ref) else global_position)
+					if crime_system_ref != null and not pending_crime_report.is_empty() and crime_system_ref.has_method("report_witnessed_crime"):
+						crime_system_ref.call("report_witnessed_crime", rpos, str(pending_crime_report.get("kind", "assault")), float(pending_crime_report.get("severity", 0.7)), npc_name)
+					pending_crime_report.clear()
+					nearest_w.alert_from_witness(rpos)
 					state = State.SEARCH_COOLDOWN
 					_state_timer = 5.0
 			elif is_instance_valid(player_ref):
 				target = global_position + (global_position - (player_ref as Node3D).global_position).normalized() * 6.0
 			if _state_timer <= 0.0:
+				pending_crime_report.clear()
 				state = State.PATROL
 		State.PURSUE:
 			move_spd = 4.85

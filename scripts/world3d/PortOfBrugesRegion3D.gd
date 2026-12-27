@@ -20,6 +20,7 @@ const WorldClock3DScript := preload("res://scripts/world3d/WorldClock3D.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
 const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
 const NavMeshBuilderScript := preload("res://scripts/world3d/NavMeshBuilder3D.gd")
+const SystemicPackScript := preload("res://scripts/world3d/SystemicRegionPack3D.gd")
 const DiegeticPromptScript := preload("res://scripts/world3d/DiegeticPrompt3D.gd")
 const BorderPortalScript := preload("res://scripts/world3d/BorderPortal3D.gd")
 
@@ -39,6 +40,7 @@ var rage_bridge
 var interior_mgr = null
 var sandbox_physics = null
 var nav_region: NavigationRegion3D = null
+var systemic_pack = null
 var diegetic_prompts = null
 var barge_portal = null
 
@@ -161,6 +163,22 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 		"half_extent": 60.0,
 		"push_doors": doors_arr,
 		"cell_size": 0.45,
+	})
+
+	systemic_pack = SystemicPackScript.new()
+	add_child(systemic_pack)
+	systemic_pack.attach_to_region(self, {
+		"region_id": region_id,
+		"sample_ground_cb": Callable(world_builder, "sample_ground_y") if world_builder != null else Callable(),
+		"waterline_y": -0.45,
+		"boats": [{"id": "zwin_harbor_skiff", "pos": Vector3(-8.0, -0.45, 14.0), "yaw": 0.4, "is_barge": false}],
+		"wall_torches": [{"id": "bruges_quay_torch", "pos": Vector3(6.0, 1.65, 8.0)}],
+		"hiding_spots": [{"id": "bruges_dock_barrel", "kind": "barrel", "pos": Vector3(10.0, 0.0, 6.0)}],
+		"chemistry_props": [
+			{"id": "bruges_oil", "mat": "oil", "pos": Vector3(8.0, 0.0, 9.0)},
+			{"id": "bruges_water", "mat": "water", "pos": Vector3(9.5, 0.0, 9.0)},
+		],
+		"story_protected_names": ["Uncle Willem", "Clara"],
 	})
 
 	_build_prompt_hud()

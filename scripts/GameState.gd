@@ -55,8 +55,16 @@ var active_saved_pos: Vector3 = Vector3.ZERO
 var has_saved_pos: bool = false
 var dragon_stage: int = 2
 var dragon_max_stage: int = 3
+var dragon_stage_swap_unlocked: bool = false
 var dragon_hoard_value: int = 0
 var dragon_posture: String = "assist"
+var active_disguise: String = "" # "" | "watch" | "villager" | "inquisitor"
+var player_soot_blood: float = 0.0
+var is_imprisoned: bool = false
+var confiscated_coins: int = 0
+var stashed_farm_horses: int = 0
+var stashed_farm_carts: int = 0
+var completed_unique_encounters: Array[String] = []
 
 var current_step: int = QuestStep.ON_THE_SHIP
 var inventory: Array[String] = []
@@ -753,8 +761,15 @@ func to_save_dict() -> Dictionary:
 		"inventory": inventory.duplicate(),
 		"dragon_stage": dragon_stage,
 		"dragon_max_stage": dragon_max_stage,
+		"dragon_stage_swap_unlocked": dragon_stage_swap_unlocked,
 		"dragon_posture": dragon_posture,
 		"dragon_bond": dragon_bond,
+		"active_disguise": active_disguise,
+		"player_soot_blood": player_soot_blood,
+		"confiscated_coins": confiscated_coins,
+		"stashed_farm_horses": stashed_farm_horses,
+		"stashed_farm_carts": stashed_farm_carts,
+		"completed_unique_encounters": completed_unique_encounters.duplicate(),
 		"dragon_hoard_value": unified_hoard,
 		"farm_hoard_value": unified_hoard,
 		"farm_plots": _json_encode_variant(farm_plots),
@@ -812,6 +827,17 @@ func from_save_dict(d: Dictionary) -> void:
 	max_companion_stage = saved_max
 	dragon_stage = saved_stage
 	active_companion_stage = saved_stage
+	dragon_stage_swap_unlocked = bool(d.get("dragon_stage_swap_unlocked", dragon_stage_swap_unlocked))
+	active_disguise = str(d.get("active_disguise", ""))
+	player_soot_blood = clampf(float(d.get("player_soot_blood", 0.0)), 0.0, 1.0)
+	confiscated_coins = maxi(0, int(d.get("confiscated_coins", 0)))
+	stashed_farm_horses = maxi(0, int(d.get("stashed_farm_horses", 0)))
+	stashed_farm_carts = maxi(0, int(d.get("stashed_farm_carts", 0)))
+	completed_unique_encounters.clear()
+	var raw_ue: Variant = d.get("completed_unique_encounters", [])
+	if raw_ue is Array:
+		for u in (raw_ue as Array):
+			completed_unique_encounters.append(str(u))
 	var saved_posture := str(d.get("dragon_posture", "assist"))
 	if saved_posture in ["assist", "stay", "sling"]:
 		dragon_posture = saved_posture

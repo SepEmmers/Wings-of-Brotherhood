@@ -60,6 +60,11 @@ var rig_wrapper = null
 var rage_bridge = null
 var sandbox_physics_ref = null
 var interior_mgr_ref = null
+var bus_ref = null
+var world_toys_ref = null
+var partner_ctrl_ref = null
+var is_hidden_in_cover: bool = false
+var driving_boat: bool = false
 var surface_check_cb: Callable = Callable()
 var combat_helper: CombatScript = null
 var _foot_ik = FootIKScript.new()
@@ -453,7 +458,9 @@ func trigger_knife_attack() -> bool:
 	if combat_helper == null or not combat_helper.can_attack():
 		return false
 	var res: Dictionary = combat_helper.trigger_attack(self, npcs_ref, sandbox_physics_ref)
-	if int(res.get("hits", 0)) > 0:
+	if bool(res.get("blocked_story_npc", false)):
+		return false
+	if int(res.get("hit_count", 0)) > 0:
 		SoundManager.notify_combat_activity(9.5)
 	var combo_idx := int(res.get("combo", 1))
 	if combo_idx >= 3:
@@ -501,11 +508,17 @@ func handle_input_event(event: InputEvent) -> void:
 			if ke.physical_keycode == KEY_B:
 				toggle_mount_nearest()
 			elif ke.physical_keycode == KEY_E:
-				if move_state == MoveState.RIDING:
+				if driving_boat and world_toys_ref != null:
+					world_toys_ref.try_interact_boat(self)
+				elif is_hidden_in_cover and world_toys_ref != null:
+					world_toys_ref.try_toggle_hiding_spot(self)
+				elif move_state == MoveState.RIDING:
 					if _riding_mount_kind == "horse":
 						dismount_mount()
 					elif dragon_ref != null and is_instance_valid(dragon_ref):
 						dragon_ref.toggle_airlift_grab()
+				elif _try_contextual_freedom_interact():
+					pass
 				elif _is_closer_to_mount_than_prop():
 					toggle_mount_nearest()
 				else:
@@ -522,17 +535,56 @@ func handle_input_event(event: InputEvent) -> void:
 				if move_state == MoveState.GROUND:
 					set_crouching(not is_crouching)
 			elif ke.physical_keycode == KEY_G:
-				social_action_requested.emit("greet")
-				if social_action_requested.get_connections().is_empty():
-					_social_ping(true)
+				# Coin-toss distraction (no dialogue menus!)
+				if world_toys_ref != null and world_toys_ref.has_method("toss_coin"):
+					world_toys_ref.call("toss_coin", global_position, get_aim_direction())
 			elif ke.physical_keycode == KEY_H:
-				social_action_requested.emit("antagonize")
-				if social_action_requested.get_connections().is_empty():
-					_social_ping(false)
+				# Whistle for your Golden Dragon (sole bonded mount — never a horse!)
+				if partner_ctrl_ref != null and partner_ctrl_ref.has_method("command_regroup"):
+					partner_ctrl_ref.call("command_regroup")
 			elif ke.physical_keycode == KEY_U:
-				social_action_requested.emit("defuse")
+				# GTA 6 Partner Command: Split Up (calm) OR Distract Watch (pursued)!
+				if partner_ctrl_ref != null and partner_ctrl_ref.has_method("command_split_or_distract"):
+					partner_ctrl_ref.call("command_split_or_distract")
+			elif ke.physical_keycode == KEY_Y:
+				# GTA 6 Partner Logistics: Haul nearby cattle/crates to Farm (Shift+Y = Fence Loot!)
+				if partner_ctrl_ref != null and partner_ctrl_ref.has_method("command_haul_or_fence"):
+					var hmode := "fence" if Input.is_physical_key_pressed(KEY_SHIFT) else "farm"
+					partner_ctrl_ref.call("command_haul_or_fence", hmode)
 			elif ke.physical_keycode == KEY_T:
 				stealth_tool_requested.emit("auto")
+
+
+func _try_contextual_freedom_interact() -> bool:
+	# 1. Crouched pickpocket behind an unaware NPC OR disguise swap on a KO'd/bound NPC
+	for npc in npcs_ref:
+		if not is_instance_valid(npc) or not (npc is Node3D):
+			continue
+		if (npc as Node3D).global_position.distance_to(global_position) <= 2.1:
+			if is_crouching and npc.has_method("try_pickpocket"):
+				var pp: Dictionary = npc.call("try_pickpocket", global_position, true)
+				if bool(pp.get("ok", false)) or bool(pp.get("caught", false)):
+					return true
+			if is_crouching and npc.has_method("steal_disguise"):
+				var dkind := str(npc.call("steal_disguise"))
+				if not dkind.is_empty():
+					return true
+	# 2. Crouched lockpicking on a locked PushDoor3D
+	if is_crouching and bus_ref != null:
+		for d in bus_ref.lockable_doors:
+			if is_instance_valid(d) and "is_locked" in d and bool(d.get("is_locked")):
+				if (d as Node3D).global_position.distance_to(global_position) <= 2.4:
+					if d.has_method("try_lockpick") and bool(d.call("try_lockpick", global_position)):
+						return true
+	# 3. Board/untie river boat, mount stealable horse, or hide in haystack/barrel (or hide carried body!)
+	if world_toys_ref != null:
+		if not str(world_toys_ref.try_toggle_hiding_spot(self)).is_empty():
+			return true
+		if not str(world_toys_ref.try_interact_boat(self)).is_empty():
+			return true
+		if not world_toys_ref.try_mount_stealable_horse(self).is_empty():
+			return true
+	return false
 
 
 func _get_active_mount() -> Node3D:
@@ -617,6 +669,9 @@ func try_mount_horse() -> bool:
 
 func try_mount_dragon() -> bool:
 	if dragon_ref == null or not is_instance_valid(dragon_ref):
+		return false
+	if "stage" in dragon_ref and int(dragon_ref.get("stage")) < 3:
+		# Mounted flight unlocks at Stage 3 (Young Drake)!
 		return false
 	if move_state != MoveState.GROUND and move_state != MoveState.SWIM:
 		return false
@@ -907,6 +962,9 @@ func _physics_process(delta: float) -> void:
 
 func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_pressed: bool) -> void:
 	_climb_ik_state = {"active": false}
+	if is_hidden_in_cover or driving_boat:
+		velocity = Vector3.ZERO
+		return
 
 	# Check canal / estuary water entry
 	var in_water := false
@@ -915,6 +973,7 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 	else:
 		in_water = (global_position.x > 12.42 and global_position.x < 19.58 and global_position.y < (WATERLINE_Y - 0.52))
 	if in_water:
+		GameState.player_soot_blood = 0.0
 		var plunge_speed := maxf(0.0, -velocity.y)
 		velocity.y = clampf(velocity.y * 0.45, -4.6, -0.5)
 		velocity.x *= 0.65

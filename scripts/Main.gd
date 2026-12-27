@@ -8,6 +8,7 @@ extends Node3D
 const PixelAssetsScript := preload("res://scripts/PixelAssets.gd")
 const GameUIScript := preload("res://scripts/GameUI.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
+const SeamlessOverworldScript := preload("res://scripts/world3d/SeamlessOverworld3D.gd")
 const BrabantFensScript := preload("res://scripts/world3d/BrabantFensRegion3D.gd")
 const GhentKorenleiScript := preload("res://scripts/world3d/GhentKorenleiRegion3D.gd")
 const PortOfBrugesScript := preload("res://scripts/world3d/PortOfBrugesRegion3D.gd")
@@ -38,6 +39,7 @@ func _ready() -> void:
 	var all_args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	_smoke_mode = all_args.has("--smoke-3d-main")
 	_capture_mode = all_args.has("--capture-main-3d")
+	var verify_systemic := all_args.has("--verify-systemic")
 
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_title("Wings of the Brotherhood")
@@ -55,7 +57,8 @@ func _ready() -> void:
 	SoundManager.set_music("mus_title_theme", 1.8)
 
 	# Load the playable 3D Kingdom region immediately for live 3D Title Screen
-	load_region(WorldAtlas3DScript.ACTIVE_REGION_ID)
+	if not verify_systemic:
+		load_region(WorldAtlas3DScript.ACTIVE_REGION_ID)
 
 	# Build medieval parchment GameUI coordinator
 	ui = GameUIScript.new()
@@ -76,7 +79,14 @@ func _ready() -> void:
 	_sync_mouse_and_controls()
 	_boot_ready = true
 
-	if _smoke_mode or _capture_mode:
+	if verify_systemic:
+		var vpath := "res://tools/verify_systemic_freedom.gd"
+		if ResourceLoader.exists(vpath):
+			var VScript = load(vpath)
+			_cli_runner = VScript.new()
+			add_child(_cli_runner)
+			_cli_runner.start(self)
+	elif _smoke_mode or _capture_mode:
 		var runner_path := "res://scripts/tools/Main3DSmokeRunner.gd"
 		if ResourceLoader.exists(runner_path):
 			var RunnerScript = load(runner_path)
@@ -137,6 +147,34 @@ func _build_3d_hud_extras() -> void:
 
 
 func load_region(region_id: String, opts: Dictionary = {}) -> void:
+	var use_standalone: bool = (opts.get("standalone", false) == true)
+	if not use_standalone:
+		if active_region != null and is_instance_valid(active_region) and (active_region is SeamlessOverworldScript):
+			var sp_id := str(opts.get("spawn_id", "default"))
+			active_region.teleport_to_district(region_id, sp_id, opts)
+			current_region_id = region_id
+			GameState.active_region_id = region_id
+			return
+		if active_region != null and is_instance_valid(active_region):
+			active_region.exit_region()
+			remove_child(active_region)
+			active_region.queue_free()
+			active_region = null
+		current_region_id = region_id
+		GameState.active_region_id = region_id
+		_status_timer = 0.0
+		if _status_toast != null:
+			_status_toast.text = ""
+			_status_toast.visible = false
+		var open_world = SeamlessOverworldScript.new()
+		active_region = open_world
+		add_child(active_region)
+		active_region.region_status_changed.connect(_on_region_status_changed)
+		var ow_opts := opts.duplicate()
+		ow_opts["region_id"] = region_id
+		active_region.enter_region(self, ow_opts)
+		return
+
 	if active_region != null and is_instance_valid(active_region):
 		active_region.exit_region()
 		remove_child(active_region)
@@ -167,6 +205,18 @@ func transition_to_region(region_id: String, spawn_id: String = "default", banne
 	_drone_active = false
 	if region_id == "brabant_fens" or region_id == "ghent_city":
 		GameState.init_brabant_sandbox()
+	if active_region != null and is_instance_valid(active_region) and (active_region is SeamlessOverworldScript):
+		active_region.teleport_to_district(region_id, spawn_id, {
+			"banner_title": banner_title,
+			"banner_sub": banner_sub,
+		})
+		current_region_id = region_id
+		GameState.active_region_id = region_id
+		if ui != null:
+			ui.hide_all_overlays()
+			ui.set_hud_visible(true)
+		_sync_mouse_and_controls()
+		return
 	load_region(region_id, {"skip_intro": true, "spawn_id": spawn_id})
 	SoundManager.clear_dynamic_music_state()
 	match region_id:
@@ -613,6 +663,26 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 			"brabant_stage4_ridge":
 				active_region.teleport_player("ridge")
 				GameState.set_dragon_max_stage(4)
+				GameState.dragon_stage_swap_unlocked = true
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(4)
+			"brabant_freedom_playground":
+				active_region.teleport_player("default")
+				GameState.set_dragon_max_stage(4)
+				GameState.dragon_stage_swap_unlocked = true
+				GameState.player_coins = maxi(GameState.player_coins, 60)
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(3)
+			"dragon_stage1_stealth":
+				active_region.teleport_player("guildhouse")
+				GameState.set_dragon_max_stage(1)
+				GameState.dragon_stage_swap_unlocked = false
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(1)
+			"dragon_stage4_swap":
+				active_region.teleport_player("smuggler")
+				GameState.set_dragon_max_stage(4)
+				GameState.dragon_stage_swap_unlocked = true
 				if active_region.dragon != null:
 					active_region.dragon.set_stage(4)
 			"brabant_crime_tavern":
@@ -654,7 +724,10 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 			"ghent_toll_caper":
 				active_region.teleport_player("korenlei")
 				if active_region.player != null:
-					active_region.player.global_position = Vector3(13.5, 1.0, -28.0)
+					var g_off := Vector3.ZERO
+					if active_region.has_method("get_district_origin"):
+						g_off = active_region.get_district_origin("ghent_city")
+					active_region.player.global_position = g_off + Vector3(13.5, 1.0, -28.0)
 			"ghent_brabant_gate":
 				active_region.teleport_player("brabant_gate")
 		_sync_mouse_and_controls()

@@ -33,6 +33,7 @@ const KnotCatalogScript := preload("res://scripts/data/KnotCatalog.gd")
 const NavMeshBuilderScript := preload("res://scripts/world3d/NavMeshBuilder3D.gd")
 const DiegeticPromptScript := preload("res://scripts/world3d/DiegeticPrompt3D.gd")
 const BorderPortalScript := preload("res://scripts/world3d/BorderPortal3D.gd")
+const SystemicPackScript := preload("res://scripts/world3d/SystemicRegionPack3D.gd")
 
 const LAYOUT_JSON_PATH := "res://data/brabant_fens_layout.json"
 const BUILDER_SCRIPT_PATH := "res://scripts/world3d/BrabantFensBuilder3D.gd"
@@ -78,6 +79,7 @@ var farm_mgr_3d = null
 var capers_3d = null
 var nav_region: NavigationRegion3D = null
 var diegetic_prompts = null
+var systemic_pack = null
 var east_border_portal: Node3D = null
 var west_border_portal: Node3D = null
 var barge_portal: Node3D = null
@@ -290,6 +292,51 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 
 	# 15. 3D Spatial Diegetic Affordance Prompts (zero words / zero keycaps)
 	_setup_diegetic_prompts()
+
+	# 16. Unified GTA6 / RDR2 / TOTK Systemic Freedom Pack (Chemistry, Toys, GTA6 Partner AI, Lockup & Repair Crew)
+	systemic_pack = SystemicPackScript.new()
+	add_child(systemic_pack)
+	systemic_pack.attach_to_region(self, {
+		"region_id": region_id,
+		"sample_ground_cb": sample_cb,
+		"waterline_y": WATERLINE_Y,
+		"water_check_cb": water_cb,
+		"farm_paddock_pos": _grounded_v3(-74.0, 10.0, 0.0),
+		"handyman_home": _grounded_v3(38.0, 14.0, 0.0),
+		"farm_drop_points": {
+			"hoard_pos": _grounded_v3(HOMESTEAD_XZ.x, HOMESTEAD_XZ.y, 0.0),
+			"livestock_pos": _grounded_v3(CATTLE_PEN_XZ.x, CATTLE_PEN_XZ.y, 0.0),
+			"horse_paddock_pos": _grounded_v3(-74.0, 10.0, 0.0),
+			"fence_pos": _grounded_v3(SMUGGLER_BELL_XZ.x, SMUGGLER_BELL_XZ.y, 0.0),
+		},
+		"boats": [
+			{"id": "dijle_skiff", "pos": Vector3(-6.5, WATERLINE_Y, 15.0), "yaw": 0.2, "is_barge": false},
+			{"id": "smuggler_praam", "pos": Vector3(-34.0, WATERLINE_Y, 82.0), "yaw": -0.4, "is_barge": true},
+		],
+		"stealable_horses": [
+			{"id": "steenweg_draft", "pos": _grounded_v3(28.0, 16.0, 0.0), "yaw": 1.2, "with_cart": true},
+			{"id": "pasture_mare", "pos": _grounded_v3(-78.0, -68.0, 0.0), "yaw": -0.6, "with_cart": false},
+		],
+		"wall_torches": [
+			{"id": "tavern_torch", "pos": _grounded_v3(27.0, -8.0, 1.55)},
+			{"id": "guild_torch", "pos": _grounded_v3(52.0, 8.5, 1.55)},
+			{"id": "mill_torch", "pos": _grounded_v3(-49.0, 14.0, 1.55)},
+		],
+		"hiding_spots": [
+			{"id": "square_hay", "kind": "haystack", "pos": _grounded_v3(31.5, 15.5, 0.0)},
+			{"id": "guild_barrel", "kind": "barrel", "pos": _grounded_v3(50.5, 11.0, 0.0)},
+			{"id": "bastion_hay", "kind": "haystack", "pos": _grounded_v3(47.0, -76.0, 0.0)},
+		],
+		"chemistry_props": [
+			{"id": "crossroads_oil", "mat": "oil", "pos": _grounded_v3(25.5, 11.5, 0.0)},
+			{"id": "crossroads_water", "mat": "water", "pos": _grounded_v3(27.0, 11.5, 0.0)},
+			{"id": "crossroads_flour", "mat": "flour", "pos": _grounded_v3(24.5, 13.0, 0.0)},
+			{"id": "crossroads_apple", "mat": "food_raw", "pos": _grounded_v3(26.2, 13.2, 0.0)},
+			{"id": "bastion_oil", "mat": "oil", "pos": _grounded_v3(54.0, -78.0, 0.0)},
+			{"id": "bastion_keg", "mat": "powder", "pos": _grounded_v3(56.0, -79.0, 0.0)},
+		],
+		"story_protected_names": ["Bailiff Vermeer", "Miller Willem"],
+	})
 
 	# Wire CampfirePanel callbacks cleanly (once)
 	_wire_campfire_panel_signals()
@@ -570,17 +617,15 @@ func _on_stealth_tool_requested(tool_kind: String) -> void:
 
 func _on_player_defeated(reason: String, knocked_out_by_watch: bool) -> void:
 	if knocked_out_by_watch:
-		var taken: Dictionary = crime_mgr.confiscate_player_loot() if crime_mgr != null else {"items": 0, "coins": 0}
-		GameState.player_hp = 2
+		if systemic_pack != null and systemic_pack.has_method("handle_watch_capture"):
+			systemic_pack.handle_watch_capture()
+		elif crime_mgr != null and crime_mgr.has_method("imprison_player"):
+			crime_mgr.imprison_player(player)
 		GameState.city_heat = minf(GameState.city_heat, 15.0)
 		GameState.emit_signal("state_updated")
-		if player != null and is_instance_valid(player):
-			player.global_position = _grounded_v3(GUILDHOUSE_XZ.x - 4.0, GUILDHOUSE_XZ.y + 5.5, 0.25)
-			player.velocity = Vector3.ZERO
 		for npc in npcs:
 			if is_instance_valid(npc) and "state" in npc and int(npc.get("state")) == Village3DNpcAI.State.PURSUE:
 				npc.set("state", Village3DNpcAI.State.PATROL)
-		_emit_status("Knocked out by the Watch! %d items & %d coins locked in the Guildhouse Evidence Chest." % [int(taken.get("items", 0)), int(taken.get("coins", 0))])
 		return
 
 	if director != null and director.ui != null and director.ui.has_method("show_death_screen"):

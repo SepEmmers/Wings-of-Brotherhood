@@ -235,17 +235,24 @@ func cycle_posture() -> String:
 				_stay_anchor = pp
 		_set_wings_visible(true)
 	elif posture == "stay":
-		posture = "sling"
-		force_sky_orbit = false
-		if stage != 1:
-			stage = 1
-			_apply_stage_visual(stage)
-			GameState.set_dragon_stage(1)
-			stage_changed.emit(stage)
-		_set_wings_visible(false)
-		SoundManager.play_hatch_chirp()
+		if stage == 1 or GameState.dragon_stage_swap_unlocked:
+			posture = "sling"
+			force_sky_orbit = false
+			if stage != 1:
+				GameState._pre_sling_stage = stage
+				stage = 1
+				_apply_stage_visual(stage)
+				GameState.set_dragon_stage(1)
+				stage_changed.emit(stage)
+			_set_wings_visible(false)
+			SoundManager.play_hatch_chirp()
+		else:
+			posture = "assist"
+			_set_wings_visible(true)
 	else:
 		posture = "assist"
+		if GameState.dragon_stage_swap_unlocked and GameState._pre_sling_stage > stage:
+			set_stage(GameState._pre_sling_stage)
 		_set_wings_visible(true)
 	GameState.dragon_posture = posture
 	return posture
@@ -309,6 +316,10 @@ func _spawn_ring_vfx(origin: Vector3, start_r: float, end_r: float, duration: fl
 
 
 func toggle_sky_mode() -> bool:
+	# Stage 1 Hatchling cannot fly; Stage 2+ unlocks unmounted flight & rooftop scouting!
+	if stage < 2:
+		force_sky_orbit = false
+		return false
 	force_sky_orbit = not force_sky_orbit
 	if force_sky_orbit:
 		move_mode = MoveMode.FLYING
@@ -389,7 +400,11 @@ func _setup_flame_vfx() -> void:
 	add_child(_flame_light)
 
 
-func cycle_stage() -> int:
+func cycle_stage(force: bool = false) -> int:
+	# Dragon Stage Progression is a main pillar: on-demand stage swapping unlocks later via
+	# GameState.dragon_stage_swap_unlocked (or forced via [F1] Playtest Presets).
+	if not force and not GameState.dragon_stage_swap_unlocked:
+		return stage
 	var max_s := clampi(GameState.dragon_max_stage, 1, 4)
 	stage = (stage % max_s) + 1
 	if stage > 1 and posture == "sling":
@@ -457,13 +472,58 @@ func trigger_wing_gust(interior_mgr = null) -> int:
 			affected += 1
 	if interior_mgr != null and interior_mgr.has_method("apply_blast_to_doors"):
 		interior_mgr.apply_blast_to_doors(origin, radius, force * 1.2)
+	# Systemic Wind Chemistry: fan fires downwind & propel untied river boats!
+	if sandbox_physics_ref != null and "chemistry" in sandbox_physics_ref and sandbox_physics_ref.chemistry != null:
+		var fwd := global_transform.basis.z
+		if player != null and player.has_method("get_aim_direction"):
+			fwd = player.call("get_aim_direction")
+		sandbox_physics_ref.chemistry.apply_wind_gust(origin, fwd, radius + 2.0, force, self)
 	return affected
+
+
+func trigger_roar_intimidate() -> int:
+	## Stage 2+ Dragon Roar: intimidates nearby civilians & fleeing witnesses (dropping their crime report!).
+	## Stage 3-4 also intimidates armed Watchmen!
+	if stage < 2:
+		return 0
+	SoundManager.play_dragon_cry()
+	var rad := 9.0 + float(stage) * 3.0
+	_spawn_ring_vfx(global_position + Vector3(0.0, 0.85, 0.0), 0.6, rad * 0.7, 0.45, Color(1.0, 0.72, 0.18, 0.72))
+	var scared := 0
+	for npc in npcs_ref:
+		if not is_instance_valid(npc) or not (npc is Node3D):
+			continue
+		if (npc as Node3D).global_position.distance_to(global_position) <= rad:
+			if npc.has_method("on_dragon_intimidated") and bool(npc.call("on_dragon_intimidated", global_position, stage)):
+				scared += 1
+	if sandbox_physics_ref != null and "bus" in sandbox_physics_ref and sandbox_physics_ref.bus != null:
+		sandbox_physics_ref.bus.emit_world_event("DRAGON_ROAR", global_position, rad, self, {"stage": stage, "scared": scared})
+	return scared
 
 
 func trigger_tactical_command() -> String:
 	var ref_pos: Vector3 = player.global_position if player != null else global_position
-	# 1. Stage 1: Culvert crawl & unbolt
+	# 1. Stage 1: Lockup Cell Key-Fetch OR Culvert/Vent crawl & door unbolt!
 	if stage == 1:
+		# 1a. If imprisoned in Lockup Cell, Stage-1 Hatchling slips through the bars to grab the cell key!
+		if GameState.is_imprisoned and sandbox_physics_ref != null and "crime_mgr_ref" in sandbox_physics_ref and sandbox_physics_ref.crime_mgr_ref != null:
+			var cm = sandbox_physics_ref.crime_mgr_ref
+			if cm.has_method("grant_lockup_cell_key"):
+				cm.call("grant_lockup_cell_key", "dragon_stage1_vent")
+				SoundManager.play_hatch_chirp()
+				culvert_crawled.emit("lockup_cell_bars")
+				return "lockup_key"
+		# 1b. Unbolt nearby locked doors that have an adjacent vent!
+		if sandbox_physics_ref != null and "bus" in sandbox_physics_ref and sandbox_physics_ref.bus != null:
+			for d in sandbox_physics_ref.bus.lockable_doors:
+				if is_instance_valid(d) and "is_locked" in d and bool(d.get("is_locked")):
+					var vp: Vector3 = d.get("vent_pos") if "vent_pos" in d else Vector3.INF
+					if vp != Vector3.INF and minf(ref_pos.distance_to(vp), global_position.distance_to(vp)) <= 6.5:
+						if d.has_method("unlock_door"):
+							d.call("unlock_door", "dragon_stage1_vent")
+							SoundManager.play_hatch_chirp()
+							culvert_crawled.emit(str(d.name))
+							return "vent_unbolt"
 		var best_c: Dictionary = {}
 		var best_cd := 6.5
 		for c in culverts_ref:
@@ -497,8 +557,16 @@ func trigger_tactical_command() -> String:
 			culvert_crawled.emit(cid)
 			return "culvert"
 
-	# 2. Stage 2+: Pin-tackle nearest hostile/watch/inquisitor NPC
+	# 2. Stage 2+: Roar-Intimidate fleeing witnesses OR Pin-tackle nearest hostile/watch/inquisitor NPC
 	elif stage >= 2:
+		var has_fleeing_witness := false
+		for npc in npcs_ref:
+			if is_instance_valid(npc) and npc is Node3D and "state" in npc:
+				if int(npc.get("state")) == Village3DNpcAI.State.FLEE_TO_WATCH and (npc as Node3D).global_position.distance_to(global_position) <= 16.0:
+					has_fleeing_witness = true
+					break
+		if has_fleeing_witness and trigger_roar_intimidate() > 0:
+			return "roar_intimidate"
 		var best_npc = null
 		var best_nd := 14.5
 		for npc in npcs_ref:
@@ -560,8 +628,22 @@ func toggle_airlift_grab() -> String:
 	var grab_pt := global_position + Vector3(0.0, -0.35 * _cur_scale, 0.0)
 	var best: Node3D = null
 	var best_d := 7.5
+	# Stage 4 Awakened Golden Dragon unlocks HEAVY BOAT & BARGE AIRLIFTING!
+	var best_boat_rec: Dictionary = {}
+	if stage >= 4 and sandbox_physics_ref != null and "bus" in sandbox_physics_ref and sandbox_physics_ref.bus != null:
+		for b in sandbox_physics_ref.bus.boats:
+			var bn = b.get("node", null)
+			if is_instance_valid(bn) and bn is Node3D:
+				var bd := (bn as Node3D).global_position.distance_to(grab_pt)
+				if bd < best_d + 2.0:
+					best_d = bd
+					best = bn as Node3D
+					best_boat_rec = b
 	for prop in props_ref:
-		if not is_instance_valid(prop):
+		if not is_instance_valid(prop) or bool(prop.get_meta("_shattered", false)):
+			continue
+		var wt := int(prop.get_meta("weight_tier", 2))
+		if wt > stage:
 			continue
 		var d := prop.global_position.distance_to(grab_pt)
 		if d < best_d:
@@ -574,15 +656,22 @@ func toggle_airlift_grab() -> String:
 		if d < best_d:
 			best_d = d
 			best = animal as Node3D
+	# Stage 3+ can airlift ANY non-story NPC (even live watchmen!) or unconscious NPCs!
 	for npc in npcs_ref:
 		if not is_instance_valid(npc) or not (npc is Node3D):
 			continue
-		if npc.has_method("is_unconscious") and npc.is_unconscious():
-			var d := (npc as Node3D).global_position.distance_to(grab_pt)
-			if d < best_d:
-				best_d = d
-				best = npc as Node3D
+		if "story_protected" in npc and bool(npc.get("story_protected")):
+			continue
+		var d := (npc as Node3D).global_position.distance_to(grab_pt)
+		if d < best_d:
+			best_d = d
+			best = npc as Node3D
 	if best != null:
+		if not best_boat_rec.is_empty() and best_boat_rec.get("node") == best:
+			best_boat_rec["moored"] = false
+			var rmesh = best_boat_rec.get("rope_mesh", null)
+			if is_instance_valid(rmesh):
+				(rmesh as Node3D).visible = false
 		airlift_target = best
 		if best is RigidBody3D:
 			airlift_body = best as RigidBody3D
@@ -629,7 +718,7 @@ func fire_flame_breath() -> void:
 	var exploded := 0
 
 	if sandbox_physics_ref != null and sandbox_physics_ref.has_method("ignite_sphere"):
-		sandbox_physics_ref.ignite_sphere(impact_pos, ignite_radius)
+		sandbox_physics_ref.ignite_sphere(impact_pos, ignite_radius, stage)
 		for p in props_ref:
 			if not is_instance_valid(p):
 				continue
@@ -754,6 +843,9 @@ func _find_skeleton(root: Node) -> Skeleton3D:
 
 
 func set_mounted(active: bool) -> void:
+	if active and stage < 3:
+		# Mounted dragon flight & riding unlocks at Stage 3 (Young Drake)!
+		return
 	is_mounted = active
 	if active:
 		force_sky_orbit = false
@@ -761,11 +853,6 @@ func set_mounted(active: bool) -> void:
 			posture = "assist"
 			GameState.dragon_posture = posture
 			_set_wings_visible(true)
-		if stage < 2:
-			stage = 2
-			_apply_stage_visual(stage)
-			GameState.set_dragon_stage(stage)
-			stage_changed.emit(stage)
 		_vel = Vector3.ZERO
 	if not active:
 		_mounted_sprint = false
@@ -1225,7 +1312,7 @@ func _process(delta: float) -> void:
 	# Natural companion state transitions: walk on ground beside player, take flight when sprinting far or crossing obstacles!
 	var over_canal := _is_over_water(global_position)
 	if move_mode == MoveMode.GROUND:
-		if force_sky_orbit or dist_player > 7.8 or over_canal or absf(p_pos.y - global_position.y) > 1.5:
+		if stage >= 2 and (force_sky_orbit or dist_player > 7.8 or over_canal or absf(p_pos.y - global_position.y) > 1.5):
 			move_mode = MoveMode.FLYING
 			if _prev_move_mode == MoveMode.GROUND and dist_player < 26.0:
 				_wing_flap_cd = 0.35
