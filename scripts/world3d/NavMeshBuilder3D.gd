@@ -23,11 +23,13 @@ static func build_for_region(parent: Node3D, geometry_root: Node3D, opts: Dictio
 	parent.add_child(nav_region)
 
 	var nav_mesh := NavigationMesh.new()
-	nav_mesh.cell_size = maxf(0.10, cell_size)
-	nav_mesh.cell_height = maxf(0.05, cell_height)
-	nav_mesh.agent_radius = maxf(0.10, agent_radius)
+	var cs: float = maxf(0.10, cell_size)
+	var ch: float = maxf(0.05, cell_height)
+	nav_mesh.cell_size = cs
+	nav_mesh.cell_height = ch
+	nav_mesh.agent_radius = maxf(cs, ceilf(maxf(0.10, agent_radius) / cs) * cs)
 	nav_mesh.agent_height = maxf(0.50, agent_height)
-	nav_mesh.agent_max_climb = maxf(nav_mesh.cell_height, agent_max_climb)
+	nav_mesh.agent_max_climb = maxf(ch, floorf(maxf(ch, agent_max_climb) / ch) * ch)
 	nav_mesh.agent_max_slope = clampf(agent_max_slope, 1.0, 89.0)
 	nav_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 	nav_mesh.geometry_source_geometry_mode = NavigationMesh.SOURCE_GEOMETRY_ROOT_NODE_CHILDREN
@@ -36,6 +38,11 @@ static func build_for_region(parent: Node3D, geometry_root: Node3D, opts: Dictio
 		Vector3(-half_extent, waterline_y + 0.14, -half_extent),
 		Vector3(half_extent * 2.0, 28.0, half_extent * 2.0)
 	)
+
+	var map_rid: RID = nav_region.get_navigation_map()
+	if map_rid.is_valid():
+		NavigationServer3D.map_set_cell_size(map_rid, cs)
+		NavigationServer3D.map_set_cell_height(map_rid, ch)
 
 	if geometry_root != null and is_instance_valid(geometry_root) and geometry_root.is_inside_tree():
 		var src_data := NavigationMeshSourceGeometryData3D.new()

@@ -39,9 +39,9 @@ const ROAD_SEGMENTS := [
 	[Vector2(-26.0, -54.0), Vector2(-44.0, -54.0), 3.2],
 	[Vector2(-22.0, 0.0), Vector2(-26.0, -54.0), 3.0],
 	[Vector2(-36.0, 16.0), Vector2(-18.0, 46.0), 2.8],
-	# Vrijdagmarkt -> Brabantpoort East Steenweg
+	# Vrijdagmarkt -> Brabantpoort East Steenweg (continues past archway to horizon hills)
 	[Vector2(20.0, 0.0), Vector2(54.0, -8.0), 3.6],
-	[Vector2(34.0, 4.0), Vector2(124.0, 4.0), 3.4],
+	[Vector2(34.0, 4.0), Vector2(140.0, 4.0), 3.4],
 	[Vector2(54.0, -8.0), Vector2(54.0, -48.0), 3.0],
 	[Vector2(22.0, -34.0), Vector2(46.0, -48.0), 2.6],
 ]
@@ -139,8 +139,8 @@ static func cobble_signed_dist(x: float, z: float) -> float:
 	var d_bailey := _sd_box_2d(p - GRAVENSTEEN_CENTER, Vector2(GRAVENSTEEN_BAILEY_HALF - 0.6, GRAVENSTEEN_BAILEY_HALF - 0.6))
 	# St. Nicholas Church Yard
 	var d_church := _sd_box_2d(p - Vector2(46.0, -48.0), Vector2(15.0, 12.0))
-	# Brabantpoort East Steenweg
-	var d_road := _sd_segment_2d(p, Vector2(32.0, 4.0), Vector2(128.0, 4.0)) - 3.8
+	# Brabantpoort East Steenweg (formal cobbles end around x=+96, gravel highroad continues to +140)
+	var d_road := _sd_segment_2d(p, Vector2(32.0, 4.0), Vector2(96.0, 4.0)) - 3.8
 	# Bridge & Patershol approaches
 	var d_br := _sd_segment_2d(p, Vector2(-34.0, 0.0), Vector2(36.0, 0.0)) - 4.0
 	var d_db := _sd_segment_2d(p, Vector2(-31.0, -54.0), Vector2(-18.0, -54.0)) - 3.2

@@ -7,7 +7,7 @@ extends RefCounted
 ## slot so future seamless 3D regions plug directly into this atlas without rebuilding coordinates.
 
 const WORLD_SIZE_M := Vector2(2400.0, 1600.0)
-const ACTIVE_REGION_ID := "brabant_fens"
+const ACTIVE_REGION_ID := "port_of_bruges"
 
 const REGIONS: Dictionary = {
 	"heverlee_valley": {
@@ -61,13 +61,20 @@ const REGIONS: Dictionary = {
 	"ghent_city": {
 		"id": "ghent_city",
 		"name": "Grand City of Ghent",
-		"subtitle": "Leie & Scheldt Confluence",
+		"subtitle": "Playable 3D City • Korenlei, Graslei & Gravensteen",
 		"world_origin": Vector3(920.0, 0.0, 610.0),
-		"bounds_m": Vector2(520.0, 420.0),
-		"playable": false,
+		"bounds_m": Vector2(280.0, 280.0),
+		"playable": true,
 		"biome": "metropolis",
-		"map_color": Color(0.52, 0.42, 0.35, 0.72),
-		"landmarks": [],
+		"map_color": Color(0.68, 0.54, 0.32, 1.0),
+		"landmarks": [
+			{"id": "korenlei_bridge", "name": "Sint-Michielsbrug & Korenlei", "local": Vector2(-18.0, 6.0), "icon": "square"},
+			{"id": "gravensteen", "name": "Gravensteen Castle Keep", "local": Vector2(-56.0, -54.0), "icon": "caper"},
+			{"id": "vrijdagmarkt", "name": "Vrijdagmarkt Guild Bazaar", "local": Vector2(54.0, -8.0), "icon": "guild"},
+			{"id": "crooked_loom", "name": "The Crooked Loom Tavern", "local": Vector2(-44.0, 16.0), "icon": "tavern"},
+			{"id": "korenlei_barge", "name": "Korenlei River Barge Quay", "local": Vector2(-15.5, 46.0), "icon": "ship"},
+			{"id": "brabantpoort", "name": "Brabantpoort East Gate", "local": Vector2(108.0, 4.0), "icon": "gate"},
+		],
 	},
 	"brabant_fens": {
 		"id": "brabant_fens",

@@ -523,20 +523,62 @@ static func _glyph_campfire(img: Image) -> void:
 	_draw_tri(img, Vector2(28.4, 35.5), Vector2(34.6, 35.5), Vector2(31.5, 27.0), COL_IVORY)
 
 
-# --- 4. KNOT: nautical coiled hemp clove-hitch loop with crossed ends ---
+# --- 4. KNOT: upright figure-8 double-loop nautical hemp rope knot with frayed tails ---
 static func _glyph_knot(img: Image) -> void:
-	# Trailing hemp ends
-	_draw_thick_line(img, 17.5, 42.5, 26.0, 35.0, 2.1, COL_WOOD)
-	_draw_thick_line(img, 37.0, 28.0, 45.5, 20.5, 2.1, COL_WOOD)
-	# Twin coiled loops
-	_draw_ring(img, 26.5, 31.5, 7.8, 2.2, COL_IVORY)
-	_draw_ring(img, 36.5, 31.5, 7.8, 2.2, COL_IVORY)
-	# Shadow under central clove-hitch cross-over
-	_draw_thick_line(img, 23.0, 24.5, 40.0, 38.5, 3.4, COL_GLYPH_SHD)
-	# Tight diagonal hitch wrap
-	_draw_thick_line(img, 22.5, 24.0, 40.5, 39.0, 2.2, COL_GOLD)
-	# Highlight knots at intersections
-	_draw_disc(img, 31.5, 31.5, 2.3, COL_IVORY)
+	const HEMP_HI := Color(0.92, 0.78, 0.46, 1.0)
+	const HEMP_MID := Color(0.74, 0.56, 0.28, 1.0)
+	const HEMP_SHD := Color(0.28, 0.18, 0.07, 0.90)
+	const HEMP_TIP := Color(0.96, 0.88, 0.66, 1.0)
+
+	var cx: float = 31.5
+	var top_cy: float = 24.5
+	var bot_cy: float = 38.5
+	var loop_r: float = 6.7
+
+	# Two short curved frayed rope tails: top-right & bottom-left
+	# Top-right tail curving out from upper bight
+	_draw_thick_line(img, 36.8, 20.8, 42.0, 17.8, 2.2, HEMP_SHD)
+	_draw_thick_line(img, 36.8, 20.6, 41.8, 17.6, 1.6, HEMP_MID)
+	_draw_thick_line(img, 37.0, 20.3, 41.5, 17.4, 1.0, HEMP_HI)
+	# Frayed top-right strands
+	_draw_thick_line(img, 41.8, 17.6, 45.6, 15.8, 0.85, HEMP_HI)
+	_draw_thick_line(img, 41.8, 17.6, 45.8, 18.4, 0.80, HEMP_MID)
+	_draw_thick_line(img, 42.0, 17.4, 44.6, 14.2, 0.70, HEMP_TIP)
+
+	# Bottom-left tail curving out from lower bight
+	_draw_thick_line(img, 26.2, 42.2, 21.0, 45.2, 2.2, HEMP_SHD)
+	_draw_thick_line(img, 26.2, 42.4, 21.2, 45.4, 1.6, HEMP_MID)
+	_draw_thick_line(img, 26.0, 42.7, 21.5, 45.6, 1.0, HEMP_HI)
+	# Frayed bottom-left strands
+	_draw_thick_line(img, 21.2, 45.4, 17.4, 47.2, 0.85, HEMP_HI)
+	_draw_thick_line(img, 21.2, 45.4, 17.2, 44.6, 0.80, HEMP_MID)
+	_draw_thick_line(img, 21.0, 45.6, 18.4, 48.8, 0.70, HEMP_TIP)
+
+	# Dark rope twist shadow backing under both stacked figure-8 bights
+	_draw_ring(img, cx, top_cy, loop_r, 4.4, HEMP_SHD)
+	_draw_ring(img, cx, bot_cy, loop_r, 4.4, HEMP_SHD)
+
+	# Warm golden-hemp stacked upper & lower bights (distinct upright "8" silhouette)
+	_draw_ring(img, cx, top_cy, loop_r, 3.0, HEMP_MID)
+	_draw_ring(img, cx, bot_cy, loop_r, 3.0, HEMP_MID)
+	_draw_ring(img, cx - 0.3, top_cy - 0.3, loop_r, 1.9, HEMP_HI)
+	_draw_ring(img, cx - 0.3, bot_cy - 0.3, loop_r, 1.9, HEMP_HI)
+
+	# Subtle dark rope-twist lay notches around both loops
+	for i: int in range(6):
+		var a: float = float(i) * (TAU / 6.0) + 0.35
+		var tx: float = cx + cos(a) * loop_r
+		var ty_top: float = top_cy + sin(a) * loop_r
+		var ty_bot: float = bot_cy + sin(a) * loop_r
+		var nx: float = -sin(a) * 1.1
+		var ny: float = cos(a) * 1.1
+		_draw_thick_line(img, tx - nx, ty_top - ny, tx + nx, ty_top + ny, 0.55, HEMP_SHD)
+		_draw_thick_line(img, tx - nx, ty_bot - ny, tx + nx, ty_bot + ny, 0.55, HEMP_SHD)
+
+	# Clean over-under rope cinch right at the narrow figure-8 waist (31.5, 31.5)
+	_draw_thick_line(img, 28.4, 30.2, 34.6, 32.8, 2.3, HEMP_SHD)
+	_draw_thick_line(img, 28.6, 30.3, 34.4, 32.7, 1.4, HEMP_HI)
+	_draw_disc(img, cx, 31.5, 1.3, HEMP_TIP)
 
 
 # --- 5. CRANE: pulley wheel at top with curved forged iron hoist hook below ---

@@ -34,12 +34,17 @@ const MILLRACE_POINTS: Array[Vector2] = [
 
 # Winding cobble/dirt road network segments: [a: Vector2, b: Vector2, half_width: float]
 const ROAD_SEGMENTS := [
-	# Route 1: Mill Island -> Mill Causeway -> Stone Bridge -> Crossroads -> East Steenweg
+	# Route 1: West Ghent Road -> Mill Island -> Mill Causeway -> Stone Bridge -> Crossroads -> East Steenweg -> East Hills
+	[Vector2(-190.0, 20.0), Vector2(-152.0, 16.0), 2.0],
+	[Vector2(-152.0, 16.0), Vector2(-104.0, 14.0), 2.1],
+	[Vector2(-104.0, 14.0), Vector2(-54.0, 14.0), 2.2],
 	[Vector2(-54.0, 14.0), Vector2(-24.0, 10.0), 2.3],
 	[Vector2(-24.0, 10.0), Vector2(1.0, 6.0), 2.4],
 	[Vector2(1.0, 6.0), Vector2(32.0, 10.0), 2.6],
 	[Vector2(32.0, 10.0), Vector2(72.0, 10.0), 2.5],
 	[Vector2(72.0, 10.0), Vector2(120.0, 10.0), 2.3],
+	[Vector2(120.0, 10.0), Vector2(158.0, 14.0), 2.2],
+	[Vector2(158.0, 14.0), Vector2(190.0, 20.0), 2.1],
 	# Route 2: Crossroads -> North Quarry/Bastion Road -> Bastion Approach
 	[Vector2(32.0, 10.0), Vector2(44.0, -14.0), 2.3],
 	[Vector2(44.0, -14.0), Vector2(52.0, -34.0), 2.4],
@@ -208,6 +213,9 @@ static func road_signed_dist(x: float, z: float) -> float:
 		var d := _sd_segment_2d(p, seg[0] as Vector2, seg[1] as Vector2) - float(seg[2])
 		if d < best:
 			best = d
+	# Packed earth / ash clearings under Campfire & Ropewalk Mooring Post
+	best = minf(best, p.distance_to(Vector2(18.0, 30.0)) - 3.6)
+	best = minf(best, p.distance_to(Vector2(12.0, 22.0)) - 2.4)
 	return best
 
 
@@ -243,6 +251,15 @@ static func is_foliage_excluded(x: float, z: float) -> bool:
 	if p.distance_to(FENS_CENTER) < 14.0:
 		return true
 	if p.distance_to(Vector2(50.0, -40.0)) < 18.0:
+		return true
+	# Keep interactive props & border archways clear of tall grass and flowers
+	if p.distance_to(Vector2(18.0, 30.0)) < 5.0:
+		return true
+	if p.distance_to(Vector2(12.0, 22.0)) < 3.8:
+		return true
+	if p.distance_to(Vector2(122.0, 10.0)) < 6.2:
+		return true
+	if p.distance_to(Vector2(-104.0, 14.0)) < 6.2:
 		return true
 	return false
 

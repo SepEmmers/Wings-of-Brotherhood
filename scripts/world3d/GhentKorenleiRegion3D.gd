@@ -50,7 +50,7 @@ const CULVERT_XZ := Vector2(-44.0, -44.0)
 const SILK_COFFER_XZ := Vector2(-56.0, -56.0)
 const ALARM_BELL_XZ := Vector2(52.0, -14.0)
 const DYE_TUB_XZ := Vector2(-34.0, 20.0)
-const EVIDENCE_CHEST_XZ := Vector2(63.2, -8.0)
+const EVIDENCE_CHEST_XZ := Vector2(65.6, -10.8)
 const BRABANTPOORT_XZ := Vector2(108.0, 4.0)
 const BARGE_PORTAL_XZ := Vector2(-15.5, 46.0)
 
@@ -61,6 +61,7 @@ var interior_mgr = null
 var sandbox_physics = null
 var crime_mgr = null
 var living_world = null
+var nav_region: NavigationRegion3D = null
 var nav_mesh_builder = null
 var diegetic_prompts = null
 
@@ -178,7 +179,7 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 			_grounded_v3(ALARM_BELL_XZ.x, ALARM_BELL_XZ.y, 0.0),
 		],
 		"dye_tub_pos": _grounded_v3(DYE_TUB_XZ.x, DYE_TUB_XZ.y, 0.0),
-		"evidence_chest_pos": _grounded_v3(EVIDENCE_CHEST_XZ.x, EVIDENCE_CHEST_XZ.y, 0.58),
+		"evidence_chest_pos": _grounded_v3(EVIDENCE_CHEST_XZ.x, EVIDENCE_CHEST_XZ.y, 0.78),
 		"bailiff_pos": _grounded_v3(60.0, -8.0, 0.0),
 	})
 	crime_mgr.alarm_rung.connect(func(_pos): _emit_status("Vrijdagmarkt alarm rung! Watch converging!"))
@@ -222,12 +223,13 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 	if ResourceLoader.exists(NAVMESH_BUILDER_PATH):
 		var NavScript = load(NAVMESH_BUILDER_PATH)
 		if NavScript != null and NavScript.has_method("build_for_region"):
-			nav_mesh_builder = NavScript.build_for_region(self, self, {
+			nav_region = NavScript.build_for_region(self, self, {
 				"waterline_y": WATERLINE_Y,
 				"half_extent": FLIGHT_EXTENT,
 				"push_doors": interior_mgr.push_doors if interior_mgr != null else [],
-				"cell_size": 0.65,
+				"cell_size": 0.50,
 			})
+			nav_mesh_builder = nav_region
 
 	# 13. Optional DiegeticPrompt3D (gracefully guarded if not present)
 	_setup_diegetic_prompts()

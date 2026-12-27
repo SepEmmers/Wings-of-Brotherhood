@@ -1181,6 +1181,27 @@ func _build_river_barge(parent: Node3D, bname: String, pos: Vector3, yaw_deg: fl
 	return barge
 
 
+func _make_brabant_pbr_mat(key: String, alb_path: String, nrm_path: String, tint: Color, uv_scale: float = 0.65, rough: float = 0.90, metal: float = 0.0) -> StandardMaterial3D:
+	if _mat_cache.has(key):
+		return _mat_cache[key] as StandardMaterial3D
+	var m := StandardMaterial3D.new()
+	m.resource_name = key
+	m.albedo_color = tint
+	if ResourceLoader.exists(alb_path):
+		m.albedo_texture = load(alb_path) as Texture2D
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	if not nrm_path.is_empty() and ResourceLoader.exists(nrm_path):
+		m.normal_enabled = true
+		m.normal_texture = load(nrm_path) as Texture2D
+		m.normal_scale = 0.90
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3.ONE * uv_scale
+	m.roughness = rough
+	m.metallic = metal
+	_mat_cache[key] = m
+	return m
+
+
 func _build_campfire_and_butcher_roost(parent: Node3D) -> void:
 	var gx := 18.0
 	var gz := 30.0
@@ -1193,49 +1214,115 @@ func _build_campfire_and_butcher_roost(parent: Node3D) -> void:
 	var mat_stone: Material = proc_materials.get_material("limestone")
 	var mat_oak: Material = proc_materials.get_material("timber")
 	var mat_dark: Material = proc_materials.get_material("timber_dark")
-	var mat_steel := _make_flat_mat("CleaverSteel", Color(0.62, 0.64, 0.66), 0.32, 0.78)
+	var mat_endgrain := _make_brabant_pbr_mat(
+		"ButcherEndGrain",
+		"res://assets/models/village_poc/textures/oak_timber_albedo.png",
+		"res://assets/models/village_poc/textures/oak_timber_normal.png",
+		Color(0.58, 0.44, 0.28),
+		1.25,
+		0.88,
+		0.0
+	)
+	var mat_iron := _make_brabant_pbr_mat(
+		"CampWroughtIron",
+		"res://assets/hd2d/textures/tex_wrought_iron.png",
+		"res://assets/hd2d/textures/tex_wrought_iron_n.png",
+		Color(0.24, 0.23, 0.25),
+		1.4,
+		0.50,
+		0.68
+	)
+	var mat_ash := _make_brabant_pbr_mat(
+		"CampCharredAsh",
+		"res://assets/hd2d/textures/tex_charred_soil.png",
+		"res://assets/hd2d/textures/tex_charred_soil_n.png",
+		Color(0.32, 0.28, 0.25),
+		0.95,
+		0.96,
+		0.0
+	)
+	var mat_ember_bed := _make_flat_mat("CharcoalEmberBed", Color(0.18, 0.09, 0.05), 0.94, 0.0)
+	mat_ember_bed.emission_enabled = true
+	mat_ember_bed.emission = Color(0.88, 0.30, 0.06)
+	mat_ember_bed.emission_energy_multiplier = 0.85
+	var mat_steel := _make_flat_mat("CleaverForgedSteel", Color(0.28, 0.29, 0.32), 0.46, 0.72)
 
-	# Stone fire ring
-	for i in range(9):
-		var ang := (float(i) / 9.0) * TAU
-		_add_static_box(root, "FireStone_%d" % i, Vector3(0.44, 0.28, 0.34),
-			Vector3(cos(ang) * 0.92, 0.12, sin(ang) * 0.92), mat_stone, true, Vector3(0.0, -rad_to_deg(ang), 0.0))
+	# Dark charcoal ash bed (proud of ground by 0.04m, zero Z-fight) + glowing coal core
+	_add_static_cyl(root, "CampAshBed", 0.94, 1.14, 0.08, Vector3(0.0, 0.04, 0.0), mat_ash, false)
+	_add_static_cyl(root, "CampEmberBed", 0.36, 0.62, 0.14, Vector3(0.0, 0.11, 0.0), mat_ember_bed, false)
 
-	# Crossed logs
-	_add_static_cyl(root, "FireLogA", 0.11, 0.12, 1.35, Vector3(0.0, 0.14, 0.0), mat_dark, true, Vector3(90.0, 22.0, 0.0))
-	_add_static_cyl(root, "FireLogB", 0.11, 0.12, 1.35, Vector3(0.0, 0.22, 0.0), mat_dark, true, Vector3(90.0, 112.0, 0.0))
+	# Irregular hearth cobbles ring seated firmly into the ash bed
+	var cobble_count := 11
+	for i in range(cobble_count):
+		var ang := (float(i) / float(cobble_count)) * TAU
+		var cw := 0.38 + (float(i % 3) * 0.05)
+		var ch := 0.22 + (float((i + 1) % 3) * 0.045)
+		var cd := 0.30 + (float(i % 2) * 0.05)
+		var rr := 0.95 + (0.04 if (i % 2 == 0) else -0.03)
+		var tilt := 4.0 if (i % 2 == 0) else -5.0
+		_add_static_box(
+			root, "FireStone_%d" % i, Vector3(cw, ch, cd),
+			Vector3(cos(ang) * rr, ch * 0.44, sin(ang) * rr), mat_stone, true,
+			Vector3(tilt, -rad_to_deg(ang) + float((i % 3) - 1) * 7.0, 0.0)
+		)
 
-	# Glowing ember core & rising ember particles
+	# Crossed oak firewood logs over the glowing ember mound
+	_add_static_cyl(root, "FireLogA", 0.095, 0.115, 1.24, Vector3(0.0, 0.17, 0.0), mat_dark, true, Vector3(90.0, 22.0, 0.0))
+	_add_static_cyl(root, "FireLogB", 0.095, 0.110, 1.18, Vector3(0.0, 0.25, 0.0), mat_dark, true, Vector3(90.0, 112.0, 0.0))
+	_add_static_cyl(root, "FireLogC", 0.075, 0.092, 0.88, Vector3(0.18, 0.27, -0.14), mat_dark, true, Vector3(58.0, -38.0, 0.0))
+	_add_static_cyl(root, "FireLogD", 0.075, 0.088, 0.84, Vector3(-0.16, 0.26, 0.16), mat_dark, true, Vector3(62.0, 145.0, 0.0))
+
+	# Layered glowing flame core & rising ember particles
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_color = Color(1.0, 0.50, 0.12)
+	fmat.emission_enabled = true
+	fmat.emission = Color(1.0, 0.54, 0.14)
+	fmat.emission_energy_multiplier = 3.2
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var fmat_inner := StandardMaterial3D.new()
+	fmat_inner.albedo_color = Color(1.0, 0.82, 0.34)
+	fmat_inner.emission_enabled = true
+	fmat_inner.emission = Color(1.0, 0.78, 0.28)
+	fmat_inner.emission_energy_multiplier = 3.8
+	fmat_inner.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
 	var flame := MeshInstance3D.new()
 	flame.name = "CampfireFlame"
 	var fc := CylinderMesh.new()
-	fc.top_radius = 0.06
-	fc.bottom_radius = 0.34
-	fc.height = 0.72
+	fc.top_radius = 0.05
+	fc.bottom_radius = 0.32
+	fc.height = 0.68
 	flame.mesh = fc
-	var fmat := StandardMaterial3D.new()
-	fmat.albedo_color = Color(1.0, 0.54, 0.14)
-	fmat.emission_enabled = true
-	fmat.emission = Color(1.0, 0.58, 0.16)
-	fmat.emission_energy_multiplier = 3.6
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flame.material_override = fmat
-	flame.position = Vector3(0.0, 0.42, 0.0)
+	flame.position = Vector3(0.0, 0.48, 0.0)
 	root.add_child(flame)
+
+	var flame_inner := MeshInstance3D.new()
+	flame_inner.name = "CampfireFlameCore"
+	var fic := CylinderMesh.new()
+	fic.top_radius = 0.03
+	fic.bottom_radius = 0.18
+	fic.height = 0.46
+	flame_inner.mesh = fic
+	flame_inner.material_override = fmat_inner
+	flame_inner.position = Vector3(0.04, 0.40, -0.02)
+	flame_inner.rotation_degrees = Vector3(4.0, 28.0, -5.0)
+	root.add_child(flame_inner)
 
 	var embers := CPUParticles3D.new()
 	embers.name = "CampfireEmbers"
-	embers.amount = 22
+	embers.amount = 24
 	embers.lifetime = 1.4
-	embers.position = Vector3(0.0, 0.48, 0.0)
+	embers.position = Vector3(0.0, 0.56, 0.0)
 	embers.direction = Vector3(0.0, 1.0, 0.0)
 	embers.spread = 28.0
 	embers.initial_velocity_min = 0.8
 	embers.initial_velocity_max = 1.8
 	embers.gravity = Vector3(0.12, 0.65, -0.08)
 	var em := BoxMesh.new()
-	em.size = Vector3(0.06, 0.06, 0.06)
-	em.material = fmat
+	em.size = Vector3(0.05, 0.05, 0.05)
+	em.material = fmat_inner
 	embers.mesh = em
 	root.add_child(embers)
 
@@ -1243,15 +1330,29 @@ func _build_campfire_and_butcher_roost(parent: Node3D) -> void:
 	_campfire_light.light_color = Color(1.0, 0.62, 0.24)
 	_campfire_light.light_energy = 3.2
 	_campfire_light.omni_range = 14.0
-	_campfire_light.position = Vector3(0.0, 1.15, 0.0)
+	_campfire_light.position = Vector3(0.0, 1.20, 0.0)
 	root.add_child(_campfire_light)
 
-	# Oak butcher chopping block with steel cleaver + rustic bench
-	_add_static_cyl(root, "ButcherBlock", 0.46, 0.48, 0.86, Vector3(2.2, 0.43, 0.6), mat_oak, true)
-	_add_static_box(root, "ButcherCleaverBlade", Vector3(0.03, 0.20, 0.34), Vector3(2.24, 0.96, 0.6), mat_steel, false, Vector3(0.0, 20.0, -18.0))
+	# Three-legged iron-banded oak butcher block + angled forged cleaver + rustic bench
+	_add_static_cyl(root, "ButcherSlab", 0.45, 0.46, 0.34, Vector3(2.2, 0.73, 0.6), mat_oak, true)
+	_add_static_cyl(root, "ButcherTopBoard", 0.41, 0.41, 0.05, Vector3(2.2, 0.905, 0.6), mat_endgrain, true)
+	_add_static_cyl(root, "ButcherHoopHi", 0.468, 0.468, 0.06, Vector3(2.2, 0.80, 0.6), mat_iron, true)
+	_add_static_cyl(root, "ButcherHoopLo", 0.474, 0.474, 0.06, Vector3(2.2, 0.63, 0.6), mat_iron, true)
+	for li in range(3):
+		var la := deg_to_rad(float(li) * 120.0 + 25.0)
+		_add_static_box(
+			root, "ButcherLeg_%d" % li, Vector3(0.13, 0.60, 0.13),
+			Vector3(2.2 + cos(la) * 0.29, 0.29, 0.6 + sin(la) * 0.29), mat_dark, true,
+			Vector3(-sin(la) * 10.0, -rad_to_deg(la), cos(la) * 10.0)
+		)
+	# Forged darkened-steel cleaver tilted naturally into the chopping block (no white glare card!)
+	_add_static_box(root, "ButcherCleaverBlade", Vector3(0.024, 0.14, 0.28), Vector3(2.26, 0.955, 0.58), mat_steel, false, Vector3(0.0, 32.0, -56.0))
+	_add_static_box(root, "ButcherCleaverSpine", Vector3(0.032, 0.026, 0.28), Vector3(2.30, 1.005, 0.58), mat_iron, false, Vector3(0.0, 32.0, -56.0))
+	_add_static_cyl(root, "ButcherCleaverHandle", 0.028, 0.032, 0.18, Vector3(2.12, 1.00, 0.45), mat_dark, false, Vector3(84.0, 32.0, -24.0))
+
 	_add_static_box(root, "CampBench", Vector3(2.2, 0.14, 0.48), Vector3(-2.1, 0.46, -0.8), mat_oak, true, Vector3(0.0, 32.0, 0.0))
 	for bl in [-0.75, 0.75]:
-		_add_static_box(root, "BenchLeg", Vector3(0.18, 0.42, 0.42), Vector3(-2.1 + cos(deg_to_rad(32.0)) * bl, 0.21, -0.8 - sin(deg_to_rad(32.0)) * bl), mat_dark, true, Vector3(0.0, 32.0, 0.0))
+		_add_static_box(root, "BenchLeg", Vector3(0.18, 0.44, 0.42), Vector3(-2.1 + cos(deg_to_rad(32.0)) * bl, 0.22, -0.8 - sin(deg_to_rad(32.0)) * bl), mat_dark, true, Vector3(0.0, 32.0, 0.0))
 
 
 func _build_ropewalk_mooring_post(parent: Node3D) -> void:
@@ -1264,22 +1365,115 @@ func _build_ropewalk_mooring_post(parent: Node3D) -> void:
 	parent.add_child(root)
 
 	var mat_stone: Material = proc_materials.get_material("limestone")
+	var mat_trim: Material = proc_materials.get_material("limestone_trim")
+	var mat_oak: Material = proc_materials.get_material("timber")
 	var mat_dark: Material = proc_materials.get_material("timber_dark")
-	var mat_rope := _make_flat_mat("HempRope", Color(0.64, 0.54, 0.36), 0.95, 0.0)
+	var mat_iron := _make_brabant_pbr_mat(
+		"MooringWroughtIron",
+		"res://assets/hd2d/textures/tex_wrought_iron.png",
+		"res://assets/hd2d/textures/tex_wrought_iron_n.png",
+		Color(0.22, 0.22, 0.24),
+		1.4,
+		0.48,
+		0.70
+	)
+	var mat_rope := _make_brabant_pbr_mat(
+		"HempRopeWoven",
+		"res://assets/hd2d/textures/tex_burlap_weave.png",
+		"res://assets/hd2d/textures/tex_burlap_weave_n.png",
+		Color(0.68, 0.56, 0.36),
+		2.2,
+		0.95,
+		0.0
+	)
 
-	_add_static_box(root, "MooringStonePad", Vector3(1.6, 0.22, 1.6), Vector3(0.0, 0.08, 0.0), mat_stone, true)
-	_add_static_cyl(root, "OakBollard", 0.22, 0.25, 1.18, Vector3(0.0, 0.72, 0.0), mat_dark, true)
-	var coil := MeshInstance3D.new()
-	coil.name = "RopeCoil"
-	var ct := TorusMesh.new()
-	ct.inner_radius = 0.24
-	ct.outer_radius = 0.36
-	ct.rings = 16
-	ct.ring_segments = 8
-	coil.mesh = ct
-	coil.material_override = mat_rope
-	coil.position = Vector3(0.0, 0.62, 0.0)
-	root.add_child(coil)
+	# Stone cobble base pad + raised plinth collar
+	_add_static_box(root, "MooringStonePad", Vector3(1.56, 0.20, 1.56), Vector3(0.0, 0.08, 0.0), mat_stone, true)
+	_add_static_cyl(root, "MooringCollar", 0.34, 0.40, 0.14, Vector3(0.0, 0.23, 0.0), mat_trim, true)
+
+	# Weathered banded oak mooring bollard with iron cross-pin & forged mooring ring
+	_add_static_cyl(root, "OakBollard", 0.19, 0.23, 1.08, Vector3(0.0, 0.80, 0.0), mat_dark, true)
+	_add_static_cyl(root, "BollardCap", 0.17, 0.22, 0.10, Vector3(0.0, 1.38, 0.0), mat_oak, true)
+	_add_static_cyl(root, "BollardBandHi", 0.212, 0.215, 0.06, Vector3(0.0, 1.22, 0.0), mat_iron, true)
+	_add_static_cyl(root, "BollardBandLo", 0.232, 0.236, 0.06, Vector3(0.0, 0.46, 0.0), mat_iron, true)
+	_add_static_cyl(root, "BollardCrossPin", 0.044, 0.044, 0.72, Vector3(0.0, 1.10, 0.0), mat_iron, true, Vector3(0.0, 28.0, 90.0))
+
+	# Iron eye-bracket & hanging mooring ring on bollard front
+	_add_static_box(root, "MooringRingMount", Vector3(0.10, 0.12, 0.10), Vector3(0.0, 0.82, 0.22), mat_iron, true)
+	var ring_body := StaticBody3D.new()
+	ring_body.name = "MooringIronRing"
+	ring_body.position = Vector3(0.0, 0.74, 0.27)
+	ring_body.rotation_degrees = Vector3(72.0, 0.0, 0.0)
+	var ring_mi := MeshInstance3D.new()
+	var rt := TorusMesh.new()
+	rt.inner_radius = 0.075
+	rt.outer_radius = 0.115
+	rt.rings = 14
+	rt.ring_segments = 8
+	ring_mi.mesh = rt
+	ring_mi.material_override = mat_iron
+	ring_body.add_child(ring_mi)
+	var ring_cs := CollisionShape3D.new()
+	var ring_sh := CylinderShape3D.new()
+	ring_sh.radius = 0.115
+	ring_sh.height = 0.04
+	ring_cs.shape = ring_sh
+	ring_body.add_child(ring_cs)
+	root.add_child(ring_body)
+
+	# Stacked coiled hemp rope wrapped cleanly around the base + spare flat deck coil
+	var base_coils := [
+		[0.24, 0.34, 0.33],
+		[0.23, 0.31, 0.40],
+		[0.22, 0.29, 0.47],
+	]
+	for ci in range(base_coils.size()):
+		var cfg: Array = base_coils[ci]
+		var cb := StaticBody3D.new()
+		cb.name = "RopeCoilBase_%d" % ci
+		cb.position = Vector3(0.0, float(cfg[2]), 0.0)
+		var cmi := MeshInstance3D.new()
+		var ct := TorusMesh.new()
+		ct.inner_radius = float(cfg[0])
+		ct.outer_radius = float(cfg[1])
+		ct.rings = 18
+		ct.ring_segments = 8
+		cmi.mesh = ct
+		cmi.material_override = mat_rope
+		cb.add_child(cmi)
+		var ccs := CollisionShape3D.new()
+		var csh := CylinderShape3D.new()
+		csh.radius = float(cfg[1])
+		csh.height = float(cfg[1]) - float(cfg[0])
+		ccs.shape = csh
+		cb.add_child(ccs)
+		root.add_child(cb)
+
+	var deck_coils := [
+		[0.14, 0.22, 0.22],
+		[0.19, 0.27, 0.22],
+	]
+	for di in range(deck_coils.size()):
+		var dcfg: Array = deck_coils[di]
+		var db := StaticBody3D.new()
+		db.name = "RopeCoilDeck_%d" % di
+		db.position = Vector3(0.46, float(dcfg[2]), 0.34)
+		var dmi := MeshInstance3D.new()
+		var dt := TorusMesh.new()
+		dt.inner_radius = float(dcfg[0])
+		dt.outer_radius = float(dcfg[1])
+		dt.rings = 16
+		dt.ring_segments = 8
+		dmi.mesh = dt
+		dmi.material_override = mat_rope
+		db.add_child(dmi)
+		var dcs := CollisionShape3D.new()
+		var dsh := CylinderShape3D.new()
+		dsh.radius = float(dcfg[1])
+		dsh.height = float(dcfg[1]) - float(dcfg[0])
+		dcs.shape = dsh
+		db.add_child(dcs)
+		root.add_child(db)
 
 
 func _build_ancient_golden_shrine(parent: Node3D) -> void:
@@ -1903,25 +2097,54 @@ func _add_fence_run(parent: Node3D, p0: Vector2, p1: Vector2, posts: int, skip_s
 func _add_chimney_smoke(parent: Node3D, local_pos: Vector3) -> void:
 	var smoke := CPUParticles3D.new()
 	smoke.position = local_pos
-	smoke.amount = 14
+	smoke.amount = 12
 	smoke.lifetime = 3.8
 	smoke.direction = Vector3(0.22, 1.0, -0.14).normalized()
 	smoke.spread = 16.0
 	smoke.initial_velocity_min = 0.55
 	smoke.initial_velocity_max = 1.05
 	smoke.gravity = Vector3(0.18, 0.14, -0.08)
-	smoke.scale_amount_min = 0.28
-	smoke.scale_amount_max = 0.95
-	var sm_mesh := SphereMesh.new()
-	sm_mesh.radius = 0.35
-	sm_mesh.height = 0.70
-	sm_mesh.radial_segments = 8
-	sm_mesh.rings = 4
+	var sc := Curve.new()
+	sc.add_point(Vector2(0.0, 0.42))
+	sc.add_point(Vector2(0.45, 1.10))
+	sc.add_point(Vector2(1.0, 2.00))
+	smoke.scale_amount_curve = sc
+	var grad := Gradient.new()
+	grad.set_offset(0, 0.0)
+	grad.set_color(0, Color(0.78, 0.76, 0.72, 0.0))
+	grad.add_point(0.18, Color(0.78, 0.76, 0.72, 0.26))
+	grad.add_point(0.62, Color(0.74, 0.72, 0.68, 0.12))
+	grad.set_offset(grad.get_point_count() - 1, 1.0)
+	grad.set_color(grad.get_point_count() - 1, Color(0.72, 0.70, 0.66, 0.0))
+	smoke.color_ramp = grad
+
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.84, 0.84)
 	var sm_mat := StandardMaterial3D.new()
-	sm_mat.albedo_color = Color(0.84, 0.82, 0.78, 0.24)
+	sm_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	sm_mat.albedo_texture = _get_soft_smoke_tex()
+	sm_mat.vertex_color_use_as_albedo = true
 	sm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm_mat.roughness = 1.0
+	sm_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	sm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm_mesh.material = sm_mat
-	smoke.mesh = sm_mesh
+	sm_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	sm_mat.billboard_keep_scale = true
+	qm.material = sm_mat
+	smoke.mesh = qm
 	parent.add_child(smoke)
+
+
+func _get_soft_smoke_tex() -> ImageTexture:
+	if _mat_cache.has("__soft_smoke_tex"):
+		return _mat_cache["__soft_smoke_tex"] as ImageTexture
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	for py in range(32):
+		for px in range(32):
+			var dx: float = (float(px) - 15.5) / 14.5
+			var dy: float = (float(py) - 15.5) / 14.5
+			var r2: float = dx * dx + dy * dy
+			var a: float = clampf(exp(-r2 * 2.6) * (1.0 - smoothstep(0.65, 1.0, sqrt(r2))), 0.0, 1.0)
+			img.set_pixel(px, py, Color(1.0, 1.0, 1.0, a))
+	var tex := ImageTexture.create_from_image(img)
+	_mat_cache["__soft_smoke_tex"] = tex
+	return tex

@@ -1018,6 +1018,7 @@ func _place_lantern(pos: Vector3, yaw_deg: float) -> void:
 
 func _add_chimney_smoke(parent: Node3D, local_pos: Vector3) -> void:
 	var smoke := CPUParticles3D.new()
+	smoke.name = "ChimneySmoke"
 	smoke.position = local_pos
 	smoke.amount = 14
 	smoke.lifetime = 3.8
@@ -1026,18 +1027,34 @@ func _add_chimney_smoke(parent: Node3D, local_pos: Vector3) -> void:
 	smoke.initial_velocity_min = 0.55
 	smoke.initial_velocity_max = 1.05
 	smoke.gravity = Vector3(0.18, 0.14, -0.08)
-	smoke.scale_amount_min = 0.28
-	smoke.scale_amount_max = 0.95
+	smoke.scale_amount_min = 0.45
+	smoke.scale_amount_max = 0.85
+	var scale_curve := Curve.new()
+	scale_curve.add_point(Vector2(0.0, 0.45))
+	scale_curve.add_point(Vector2(0.35, 1.0))
+	scale_curve.add_point(Vector2(1.0, 1.85))
+	smoke.scale_amount_curve = scale_curve
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.18, 0.65, 1.0])
+	fade.colors = PackedColorArray([
+		Color(0.76, 0.75, 0.72, 0.0),
+		Color(0.76, 0.75, 0.72, 0.30),
+		Color(0.78, 0.77, 0.74, 0.14),
+		Color(0.80, 0.79, 0.76, 0.0),
+	])
+	smoke.color_ramp = fade
 	var sm_mesh := SphereMesh.new()
-	sm_mesh.radius = 0.35
-	sm_mesh.height = 0.70
+	sm_mesh.radius = 0.34
+	sm_mesh.height = 0.62
 	sm_mesh.radial_segments = 8
 	sm_mesh.rings = 4
 	var sm_mat := StandardMaterial3D.new()
-	sm_mat.albedo_color = Color(0.84, 0.82, 0.78, 0.24)
+	sm_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	sm_mat.vertex_color_use_as_albedo = true
 	sm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sm_mat.roughness = 1.0
 	sm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	sm_mesh.material = sm_mat
 	smoke.mesh = sm_mesh
 	parent.add_child(smoke)

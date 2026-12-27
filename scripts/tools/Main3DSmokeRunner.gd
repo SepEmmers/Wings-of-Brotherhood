@@ -10,6 +10,7 @@ const CollisionAuditScript := preload("res://scripts/village3d/Village3DCollisio
 const AnimAuditScript := preload("res://scripts/village3d/Village3DAnimAudit.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
 const SaveManager3DScript := preload("res://scripts/systems/SaveManager3D.gd")
+const NavMeshBuilderScript := preload("res://scripts/world3d/NavMeshBuilder3D.gd")
 
 var main_dir = null
 var _smoke: bool = false
@@ -42,20 +43,25 @@ func _physics_process(_delta: float) -> void:
 
 	if _smoke:
 		if _phase == 0 and _frame >= 18:
-			_run_brabant_smoke()
-			main_dir.load_region("port_of_bruges", {"skip_intro": true})
+			_run_bruges_smoke()
+			main_dir.transition_to_region("brabant_fens", "default")
 			_phase = 1
 			_frame = 0
 		elif _phase == 1 and _frame >= 18:
-			_run_bruges_smoke()
-			main_dir.load_region("heverlee_valley")
+			_run_brabant_smoke()
+			main_dir.transition_to_region("ghent_city", "brabant_gate")
 			_phase = 2
 			_frame = 0
 		elif _phase == 2 and _frame >= 18:
+			_run_ghent_smoke()
+			main_dir.transition_to_region("heverlee_valley", "west_gate")
+			_phase = 3
+			_frame = 0
+		elif _phase == 3 and _frame >= 18:
 			_run_heverlee_smoke()
 			_done = true
 			if _fails.is_empty():
-				print("MAIN3D_SMOKE_PASS regions=brabant_fens,port_of_bruges,heverlee_valley")
+				print("MAIN3D_SMOKE_PASS regions=port_of_bruges,brabant_fens,ghent_city,heverlee_valley")
 			else:
 				for f in _fails:
 					print("MAIN3D_SMOKE_FAIL ", f)
@@ -65,21 +71,12 @@ func _physics_process(_delta: float) -> void:
 func _run_brabant_smoke() -> void:
 	var region = main_dir.active_region
 	if region == null or region.region_id != "brabant_fens":
-		_fails.append("expected default active_region=brabant_fens, got %s" % (region.region_id if region != null else "null"))
+		_fails.append("expected active_region=brabant_fens, got %s" % (region.region_id if region != null else "null"))
 		return
 	if not WorldAtlas3DScript.is_playable("brabant_fens"):
 		_fails.append("WorldAtlas3D brabant_fens not playable")
 
-	# 1. Title screen -> Embark flow
-	if main_dir.ui == null or not main_dir.ui.is_title_visible():
-		_fails.append("Title screen did not boot visible")
-	main_dir.embark_from_title("Bram")
-	if main_dir.ui.is_title_visible():
-		_fails.append("Title screen still visible after embark")
-	if GameState.player_name != "Bram":
-		_fails.append("GameState.player_name mismatch: %s" % GameState.player_name)
-
-	# 2. Camera mouse-look verification via real Main._input() routing
+	# 1. Camera mouse-look verification via real Main._input() routing
 	var p = region.player
 	var yaw0: float = p._cam_yaw
 	var pitch0: float = p._cam_pitch
@@ -91,7 +88,7 @@ func _run_brabant_smoke() -> void:
 	else:
 		print("MAIN3D_CAM_LOOK_PASS dyaw=%.3f dpitch=%.3f" % [p._cam_yaw - yaw0, p._cam_pitch - pitch0])
 
-	# 3. Clean dialogue & floating bark verification
+	# 2. Clean dialogue & floating bark verification
 	main_dir.ui.show_dialogue([
 		{"speaker": "Guard", "portrait": "portrait_watchman.png", "text": "Guard: Move along, lad."}
 	])
@@ -105,7 +102,7 @@ func _run_brabant_smoke() -> void:
 	if main_dir.ui.dialogue_active:
 		_fails.append("DialogueBox did not close after advancing")
 
-	# 4. Z-fighting & solid collision audit on the brand-new Brabant 3D map
+	# 3. Z-fighting & solid collision audit on the Brabant 3D map
 	if region.world_builder != null:
 		region.world_builder.step_environment(0.0, p.global_position, region.dragon.global_position, 1.0)
 	var zf = ZFightAuditScript.run_audit(region)
@@ -127,6 +124,25 @@ func _run_brabant_smoke() -> void:
 		for mn in col_res.get("missing_names", []):
 			print("  BRABANT_MISSING_COL ", mn)
 		_fails.append("Brabant missing collisions: %d" % int(col_res.get("missing", 0)))
+
+	# 4. NavMesh, Diegetic Prompts & Overworld Border Portals check
+	var nav_sum: Dictionary = NavMeshBuilderScript.get_nav_summary(region.nav_region) if region.nav_region != null else {}
+	var nav_polys: int = int(nav_sum.get("polygons", 0))
+	var bridge_from := Vector3(24.0, region.world_builder.sample_ground_y(24.0, 8.0) + 0.2, 8.0)
+	var bridge_to := Vector3(-28.0, region.world_builder.sample_ground_y(-28.0, 10.0) + 0.2, 10.0)
+	var nav_path: PackedVector3Array = NavMeshBuilderScript.query_path(region.nav_region, bridge_from, bridge_to) if region.nav_region != null else PackedVector3Array()
+	var dp_reg: int = region.diegetic_prompts.get_registered_count() if region.diegetic_prompts != null else 0
+	var dp_vis: int = 0
+	if region.diegetic_prompts != null:
+		var camp_p := Vector3(18.0, region.world_builder.sample_ground_y(18.0, 30.0) + 0.2, 30.0)
+		region.diegetic_prompts.step_prompts(0.5, camp_p, false)
+		dp_vis = region.diegetic_prompts.get_visible_count()
+	if nav_polys <= 0 or nav_path.size() < 2 or dp_reg <= 0 or dp_vis <= 0:
+		_fails.append("Brabant polish check failed nav_polys=%d path=%d dp_reg=%d dp_vis=%d" % [nav_polys, nav_path.size(), dp_reg, dp_vis])
+	else:
+		print("BRABANT_POLISH_PASS nav_polys=%d nav_links=%d bridge_path_pts=%d diegetic_reg=%d diegetic_vis=%d" % [
+			nav_polys, int(nav_sum.get("links", 0)), nav_path.size(), dp_reg, dp_vis
+		])
 
 	# 5. All Translated 3D Gameplay Systems Verification
 	var i_res: Dictionary = region.interior_mgr.run_smoke_check(p) if region.interior_mgr != null else {}
@@ -167,13 +183,86 @@ func _run_brabant_smoke() -> void:
 		])
 
 
+func _run_ghent_smoke() -> void:
+	var region = main_dir.active_region
+	if region == null or region.region_id != "ghent_city":
+		_fails.append("failed to switch to ghent_city, got %s" % (region.region_id if region != null else "null"))
+		return
+	if not WorldAtlas3DScript.is_playable("ghent_city"):
+		_fails.append("WorldAtlas3D ghent_city not playable")
+
+	var p = region.player
+	if p == null or region.dragon == null:
+		_fails.append("Ghent player or dragon missing")
+		return
+	# Verify brabant_gate spawn landed near East Gate
+	if p.global_position.distance_to(Vector3(98.0, p.global_position.y, 4.0)) > 8.0:
+		_fails.append("Ghent brabant_gate spawn mismatch: %s" % str(p.global_position))
+	else:
+		print("PORTAL_TRANSITION_PASS target=ghent_city spawn=brabant_gate pos=(%.1f,%.1f)" % [p.global_position.x, p.global_position.z])
+
+	if region.world_builder != null and region.world_builder.has_method("step_environment"):
+		region.world_builder.step_environment(0.0, p.global_position, region.dragon.global_position, 1.0)
+
+	var zf = ZFightAuditScript.run_audit(region)
+	var zf_h: int = int(zf.get("h_hits", 0))
+	var zf_v: int = int(zf.get("v_hits", 0))
+	print("GHENT_ZFIGHT_SUMMARY h_hits=%d v_hits=%d checked_meshes=%d checked_tris=%d" % [
+		zf_h, zf_v, int(zf.get("checked_meshes", 0)), int(zf.get("checked_tris", 0))
+	])
+	if zf_h > 0 or zf_v > 0:
+		for h in zf.get("clusters", []):
+			print("  GHENT_ZFIGHT_HIT ", h)
+		_fails.append("Ghent Z-fighting detected h=%d v=%d" % [zf_h, zf_v])
+
+	var col_res = CollisionAuditScript.run_audit(region, region.world_builder)
+	print("GHENT_COLLISION_SUMMARY solid_meshes=%d covered=%d missing=%d" % [
+		int(col_res.get("solid_meshes", 0)), int(col_res.get("covered", 0)), int(col_res.get("missing", 0))
+	])
+	if int(col_res.get("missing", 0)) > 0:
+		for mn in col_res.get("missing_names", []):
+			print("  GHENT_MISSING_COL ", mn)
+		_fails.append("Ghent missing collisions: %d" % int(col_res.get("missing", 0)))
+
+	var i_res: Dictionary = region.interior_mgr.run_smoke_check(p) if region.interior_mgr != null else {}
+	if not bool(i_res.get("ok", false)) or int(i_res.get("doors", 0)) < 2:
+		_fails.append("Ghent interiors failed: %s" % str(i_res))
+
+	var nav_sum: Dictionary = NavMeshBuilderScript.get_nav_summary(region.nav_region) if region.nav_region != null else {}
+	var nav_polys: int = int(nav_sum.get("polygons", 0))
+	var bridge_from := Vector3(-18.0, region.world_builder.sample_ground_y(-18.0, 2.0) + 0.2, 2.0)
+	var bridge_to := Vector3(18.0, region.world_builder.sample_ground_y(18.0, 2.0) + 0.2, 2.0)
+	var nav_path: PackedVector3Array = NavMeshBuilderScript.query_path(region.nav_region, bridge_from, bridge_to) if region.nav_region != null else PackedVector3Array()
+	var dp_reg: int = region.diegetic_prompts.get_registered_count() if region.diegetic_prompts != null else 0
+	var dp_vis: int = 0
+	if region.diegetic_prompts != null:
+		region.diegetic_prompts.step_prompts(0.5, Vector3(13.5, 1.0, -34.0), false)
+		dp_vis = region.diegetic_prompts.get_visible_count()
+
+	if nav_polys <= 0 or nav_path.size() < 2 or dp_reg <= 0 or dp_vis <= 0 or region.npcs.size() < 10:
+		_fails.append("Ghent systems failed nav_polys=%d path=%d dp_reg=%d dp_vis=%d npcs=%d" % [nav_polys, nav_path.size(), dp_reg, dp_vis, region.npcs.size()])
+	else:
+		print("GHENT_SYSTEMS_PASS interiors=%d npcs=%d nav_polys=%d nav_links=%d bridge_path_pts=%d diegetic_reg=%d diegetic_vis=%d" % [
+			int(i_res.get("doors", 0)), region.npcs.size(), nav_polys, int(nav_sum.get("links", 0)), nav_path.size(), dp_reg, dp_vis
+		])
+
+
 func _run_bruges_smoke() -> void:
 	var region = main_dir.active_region
 	if region == null or region.region_id != "port_of_bruges":
-		_fails.append("failed to switch to port_of_bruges, got %s" % (region.region_id if region != null else "null"))
+		_fails.append("expected default active_region=port_of_bruges (Chapter 1), got %s" % (region.region_id if region != null else "null"))
 		return
 	if not WorldAtlas3DScript.is_playable("port_of_bruges"):
 		_fails.append("WorldAtlas3D port_of_bruges not playable")
+
+	# 1. Title screen -> Embark flow in Chapter 1
+	if main_dir.ui == null or not main_dir.ui.is_title_visible():
+		_fails.append("Title screen did not boot visible in Chapter 1")
+	main_dir.embark_from_title("Bram")
+	if main_dir.ui.is_title_visible():
+		_fails.append("Title screen still visible after embark")
+	if GameState.player_name != "Bram":
+		_fails.append("GameState.player_name mismatch: %s" % GameState.player_name)
 
 	if not region.npcs.is_empty():
 		var test_npc = region.npcs[0]
@@ -321,13 +410,12 @@ func _setup_capture_shots() -> void:
 	_cap_cam.far = 1200.0
 	add_child(_cap_cam)
 	_cap_shots = [
-		{"name": "brabant_01_title_valley.png", "region": "brabant_fens", "mode": "title"},
-		{"name": "brabant_02_crossroads_bridge.png", "region": "brabant_fens", "mode": "brabant_crossroads"},
-		{"name": "brabant_03_watermill_farmstead.png", "region": "brabant_fens", "mode": "brabant_farmstead"},
-		{"name": "brabant_04_watermill_interior.png", "region": "brabant_fens", "mode": "brabant_watermill_interior"},
-		{"name": "brabant_05_weir_bastion_barge.png", "region": "brabant_fens", "mode": "brabant_bastion"},
-		{"name": "brabant_06_ridge_shrine_panorama.png", "region": "brabant_fens", "mode": "brabant_ridge"},
-		{"name": "brabant_07_causeway_traps_dragon.png", "region": "brabant_fens", "mode": "brabant_traps_dragon"},
+		{"name": "ghent_01_korenlei_bridge.png", "region": "ghent_city", "mode": "ghent_korenlei"},
+		{"name": "ghent_02_gravensteen_keep.png", "region": "ghent_city", "mode": "ghent_gravensteen"},
+		{"name": "ghent_03_vrijdagmarkt_toll.png", "region": "ghent_city", "mode": "ghent_toll"},
+		{"name": "ghent_04_brabantpoort_portal.png", "region": "ghent_city", "mode": "ghent_portal"},
+		{"name": "brabant_08_diegetic_prompts.png", "region": "brabant_fens", "mode": "brabant_diegetic"},
+		{"name": "brabant_09_east_border_arch.png", "region": "brabant_fens", "mode": "brabant_east_arch"},
 	]
 	_cap_idx = 0
 	_frame = 0
@@ -353,6 +441,8 @@ func _step_capture() -> void:
 				main_dir.embark_from_title("Bram")
 			main_dir.ui.hide_all_overlays()
 			main_dir.ui.set_hud_visible(true)
+			if main_dir != null and "_reticle" in main_dir and main_dir._reticle != null:
+				main_dir._reticle.visible = false
 			_cap_cam.current = true
 			if m == "brabant_crossroads":
 				if region.world_clock != null:
@@ -394,6 +484,48 @@ func _step_capture() -> void:
 					region.dragon.global_position = Vector3(-30.0, dy + 0.1, 14.0)
 				_cap_cam.global_position = Vector3(-8.0, 7.2, 24.5)
 				_cap_cam.look_at(Vector3(-24.0, 2.2, 10.0), Vector3.UP)
+			elif m == "ghent_korenlei":
+				if region.world_clock != null:
+					region.world_clock.set_time_and_weather(16.8, false)
+				_cap_cam.global_position = Vector3(-16.0, 10.5, 34.0)
+				_cap_cam.look_at(Vector3(4.0, 3.2, -16.0), Vector3.UP)
+			elif m == "ghent_gravensteen":
+				if region.world_clock != null:
+					region.world_clock.set_time_and_weather(16.6, false)
+				if region.player != null:
+					region.player.global_position = Vector3(-42.0, region.world_builder.sample_ground_y(-42.0, -44.0) + 0.15, -44.0)
+				_cap_cam.global_position = Vector3(-19.5, 14.0, -64.0)
+				_cap_cam.look_at(Vector3(-56.0, 9.0, -54.0), Vector3.UP)
+			elif m == "ghent_toll":
+				if region.player != null:
+					region.player.global_position = Vector3(13.8, region.world_builder.sample_ground_y(13.8, -31.5) + 0.15, -31.5)
+				if region.diegetic_prompts != null:
+					region.diegetic_prompts.step_prompts(1.0, region.player.global_position, false)
+				_cap_cam.global_position = Vector3(1.5, 6.2, -18.5)
+				_cap_cam.look_at(Vector3(5.5, 1.8, -36.5), Vector3.UP)
+			elif m == "ghent_portal":
+				if region.player != null:
+					region.player.global_position = Vector3(101.0, region.world_builder.sample_ground_y(101.0, 4.0) + 0.15, 4.0)
+				if region.diegetic_prompts != null:
+					region.diegetic_prompts.step_prompts(1.0, region.player.global_position, false)
+				_cap_cam.global_position = Vector3(95.0, 4.6, 13.5)
+				_cap_cam.look_at(Vector3(108.5, 2.8, 4.0), Vector3.UP)
+			elif m == "brabant_diegetic":
+				if region.world_clock != null:
+					region.world_clock.set_time_and_weather(16.8, false)
+				if region.player != null:
+					region.player.global_position = Vector3(15.5, region.world_builder.sample_ground_y(15.5, 26.5) + 0.15, 26.5)
+				if region.diegetic_prompts != null:
+					region.diegetic_prompts.step_prompts(1.0, region.player.global_position, false)
+				_cap_cam.global_position = Vector3(9.0, 4.0, 34.5)
+				_cap_cam.look_at(Vector3(16.0, 1.8, 26.5), Vector3.UP)
+			elif m == "brabant_east_arch":
+				if region.player != null:
+					region.player.global_position = Vector3(114.0, region.world_builder.sample_ground_y(114.0, 10.0) + 0.15, 10.0)
+				if region.diegetic_prompts != null:
+					region.diegetic_prompts.step_prompts(1.0, region.player.global_position, false)
+				_cap_cam.global_position = Vector3(107.0, 4.6, 18.5)
+				_cap_cam.look_at(Vector3(122.0, 2.8, 10.0), Vector3.UP)
 			elif m == "bruges_wharf":
 				region.apply_beat("ch1_harbor_errands", true)
 				_cap_cam.global_position = Vector3(-4.0, 5.4, 15.5)

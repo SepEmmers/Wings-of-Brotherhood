@@ -36,6 +36,8 @@ var procedural_trees: Village3DProceduralTrees = null
 var terrain_splat_mat: ShaderMaterial = null
 var water_shader_mat: ShaderMaterial = null
 var current_mood: String = "afternoon"
+var windmill_sails_pivot: Node3D = null
+var watermill_wheel_pivot: Node3D = null
 
 # Signature caper & landmark references
 var toll_chain_node: Node3D = null
@@ -284,7 +286,7 @@ func step_environment(delta: float, player_pos: Vector3, dragon_pos: Vector3, dr
 	if _chain_broken and _chain_drop_t < 1.0:
 		_chain_drop_t = minf(1.0, _chain_drop_t + delta * 1.15)
 		if toll_chain_node != null and is_instance_valid(toll_chain_node):
-			toll_chain_node.position.y = lerpf(0.28, -1.65, _chain_drop_t)
+			toll_chain_node.position.y = lerpf(0.96, -1.65, _chain_drop_t)
 		if toll_winch_wheel != null and is_instance_valid(toll_winch_wheel):
 			toll_winch_wheel.rotation.x += delta * 5.2
 
@@ -384,7 +386,10 @@ func _build_terrain() -> void:
 			var riv_d := TerrainMath.leie_signed_dist(x, z)
 			var moat_d := TerrainMath.moat_signed_dist(x, z)
 
-			var w_cobble := 1.0 - smoothstep(-0.5, 1.2, c_dist)
+			var c_fade := 1.0
+			if x > 86.0 and absf(z - 4.0) < 12.0:
+				c_fade = 1.0 - smoothstep(88.0, 102.0, x)
+			var w_cobble := (1.0 - smoothstep(-0.5, 1.2, c_dist)) * c_fade
 			var w_road := (1.0 - smoothstep(-0.4, 1.6, r_dist)) * (1.0 - w_cobble * 0.85)
 			var w_mud := (1.0 - smoothstep(-1.0, 2.5, minf(riv_d, moat_d))) * 0.85
 			var w_dirt := clampf(maxf(w_road, w_mud), 0.0, 1.0)
@@ -476,14 +481,24 @@ void fragment() {
 	float slope_rock = 1.0 - smoothstep(0.70, 0.84, v_wn.y);
 	float w_rock = clamp(max(v_splat.a, slope_rock), 0.0, 1.0);
 
-	// Crisp blue-grey Ghent bluestone & sandstone cobbles
+	// Crisp blue-grey Ghent bluestone & sandstone cobbles with macro dirt/wear & distance anti-moire
+	float cam_d = length(v_wp - CAMERA_POSITION_WORLD);
+	float c_nrm_str = mix(1.05, 0.30, smoothstep(16.0, 55.0, cam_d));
 	vec2 uv_c = wp * 0.28;
 	vec3 c_alb = texture(tex_cobble_alb, uv_c).rgb;
-	vec3 c_nrm = texture(tex_cobble_nrm, uv_c).rgb;
+	vec3 c_nrm_raw = texture(tex_cobble_nrm, uv_c).rgb;
+	vec3 c_nrm = mix(vec3(0.5, 0.5, 1.0), c_nrm_raw, c_nrm_str);
 	float c_luma = dot(c_alb, vec3(0.299, 0.587, 0.114));
 	float c_var = h21(floor(wp * 2.1));
 	c_alb = mix(vec3(c_luma), c_alb, 0.38) * mix(vec3(1.06, 1.04, 1.02), vec3(1.32, 1.24, 1.12), fbm(wp * 0.36));
 	c_alb *= mix(vec3(0.86, 0.88, 0.94), vec3(1.06, 0.98, 0.90), c_var);
+	float c_wear_a = fbm(wp * 0.085);
+	float c_wear_b = fbm(wp * 0.22 + vec2(11.3, 6.7));
+	float c_wear = smoothstep(0.32, 0.72, c_wear_a * 0.65 + c_wear_b * 0.35);
+	c_alb = mix(c_alb, c_alb * vec3(0.80, 0.76, 0.69) + vec3(0.055, 0.048, 0.036), c_wear * 0.36);
+	float c_far = smoothstep(26.0, 72.0, cam_d);
+	float c_far_luma = dot(c_alb, vec3(0.299, 0.587, 0.114));
+	c_alb = mix(c_alb, vec3(c_far_luma) * vec3(1.03, 0.99, 0.93), c_far * 0.44);
 
 	// Damp river mud & packed dirt lanes
 	vec2 uv_d = wp * 0.26;
@@ -535,7 +550,8 @@ void fragment() {
 
 	ALBEDO = alb;
 	NORMAL_MAP = normalize(nrm);
-	NORMAL_MAP_DEPTH = mix(0.85, 1.15, max(w_cobble, w_rock));
+	float c_depth_fade = mix(1.05, 0.30, smoothstep(16.0, 55.0, cam_d));
+	NORMAL_MAP_DEPTH = mix(0.85, mix(c_depth_fade, 1.15, w_rock), max(w_cobble, w_rock));
 	ROUGHNESS = max(rough, 0.86);
 	SPECULAR = spec;
 	METALLIC = 0.0;
@@ -644,6 +660,8 @@ func _build_horizon_ring() -> void:
 		spire.rotation_degrees = Vector3(0.0, float(spires[i][2]), 0.0)
 		spire.scale = Vector3.ONE * float(spires[i][1])
 		horizon.add_child(spire)
+		for desc in spire.find_children("*", "MeshInstance3D", true, false):
+			desc.set_meta("zfight_ignore", true)
 
 	procedural_trees.spawn_horizon_forest(horizon, self, 152.0, 320.0, {
 		"seed": 771122,
@@ -831,9 +849,9 @@ func _build_quay_embankment_walls(parent: Node3D) -> void:
 	quays.name = "QuayEmbankmentWalls"
 	parent.add_child(quays)
 
-	var mat_wall := _make_flat_mat("QuayLimestone", Color(0.49, 0.48, 0.45), 0.90, 0.0)
-	var mat_cap := _make_flat_mat("QuayCoping", Color(0.64, 0.61, 0.56), 0.87, 0.0)
-	var mat_bollard := _make_flat_mat("QuayBollard", Color(0.32, 0.31, 0.30), 0.89, 0.0)
+	var mat_wall := _make_pbr_triplanar("stone_masonry", Color(0.64, 0.63, 0.60), 0.34, 0.90, 0.90)
+	var mat_cap := _make_pbr_triplanar("stone_masonry", Color(0.80, 0.77, 0.70), 0.38, 0.87, 0.78)
+	var mat_bollard := _make_pbr_triplanar("stone_masonry", Color(0.42, 0.42, 0.44), 0.55, 0.89, 0.85)
 
 	var seg_len := 8.0
 	var z_start := -76.0
@@ -873,7 +891,7 @@ func _build_quay_embankment_walls(parent: Node3D) -> void:
 		idx += 1
 
 	# West Quay timber barge boarding platform beside the recessed basin (-13.8 .. -15.4)
-	var mat_oak: Material = proc_materials.get_material("timber")
+	var mat_oak := _make_pbr_triplanar("oak_timber", Color(0.72, 0.62, 0.52), 0.48, 0.88, 0.82)
 	_add_static_box(quays, "BargeLandingDeck", Vector3(2.8, 0.24, 15.0), Vector3(-14.6, 0.72, 46.0), mat_oak, true)
 
 
@@ -886,9 +904,9 @@ func _build_sint_michielsbrug(parent: Node3D) -> void:
 	br.name = "SintMichielsbrug"
 	parent.add_child(br)
 
-	var mat_stone := _make_flat_mat("BridgeStone", Color(0.54, 0.51, 0.46), 0.90, 0.0)
-	var mat_trim := _make_flat_mat("BridgeTrim", Color(0.68, 0.64, 0.56), 0.87, 0.0)
-	var mat_dk := _make_flat_mat("BridgeDark", Color(0.40, 0.39, 0.37), 0.92, 0.0)
+	var mat_stone := _make_pbr_triplanar("stone_masonry", Color(0.76, 0.72, 0.66), 0.34, 0.90, 0.88)
+	var mat_trim := _make_pbr_triplanar("stone_masonry", Color(0.86, 0.82, 0.74), 0.38, 0.87, 0.76)
+	var mat_dk := _make_pbr_triplanar("stone_masonry", Color(0.48, 0.47, 0.45), 0.36, 0.91, 0.92)
 	var mat_iron := _make_flat_mat("BridgeIron", Color(0.18, 0.18, 0.20), 0.45, 0.72)
 	var mat_glow := _make_flat_mat("BridgeLampGlow", Color(1.0, 0.82, 0.44), 0.38, 0.0)
 	mat_glow.emission_enabled = true
@@ -910,9 +928,11 @@ func _build_sint_michielsbrug(parent: Node3D) -> void:
 		var seg_l := sqrt(dx * dx + (yb - ya) * (yb - ya)) + 0.06
 		var pitch_deg := rad_to_deg(atan2(yb - ya, dx))
 
-		# Thick stone deck slab (top aligns smoothly with bridge_deck_y)
-		_add_static_box(br, "BridgeDeck_%d" % i, Vector3(seg_l, 0.72, 7.6),
-			Vector3(xm, ym - 0.36, 0.0), mat_stone, true, Vector3(0.0, 0.0, pitch_deg))
+		# Thick stone deck slab (alternating Z-width & thickness prevents coplanar slab seams)
+		var deck_w: float = 7.60 if (i % 2 == 0) else 7.48
+		var deck_h: float = 0.72 if (i % 2 == 0) else 0.66
+		_add_static_box(br, "BridgeDeck_%d" % i, Vector3(seg_l, deck_h, deck_w),
+			Vector3(xm, ym - deck_h * 0.5, 0.0), mat_stone, true, Vector3(0.0, 0.0, pitch_deg))
 
 		# Low carved stone parapets with proud coping cap (clean 0.04m X gaps avoid Z-fighting)
 		for sz in [-1.0, 1.0]:
@@ -930,22 +950,37 @@ func _build_sint_michielsbrug(parent: Node3D) -> void:
 		_add_static_box(br, "BridgeAbutment_" + stag, Vector3(3.2, 3.8, 8.2),
 			Vector3(px, -0.35, 0.0), mat_dk, true)
 
-	# Four heroic wrought-iron bridge lantern standards on crown & approaches
+	# Flared stone end-piers anchoring all 4 bridge corners cleanly onto the quays
+	for sx in [-1.0, 1.0]:
+		var px := float(sx) * 14.2
+		var ey := TerrainMath.bridge_deck_y(px)
+		var xtag := "W" if sx < 0.0 else "E"
+		for sz in [-1.0, 1.0]:
+			var pz := float(sz) * 3.56
+			var ztag := "N" if sz < 0.0 else "S"
+			_add_static_box(br, "BridgeEndPier_%s_%s" % [xtag, ztag], Vector3(0.82, 1.38, 0.88),
+				Vector3(px, ey + 0.59, pz), mat_trim, true)
+			_add_static_box(br, "BridgeEndPierCap_%s_%s" % [xtag, ztag], Vector3(0.96, 0.14, 1.02),
+				Vector3(px, ey + 1.35, pz), mat_dk, true)
+
+	# Six heroic wrought-iron bridge lantern standards on carved stone pedestals
 	for lx in [-7.2, 0.0, 7.2]:
 		var by := TerrainMath.bridge_deck_y(lx)
 		for sz in [-1.0, 1.0]:
 			var pz := float(sz) * 3.56
 			var ltag := "L_%s_%s" % [str(int(lx)), ("N" if sz < 0.0 else "S")]
-			_add_static_cyl(br, "Post_" + ltag, 0.07, 0.10, 2.25, Vector3(lx, by + 2.34, pz), mat_iron, true)
-			_add_static_box(br, "Lamp_" + ltag, Vector3(0.28, 0.34, 0.28), Vector3(lx, by + 3.64, pz), mat_glow, false)
-			_add_static_box(br, "LampCap_" + ltag, Vector3(0.38, 0.10, 0.38), Vector3(lx, by + 3.86, pz), mat_iron, false)
+			_add_static_box(br, "Pedestal_" + ltag, Vector3(0.58, 0.44, 0.58), Vector3(lx, by + 1.38, pz), mat_trim, true)
+			_add_static_box(br, "PedestalCap_" + ltag, Vector3(0.68, 0.10, 0.68), Vector3(lx, by + 1.65, pz), mat_dk, true)
+			_add_static_cyl(br, "Post_" + ltag, 0.07, 0.10, 2.04, Vector3(lx, by + 2.72, pz), mat_iron, true)
+			_add_static_box(br, "Lamp_" + ltag, Vector3(0.28, 0.34, 0.28), Vector3(lx, by + 3.91, pz), mat_glow, true)
+			_add_static_box(br, "LampCap_" + ltag, Vector3(0.38, 0.10, 0.38), Vector3(lx, by + 4.13, pz), mat_iron, true)
 			if absf(lx) < 0.5:
 				var li := OmniLight3D.new()
 				li.light_color = Color(1.0, 0.76, 0.38)
 				li.light_energy = 2.4
 				li.omni_range = 13.0
 				li.omni_attenuation = 1.35
-				li.position = Vector3(lx, by + 3.60, pz)
+				li.position = Vector3(lx, by + 3.88, pz)
 				br.add_child(li)
 				lantern_lights.append(li)
 
@@ -963,11 +998,13 @@ func _build_gravensteen_castle(parent: Node3D) -> void:
 	var half := TerrainMath.GRAVENSTEEN_BAILEY_HALF
 	var by := TerrainMath.GRAVENSTEEN_TERRACE_Y
 
-	var mat_stone := _make_flat_mat("CastleBluestone", Color(0.35, 0.36, 0.37), 0.91, 0.0)
-	var mat_trim := _make_flat_mat("CastleTrim", Color(0.47, 0.46, 0.43), 0.89, 0.0)
-	var mat_slate := _make_flat_mat("CastleSlate", Color(0.21, 0.23, 0.27), 0.84, 0.0)
-	var mat_oak: Material = proc_materials.get_material("timber")
-	var mat_oak_dk: Material = proc_materials.get_material("timber_dark")
+	var mat_stone := _make_pbr_triplanar("stone_masonry", Color(0.50, 0.52, 0.54), 0.34, 0.91, 0.95)
+	var mat_trim := _make_pbr_triplanar("stone_masonry", Color(0.68, 0.66, 0.62), 0.38, 0.88, 0.82)
+	var mat_revet := _make_pbr_triplanar("stone_masonry", Color(0.42, 0.43, 0.44), 0.40, 0.92, 0.95)
+	var mat_slate := _make_pbr_triplanar("roof_slate", Color(0.86, 0.90, 0.98), 0.55, 0.84, 0.90)
+	var mat_slit := _make_flat_mat("CastleArrowSlit", Color(0.06, 0.06, 0.07), 0.96, 0.0)
+	var mat_oak := _make_pbr_triplanar("oak_timber", Color(0.74, 0.64, 0.54), 0.44, 0.88, 0.82)
+	var mat_oak_dk := _make_pbr_triplanar("oak_timber", Color(0.46, 0.38, 0.32), 0.48, 0.90, 0.85)
 	var mat_iron := _make_flat_mat("CastleIron", Color(0.18, 0.18, 0.20), 0.44, 0.76)
 	var mat_gold := _make_flat_mat("CastleGold", Color(0.84, 0.66, 0.22), 0.34, 0.82)
 	var mat_banner := _make_flat_mat("FlemishBanner", Color(0.56, 0.14, 0.14), 0.92, 0.0)
@@ -994,8 +1031,24 @@ func _build_gravensteen_castle(parent: Node3D) -> void:
 		Vector3(east_x, by + wh * 0.5, c.y - 7.5), mat_stone, true)
 	_add_static_box(castle, "CurtainEastS", Vector3(wt, wh, 10.6),
 		Vector3(east_x, by + wh * 0.5, c.y + 7.5), mat_stone, true)
-	_add_static_box(castle, "GatehouseLintel", Vector3(wt + 0.5, 2.4, 4.6),
-		Vector3(east_x, by + 5.6, c.y), mat_trim, true)
+	_add_static_box(castle, "GatehouseLintel", Vector3(wt + 0.54, 2.70, 4.6),
+		Vector3(east_x, by + 5.75, c.y), mat_trim, true)
+	# Proud limestone gate jamb pillars, stepped arch crown & iron portcullis grate
+	for sz in [-1.0, 1.0]:
+		var jtag := "N" if sz < 0.0 else "S"
+		_add_static_box(castle, "GateJamb_" + jtag, Vector3(wt + 0.62, 4.56, 0.56),
+			Vector3(east_x, by + 2.22, c.y + float(sz) * 2.25), mat_trim, true)
+	_add_static_box(castle, "GateArchCrown", Vector3(wt + 0.80, 0.42, 5.20),
+		Vector3(east_x, by + 7.31, c.y), mat_trim, true)
+	_add_static_box(castle, "GateKeystone", Vector3(wt + 0.74, 0.58, 0.68),
+		Vector3(east_x, by + 4.72, c.y), mat_stone, true)
+	# Suspended portcullis grate (upper half y = by + 2.80..4.48, leaving 2.8m clean clearance!)
+	for pi in [-1.44, -0.72, 0.0, 0.72, 1.44]:
+		_add_static_box(castle, "PortcullisV_%d" % int((pi + 2.0) * 100), Vector3(0.09, 1.68, 0.09),
+			Vector3(east_x, by + 3.64, c.y + pi), mat_iron, true)
+	for py_bar in [3.12, 3.92]:
+		_add_static_box(castle, "PortcullisH_%d" % int(py_bar * 100), Vector3(0.16, 0.10, 3.84),
+			Vector3(east_x, by + py_bar, c.y), mat_iron, true)
 
 	# Merlons along North & South curtain walls
 	for side_z in [-1.0, 1.0]:
@@ -1004,7 +1057,7 @@ func _build_gravensteen_castle(parent: Node3D) -> void:
 			_add_static_box(castle, "Merlon_%s_%d" % [("N" if side_z < 0.0 else "S"), mx_i + 5],
 				Vector3(1.15, 0.95, 1.25), Vector3(c.x + float(mx_i) * 2.35, by + wh + 0.48, mz), mat_trim, true)
 
-	# 4 corner round Flemish watch-turrets with conical slate roofs
+	# 4 corner round Flemish watch-turrets with conical slate roofs & outward arrow slits
 	var corners := [
 		Vector2(c.x - half + 0.8, c.y - half + 0.8),
 		Vector2(c.x + half - 0.8, c.y - half + 0.8),
@@ -1017,50 +1070,113 @@ func _build_gravensteen_castle(parent: Node3D) -> void:
 		_add_static_cyl(castle, "TurretShaft_%d" % ti, 2.85, 2.95, 8.6, Vector3(cp.x, by + 5.8, cp.y), mat_stone, true, Vector3.ZERO, 14)
 		_add_static_cyl(castle, "TurretCollar_%d" % ti, 3.22, 3.05, 0.92, Vector3(cp.x, by + 10.56, cp.y), mat_trim, true, Vector3.ZERO, 14)
 		_add_static_cyl(castle, "TurretRoof_%d" % ti, 0.14, 3.45, 4.8, Vector3(cp.x, by + 13.42, cp.y), mat_slate, true, Vector3.ZERO, 14)
+		var out_ang := atan2(cp.x - c.x, cp.y - c.y)
+		for si in [-1, 0, 1]:
+			var sang := out_ang + float(si) * 0.72
+			var sdir := Vector2(sin(sang), cos(sang))
+			var syaw := rad_to_deg(sang)
+			var spos := Vector3(cp.x + sdir.x * 2.94, by + 6.6, cp.y + sdir.y * 2.94)
+			var fpos := Vector3(cp.x + sdir.x * 2.97, by + 6.6, cp.y + sdir.y * 2.97)
+			_add_static_box(castle, "TurretSlit_%d_%d" % [ti, si + 1], Vector3(0.16, 1.35, 0.08),
+				spos, mat_slit, true, Vector3(0.0, syaw, 0.0))
+			_add_static_box(castle, "TurretSlitLintel_%d_%d" % [ti, si + 1], Vector3(0.42, 0.15, 0.14),
+				Vector3(fpos.x, fpos.y + 0.75, fpos.z), mat_trim, true, Vector3(0.0, syaw, 0.0))
+			_add_static_box(castle, "TurretSlitSill_%d_%d" % [ti, si + 1], Vector3(0.42, 0.14, 0.14),
+				Vector3(fpos.x, fpos.y - 0.745, fpos.z), mat_trim, true, Vector3(0.0, syaw, 0.0))
 
 	# Towering Central Donjon Keep (shifted West to (-64.5, -54.0) so bailey (-56, -56) stays open!)
 	var kx := c.x - 8.5
 	var kz := c.y
 	_add_static_box(castle, "DonjonPlinth", Vector3(8.6, 1.4, 11.4), Vector3(kx, by + 0.70, kz), mat_trim, true)
 	_add_static_box(castle, "DonjonShaft", Vector3(8.0, 14.0, 10.8), Vector3(kx, by + 8.40, kz), mat_stone, true)
-	_add_static_box(castle, "DonjonCornice", Vector3(8.6, 0.85, 11.4), Vector3(kx, by + 15.83, kz), mat_trim, true)
-	_add_static_box(castle, "DonjonRoof", Vector3(7.4, 1.8, 10.0), Vector3(kx, by + 17.16, kz), mat_slate, true)
-	# Flemish Lion Banner Mast
-	_add_static_cyl(castle, "DonjonFlagpole", 0.08, 0.12, 4.8, Vector3(kx, by + 20.4, kz), mat_oak_dk, true)
-	_add_static_box(castle, "DonjonBanner", Vector3(0.10, 1.5, 3.1), Vector3(kx + 0.12, by + 21.8, kz + 1.65), mat_banner, true)
-
-	# Sloped Timber Moat Drawbridge spanning East Moat (x = -39.5 .. -30.5, z = -54.0)
-	var db_steps := 5
-	for di in range(db_steps):
-		var xa := lerpf(-39.5, -30.5, float(di) / float(db_steps))
-		var xb := lerpf(-39.5, -30.5, float(di + 1) / float(db_steps))
-		var xm := (xa + xb) * 0.5
-		var ya := TerrainMath.drawbridge_deck_y(xa)
-		var yb := TerrainMath.drawbridge_deck_y(xb)
-		var ym := (ya + yb) * 0.5
-		var sl := sqrt((xb - xa) * (xb - xa) + (yb - ya) * (yb - ya)) + 0.05
-		var pd := rad_to_deg(atan2(yb - ya, xb - xa))
-		_add_static_box(castle, "DrawbridgeDeck_%d" % di, Vector3(sl, 0.34, 4.4),
-			Vector3(xm, ym - 0.17, c.y), mat_oak, true, Vector3(0.0, 0.0, pd))
+	_add_static_box(castle, "DonjonCornice", Vector3(8.6, 0.85, 11.4), Vector3(kx, by + 15.845, kz), mat_trim, true)
+	_add_static_box(castle, "DonjonRoof", Vector3(7.4, 1.8, 10.0), Vector3(kx, by + 17.18, kz), mat_slate, true)
+	# Corbelled machicolation brackets strictly below Donjon shaft top (by + 15.40) & cornice bottom (by + 15.42)
+	for zo in [-4.5, -3.0, -1.5, 0.0, 1.5, 3.0, 4.5]:
+		for sx in [-1.0, 1.0]:
+			_add_static_box(castle, "DonjonCorbelX_%s_%d" % [("E" if sx > 0.0 else "W"), int((zo + 5.0) * 10)],
+				Vector3(0.38, 0.48, 0.42), Vector3(kx + float(sx) * 4.18, by + 15.11, kz + zo), mat_trim, true)
+	for xo in [-3.0, -1.5, 0.0, 1.5, 3.0]:
 		for sz in [-1.0, 1.0]:
-			_add_static_box(castle, "DrawbridgeRail_%s_%d" % [("N" if sz < 0.0 else "S"), di],
-				Vector3(sl - 0.04, 0.85, 0.18), Vector3(xm, ym + 0.42, c.y + float(sz) * 2.08), mat_oak_dk, true, Vector3(0.0, 0.0, pd))
+			_add_static_box(castle, "DonjonCorbelZ_%s_%d" % [("S" if sz > 0.0 else "N"), int((xo + 5.0) * 10)],
+				Vector3(0.42, 0.48, 0.38), Vector3(kx + xo, by + 15.11, kz + float(sz) * 5.58), mat_trim, true)
+	# Recessed arrow slits on Donjon Keep East, North & South facades
+	for sy_off in [7.2, 11.4]:
+		for zo in [-2.6, 0.0, 2.6]:
+			var st := "%d_%d" % [int(sy_off), int((zo + 4.0) * 10)]
+			_add_static_box(castle, "DonjonSlitE_" + st, Vector3(0.08, 1.35, 0.16),
+				Vector3(kx + 4.04, by + sy_off, kz + zo), mat_slit, true)
+			_add_static_box(castle, "DonjonSlitEL_" + st, Vector3(0.14, 0.15, 0.44),
+				Vector3(kx + 4.07, by + sy_off + 0.75, kz + zo), mat_trim, true)
+			_add_static_box(castle, "DonjonSlitES_" + st, Vector3(0.14, 0.14, 0.44),
+				Vector3(kx + 4.07, by + sy_off - 0.745, kz + zo), mat_trim, true)
+		for xo in [-1.8, 1.8]:
+			for sz in [-1.0, 1.0]:
+				var nstag := "%s_%d_%d" % [("N" if sz < 0.0 else "S"), int(sy_off), int((xo + 4.0) * 10)]
+				_add_static_box(castle, "DonjonSlit_" + nstag, Vector3(0.16, 1.35, 0.08),
+					Vector3(kx + xo, by + sy_off, kz + float(sz) * 5.44), mat_slit, true)
+				_add_static_box(castle, "DonjonSlitL_" + nstag, Vector3(0.44, 0.15, 0.14),
+					Vector3(kx + xo, by + sy_off + 0.75, kz + float(sz) * 5.47), mat_trim, true)
+				_add_static_box(castle, "DonjonSlitS_" + nstag, Vector3(0.44, 0.14, 0.14),
+					Vector3(kx + xo, by + sy_off - 0.745, kz + float(sz) * 5.47), mat_trim, true)
+	# Flemish Lion Banner Mast — weathered crimson cloth pennant with woven gold heraldry & billowing fold
+	var mat_banner_cloth := _make_pbr_triplanar("oak_timber", Color(0.58, 0.15, 0.14), 1.35, 0.94, 0.45)
+	var mat_banner_gold := _make_flat_mat("FlemishBannerGold", Color(0.76, 0.58, 0.20), 0.72, 0.18)
+	_add_static_cyl(castle, "DonjonFlagpole", 0.08, 0.12, 4.8, Vector3(kx, by + 20.4, kz), mat_oak_dk, true)
+	_add_static_box(castle, "DonjonBannerA", Vector3(0.11, 1.56, 1.30), Vector3(kx + 0.12, by + 21.82, kz + 0.72), mat_banner_cloth, true, Vector3(0.0, 4.0, 0.0))
+	_add_static_box(castle, "DonjonBannerB", Vector3(0.09, 1.48, 1.18), Vector3(kx + 0.19, by + 21.76, kz + 1.88), mat_banner_cloth, true, Vector3(0.0, -5.0, 0.0))
+	_add_static_box(castle, "DonjonBannerTailTop", Vector3(0.08, 0.52, 0.88), Vector3(kx + 0.14, by + 22.14, kz + 2.78), mat_banner_cloth, true, Vector3(0.0, 6.0, 0.0))
+	_add_static_box(castle, "DonjonBannerTailBot", Vector3(0.08, 0.52, 0.88), Vector3(kx + 0.14, by + 21.38, kz + 2.78), mat_banner_cloth, true, Vector3(0.0, 6.0, 0.0))
+	_add_static_box(castle, "DonjonBannerStripe", Vector3(0.16, 0.24, 1.16), Vector3(kx + 0.12, by + 21.82, kz + 0.72), mat_banner_gold, true, Vector3(0.0, 4.0, 0.0))
+	_add_static_box(castle, "DonjonBannerCrossV", Vector3(0.21, 0.96, 0.22), Vector3(kx + 0.12, by + 21.82, kz + 0.72), mat_banner_gold, true, Vector3(0.0, 4.0, 0.0))
+
+	# Moat outer stone revetment curb lining East & South edges (clean gap at drawbridge!)
+	var rv_z := c.y - 22.8
+	var rv_i := 0
+	while rv_z <= c.y + 22.8:
+		if absf(rv_z - c.y) > 3.6:
+			_add_static_box(castle, "MoatRevetE_%d" % rv_i, Vector3(0.78, 1.35, 3.52),
+				Vector3(c.x + 24.4, 0.50, rv_z), mat_revet, true)
+		rv_z += 3.68
+		rv_i += 1
+	var rv_x := c.x - 22.8
+	var rvx_i := 0
+	while rv_x <= c.x + 22.8:
+		_add_static_box(castle, "MoatRevetS_%d" % rvx_i, Vector3(3.52, 1.35, 0.78),
+			Vector3(rv_x, 0.50, c.y + 24.4), mat_revet, true)
+		rv_x += 3.68
+		rvx_i += 1
+
+	# Continuous Sloped Timber Moat Drawbridge spanning East Moat (x = -39.5 .. -30.5, z = -54.0)
+	var db_xa := -39.5
+	var db_xb := -30.5
+	var db_ya := TerrainMath.drawbridge_deck_y(db_xa)
+	var db_yb := TerrainMath.drawbridge_deck_y(db_xb)
+	var db_xm := (db_xa + db_xb) * 0.5
+	var db_ym := (db_ya + db_yb) * 0.5
+	var db_len := sqrt((db_xb - db_xa) * (db_xb - db_xa) + (db_yb - db_ya) * (db_yb - db_ya)) + 0.12
+	var db_pitch := rad_to_deg(atan2(db_yb - db_ya, db_xb - db_xa))
+	_add_static_box(castle, "DrawbridgeDeck", Vector3(db_len, 0.34, 4.4),
+		Vector3(db_xm, db_ym - 0.17, c.y), mat_oak, true, Vector3(0.0, 0.0, db_pitch))
+	for sz in [-1.0, 1.0]:
+		_add_static_box(castle, "DrawbridgeRail_%s" % ("N" if sz < 0.0 else "S"),
+			Vector3(db_len - 0.10, 0.85, 0.18), Vector3(db_xm, db_ym + 0.44, c.y + float(sz) * 2.08), mat_oak_dk, true, Vector3(0.0, 0.0, db_pitch))
 
 	# SE Moat Drainage Culvert at (-44.0, -44.0) for Stage-1 Dragon [V] stealth entry
 	var cv := Node3D.new()
 	cv.name = "MoatDrainageCulvert"
 	cv.position = Vector3(-44.0, by, -44.0)
 	castle.add_child(cv)
-	_add_static_box(cv, "CulvertFrameL", Vector3(0.32, 1.65, 0.44), Vector3(-0.78, 0.82, 0.0), mat_trim, true)
-	_add_static_box(cv, "CulvertFrameR", Vector3(0.32, 1.65, 0.44), Vector3(0.78, 0.82, 0.0), mat_trim, true)
-	_add_static_box(cv, "CulvertLintel", Vector3(2.04, 0.34, 0.52), Vector3(0.0, 1.82, 0.0), mat_trim, true)
-	_add_static_box(cv, "CulvertFloor", Vector3(1.88, 0.14, 1.24), Vector3(0.0, 0.07, 0.0), mat_stone, true)
+	_add_static_box(cv, "CulvertFloor", Vector3(2.12, 0.14, 1.24), Vector3(0.0, 0.07, 0.0), mat_stone, true)
+	_add_static_box(cv, "CulvertFrameL", Vector3(0.32, 1.52, 0.44), Vector3(-0.78, 0.90, 0.0), mat_trim, true)
+	_add_static_box(cv, "CulvertFrameR", Vector3(0.32, 1.52, 0.44), Vector3(0.78, 0.90, 0.0), mat_trim, true)
+	_add_static_box(cv, "CulvertLintel", Vector3(2.08, 0.34, 0.52), Vector3(0.0, 1.84, 0.0), mat_trim, true)
 	culvert_grate_node = Node3D.new()
 	culvert_grate_node.name = "CulvertIronGrate"
 	cv.add_child(culvert_grate_node)
 	for bi in [-0.42, -0.14, 0.14, 0.42]:
 		_add_static_cyl(culvert_grate_node, "GrateBar_%d" % int((bi + 1.0) * 100), 0.045, 0.045, 1.50,
-			Vector3(bi, 0.88, 0.0), mat_iron, false, Vector3.ZERO, 6)
+			Vector3(bi, 0.90, 0.0), mat_iron, true, Vector3.ZERO, 6)
 
 	# Toll-Master's Gilded Silk Coffer inside the bailey at (-56.0, -56.0)
 	silk_coffer_node = Node3D.new()
@@ -1069,8 +1185,8 @@ func _build_gravensteen_castle(parent: Node3D) -> void:
 	castle.add_child(silk_coffer_node)
 	_add_static_box(silk_coffer_node, "CofferPedestal", Vector3(1.90, 0.36, 1.32), Vector3(0.0, 0.18, 0.0), mat_trim, true)
 	_add_static_box(silk_coffer_node, "CofferBody", Vector3(1.42, 0.72, 0.88), Vector3(0.0, 0.72, 0.0), mat_oak_dk, true)
-	_add_static_box(silk_coffer_node, "CofferBandL", Vector3(0.09, 0.78, 0.94), Vector3(-0.46, 0.73, 0.0), mat_gold, true)
-	_add_static_box(silk_coffer_node, "CofferBandR", Vector3(0.09, 0.78, 0.94), Vector3(0.46, 0.73, 0.0), mat_gold, true)
+	_add_static_box(silk_coffer_node, "CofferBandL", Vector3(0.09, 0.66, 0.96), Vector3(-0.46, 0.72, 0.0), mat_gold, true)
+	_add_static_box(silk_coffer_node, "CofferBandR", Vector3(0.09, 0.66, 0.96), Vector3(0.46, 0.72, 0.0), mat_gold, true)
 	_add_static_box(silk_coffer_node, "CofferClasp", Vector3(0.20, 0.22, 0.10), Vector3(0.0, 0.78, 0.49), mat_gold, true)
 
 	silk_coffer_lid = Node3D.new()
@@ -1097,10 +1213,10 @@ func _build_canal_toll_chain_and_winch(parent: Node3D) -> void:
 	root.name = "CanalTollChainAssembly"
 	parent.add_child(root)
 
-	var mat_oak: Material = proc_materials.get_material("timber")
-	var mat_oak_dk: Material = proc_materials.get_material("timber_dark")
+	var mat_oak := _make_pbr_triplanar("oak_timber", Color(0.74, 0.64, 0.54), 0.44, 0.88, 0.82)
+	var mat_oak_dk := _make_pbr_triplanar("oak_timber", Color(0.46, 0.38, 0.32), 0.48, 0.90, 0.85)
 	var mat_iron := _make_flat_mat("TollChainIron", Color(0.20, 0.20, 0.22), 0.42, 0.78)
-	var mat_stone := _make_flat_mat("TollPierStone", Color(0.52, 0.50, 0.46), 0.90, 0.0)
+	var mat_stone := _make_pbr_triplanar("stone_masonry", Color(0.68, 0.65, 0.58), 0.38, 0.90, 0.88)
 
 	# East Winch Housing on Graslei Quay (+13.5, -34.0)
 	var ey := TerrainMath.sample_ground_y(13.5, -34.0)
@@ -1126,18 +1242,22 @@ func _build_canal_toll_chain_and_winch(parent: Node3D) -> void:
 	_add_static_box(root, "TollWestAnchorBase", Vector3(1.5, 0.85, 1.5), Vector3(-13.5, wy + 0.42, -34.0), mat_stone, true)
 	_add_static_cyl(root, "TollWestAnchorIron", 0.24, 0.28, 0.65, Vector3(-13.5, wy + 1.18, -34.0), mat_iron, true)
 
-	# Tensioned iron chain links across the River Leie
+	# Catenary sagging heavy forged-iron blockade chain across the River Leie
 	toll_chain_node = Node3D.new()
 	toll_chain_node.name = "TollChainLinks"
-	toll_chain_node.position = Vector3(0.0, 0.28, -34.0)
+	toll_chain_node.position = Vector3(0.0, 0.96, -34.0)
 	root.add_child(toll_chain_node)
-	var link_count := 17
+	var link_count := 19
 	for i in range(link_count):
 		var t := float(i) / float(link_count - 1)
 		var lx := lerpf(-12.6, 12.6, t)
-		var sag := -0.42 * sin(t * PI)
-		var rot := Vector3(0.0, 0.0, 0.0) if (i % 2 == 0) else Vector3(90.0, 0.0, 0.0)
-		_add_static_box(toll_chain_node, "ChainLink_%d" % i, Vector3(1.52, 0.20, 0.18), Vector3(lx, sag, 0.0), mat_iron, false, rot)
+		var sag := -0.88 * sin(t * PI)
+		var dsag_dx := (-0.88 * PI * cos(t * PI)) / 25.2
+		var slope_deg := rad_to_deg(atan(dsag_dx))
+		if i % 2 == 0:
+			_add_static_box(toll_chain_node, "ChainLink_%d" % i, Vector3(1.26, 0.36, 0.14), Vector3(lx, sag, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_deg))
+		else:
+			_add_static_box(toll_chain_node, "ChainLink_%d" % i, Vector3(1.26, 0.16, 0.34), Vector3(lx, sag, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_deg))
 
 
 # ---------------------------------------------------------------------------
@@ -1164,10 +1284,16 @@ func _build_river_barge(parent: Node3D, bname: String, pos: Vector3, yaw_deg: fl
 	barge.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 	parent.add_child(barge)
 
-	var mat_hull := _make_flat_mat(bname + "_Hull", hull_col, 0.89, 0.0)
-	var mat_deck: Material = proc_materials.get_material("timber")
-	var mat_dark: Material = proc_materials.get_material("timber_dark")
-	var mat_tarp := _make_flat_mat(bname + "_Tarp", tarp_col, 0.93, 0.0)
+	var hull_tint := Color(
+		clampf(hull_col.r * 2.15, 0.32, 0.72),
+		clampf(hull_col.g * 2.20, 0.30, 0.66),
+		clampf(hull_col.b * 2.25, 0.26, 0.58)
+	)
+	var mat_hull := _make_pbr_triplanar("oak_timber", hull_tint, 0.55, 0.89, 0.88)
+	var mat_deck := _make_pbr_triplanar("oak_timber", Color(0.76, 0.66, 0.56), 0.58, 0.88, 0.82)
+	var mat_dark := _make_pbr_triplanar("oak_timber", Color(0.42, 0.35, 0.29), 0.62, 0.90, 0.88)
+	var mat_iron := _make_flat_mat("BargeIron", Color(0.18, 0.18, 0.20), 0.44, 0.76)
+	var mat_tarp := _make_flat_mat(bname + "_Tarp", tarp_col, 0.94, 0.0)
 
 	_add_static_box(barge, "HullBase", Vector3(width, 0.68, length), Vector3(0.0, 0.22, 0.0), mat_hull, true)
 	_add_static_box(barge, "DeckFloor", Vector3(width - 0.60, 0.12, length - 0.88), Vector3(0.0, 0.64, 0.0), mat_deck, true)
@@ -1175,9 +1301,37 @@ func _build_river_barge(parent: Node3D, bname: String, pos: Vector3, yaw_deg: fl
 		_add_static_box(barge, "Gunwale_%s" % ("L" if sx < 0.0 else "R"), Vector3(0.26, 0.48, length - 0.72),
 			Vector3(float(sx) * (width * 0.5 - 0.13), 0.85, 0.0), mat_dark, true)
 	for sz in [-1.0, 1.0]:
-		_add_static_box(barge, "Bulkhead_%s" % ("F" if sz > 0.0 else "B"), Vector3(width + 0.10, 0.50, 0.30),
+		var ztag := "F" if sz > 0.0 else "B"
+		_add_static_box(barge, "Bulkhead_" + ztag, Vector3(width + 0.10, 0.50, 0.30),
 			Vector3(0.0, 0.86, float(sz) * (length * 0.5 - 0.15)), mat_dark, true)
-	_add_static_box(barge, "CargoCanopy", Vector3(width - 0.72, 1.50, 4.0), Vector3(0.0, 1.46, -1.1), mat_tarp, true)
+		# Stepped tapered bow & stern prow blocks
+		_add_static_box(barge, "ProwInner_" + ztag, Vector3(width * 0.72, 0.62, 0.92),
+			Vector3(0.0, 0.25, float(sz) * (length * 0.5 + 0.46)), mat_hull, true)
+		_add_static_box(barge, "ProwOuter_" + ztag, Vector3(width * 0.38, 0.54, 0.72),
+			Vector3(0.0, 0.31, float(sz) * (length * 0.5 + 1.28)), mat_dark, true)
+	# Dark-iron rudder assembly at stern
+	var stern_z := -(length * 0.5 + 1.72)
+	_add_static_cyl(barge, "RudderPost", 0.07, 0.07, 1.48, Vector3(0.0, 0.54, stern_z), mat_iron, true, Vector3.ZERO, 8)
+	_add_static_box(barge, "RudderBlade", Vector3(0.10, 0.76, 0.72), Vector3(0.0, 0.20, stern_z - 0.26), mat_dark, true)
+	_add_static_box(barge, "RudderTiller", Vector3(0.10, 0.10, 1.32), Vector3(0.0, 1.30, stern_z + 0.56), mat_dark, true)
+
+	# Pitched timber-framed canvas awning over cargo hold
+	var awning_z := -1.1
+	var post_x := width * 0.5 - 0.42
+	for sx in [-1.0, 1.0]:
+		var stag := "L" if sx < 0.0 else "R"
+		for pz in [-1.88, 1.88]:
+			_add_static_box(barge, "AwningPost_%s_%s" % [stag, ("F" if pz > 0.0 else "B")], Vector3(0.14, 1.28, 0.14),
+				Vector3(float(sx) * post_x, 1.34, awning_z + pz), mat_dark, true)
+		_add_static_box(barge, "AwningEave_" + stag, Vector3(0.09, 0.12, 4.08),
+			Vector3(float(sx) * post_x, 1.98, awning_z), mat_dark, true)
+		_add_static_box(barge, "AwningPanel_" + stag, Vector3(width * 0.44, 0.08, 4.18 if sx < 0.0 else 4.14),
+			Vector3(float(sx) * (width * 0.22 + 0.015), 2.24, awning_z), mat_tarp, true, Vector3(0.0, 0.0, -float(sx) * 24.0))
+	_add_static_box(barge, "AwningRidge", Vector3(0.14, 0.16, 4.30),
+		Vector3(0.0, 2.54, awning_z), mat_dark, true)
+	_add_static_box(barge, "CargoCrateA", Vector3(0.92, 0.72, 1.08), Vector3(-0.34, 1.06, awning_z - 0.45), mat_deck, true)
+	_add_static_box(barge, "CargoCrateB", Vector3(0.76, 0.58, 0.84), Vector3(0.42, 0.99, awning_z + 0.58), mat_dark, true)
+
 	_add_static_cyl(barge, "CargoBarrelA", 0.28, 0.28, 0.84, Vector3(-0.62, 1.12, 2.3), mat_dark, true)
 	_add_static_cyl(barge, "CargoBarrelB", 0.28, 0.28, 0.84, Vector3(0.48, 1.12, 2.5), mat_dark, true)
 	_add_static_cyl(barge, "BowPost", 0.08, 0.10, 1.18, Vector3(0.0, 1.38, length * 0.44), mat_dark, true)
@@ -1357,6 +1511,38 @@ func _offset_mesh_named(node: Node, substr: String, delta_pos: Vector3) -> void:
 		_offset_mesh_named(ch, substr, delta_pos)
 
 
+func _make_pbr_triplanar(tex_name: String, tint: Color, uv_scale: float = 0.34, rough: float = 0.88, normal_scale: float = 0.85) -> StandardMaterial3D:
+	var cache_key := "tri_%s_%s_%.2f_%.2f_%.2f" % [tex_name, tint.to_html(false), uv_scale, rough, normal_scale]
+	if _mat_cache.has(cache_key):
+		return _mat_cache[cache_key] as StandardMaterial3D
+	var mat: StandardMaterial3D = null
+	if tex_name == "roof_slate":
+		mat = StandardMaterial3D.new()
+		var alb := load("res://assets/models/village_poc/canal_watermill_slate_roof_albedo.png") as Texture2D
+		var nrm := load("res://assets/models/village_poc/canal_watermill_slate_roof_normal.png") as Texture2D
+		if alb != null:
+			mat.albedo_texture = alb
+		if nrm != null:
+			mat.normal_enabled = true
+			mat.normal_texture = nrm
+			mat.normal_scale = normal_scale
+	elif loader != null:
+		mat = loader.make_pbr_material(tex_name, Vector3.ONE * uv_scale, maxf(rough, 0.84), normal_scale)
+	else:
+		mat = StandardMaterial3D.new()
+	mat.resource_name = cache_key
+	mat.albedo_color = tint
+	mat.roughness = maxf(rough, 0.84)
+	mat.metallic = 0.0
+	mat.metallic_specular = 0.12
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3.ONE * uv_scale
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mat_cache[cache_key] = mat
+	return mat
+
+
 func _make_flat_mat(key: String, col: Color, rough: float = 0.88, metal: float = 0.0) -> StandardMaterial3D:
 	if _mat_cache.has(key):
 		return _mat_cache[key] as StandardMaterial3D
@@ -1454,21 +1640,57 @@ func _add_chimney_smoke(parent: Node3D, local_pos: Vector3) -> void:
 	var p := CPUParticles3D.new()
 	p.name = "ChimneySmoke"
 	p.position = local_pos
-	p.amount = 10
-	p.lifetime = 3.2
+	p.amount = 12
+	p.lifetime = 3.8
 	p.emitting = true
-	p.direction = Vector3(0.35, 1.0, 0.15)
-	p.spread = 18.0
-	p.initial_velocity_min = 0.8
-	p.initial_velocity_max = 1.4
-	p.gravity = Vector3(0.0, 0.35, 0.0)
-	var sm := SphereMesh.new()
-	sm.radius = 0.38
-	sm.height = 0.65
+	p.direction = Vector3(0.32, 1.0, 0.16).normalized()
+	p.spread = 16.0
+	p.initial_velocity_min = 0.65
+	p.initial_velocity_max = 1.15
+	p.gravity = Vector3(0.16, 0.22, 0.08)
+	p.damping_min = 0.25
+	p.damping_max = 0.45
+	var sc := Curve.new()
+	sc.add_point(Vector2(0.0, 0.42))
+	sc.add_point(Vector2(0.45, 1.10))
+	sc.add_point(Vector2(1.0, 2.05))
+	p.scale_amount_curve = sc
+	var grad := Gradient.new()
+	grad.set_offset(0, 0.0)
+	grad.set_color(0, Color(0.76, 0.74, 0.70, 0.0))
+	grad.add_point(0.18, Color(0.76, 0.74, 0.70, 0.28))
+	grad.add_point(0.62, Color(0.72, 0.70, 0.68, 0.14))
+	grad.set_offset(grad.get_point_count() - 1, 1.0)
+	grad.set_color(grad.get_point_count() - 1, Color(0.70, 0.68, 0.66, 0.0))
+	p.color_ramp = grad
+
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.88, 0.88)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.82, 0.80, 0.78, 0.42)
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	mat.albedo_texture = _get_soft_smoke_tex()
+	mat.vertex_color_use_as_albedo = true
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.98
-	sm.material = mat
-	p.mesh = sm
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.billboard_keep_scale = true
+	qm.material = mat
+	p.mesh = qm
 	parent.add_child(p)
+
+
+func _get_soft_smoke_tex() -> ImageTexture:
+	if _mat_cache.has("__soft_smoke_tex"):
+		return _mat_cache["__soft_smoke_tex"] as ImageTexture
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	for py in range(32):
+		for px in range(32):
+			var dx: float = (float(px) - 15.5) / 14.5
+			var dy: float = (float(py) - 15.5) / 14.5
+			var r2: float = dx * dx + dy * dy
+			var a: float = clampf(exp(-r2 * 2.6) * (1.0 - smoothstep(0.65, 1.0, sqrt(r2))), 0.0, 1.0)
+			img.set_pixel(px, py, Color(1.0, 1.0, 1.0, a))
+	var tex := ImageTexture.create_from_image(img)
+	_mat_cache["__soft_smoke_tex"] = tex
+	return tex

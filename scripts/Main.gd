@@ -9,6 +9,7 @@ const PixelAssetsScript := preload("res://scripts/PixelAssets.gd")
 const GameUIScript := preload("res://scripts/GameUI.gd")
 const WorldAtlas3DScript := preload("res://scripts/world3d/WorldAtlas3D.gd")
 const BrabantFensScript := preload("res://scripts/world3d/BrabantFensRegion3D.gd")
+const GhentKorenleiScript := preload("res://scripts/world3d/GhentKorenleiRegion3D.gd")
 const PortOfBrugesScript := preload("res://scripts/world3d/PortOfBrugesRegion3D.gd")
 const HeverleeValleyScript := preload("res://scripts/world3d/HeverleeValleyRegion3D.gd")
 const SaveManager3DScript := preload("res://scripts/systems/SaveManager3D.gd")
@@ -151,6 +152,8 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 	match region_id:
 		"brabant_fens":
 			active_region = BrabantFensScript.new()
+		"ghent_city":
+			active_region = GhentKorenleiScript.new()
 		"port_of_bruges":
 			active_region = PortOfBrugesScript.new()
 		"heverlee_valley", _:
@@ -158,6 +161,32 @@ func load_region(region_id: String, opts: Dictionary = {}) -> void:
 	add_child(active_region)
 	active_region.region_status_changed.connect(_on_region_status_changed)
 	active_region.enter_region(self, opts)
+
+
+func transition_to_region(region_id: String, spawn_id: String = "default", banner_title: String = "", banner_sub: String = "") -> void:
+	_drone_active = false
+	if region_id == "brabant_fens" or region_id == "ghent_city":
+		GameState.init_brabant_sandbox()
+	load_region(region_id, {"skip_intro": true, "spawn_id": spawn_id})
+	SoundManager.clear_dynamic_music_state()
+	match region_id:
+		"port_of_bruges":
+			SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.0)
+		"ghent_city":
+			SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.0)
+		_:
+			SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.0)
+	if ui != null:
+		ui.hide_all_overlays()
+		ui.set_hud_visible(true)
+		if DisplayServer.get_name() != "headless":
+			var b_title := banner_title if not banner_title.is_empty() else WorldAtlas3DScript.get_region_name(region_id).to_upper()
+			var b_sub := banner_sub
+			if b_sub.is_empty():
+				var rmeta: Dictionary = WorldAtlas3DScript.get_region(region_id)
+				b_sub = str(rmeta.get("subtitle", ""))
+			ui.play_border_transition(b_title, b_sub)
+	_sync_mouse_and_controls()
 
 
 func _process(delta: float) -> void:
@@ -530,6 +559,12 @@ func embark_from_title(boy_name: String = "Bram") -> void:
 		SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.4)
 		if ui != null and DisplayServer.get_name() != "headless":
 			ui.play_border_transition("BRABANT MILL-WEIR", "Reed-Fens • Water-Mill & Inquisitor Bastion")
+	elif current_region_id == "ghent_city":
+		GameState.init_brabant_sandbox()
+		SoundManager.clear_dynamic_music_state()
+		SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.4)
+		if ui != null and DisplayServer.get_name() != "headless":
+			ui.play_border_transition("GRAND CITY OF GHENT", "Korenlei & Graslei • River Leie & Gravensteen")
 	else:
 		SoundManager.clear_dynamic_music_state()
 		SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.4)
@@ -592,6 +627,36 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 					active_region.living_world.trigger_random_encounter("tax_shakedown")
 			"brabant_smuggler_quay":
 				active_region.teleport_player("smuggler")
+		_sync_mouse_and_controls()
+		return
+	if preset_id.begins_with("ghent_"):
+		GameState.init_brabant_sandbox()
+		if current_region_id != "ghent_city":
+			load_region("ghent_city", {"skip_intro": true})
+		SoundManager.clear_dynamic_music_state()
+		SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 1.8)
+		if active_region == null:
+			_sync_mouse_and_controls()
+			return
+		match preset_id:
+			"ghent_korenlei":
+				active_region.teleport_player("korenlei")
+				if active_region.world_clock != null:
+					active_region.world_clock.set_time_and_weather(16.8, false)
+			"ghent_gravensteen":
+				active_region.teleport_player("gravensteen")
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(1)
+			"ghent_vrijdagmarkt":
+				active_region.teleport_player("vrijdagmarkt")
+			"ghent_tavern":
+				active_region.teleport_player("tavern")
+			"ghent_toll_caper":
+				active_region.teleport_player("korenlei")
+				if active_region.player != null:
+					active_region.player.global_position = Vector3(13.5, 1.0, -28.0)
+			"ghent_brabant_gate":
+				active_region.teleport_player("brabant_gate")
 		_sync_mouse_and_controls()
 		return
 	if preset_id.begins_with("ch1_"):
@@ -659,16 +724,12 @@ func _on_quit_requested() -> void:
 func _on_fast_travel_requested(region_id: String) -> void:
 	if WorldAtlas3DScript.is_playable(region_id):
 		if region_id != current_region_id:
-			load_region(region_id, {"skip_intro": true})
-		SoundManager.clear_dynamic_music_state()
-		if region_id == "port_of_bruges":
-			SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.0)
+			transition_to_region(region_id, "default")
 		else:
-			SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 2.0)
-		if ui != null:
-			ui.hide_all_overlays()
-			ui.set_hud_visible(true)
-		_sync_mouse_and_controls()
+			if ui != null:
+				ui.hide_all_overlays()
+				ui.set_hud_visible(true)
+			_sync_mouse_and_controls()
 	else:
 		show_toast("%s — Coming in future 3D expansion" % WorldAtlas3DScript.get_region_name(region_id))
 

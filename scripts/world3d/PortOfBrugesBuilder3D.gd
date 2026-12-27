@@ -322,6 +322,7 @@ void fragment() {
 	var dune_mat := _make_std_mat(Color(0.22, 0.27, 0.20), 0.98)
 	var beacon_root := Node3D.new()
 	beacon_root.name = "DistantZwinDunes_prop"
+	beacon_root.set_meta("col_audit_exempt", true)
 	beacon_root.position = Vector3(-135.0, -3.2, -72.0)
 	world_root.add_child(beacon_root)
 	for dd in [

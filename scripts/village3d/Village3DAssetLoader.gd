@@ -117,6 +117,7 @@ func instantiate_packed(asset_name: String, packed: PackedScene) -> Node3D:
 		var inst := packed.instantiate() as Node3D
 		if inst != null:
 			_configure_meshes(inst, asset_name)
+			_attach_supplemental_colliders(inst, asset_name)
 			return inst
 	return instantiate_glb(asset_name)
 
@@ -151,13 +152,18 @@ func instantiate_glb(asset_name: String) -> Node3D:
 		instance = fallback
 
 	_configure_meshes(instance, asset_name)
+	_attach_supplemental_colliders(instance, asset_name)
 	return instance
 
 
 func _configure_meshes(root: Node, asset_name: String = "") -> void:
 	var is_bridge := asset_name == "stone_canal_bridge"
 	for child in root.get_children():
-		if child is MeshInstance3D:
+		if child is CollisionShape3D:
+			var cs := child as CollisionShape3D
+			if cs.shape is ConcavePolygonShape3D:
+				(cs.shape as ConcavePolygonShape3D).backface_collision = true
+		elif child is MeshInstance3D:
 			var mi := child as MeshInstance3D
 			# Hide collision-only proxies if GLTFDocument runtime fallback ever leaves them as MeshInstance3D
 			if str(mi.name).to_lower().ends_with("-colonly"):
@@ -171,6 +177,145 @@ func _configure_meshes(root: Node, asset_name: String = "") -> void:
 			)
 			_configure_mesh_materials(mi, asset_name)
 		_configure_meshes(child, asset_name)
+
+
+func _add_sup_box(sb: StaticBody3D, size: Vector3, pos: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = size
+	cs.shape = sh
+	cs.position = pos
+	sb.add_child(cs)
+
+
+func _add_sup_cyl(sb: StaticBody3D, radius: float, height: float, pos: Vector3) -> void:
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = radius
+	sh.height = height
+	cs.shape = sh
+	cs.position = pos
+	sb.add_child(cs)
+
+
+## Precision-fitted supplemental primitive colliders for GLB ground-level features that extend
+## beyond embedded -colonly shells (pulpit stairs & brazier, cottage interior props, rowboats,
+## windmill tailpole/stairs, stone entrance stoops, exterior chimneys, ship castles, well curb, oak roots).
+func _attach_supplemental_colliders(root: Node3D, asset_name: String) -> void:
+	if root == null or asset_name.is_empty():
+		return
+	if root.get_node_or_null("SupplementalColliders") != null:
+		return
+	var sb := StaticBody3D.new()
+	sb.name = "SupplementalColliders"
+	match asset_name:
+		"church_pulpit":
+			# Replace the crude single-box -colonly with a true walkable deck, front/side parapets,
+			# 3 climbable rear timber steps, and solid wrought-iron brazier!
+			for old_sb in root.find_children("*", "StaticBody3D", true, false):
+				if old_sb != sb:
+					for ch_cs in old_sb.get_children():
+						if ch_cs is CollisionShape3D:
+							(ch_cs as CollisionShape3D).disabled = true
+			# Solid raised oak platform deck (walkable at y=0.73m)
+			_add_sup_box(sb, Vector3(2.82, 0.73, 2.42), Vector3(0.0, 0.365, 0.0))
+			# Front parapet + angled lectern wall (Godot +Z = Blender -Y)
+			_add_sup_box(sb, Vector3(2.86, 1.24, 0.44), Vector3(0.0, 1.35, 1.04))
+			# Left & right side timber rails
+			_add_sup_box(sb, Vector3(0.24, 1.04, 2.24), Vector3(-1.26, 1.24, 0.0))
+			_add_sup_box(sb, Vector3(0.24, 1.04, 2.24), Vector3(1.26, 1.24, 0.0))
+			# 3 walkable rear timber steps (Blender y=2.15,1.75,1.35 -> Godot z=-2.15,-1.75,-1.35)
+			_add_sup_box(sb, Vector3(1.16, 0.22, 0.44), Vector3(0.0, 0.11, -2.15))
+			_add_sup_box(sb, Vector3(1.16, 0.44, 0.44), Vector3(0.0, 0.22, -1.75))
+			_add_sup_box(sb, Vector3(1.16, 0.66, 0.44), Vector3(0.0, 0.33, -1.35))
+			# Flanking wrought-iron glowing brazier (Blender x=-1.82, y=-0.95 -> Godot x=-1.82, z=+0.95)
+			_add_sup_cyl(sb, 0.36, 1.82, Vector3(-1.82, 0.91, 0.95))
+		"willem_cottage_props":
+			# Boy's & Clara's timber pallet beds, hearth firewood/pot, coiled rope & stool
+			_add_sup_box(sb, Vector3(1.24, 0.46, 1.90), Vector3(-2.12, 0.82, -1.02))
+			_add_sup_box(sb, Vector3(1.24, 0.46, 1.90), Vector3(2.12, 0.82, -1.02))
+			_add_sup_box(sb, Vector3(0.86, 0.92, 0.72), Vector3(0.0, 1.04, -1.54))
+			_add_sup_cyl(sb, 0.42, 0.26, Vector3(-2.25, 0.72, 1.25))
+			_add_sup_cyl(sb, 0.26, 0.48, Vector3(2.10, 0.84, 1.10))
+		"wooden_rowboat":
+			_add_sup_box(sb, Vector3(1.36, 0.62, 3.88), Vector3(0.0, 0.31, 0.0))
+		"post_windmill":
+			# Rear wooden access staircase & tailpole frame extending to z=-9.42
+			_add_sup_box(sb, Vector3(2.10, 3.20, 6.20), Vector3(0.0, 1.60, -6.30))
+		"cog_de_zwaan":
+			# Forecastle & sterncastle hull overhang past midship -colonly
+			_add_sup_box(sb, Vector3(4.20, 2.20, 1.20), Vector3(0.0, 1.10, -7.10))
+			_add_sup_box(sb, Vector3(4.40, 2.50, 1.55), Vector3(0.0, 1.25, 7.42))
+		"parish_church":
+			# Stone wall buttresses (z=±5.4) & west/east entrance portico steps
+			_add_sup_box(sb, Vector3(22.2, 4.2, 0.95), Vector3(1.9, 2.1, -5.40))
+			_add_sup_box(sb, Vector3(22.2, 4.2, 0.95), Vector3(1.9, 2.1, 5.40))
+			_add_sup_box(sb, Vector3(1.05, 3.6, 5.20), Vector3(-9.42, 1.8, 0.0))
+			_add_sup_box(sb, Vector3(1.05, 0.46, 3.60), Vector3(13.58, 0.23, 0.0))
+		"player_house_hero":
+			# Exterior stone chimney stack on -X wall + walkable front stone stoop (+Z)
+			_add_sup_box(sb, Vector3(1.02, 5.20, 2.20), Vector3(-4.52, 2.60, 0.0))
+			_add_sup_box(sb, Vector3(2.80, 0.44, 1.38), Vector3(0.0, 0.22, 3.60))
+		"canal_watermill":
+			# Water-wheel axle housing (-Z) & walkable front entrance stoop (+Z)
+			_add_sup_box(sb, Vector3(3.60, 3.00, 1.16), Vector3(0.0, 1.50, -3.56))
+			_add_sup_box(sb, Vector3(2.80, 0.44, 0.72), Vector3(0.0, 0.22, 3.24))
+		"quay_warehouse_crane":
+			# Front harbor loading porch/stoop (+Z)
+			_add_sup_box(sb, Vector3(4.80, 0.46, 0.86), Vector3(0.0, 0.23, 3.60))
+		"village_stone_well":
+			# Full circular stone well rim (matches visual radius 1.44m)
+			_add_sup_cyl(sb, 1.38, 2.80, Vector3(0.0, 1.40, 0.0))
+		"stylized_oak_tree":
+			# Guaranteed solid flared oak trunk (r=0.64m)
+			_add_sup_cyl(sb, 0.64, 3.40, Vector3(0.0, 1.70, 0.0))
+		"wooden_horse_cart":
+			# Front pulling timber shafts (+Z)
+			_add_sup_box(sb, Vector3(1.48, 0.65, 0.64), Vector3(0.0, 0.55, 1.88))
+		"market_stall":
+			# Full counter & corner posts envelope
+			_add_sup_box(sb, Vector3(3.40, 1.15, 1.80), Vector3(0.0, 0.58, 0.0))
+		"village_tavern":
+			_add_sup_box(sb, Vector3(3.20, 0.44, 1.16), Vector3(0.0, 0.22, 3.66))
+		"guildhall_bailiff":
+			_add_sup_box(sb, Vector3(3.40, 0.44, 1.16), Vector3(0.0, 0.22, 3.86))
+		"farm_longhouse":
+			_add_sup_box(sb, Vector3(3.20, 0.44, 1.16), Vector3(0.0, 0.22, 4.16))
+		"cottage_brick_terra", "cottage_plaster_thatch":
+			_add_sup_box(sb, Vector3(2.80, 0.44, 1.18), Vector3(0.0, 0.22, 3.15))
+		"cottage_plaster_terra":
+			_add_sup_box(sb, Vector3(2.80, 0.44, 1.18), Vector3(0.0, 0.22, 3.05))
+		"flemish_cottage_a", "flemish_cottage_b":
+			_add_sup_box(sb, Vector3(2.60, 0.44, 1.04), Vector3(0.0, 0.22, 3.22))
+		"rowhouse_step_a", "rowhouse_step_b":
+			_add_sup_box(sb, Vector3(2.80, 0.44, 1.18), Vector3(0.0, 0.22, 3.20))
+		"village_bakery", "village_parsonage":
+			_add_sup_box(sb, Vector3(2.80, 0.44, 1.18), Vector3(0.0, 0.22, 3.55))
+		"farm_granary":
+			_add_sup_box(sb, Vector3(2.60, 0.44, 1.14), Vector3(0.0, 0.22, 3.07))
+		"farm_timber_barn":
+			_add_sup_box(sb, Vector3(3.20, 0.44, 0.84), Vector3(0.0, 0.22, 3.50))
+		"boatbuilder_shed":
+			_add_sup_box(sb, Vector3(2.80, 0.44, 0.86), Vector3(0.0, 0.22, 3.08))
+		"tavern_stables":
+			_add_sup_box(sb, Vector3(3.20, 0.44, 0.86), Vector3(0.0, 0.22, 2.88))
+		"timber_shed_slate":
+			_add_sup_box(sb, Vector3(2.40, 0.44, 0.86), Vector3(0.0, 0.22, 2.58))
+		"tithe_barn":
+			_add_sup_box(sb, Vector3(3.20, 0.44, 0.86), Vector3(0.0, 0.22, 3.68))
+		"toll_watch_hut":
+			_add_sup_box(sb, Vector3(2.40, 0.44, 1.18), Vector3(0.0, 0.22, 2.75))
+		"village_cooperage":
+			_add_sup_box(sb, Vector3(2.80, 0.44, 0.86), Vector3(0.0, 0.22, 3.18))
+		"woodcutter_cabin":
+			_add_sup_box(sb, Vector3(2.60, 0.44, 1.30), Vector3(0.0, 0.22, 3.10))
+		_:
+			sb.free()
+			return
+	if sb.get_child_count() > 0:
+		root.add_child(sb)
+	else:
+		sb.free()
 
 
 func _configure_mesh_materials(mi: MeshInstance3D, asset_name: String = "") -> void:
