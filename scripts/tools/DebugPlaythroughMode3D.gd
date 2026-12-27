@@ -28,7 +28,10 @@ var enabled: bool = false
 var god_no_heat: bool = false
 var cursor_unlocked: bool = false
 var toolbar_expanded: bool = false
+var ui_hidden: bool = false
+var hide_ui_in_screenshots: bool = true
 var speed_idx: int = 0
+var _capturing_shot: bool = false
 
 var profiler = null
 var hitbox_vis = null
@@ -65,6 +68,8 @@ var _btn_god: Button = null
 var _btn_speed: Button = null
 var _btn_cursor: Button = null
 var _btn_drawer: Button = null
+var _btn_hide_ui: Button = null
+var _btn_clean_shot: Button = null
 
 # Pending bug capture state (shot taken BEFORE modal opens)
 var _pending_shot: Image = null
@@ -103,10 +108,12 @@ func set_enabled(on: bool) -> void:
 	enabled = on
 	if enabled and session_dir.is_empty():
 		_init_session_storage()
-	if _root_ctrl != null:
-		_root_ctrl.visible = enabled
 	if not enabled:
 		cursor_unlocked = false
+		if ui_hidden:
+			set_ui_hidden(false)
+		if _root_ctrl != null:
+			_root_ctrl.visible = false
 		if hitbox_vis != null:
 			hitbox_vis.set_mode(0)
 		if bug_modal != null and bug_modal.visible:
@@ -114,6 +121,8 @@ func set_enabled(on: bool) -> void:
 		if profiler != null and profiler.spike_count > 0:
 			profiler.write_summary_markdown()
 	else:
+		if _root_ctrl != null:
+			_root_ctrl.visible = not ui_hidden
 		if profiler != null:
 			profiler.notify_region_transition(0.6)
 		_refresh_button_labels()
@@ -275,6 +284,12 @@ func handle_shortcut_key(ke: InputEventKey) -> bool:
 		if k == KEY_H:
 			toggle_toolbar_drawer()
 			return true
+		if k == KEY_U:
+			toggle_ui_hidden()
+			return true
+		if k == KEY_S:
+			toggle_hide_ui_in_screenshots()
+			return true
 	return false
 
 
@@ -311,6 +326,8 @@ func cycle_speed_mult() -> float:
 func toggle_cursor_unlock() -> bool:
 	cursor_unlocked = not cursor_unlocked
 	if cursor_unlocked:
+		if ui_hidden:
+			set_ui_hidden(false)
 		toolbar_expanded = true
 		if _drawer_box != null:
 			_drawer_box.visible = true
@@ -318,6 +335,34 @@ func toggle_cursor_unlock() -> bool:
 	if director != null and director.has_method("_sync_mouse_and_controls"):
 		director._sync_mouse_and_controls()
 	return cursor_unlocked
+
+
+func set_ui_hidden(hide: bool) -> void:
+	ui_hidden = hide
+	if _root_ctrl != null:
+		_root_ctrl.visible = enabled and not ui_hidden
+	if director != null and is_instance_valid(director):
+		if "ui" in director and director.ui != null and is_instance_valid(director.ui):
+			if "hud_overlay" in director.ui and director.ui.hud_overlay != null and is_instance_valid(director.ui.hud_overlay):
+				director.ui.hud_overlay.visible = not ui_hidden and not director.ui.is_title_visible()
+		if "_hud_layer" in director and director._hud_layer != null and is_instance_valid(director._hud_layer):
+			director._hud_layer.visible = not ui_hidden
+	_refresh_button_labels()
+
+
+func toggle_ui_hidden() -> bool:
+	set_ui_hidden(not ui_hidden)
+	if not ui_hidden and director != null and director.has_method("show_toast"):
+		director.show_toast("UI Visible ([Alt+U] to hide UI while keeping Debug Mode active)")
+	return ui_hidden
+
+
+func toggle_hide_ui_in_screenshots() -> bool:
+	hide_ui_in_screenshots = not hide_ui_in_screenshots
+	_refresh_button_labels()
+	if director != null and director.has_method("show_toast"):
+		director.show_toast("Hide UI in Screenshots: %s" % ("ON" if hide_ui_in_screenshots else "OFF"))
+	return hide_ui_in_screenshots
 
 
 func toggle_toolbar_drawer() -> void:
@@ -328,13 +373,25 @@ func toggle_toolbar_drawer() -> void:
 
 
 func open_bug_report_modal(default_category: String = "") -> void:
-	if bug_modal == null:
+	if bug_modal == null or _capturing_shot:
 		return
 	if session_dir.is_empty():
 		_init_session_storage()
 
-	# Capture clean viewport screenshot BEFORE showing the modal
-	_pending_shot = _capture_viewport_image()
+	if DisplayServer.get_name() != "headless" and hide_ui_in_screenshots:
+		_open_bug_report_modal_clean_async(default_category)
+		return
+
+	_finish_open_bug_report_modal(_capture_viewport_image(), default_category)
+
+
+func _open_bug_report_modal_clean_async(default_category: String) -> void:
+	var shot: Image = await _capture_clean_viewport_image_async()
+	_finish_open_bug_report_modal(shot, default_category)
+
+
+func _finish_open_bug_report_modal(shot: Image, default_category: String) -> void:
+	_pending_shot = shot
 	_pending_ctx = collect_diagnostic_context()
 	var cat := default_category
 	if cat.is_empty() and profiler != null and not profiler.last_spike.is_empty():
@@ -349,14 +406,27 @@ func open_bug_report_modal(default_category: String = "") -> void:
 
 
 func quick_pin_bug(note: String = "Quick-pinned issue during playthrough", category: String = "Quick Flag", severity: String = "Major") -> Dictionary:
+	if _capturing_shot:
+		return {}
 	if session_dir.is_empty():
 		_init_session_storage()
+	if DisplayServer.get_name() != "headless" and hide_ui_in_screenshots:
+		_quick_pin_clean_async(note, category, severity)
+		return {"pending": true}
 	var shot := _capture_viewport_image()
 	var ctx := collect_diagnostic_context()
 	var rec := _save_bug_report(category, severity, note, shot, ctx)
 	if director != null and director.has_method("show_toast"):
 		director.show_toast("Pinned Bug #%d -> docs/PLAYTHROUGH_BUG_LOG.md" % int(rec.get("bug_id", bug_count)))
 	return rec
+
+
+func _quick_pin_clean_async(note: String, category: String, severity: String) -> void:
+	var shot: Image = await _capture_clean_viewport_image_async()
+	var ctx := collect_diagnostic_context()
+	var rec := _save_bug_report(category, severity, note, shot, ctx)
+	if not ui_hidden and director != null and director.has_method("show_toast"):
+		director.show_toast("Pinned Clean Bug #%d -> docs/PLAYTHROUGH_BUG_LOG.md" % int(rec.get("bug_id", bug_count)))
 
 
 func unstuck_player() -> Dictionary:
@@ -896,6 +966,39 @@ func _capture_viewport_image() -> Image:
 	return tex.get_image()
 
 
+func _capture_clean_viewport_image_async() -> Image:
+	if DisplayServer.get_name() == "headless":
+		return null
+	_capturing_shot = true
+	var prev_root_vis := _root_ctrl.visible if _root_ctrl != null else false
+	var prev_game_ui_vis := true
+	var prev_hud_layer_vis := true
+	if _root_ctrl != null:
+		_root_ctrl.visible = false
+	if director != null and is_instance_valid(director):
+		if "ui" in director and director.ui != null and is_instance_valid(director.ui):
+			prev_game_ui_vis = director.ui.visible
+			director.ui.visible = false
+		if "_hud_layer" in director and director._hud_layer != null and is_instance_valid(director._hud_layer):
+			prev_hud_layer_vis = director._hud_layer.visible
+			director._hud_layer.visible = false
+
+	await RenderingServer.frame_post_draw
+	var img := _capture_viewport_image()
+
+	if _root_ctrl != null:
+		_root_ctrl.visible = prev_root_vis and not ui_hidden
+	if director != null and is_instance_valid(director):
+		if "ui" in director and director.ui != null and is_instance_valid(director.ui):
+			director.ui.visible = prev_game_ui_vis
+		if "_hud_layer" in director and director._hud_layer != null and is_instance_valid(director._hud_layer):
+			director._hud_layer.visible = prev_hud_layer_vis and not ui_hidden
+	if profiler != null:
+		profiler.reset_tick_clock()
+	_capturing_shot = false
+	return img
+
+
 func _get_active_region():
 	if director != null and is_instance_valid(director) and "active_region" in director:
 		var r = director.active_region
@@ -1064,12 +1167,15 @@ func _build_ui() -> void:
 	_make_btn(g, "Dump Spike Report", func(): dump_spike_summary())
 	_btn_cursor = _make_btn(g, "Lock Mouse [Alt+M]", func(): toggle_cursor_unlock())
 
+	_btn_hide_ui = _make_btn(g, "Hide UI [Alt+U]", func(): toggle_ui_hidden())
+	_btn_clean_shot = _make_btn(g, "Clean Shots: ON [Alt+S]", func(): toggle_hide_ui_in_screenshots())
+
 	var bar_row := HBoxContainer.new()
 	bar_row.add_theme_constant_override("separation", 6)
 	bv.add_child(bar_row)
 
 	_cheat_lbl = Label.new()
-	_cheat_lbl.text = "[F3] Debug  [F4] Hitbox  [F2] Pin  [F10] Report  [F7] Unstuck  [F8] Drone  [Alt+M] Mouse"
+	_cheat_lbl.text = "[F3] Debug  [F4] Hitbox  [F2] Pin  [F10] Report  [F7] Unstuck  [Alt+U] Hide UI  [Alt+M] Mouse"
 	_cheat_lbl.add_theme_font_size_override("font_size", 10)
 	_cheat_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96))
 	_cheat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1110,6 +1216,10 @@ func _refresh_button_labels() -> void:
 		_btn_cursor.text = "Resume Mouse [Alt+M]" if cursor_unlocked else "Free Cursor [Alt+M]"
 	if _btn_drawer != null:
 		_btn_drawer.text = "Hide [Alt+H]" if toolbar_expanded else "Tools [Alt+H]"
+	if _btn_hide_ui != null:
+		_btn_hide_ui.text = "Show UI [Alt+U]" if ui_hidden else "Hide UI [Alt+U]"
+	if _btn_clean_shot != null:
+		_btn_clean_shot.text = "Clean Shots: %s [Alt+S]" % ("ON" if hide_ui_in_screenshots else "OFF")
 
 
 func _refresh_hud_text() -> void:

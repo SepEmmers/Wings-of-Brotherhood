@@ -150,6 +150,17 @@ func _run_all() -> void:
 	var sp3: float = dbg.cycle_speed_mult()
 	_check(is_equal_approx(sp1, 2.0) and is_equal_approx(sp2, 3.5) and is_equal_approx(sp3, 1.0), "Speed cycle rotates 2.0x -> 3.5x -> 1.0x cleanly")
 
+	# 5. Hide UI toggle & Clean Shots option
+	_check(dbg.hide_ui_in_screenshots == true, "Clean UI-free screenshots default to ON")
+	dbg.toggle_ui_hidden()
+	_check(dbg.ui_hidden and not dbg._root_ctrl.visible and not _director._hud_layer.visible and not _director.ui.hud_overlay.visible, "Hide UI hides Debug HUD, reticle, and Game HUD while keeping menus & Debug Mode active")
+	dbg.toggle_ui_hidden()
+	_check(not dbg.ui_hidden and dbg._root_ctrl.visible and _director._hud_layer.visible, "Show UI restores Debug HUD and reticle cleanly")
+	dbg.toggle_hide_ui_in_screenshots()
+	_check(not dbg.hide_ui_in_screenshots, "Clean Shots toggle switches OFF")
+	dbg.toggle_hide_ui_in_screenshots()
+	_check(dbg.hide_ui_in_screenshots, "Clean Shots toggle switches back ON")
+
 	# Step full frame loop with everything active
 	dbg.step_frame(0.016)
 	dbg.step_frame(0.11)

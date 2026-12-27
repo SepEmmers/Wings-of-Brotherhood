@@ -13,8 +13,9 @@ if not exist "tools\debug_playthrough" mkdir "tools\debug_playthrough"
 
 echo Launching Wings of the Brotherhood in DEBUG PLAYTHROUGH MODE...
 echo  - [F3] Toggle Debug HUD    [F4] Cycle 3D Hitboxes (Solid / Full+AI / X-Ray)
-echo  - [F10] Report Bug Modal   [F2] Instant Quick-Pin Screenshot + Telemetry
-echo  - [F7] Instant Unstuck     [F8] Drone Cam ([T] Teleport)   [Alt+M] Free Cursor
+echo  - [F10] Report Bug Modal   [F2] Instant Quick-Pin (Clean UI-free screenshots)
+echo  - [F7] Instant Unstuck     [Alt+U] Hide/Show All UI        [Alt+S] Toggle Clean Shots
+echo  - [F8] Drone Cam ([T] TP)  [Alt+M] Free Cursor             [Alt+H] Tools Drawer
 echo  - Logs written to tools\debug_playthrough\ and docs\PLAYTHROUGH_BUG_LOG.md
 echo.
 
