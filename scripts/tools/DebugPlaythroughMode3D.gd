@@ -80,6 +80,7 @@ var _anomaly_cds: Dictionary = {}
 var _ui_refresh_t: float = 0.0
 var _god_tick_t: float = 0.0
 var _banner_timer: float = 0.0
+var last_debug_self_ms: float = 0.0
 
 
 func setup(main_director) -> void:
@@ -181,6 +182,7 @@ func _init_session_storage() -> void:
 func step_frame(delta: float) -> void:
 	if not enabled:
 		return
+	var _t0_usec := Time.get_ticks_usec()
 
 	# 1. Sample frametime & log detailed spikes (lightweight context to avoid disk I/O during spikes)
 	var spike: Dictionary = {}
@@ -227,9 +229,10 @@ func step_frame(delta: float) -> void:
 			_anomaly_banner.visible = false
 
 	_ui_refresh_t += delta
-	if _ui_refresh_t >= 0.10:
+	if _ui_refresh_t >= 0.20:
 		_ui_refresh_t = 0.0
 		_refresh_hud_text()
+	last_debug_self_ms = float(Time.get_ticks_usec() - _t0_usec) / 1000.0
 
 
 func handle_shortcut_key(ke: InputEventKey) -> bool:
@@ -497,7 +500,22 @@ func dump_spike_summary() -> String:
 
 
 func _collect_spike_context() -> Dictionary:
-	return collect_diagnostic_context(false)
+	# Compact, flat context for spike logs — NEVER nests `perf` or `last_spike`!
+	var region = _get_active_region()
+	var player = _get_player()
+	var reg_id := str(director.current_region_id) if (director != null and is_instance_valid(director) and "current_region_id" in director) else "unknown"
+	var ppos: Vector3 = (player.global_position as Vector3) if (player != null and is_instance_valid(player)) else Vector3.ZERO
+	var mstate := "NONE"
+	if player != null and is_instance_valid(player) and "move_state" in player and "MOVE_STATE_NAMES" in player:
+		mstate = str(player.MOVE_STATE_NAMES.get(int(player.move_state), str(player.move_state)))
+	var npc_cnt := (region.npcs as Array).size() if (region != null and "npcs" in region and region.npcs is Array) else 0
+	return {
+		"region_id": reg_id,
+		"player_pos": [snappedf(ppos.x, 0.1), snappedf(ppos.y, 0.1), snappedf(ppos.z, 0.1)],
+		"move_state": mstate,
+		"npc_count": npc_cnt,
+		"hitbox_mode": hitbox_vis.get_mode_label() if hitbox_vis != null else "OFF",
+	}
 
 
 func collect_diagnostic_context(include_heavy: bool = true) -> Dictionary:
@@ -741,12 +759,12 @@ func _append_markdown_bug_entry(rec: Dictionary, img_name: String) -> void:
 		int(perf.get("draw_calls", 0)), int(perf.get("nodes", 0)), int(perf.get("orphans", 0)),
 		int(perf.get("spike_count", 0)),
 	])
-	var last_sp: Dictionary = perf.get("last_spike", {})
-	if not last_sp.is_empty():
+	var ls_ms := float(perf.get("last_spike_ms", 0.0))
+	if ls_ms > 0.0:
 		fa.store_line("- **Last Spike:** `%.1fms` (%s) causes=`%s`" % [
-			float(last_sp.get("frame_ms", 0.0)),
-			str(last_sp.get("severity", "?")),
-			", ".join(last_sp.get("likely_causes", [])),
+			ls_ms,
+			str(perf.get("last_spike_sev", "?")),
+			", ".join(perf.get("last_spike_causes", [])),
 		])
 	var evts: Array = ctx.get("recent_bus_events", [])
 	if not evts.is_empty():
@@ -1136,12 +1154,12 @@ func _refresh_hud_text() -> void:
 
 	if profiler != null and _perf_lbl != null:
 		_perf_lbl.text = (
-			"FPS: %4.0f (%5.1fms) | 1%%Low: %3.0f | Peak5s: %.1fms\n" +
-			"CPU Proc:%.1f Phys:%.1f GPU/W:%.1f | DC:%d Nodes:%d Orph:%d"
+			"FPS: %4.0f (%5.1fms) | 1%%Low: %3.0f | Dbg:%.2fms\n" +
+			"CPU Proc:%.1f Phys:%.1f GPU/W:%.1f | DC:%d Nodes:%d"
 		) % [
-			profiler.current_fps, profiler.current_ms, profiler.low1_fps, profiler.peak_5s_ms,
+			profiler.current_fps, profiler.current_ms, profiler.low1_fps, last_debug_self_ms,
 			profiler.last_process_ms, profiler.last_physics_ms, profiler.last_gpu_wait_ms,
-			profiler.last_draw_calls, profiler.last_nodes, profiler.last_orphans,
+			profiler.last_draw_calls, profiler.last_nodes,
 		]
 
 	if profiler != null and _spike_lbl != null:
@@ -1167,10 +1185,8 @@ func _format_modal_context_summary(ctx: Dictionary) -> String:
 	var flr: Dictionary = ctx.get("floor_hit", {})
 	var look_s := "%s (%.1fm)" % [str(look.get("node", "-")), float(look.get("dist", 0.0))] if bool(look.get("hit", false)) else "none"
 	var flr_s := "%s (dy=%.2f)" % [str(flr.get("node", "-")), float(flr.get("clearance", 0.0))] if bool(flr.get("hit", false)) else "AIRBORNE"
-	var last_sp: Dictionary = perf.get("last_spike", {})
-	var sp_s := "none"
-	if not last_sp.is_empty():
-		sp_s = "%.1fms (%s)" % [float(last_sp.get("frame_ms", 0.0)), ", ".join(last_sp.get("likely_causes", []))]
+	var ls_ms := float(perf.get("last_spike_ms", 0.0))
+	var sp_s := "%.1fms (%s)" % [ls_ms, ", ".join(perf.get("last_spike_causes", []))] if ls_ms > 0.0 else "none"
 	return (
 		"Region: %s (%s)\n" +
 		"Pos: (%.2f, %.2f, %.2f) | State: %s | Floor: %s\n" +

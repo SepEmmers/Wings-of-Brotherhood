@@ -8,9 +8,9 @@ extends RefCounted
 const RING_CAPACITY := 180
 const MAX_RECENT_SPIKES := 32
 
-var spike_warn_ms: float = 25.0
-var spike_severe_ms: float = 50.0
-var spike_freeze_ms: float = 120.0
+var spike_warn_ms: float = 40.0
+var spike_severe_ms: float = 70.0
+var spike_freeze_ms: float = 140.0
 
 var session_dir: String = ""
 var spikes_log_path: String = ""
@@ -20,7 +20,11 @@ var _last_tick_usec: int = 0
 var _frame_count: int = 0
 var _region_grace_timer: float = 2.0
 var _last_summary_flush_t: float = 0.0
+var _last_jsonl_flush_t: float = 0.0
+var _last_spike_log_t: float = -10.0
 var _session_elapsed: float = 0.0
+var _pending_jsonl_lines: PackedStringArray = PackedStringArray()
+var suppressed_spikes: int = 0
 
 # Ring buffer of recent frames for live HUD graph & percentiles
 var ring_frame_ms: PackedFloat32Array = PackedFloat32Array()
@@ -87,6 +91,10 @@ func init_session(p_session_dir: String) -> void:
 	_frame_count = 0
 	_session_elapsed = 0.0
 	_region_grace_timer = 2.0
+	_last_jsonl_flush_t = 0.0
+	_last_spike_log_t = -10.0
+	_pending_jsonl_lines = PackedStringArray()
+	suppressed_spikes = 0
 	spike_count = 0
 	severe_spike_count = 0
 	freeze_count = 0
@@ -194,14 +202,25 @@ func sample_frame(delta: float, context_cb: Callable = Callable(), forced_frame_
 
 	var spike_rec: Dictionary = {}
 	if _frame_count > 2 and raw_ms >= spike_warn_ms:
-		var ctx: Dictionary = context_cb.call() if context_cb.is_valid() else {}
-		spike_rec = _record_spike(
-			raw_ms, delta * 1000.0, proc_ms, phys_ms, nav_ms, gpu_wait_ms,
-			nodes, orphans, draw_calls, primitives, vram_mb, static_mem_mb,
-			d_nodes, d_orphans, d_draw_calls, d_primitives, d_vram_mb, d_static_mb,
-			ctx
-		)
-		# Exclude our own JSONL flush I/O from the next frame's wall-clock measurement
+		# Rate-limit disk spike records to avoid flooding when running steadily at 20-30 FPS,
+		# while always recording severe/freeze spikes immediately.
+		var is_major := raw_ms >= spike_severe_ms
+		if is_major or (_session_elapsed - _last_spike_log_t) >= 0.45:
+			_last_spike_log_t = _session_elapsed
+			var ctx: Dictionary = context_cb.call() if context_cb.is_valid() else {}
+			spike_rec = _record_spike(
+				raw_ms, delta * 1000.0, proc_ms, phys_ms, nav_ms, gpu_wait_ms,
+				nodes, orphans, draw_calls, primitives, vram_mb, static_mem_mb,
+				d_nodes, d_orphans, d_draw_calls, d_primitives, d_vram_mb, d_static_mb,
+				ctx
+			)
+		else:
+			suppressed_spikes += 1
+
+	# Flush buffered spike JSONL lines every 2.0s instead of opening/flushing disk every frame
+	if not _pending_jsonl_lines.is_empty() and (_session_elapsed - _last_jsonl_flush_t) >= 2.0:
+		_last_jsonl_flush_t = _session_elapsed
+		flush_pending_spikes()
 		_last_tick_usec = Time.get_ticks_usec()
 
 	# Periodic summary flush every 20s if spikes occurred
@@ -307,7 +326,9 @@ func _record_spike(
 	if worst_spikes.size() > 15:
 		worst_spikes.resize(15)
 
-	_append_jsonl(spikes_log_path, rec)
+	_pending_jsonl_lines.append(JSON.stringify(rec))
+	if _pending_jsonl_lines.size() >= 12:
+		flush_pending_spikes()
 	return rec
 
 
@@ -339,23 +360,26 @@ func _infer_causes(
 	return causes
 
 
-func _append_jsonl(path: String, data: Dictionary) -> void:
-	if path.is_empty():
+func flush_pending_spikes() -> void:
+	if spikes_log_path.is_empty() or _pending_jsonl_lines.is_empty():
 		return
 	var fa: FileAccess = null
-	if FileAccess.file_exists(path):
-		fa = FileAccess.open(path, FileAccess.READ_WRITE)
+	if FileAccess.file_exists(spikes_log_path):
+		fa = FileAccess.open(spikes_log_path, FileAccess.READ_WRITE)
 		if fa != null:
 			fa.seek_end()
 	else:
-		fa = FileAccess.open(path, FileAccess.WRITE)
+		fa = FileAccess.open(spikes_log_path, FileAccess.WRITE)
 	if fa != null:
-		fa.store_line(JSON.stringify(data))
+		for line in _pending_jsonl_lines:
+			fa.store_line(line)
 		fa.flush()
 		fa.close()
+	_pending_jsonl_lines = PackedStringArray()
 
 
 func write_summary_markdown() -> String:
+	flush_pending_spikes()
 	if summary_md_path.is_empty():
 		return ""
 	var lines: PackedStringArray = PackedStringArray()
@@ -431,6 +455,10 @@ func write_summary_markdown() -> String:
 
 
 func get_compact_summary() -> Dictionary:
+	# Flat primitives only — NEVER embed `last_spike` (which holds `context`) to prevent recursive JSON explosion!
+	var ls_ms := float(last_spike.get("frame_ms", 0.0)) if not last_spike.is_empty() else 0.0
+	var ls_sev := str(last_spike.get("severity", "")) if not last_spike.is_empty() else ""
+	var ls_causes: Array = last_spike.get("likely_causes", []).duplicate() if not last_spike.is_empty() else []
 	return {
 		"current_ms": snappedf(current_ms, 0.1),
 		"current_fps": snappedf(current_fps, 0.1),
@@ -452,5 +480,8 @@ func get_compact_summary() -> Dictionary:
 		"spike_count": spike_count,
 		"severe_spike_count": severe_spike_count,
 		"freeze_count": freeze_count,
-		"last_spike": last_spike,
+		"suppressed_spikes": suppressed_spikes,
+		"last_spike_ms": ls_ms,
+		"last_spike_sev": ls_sev,
+		"last_spike_causes": ls_causes,
 	}

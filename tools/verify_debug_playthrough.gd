@@ -39,9 +39,13 @@ func _run_all() -> void:
 		_finish()
 		return
 
-	# Route test logs to a temporary directory so we don't pollute docs/PLAYTHROUGH_BUG_LOG.md
+	# Route test logs to a clean temporary directory so we don't pollute docs/PLAYTHROUGH_BUG_LOG.md
 	var tmp_dir := ProjectSettings.globalize_path("user://verify_debug_playthrough_tmp")
 	DirAccess.make_dir_recursive_absolute(tmp_dir)
+	for old_f in ["frametime_spikes.jsonl", "bugs.jsonl", "anomalies.jsonl", "session_summary.md", "PLAYTHROUGH_BUG_LOG_TEST.md"]:
+		var old_p := tmp_dir.path_join(old_f)
+		if FileAccess.file_exists(old_p):
+			DirAccess.remove_absolute(old_p)
 	dbg.set_enabled(true)
 	dbg.session_id = "verify_tmp"
 	dbg.session_dir = tmp_dir
@@ -58,13 +62,20 @@ func _run_all() -> void:
 		dbg.profiler.sample_frame(0.016, Callable(dbg, "collect_diagnostic_context"), 14.5)
 	_check(dbg.profiler.spike_count == 0, "Normal 14.5ms frames produce 0 spikes")
 
-	var sp_warn: Dictionary = dbg.profiler.sample_frame(0.032, Callable(dbg, "collect_diagnostic_context"), 34.2)
-	var sp_sev: Dictionary = dbg.profiler.sample_frame(0.065, Callable(dbg, "collect_diagnostic_context"), 68.5)
-	var sp_frz: Dictionary = dbg.profiler.sample_frame(0.145, Callable(dbg, "collect_diagnostic_context"), 155.0)
-	_check(not sp_warn.is_empty() and str(sp_warn.get("severity", "")) == "WARN", "34.2ms logged as WARN spike")
-	_check(not sp_sev.is_empty() and str(sp_sev.get("severity", "")) == "SEVERE", "68.5ms logged as SEVERE spike")
+	var sp_warn: Dictionary = dbg.profiler.sample_frame(0.045, Callable(dbg, "_collect_spike_context"), 46.2)
+	var sp_sev: Dictionary = dbg.profiler.sample_frame(0.075, Callable(dbg, "_collect_spike_context"), 78.5)
+	var sp_frz: Dictionary = dbg.profiler.sample_frame(0.155, Callable(dbg, "_collect_spike_context"), 155.0)
+	dbg.profiler.flush_pending_spikes()
+	_check(not sp_warn.is_empty() and str(sp_warn.get("severity", "")) == "WARN", "46.2ms logged as WARN spike")
+	_check(not sp_sev.is_empty() and str(sp_sev.get("severity", "")) == "SEVERE", "78.5ms logged as SEVERE spike")
 	_check(not sp_frz.is_empty() and str(sp_frz.get("severity", "")) == "FREEZE", "155.0ms logged as FREEZE spike")
 	_check(dbg.profiler.spike_count == 3 and dbg.profiler.severe_spike_count == 2 and dbg.profiler.freeze_count == 1, "Spike counters match (3 total, 2 severe, 1 freeze)")
+	# Regression test: 30 consecutive spikes must NOT nest recursively or blow up JSON size!
+	for _k in range(30):
+		dbg.profiler.sample_frame(0.080, Callable(dbg, "_collect_spike_context"), 82.0)
+	dbg.profiler.flush_pending_spikes()
+	var spike_file_size := FileAccess.get_file_as_string(dbg.profiler.spikes_log_path).length()
+	_check(spike_file_size > 1000 and spike_file_size < 40000, "33 spikes stay compact without recursive JSON nesting (%d bytes)" % spike_file_size)
 	_check(FileAccess.file_exists(dbg.profiler.spikes_log_path), "frametime_spikes.jsonl written to disk")
 
 	var sum_path: String = dbg.dump_spike_summary()
