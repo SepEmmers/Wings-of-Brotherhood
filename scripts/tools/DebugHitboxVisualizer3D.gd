@@ -467,6 +467,9 @@ func _emit_box_xf(xf: Transform3D, hs: Vector3, col: Color) -> void:
 	_emit_line(c0, c1, col); _emit_line(c1, c2, col); _emit_line(c2, c3, col); _emit_line(c3, c0, col)
 	_emit_line(c4, c5, col); _emit_line(c5, c6, col); _emit_line(c6, c7, col); _emit_line(c7, c4, col)
 	_emit_line(c0, c4, col); _emit_line(c1, c5, col); _emit_line(c2, c6, col); _emit_line(c3, c7, col)
+	if hs.x >= 2.2 or hs.z >= 2.2:
+		_emit_line(c4, c6, col)
+		_emit_line(c5, c7, col)
 
 
 func _emit_aabb(bb: AABB, col: Color) -> void:
@@ -483,6 +486,9 @@ func _emit_aabb(bb: AABB, col: Color) -> void:
 	_emit_line(c0, c1, col); _emit_line(c1, c2, col); _emit_line(c2, c3, col); _emit_line(c3, c0, col)
 	_emit_line(c4, c5, col); _emit_line(c5, c6, col); _emit_line(c6, c7, col); _emit_line(c7, c4, col)
 	_emit_line(c0, c4, col); _emit_line(c1, c5, col); _emit_line(c2, c6, col); _emit_line(c3, c7, col)
+	if bb.size.x >= 4.4 or bb.size.z >= 4.4:
+		_emit_line(c4, c6, col)
+		_emit_line(c5, c7, col)
 
 
 func _emit_cylinder_or_capsule(xf: Transform3D, r: float, h: float, col: Color) -> void:

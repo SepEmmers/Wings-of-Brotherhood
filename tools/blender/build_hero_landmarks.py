@@ -612,8 +612,10 @@ def build_parish_church(mats: dict) -> tuple[bpy.types.Collection, set[str], tup
     z_fl = 0.65
     embed = PLINTH_EMBED_HILL
 
-    # Unified stepped churchyard stone plinth spanning tower + nave + chancel apse
-    part_foundation_plinth(bm, 23.6, 11.4, z_fl, embed_depth=embed, mat_stone=MAT_IDX["stone"], mat_trim=MAT_IDX["limestone"], cx=2.1, cy=0.0)
+    # Fitted stone foundation plinths matching Tower, Nave & Apse footprints cleanly (no protruding wooden planks!)
+    part_foundation_plinth(bm, 14.8, 9.6, z_fl, embed_depth=embed, mat_stone=MAT_IDX["stone"], mat_floor=MAT_IDX["stone"], mat_trim=MAT_IDX["limestone"], cx=1.0, cy=0.0)
+    part_foundation_plinth(bm, 5.6, 5.6, z_fl, embed_depth=embed, mat_stone=MAT_IDX["stone"], mat_floor=MAT_IDX["stone"], mat_trim=MAT_IDX["limestone"], cx=-6.2, cy=0.0)
+    part_foundation_plinth(bm, 4.8, 6.8, z_fl, embed_depth=embed, mat_stone=MAT_IDX["stone"], mat_floor=MAT_IDX["stone"], mat_trim=MAT_IDX["limestone"], cx=10.6, cy=0.0)
 
     # Nave centered at x=+1.0 (14.8m x 9.6m, tall 7.6m walls, steep slate roof)
     nave_cx, nave_w, nave_d, nave_h = 1.0, 14.8, 9.6, 7.6
@@ -692,7 +694,8 @@ def build_parish_church(mats: dict) -> tuple[bpy.types.Collection, set[str], tup
     part_window_assembly(bm, (tw_cx, -tw_w * 0.5), 0.0, z_fl + 6.5, 1.35, 3.60, style="lancet", mat_glass=MAT_IDX["stained_glass"], recess=0.18)
 
     _finalize_body(col, rid, bm, mats, bevel_w=0.018)
-    build_building_colliders(col, rid, nave_w, nave_d, z_fl, z_fl + nave_h, 5.4, 0.48, interior_ready=True, embed_depth=embed, extra_boxes=[
+    # Solid exterior collider aligned exactly to Nave (cx=1.0) + Tower (cx=-6.2) + Apse (cx=10.6) so player can NEVER clip inside!
+    build_building_colliders(col, rid, nave_w, nave_d, z_fl, z_fl + nave_h, 5.4, 0.48, interior_ready=False, embed_depth=embed, cx=nave_cx, cy=0.0, extra_boxes=[
         ((tw_w + 0.4, tw_w + 0.4, tw_h1 + bf_h + embed), (tw_cx, 0.0, -embed + (tw_h1 + bf_h + embed) * 0.5)),
         ((ap_w + 0.2, ap_d + 0.2, ap_h + embed), (ap_cx, 0.0, -embed + (ap_h + embed) * 0.5)),
     ])
@@ -885,10 +888,11 @@ def build_farm_longhouse(mats: dict) -> tuple[bpy.types.Collection, set[str], tu
             {"u": 3.4, "w": bw, "z_bot": z_fl, "z_top": z_fl + bh},
             {"u": 6.8, "w": 0.92, "z_bot": z_fl + 1.25, "z_top": z_fl + 2.25},
         ],
+        # Note: back (+Y) wall runs +X -> -X, so u = -x!
         "back": [
-            {"u": -5.6, "w": 0.98, "z_bot": wz0, "z_top": wz1},
-            {"u": -2.4, "w": 0.98, "z_bot": wz0, "z_top": wz1},
-            {"u": 3.6, "w": bw, "z_bot": z_fl, "z_top": z_fl + bh},
+            {"u": 5.6, "w": 0.98, "z_bot": wz0, "z_top": wz1},
+            {"u": 2.4, "w": 0.98, "z_bot": wz0, "z_top": wz1},
+            {"u": -3.6, "w": bw, "z_bot": z_fl, "z_top": z_fl + bh},
         ],
         "left": [{"u": 0.0, "w": 0.96, "z_bot": wz0, "z_top": wz1}],
     }
@@ -919,7 +923,7 @@ def build_farm_longhouse(mats: dict) -> tuple[bpy.types.Collection, set[str], tu
     part_door_assembly(bm, (3.6, d * 0.5), math.pi, z_fl, bw, bh, style="barn")
 
     _finalize_body(col, rid, bm, mats)
-    build_building_colliders(col, rid, w, d, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=True, embed_depth=embed)
+    build_building_colliders(col, rid, w, d, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=False, embed_depth=embed)
     return col, set(), (-4.0, -d * 0.5 - 2.35)
 
 
@@ -961,7 +965,7 @@ def build_farm_timber_barn(mats: dict) -> tuple[bpy.types.Collection, set[str], 
         part_window_assembly(bm, (wx, -d * 0.5), 0.0, z_fl + 1.2, 0.92, 0.95)
 
     _finalize_body(col, rid, bm, mats)
-    build_building_colliders(col, rid, w, d, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=True, embed_depth=embed)
+    build_building_colliders(col, rid, w, d, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=False, embed_depth=embed)
     return col, set(), (0.0, -d * 0.5 - 2.35)
 
 
@@ -999,7 +1003,7 @@ def build_farm_granary(mats: dict) -> tuple[bpy.types.Collection, set[str], tupl
         part_window_assembly(bm, (wx, -d * 0.5), 0.0, z_fl + 1.05, 0.88, 1.00, mat_shutter=MAT_IDX["shutter"])
 
     _finalize_body(col, rid, bm, mats)
-    build_building_colliders(col, rid, w, d, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=True, embed_depth=embed)
+    build_building_colliders(col, rid, w, d, z_fl, eave_z, ridge_h, WALL_THICK, interior_ready=False, embed_depth=embed)
     return col, set(), (0.0, -d * 0.5 - 2.35)
 
 

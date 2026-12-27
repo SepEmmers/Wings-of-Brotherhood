@@ -11,7 +11,7 @@ signal hud_visibility_toggled(hidden: bool)
 
 const MIN_SPEED := 1.5
 const MAX_SPEED := 95.0
-const MAX_RADIUS := 380.0
+const MAX_RADIUS := 1500.0
 const MIN_Y := -1.2
 
 var camera: Camera3D

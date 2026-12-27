@@ -326,7 +326,8 @@ func _set_move_state(new_state: int) -> void:
 func _update_body_collider() -> void:
 	if _body_col == null:
 		return
-	_body_col.disabled = (move_state == MoveState.RIDING or move_state == MoveState.MOUNTING or move_state == MoveState.CLIMB_HANG or move_state == MoveState.MANTLE)
+	var should_disable := (move_state == MoveState.RIDING or move_state == MoveState.MOUNTING or move_state == MoveState.CLIMB_HANG or move_state == MoveState.MANTLE)
+	_body_col.set_deferred("disabled", should_disable)
 	var cap := _body_col.shape as CapsuleShape3D
 	if cap == null:
 		return
@@ -1020,7 +1021,18 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 			velocity.x = lerpf(velocity.x, 0.0, minf(1.0, delta * 14.0))
 			velocity.z = lerpf(velocity.z, 0.0, minf(1.0, delta * 14.0))
 
+	var pre_step_pos := global_position
+	var was_grounded_pre := is_on_floor()
+	var wish_hvel := Vector3(velocity.x, 0.0, velocity.z)
 	move_and_slide()
+
+	# Smooth GTA/Quake-style stair & curb step-up (up to 0.44m) so stairs, stoops, and bridge lips
+	# never require jumping to climb!
+	if was_grounded_pre and velocity.y <= 0.15 and wish_hvel.length_squared() > 0.16:
+		var moved_h := Vector2(global_position.x - pre_step_pos.x, global_position.z - pre_step_pos.z).length()
+		var expected_h := wish_hvel.length() * delta
+		if moved_h < expected_h * 0.72:
+			_try_stair_step_up(pre_step_pos, wish_hvel, delta)
 
 	# Surface-aware neural foley footsteps (uses SoundManager AudioStreamRandomizer banks)
 	if is_on_floor() and _roll_timer <= 0.0 and SoundManager != null:
@@ -1047,6 +1059,57 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 				add_camera_shake(0.11, 0.24)
 				_impact_cooldown = 0.45
 				break
+
+
+func _try_stair_step_up(start_pos: Vector3, hvel: Vector3, delta: float) -> bool:
+	const MAX_STEP_H := 0.44
+	var saved_pos := global_position
+	var saved_vel := velocity
+	global_position = start_pos
+
+	# 1. Check headroom upward by MAX_STEP_H
+	var up_col := KinematicCollision3D.new()
+	var up_motion := Vector3(0.0, MAX_STEP_H, 0.0)
+	if test_move(global_transform, up_motion, up_col):
+		var avail_h := up_col.get_travel().y
+		if avail_h < 0.08:
+			global_position = saved_pos
+			velocity = saved_vel
+			return false
+		up_motion.y = avail_h
+
+	global_position += up_motion
+
+	# 2. Test forward step clearance at elevated height
+	var fwd_dir := hvel.normalized()
+	var step_dist := maxf(hvel.length() * delta, 0.24)
+	var fwd_motion := fwd_dir * step_dist
+	var fwd_col := KinematicCollision3D.new()
+	if test_move(global_transform, fwd_motion, fwd_col):
+		var f_travel := fwd_col.get_travel()
+		if Vector2(f_travel.x, f_travel.z).length() < 0.06:
+			global_position = saved_pos
+			velocity = saved_vel
+			return false
+		fwd_motion = f_travel
+
+	global_position += fwd_motion
+
+	# 3. Snap cleanly down onto the step tread and verify it is a walkable surface (normal.y >= 0.72)
+	var down_col := KinematicCollision3D.new()
+	var down_motion := Vector3(0.0, -(up_motion.y + 0.08), 0.0)
+	if test_move(global_transform, down_motion, down_col):
+		if down_col.get_normal().y >= 0.72:
+			var land_y := global_position.y + down_col.get_travel().y
+			var rise := land_y - start_pos.y
+			if rise >= 0.03 and rise <= MAX_STEP_H + 0.02:
+				global_position.y = land_y
+				velocity = Vector3(hvel.x, 0.0, hvel.z)
+				return true
+
+	global_position = saved_pos
+	velocity = saved_vel
+	return false
 
 
 func _detect_floor_surface() -> String:

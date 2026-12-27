@@ -292,9 +292,13 @@ func _attach_supplemental_colliders(root: Node3D, asset_name: String) -> void:
 		"village_bakery", "village_parsonage":
 			_add_sup_box(sb, Vector3(2.80, 0.44, 1.18), Vector3(0.0, 0.22, 3.55))
 		"farm_granary":
-			_add_sup_box(sb, Vector3(2.60, 0.44, 1.14), Vector3(0.0, 0.22, 3.07))
+			# 3-step entrance stairway rising to z_fl=0.72m (each riser solid so feet never clip steps!)
+			_add_sup_box(sb, Vector3(2.40, 0.24, 1.32), Vector3(0.0, 0.12, 3.12))
+			_add_sup_box(sb, Vector3(2.40, 0.48, 0.92), Vector3(0.0, 0.24, 2.92))
+			_add_sup_box(sb, Vector3(2.40, 0.72, 0.56), Vector3(0.0, 0.36, 2.74))
 		"farm_timber_barn":
-			_add_sup_box(sb, Vector3(3.20, 0.44, 0.84), Vector3(0.0, 0.22, 3.50))
+			_add_sup_box(sb, Vector3(3.20, 0.22, 1.00), Vector3(0.0, 0.11, 3.55))
+			_add_sup_box(sb, Vector3(3.20, 0.44, 0.62), Vector3(0.0, 0.22, 3.36))
 		"boatbuilder_shed":
 			_add_sup_box(sb, Vector3(2.80, 0.44, 0.86), Vector3(0.0, 0.22, 3.08))
 		"tavern_stables":

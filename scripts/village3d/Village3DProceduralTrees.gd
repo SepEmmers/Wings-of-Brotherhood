@@ -873,7 +873,8 @@ func _append_tapered_tube(
 			var b = r0[s + 1]
 			var c = r1[s + 1]
 			var d = r1[s]
-			for v in [a, b, c, a, c, d]:
+			# Clockwise outward winding in Godot 4 right-handed coordinates so trunks never render inside-out
+			for v in [a, c, b, a, d, c]:
 				st.set_normal(v[1])
 				st.set_uv(v[2])
 				st.set_color(v[3])

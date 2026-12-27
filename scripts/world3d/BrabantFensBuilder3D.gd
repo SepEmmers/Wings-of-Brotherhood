@@ -17,6 +17,7 @@ const FoliageSystemScript := preload("res://scripts/village3d/Village3DFoliageSy
 # Duck-typed interface expected by WorldClock3D, InteriorManager3D, SandboxPhysics3D, and audits
 var loader = null
 var world_root: Node3D = null
+var open_world_mode: bool = false
 var golden_env = null
 var proc_materials = null
 var sun_light: DirectionalLight3D = null
@@ -78,13 +79,16 @@ func build(parent: Node3D, asset_loader) -> void:
 	foliage_system = FoliageSystemScript.new()
 
 	var t_env := Time.get_ticks_msec()
-	_setup_lighting_and_sky()
+	if not open_world_mode:
+		_setup_lighting_and_sky()
 	_build_terrain_mesh()
 	var t_terr := Time.get_ticks_msec()
-	_build_horizon_ring()
+	if not open_world_mode:
+		_build_horizon_ring()
 	var t_hor := Time.get_ticks_msec()
 	_build_river_and_millrace_water()
-	_build_perimeter_bounds()
+	if not open_world_mode:
+		_build_perimeter_bounds()
 
 	var setpieces_root := Node3D.new()
 	setpieces_root.name = "HeroSetpieces"
@@ -886,33 +890,136 @@ func _build_stone_arch_bridge(parent: Node3D) -> void:
 	var mat_cobble: Material = proc_materials.get_material("cobble")
 
 	# Scaled grand Flanders stone arch bridge spanning the river channel cleanly
+	var bridge_sx := 2.15
+	var bridge_sy := 1.38
+	var bridge_sz := 1.48
+	var bridge_base_y := 0.56
+	var half_span := 3.70 * bridge_sx # 7.955m
+
 	var bridge_glb: Node3D = loader.instantiate_glb("stone_canal_bridge")
 	bridge_glb.name = "StoneBridgeArchMesh"
-	bridge_glb.scale = Vector3(2.15, 1.38, 1.48)
-	bridge_glb.position = Vector3(0.0, 0.35, 0.0)
-	loader.ensure_static_collider(bridge_glb, Vector3(16.6, 0.65, 6.2), Vector3(0.0, 1.32, 0.0))
+	bridge_glb.scale = Vector3(bridge_sx, bridge_sy, bridge_sz)
+	bridge_glb.position = Vector3(0.0, bridge_base_y, 0.0)
+	# Disable flat/coarse GLB colliders so our precision curved arch deck + parapet colliders own collision 100%
+	for old_sb in bridge_glb.find_children("*", "StaticBody3D", true, false):
+		for ch_cs in old_sb.get_children():
+			if ch_cs is CollisionShape3D:
+				(ch_cs as CollisionShape3D).disabled = true
 	root.add_child(bridge_glb)
 
-	# Dressed stone approach abutments (inset slightly from road deck so zero coplanar faces!)
-	for side in [-1.0, 1.0]:
-		var ax := float(side) * 9.8
-		var ay_target := sample_ground_y(bx + float(side) * 11.8, bz)
-		_add_static_box(root, "BridgeAbutment_%s" % ("W" if side < 0.0 else "E"),
-			Vector3(4.6, 2.8, 6.8), Vector3(ax, ay_target - 1.32, 0.0), mat_stone, true)
-		_add_static_box(root, "BridgeApproachCobble_%s" % ("W" if side < 0.0 else "E"),
-			Vector3(4.4, 0.20, 5.4), Vector3(ax, ay_target + 0.08, 0.0), mat_cobble, false)
-		for sz in [-2.85, 2.85]:
-			_add_static_box(root, "ApproachParapet",
-				Vector3(4.3, 1.05, 0.56), Vector3(ax, ay_target + 0.58, sz), mat_stone, true)
+	# Precision 10-segment curved arch deck collider matching stone_canal_bridge's exact parabola:
+	# deck_top_y(t) = bridge_base_y + (1.04 * (1 - t^2) + 0.03) * bridge_sy
+	var deck_sb := StaticBody3D.new()
+	deck_sb.name = "BridgeDeckWalkCol"
+	root.add_child(deck_sb)
+	var arch_segs := 10
+	var deck_w := 5.20
+	var slab_thick := 0.36
+	for i in range(arch_segs):
+		var t0 := (float(i) / float(arch_segs)) * 2.0 - 1.0
+		var t1 := (float(i + 1) / float(arch_segs)) * 2.0 - 1.0
+		var x0 := t0 * half_span
+		var x1 := t1 * half_span
+		var y0 := bridge_base_y + (1.04 * (1.0 - t0 * t0) + 0.03) * bridge_sy
+		var y1 := bridge_base_y + (1.04 * (1.0 - t1 * t1) + 0.03) * bridge_sy
+		var seg_dx := x1 - x0
+		var seg_dy := y1 - y0
+		var seg_len := sqrt(seg_dx * seg_dx + seg_dy * seg_dy) + 0.14
+		var slope_rad := atan2(seg_dy, seg_dx)
+		var xm := 0.5 * (x0 + x1)
+		var ym := 0.5 * (y0 + y1)
 
-	# Smooth walkable deck collider spanning bridge crest
-	_add_collider_only_box(root, "BridgeDeckWalkCol", Vector3(22.0, 0.5, 5.4), Vector3(0.0, 1.68, 0.0))
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(seg_len, slab_thick, deck_w)
+		cs.shape = box
+		# Offset normal downward by slab_thick*0.5 so TOP surface sits flush on the cobblestones
+		var nrm := Vector3(-sin(slope_rad), cos(slope_rad), 0.0)
+		cs.position = Vector3(xm, ym, 0.0) - nrm * (slab_thick * 0.5)
+		cs.rotation.z = slope_rad
+		deck_sb.add_child(cs)
+
+		# Curved parapet wall colliders along both edges of the bridge arch
+		for sz in [-2.88, 2.88]:
+			var pcs := CollisionShape3D.new()
+			var pbox := BoxShape3D.new()
+			pbox.size = Vector3(seg_len, 1.10, 0.52)
+			pcs.shape = pbox
+			pcs.position = Vector3(xm, ym + 0.52, sz)
+			pcs.rotation.z = slope_rad
+			deck_sb.add_child(pcs)
+
+	# Smooth sloped cobblestone approach ramps joining the road cleanly to both bridge ends!
+	var end_y := bridge_base_y + 0.03 * bridge_sy
+	for side in [-1.0, 1.0]:
+		var x_inner := float(side) * (half_span - 0.10)
+		var x_outer := float(side) * (half_span + 4.80)
+		var y_outer := sample_ground_y(bx + x_outer, bz) - 0.04
+		var y_inner := end_y
+		var rdx := x_inner - x_outer
+		var rdy := y_inner - y_outer
+		var rlen := sqrt(rdx * rdx + rdy * rdy) + 0.35
+		var rslope := atan2(rdy, rdx)
+		if side < 0.0:
+			rslope = atan2(y_inner - y_outer, absf(rdx))
+		else:
+			rslope = atan2(y_outer - y_inner, absf(rdx))
+		var rxm := 0.5 * (x_inner + x_outer)
+		var rym := 0.5 * (y_inner + y_outer)
+		var r_nrm := Vector3(-sin(rslope), cos(rslope), 0.0)
+
+		# Solid foundation abutment under the ramp extending deep into riverbank
+		_add_static_box(root, "BridgeAbutment_%s" % ("W" if side < 0.0 else "E"),
+			Vector3(absf(rdx) + 0.4, 2.8, 6.4), Vector3(rxm, minf(y_outer, y_inner) - 1.46, 0.0), mat_stone, true)
+
+		# Visual + walkable sloped cobblestone ramp (top surface flush from road to bridge!)
+		var ramp_sb := StaticBody3D.new()
+		ramp_sb.name = "BridgeApproachRamp_%s" % ("W" if side < 0.0 else "E")
+		ramp_sb.position = Vector3(rxm, rym, 0.0) - r_nrm * 0.14
+		ramp_sb.rotation.z = rslope
+		var r_mi := MeshInstance3D.new()
+		var r_bm := BoxMesh.new()
+		r_bm.size = Vector3(rlen, 0.28, 5.4)
+		r_mi.mesh = r_bm
+		r_mi.material_override = mat_cobble
+		ramp_sb.add_child(r_mi)
+		var r_cs := CollisionShape3D.new()
+		var r_sh := BoxShape3D.new()
+		r_sh.size = Vector3(rlen, 0.28, 5.4)
+		r_cs.shape = r_sh
+		ramp_sb.add_child(r_cs)
+		root.add_child(ramp_sb)
+
+		# Matching sloped stone approach parapets framing the ramp
+		for sz in [-2.88, 2.88]:
+			var p_sb := StaticBody3D.new()
+			p_sb.name = "ApproachParapet"
+			p_sb.position = Vector3(rxm, rym + 0.48, sz)
+			p_sb.rotation.z = rslope
+			var p_mi := MeshInstance3D.new()
+			var p_bm := BoxMesh.new()
+			p_bm.size = Vector3(rlen - 0.2, 1.02, 0.56)
+			p_mi.mesh = p_bm
+			p_mi.material_override = mat_stone
+			p_sb.add_child(p_mi)
+			var p_cs := CollisionShape3D.new()
+			var p_sh := BoxShape3D.new()
+			p_sh.size = Vector3(rlen - 0.2, 1.02, 0.56)
+			p_cs.shape = p_sh
+			p_sb.add_child(p_cs)
+			root.add_child(p_sb)
 
 
 func _build_millrace_footbridge(parent: Node3D) -> void:
+	var bx := -45.5
+	var bz := 10.0
+	var bank_w_y := sample_ground_y(bx - 5.6, bz)
+	var bank_e_y := sample_ground_y(bx + 5.6, bz)
+	var deck_y := maxf(0.86, maxf(bank_w_y, bank_e_y) + 0.14)
+
 	var root := Node3D.new()
 	root.name = "Hero_MillraceFootbridge"
-	root.position = Vector3(-45.5, 0.96, 10.0)
+	root.position = Vector3(bx, deck_y, bz)
 	parent.add_child(root)
 
 	var mat_oak: Material = proc_materials.get_material("timber")
@@ -920,8 +1027,40 @@ func _build_millrace_footbridge(parent: Node3D) -> void:
 	var mat_stone: Material = proc_materials.get_material("limestone")
 
 	_add_static_box(root, "FootbridgeDeck", Vector3(8.2, 0.28, 4.4), Vector3(0.0, 0.08, 0.0), mat_oak, true)
+	# Grounded stone bank abutments + timber pilings extending deep into the riverbed (zero floating!)
 	for side in [-1.0, 1.0]:
-		_add_static_box(root, "SillBeam", Vector3(0.55, 0.42, 4.9), Vector3(float(side) * 4.0, -0.08, 0.0), mat_stone, true)
+		_add_static_box(root, "SillAbutment", Vector3(1.15, 2.40, 4.9), Vector3(float(side) * 4.0, -1.16, 0.0), mat_stone, true)
+		for pz in [-1.85, 1.85]:
+			_add_static_cyl(root, "BridgePiling", 0.20, 0.22, 2.4, Vector3(float(side) * 2.2, -1.15, pz), mat_dark, true)
+		# Smooth sloped oak approach ramps connecting deck top (+0.22 local) seamlessly down to both riverbanks!
+		var bank_y_local := (bank_w_y if side < 0.0 else bank_e_y) - deck_y - 0.04
+		var x_in := float(side) * 4.05
+		var x_out := float(side) * 6.55
+		var y_in := 0.22
+		var y_out := minf(0.18, bank_y_local)
+		var rdx := absf(x_out - x_in)
+		var rdy := y_in - y_out
+		var rlen := sqrt(rdx * rdx + rdy * rdy) + 0.24
+		var rslope := atan2(rdy, rdx) if side < 0.0 else -atan2(rdy, rdx)
+		var rxm := 0.5 * (x_in + x_out)
+		var rym := 0.5 * (y_in + y_out)
+		var rnrm := Vector3(-sin(rslope), cos(rslope), 0.0)
+		var ramp_sb := StaticBody3D.new()
+		ramp_sb.name = "MillbridgeRamp_%s" % ("W" if side < 0.0 else "E")
+		ramp_sb.position = Vector3(rxm, rym, 0.0) - rnrm * 0.12
+		ramp_sb.rotation.z = rslope
+		var r_mi := MeshInstance3D.new()
+		var r_bm := BoxMesh.new()
+		r_bm.size = Vector3(rlen, 0.24, 4.4)
+		r_mi.mesh = r_bm
+		r_mi.material_override = mat_oak
+		ramp_sb.add_child(r_mi)
+		var r_cs := CollisionShape3D.new()
+		var r_sh := BoxShape3D.new()
+		r_sh.size = Vector3(rlen, 0.24, 4.4)
+		r_cs.shape = r_sh
+		ramp_sb.add_child(r_cs)
+		root.add_child(ramp_sb)
 	for sz in [-2.05, 2.05]:
 		_add_static_box(root, "HandrailTop", Vector3(8.0, 0.14, 0.16), Vector3(0.0, 1.04, sz), mat_dark, true)
 		_add_static_box(root, "HandrailMid", Vector3(7.8, 0.10, 0.12), Vector3(0.0, 0.62, sz), mat_oak, false)
@@ -1579,7 +1718,8 @@ class FlemishWarhorse3D extends CharacterBody3D:
 
 		_saddle_pivot = Node3D.new()
 		_saddle_pivot.name = "SaddlePivot"
-		_saddle_pivot.position = Vector3(0.0, 1.76, -0.02)
+		# Player origin is at feet (y=0), so seating at y=1.12 rests hips cleanly IN the saddle with boots by stirrups
+		_saddle_pivot.position = Vector3(0.0, 1.12, -0.02)
 		_body_pivot.add_child(_saddle_pivot)
 
 		# 4 articulated legs
@@ -1622,9 +1762,9 @@ class FlemishWarhorse3D extends CharacterBody3D:
 	func get_saddle_global_transform() -> Transform3D:
 		if _saddle_pivot != null:
 			return _saddle_pivot.global_transform
-		return Transform3D(global_basis, global_position + Vector3(0.0, 1.76, 0.0))
+		return Transform3D(global_basis, global_position + Vector3(0.0, 1.12, 0.0))
 
-	func control_mounted(delta: float, move_input: Vector2, cam_yaw: float, _cam_pitch: float, is_sprinting: bool, _ascend: bool, _descend: bool, _takeoff: bool) -> void:
+	func control_mounted(delta: float, move_input: Vector2, cam_yaw: float, _cam_pitch: float, is_sprinting: bool, ascend: bool, _descend: bool, takeoff: bool) -> void:
 		var basis_cam := Basis(Vector3.UP, cam_yaw)
 		var wish := basis_cam * Vector3(move_input.x, 0.0, move_input.y)
 		wish.y = 0.0
@@ -1639,19 +1779,39 @@ class FlemishWarhorse3D extends CharacterBody3D:
 			_vel.x = lerpf(_vel.x, 0.0, minf(1.0, delta * 9.0))
 			_vel.z = lerpf(_vel.z, 0.0, minf(1.0, delta * 9.0))
 
-		if not is_on_floor():
-			_vel.y -= 24.0 * delta
+		var grounded := is_on_floor()
+		if not grounded and _ground_cb.is_valid():
+			var gy_chk := float(_ground_cb.call(global_position.x, global_position.z))
+			if global_position.y <= gy_chk + 0.35 and _vel.y <= 0.15:
+				grounded = true
+
+		if (takeoff or ascend) and grounded:
+			_vel.y = 8.4
+			if SoundManager != null and SoundManager.has_method("play_jump"):
+				SoundManager.play_jump()
+		elif not grounded:
+			_vel.y -= 21.0 * delta
 		else:
 			_vel.y = -0.2
+
 		velocity = _vel
 		move_and_slide()
 		if _ground_cb.is_valid():
 			var gy := float(_ground_cb.call(global_position.x, global_position.z))
-			if global_position.y < gy:
+			if global_position.y < gy and _vel.y <= 0.0:
 				global_position.y = gy
+				if velocity.y < 0.0:
+					velocity.y = 0.0
 		_vel = velocity
 
 		var hspd := Vector2(_vel.x, _vel.z).length()
+		if not is_on_floor() and _vel.y > 0.5:
+			# Expressive rearing jump arc pitch
+			_body_pivot.rotation.x = lerpf(_body_pivot.rotation.x, -0.22, minf(1.0, delta * 10.0))
+		elif not is_on_floor() and _vel.y < -0.5:
+			_body_pivot.rotation.x = lerpf(_body_pivot.rotation.x, 0.16, minf(1.0, delta * 8.0))
+		else:
+			_body_pivot.rotation.x = lerpf(_body_pivot.rotation.x, 0.0, minf(1.0, delta * 10.0))
 		if hspd > 0.4:
 			_stride_phase += delta * (4.5 + hspd * 0.95)
 			var swing := clampf(hspd / 12.0, 0.18, 0.85)

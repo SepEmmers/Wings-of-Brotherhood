@@ -15,10 +15,12 @@ const PortOfBrugesScript := preload("res://scripts/world3d/PortOfBrugesRegion3D.
 const HeverleeValleyScript := preload("res://scripts/world3d/HeverleeValleyRegion3D.gd")
 const SaveManager3DScript := preload("res://scripts/systems/SaveManager3D.gd")
 const DebugPlaythroughScript := preload("res://scripts/tools/DebugPlaythroughMode3D.gd")
+const KnotRadialWheelScript := preload("res://scripts/ui/KnotRadialWheel3D.gd")
 
 var assets
 var ui: CanvasLayer
 var debug_mode = null
+var knot_wheel = null
 var active_region = null
 var current_region_id: String = WorldAtlas3DScript.ACTIVE_REGION_ID
 
@@ -43,6 +45,7 @@ func _ready() -> void:
 	_capture_mode = all_args.has("--capture-main-3d")
 	var verify_systemic := all_args.has("--verify-systemic")
 	var verify_debug_mode := all_args.has("--verify-debug-mode")
+	var verify_fixes := all_args.has("--verify-playthrough-fixes")
 	var start_debug_playthrough := all_args.has("--debug-playthrough")
 
 	if DisplayServer.get_name() != "headless":
@@ -61,7 +64,7 @@ func _ready() -> void:
 	SoundManager.set_music("mus_title_theme", 1.8)
 
 	# Load the playable 3D Kingdom region immediately for live 3D Title Screen
-	if not verify_systemic and not verify_debug_mode:
+	if not verify_systemic and not verify_debug_mode and not verify_fixes:
 		load_region(WorldAtlas3DScript.ACTIVE_REGION_ID)
 
 	# Build medieval parchment GameUI coordinator
@@ -93,7 +96,14 @@ func _ready() -> void:
 	_sync_mouse_and_controls()
 	_boot_ready = true
 
-	if verify_debug_mode:
+	if verify_fixes:
+		var fpath := "res://tools/verify_playthrough_fixes.gd"
+		if ResourceLoader.exists(fpath):
+			var FScript = load(fpath)
+			_cli_runner = FScript.new()
+			add_child(_cli_runner)
+			_cli_runner.start(self)
+	elif verify_debug_mode:
 		var dpath := "res://tools/verify_debug_playthrough.gd"
 		if ResourceLoader.exists(dpath):
 			var DScript = load(dpath)
@@ -165,6 +175,10 @@ func _build_3d_hud_extras() -> void:
 	_status_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status_toast.visible = false
 	_hud_layer.add_child(_status_toast)
+
+	knot_wheel = KnotRadialWheelScript.new()
+	knot_wheel.setup(assets.get_ui_font() if assets != null else null)
+	_hud_layer.add_child(knot_wheel)
 
 
 func load_region(region_id: String, opts: Dictionary = {}) -> void:
@@ -365,6 +379,22 @@ func _input(event: InputEvent) -> void:
 	if debug_mode != null and debug_mode.wants_mouse_cursor():
 		return
 
+	# Knot Radial Wheel hold-to-select handling (physical [4] or physical bottom-left [Z] — AZERTY safe!)
+	if knot_wheel != null and knot_wheel.active:
+		if event is InputEventMouseMotion:
+			knot_wheel.handle_mouse_motion((event as InputEventMouseMotion).relative)
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventKey and not event.pressed:
+			var rpk: Key = (event as InputEventKey).physical_keycode
+			if rpk == KEY_4 or rpk == KEY_Z:
+				var kres: Dictionary = knot_wheel.close_and_commit()
+				if not kres.is_empty():
+					show_toast("Knot: %s" % str(kres.get("name", "")))
+				get_viewport().set_input_as_handled()
+				return
+		return
+
 	# 2. Re-capture mouse on click when playing in windowed mode
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -401,9 +431,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if ui.is_title_visible():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		var k: Key = event.keycode
+		# Use physical_keycode so AZERTY movement keys (Z/Q/S/D -> physical W/A/S/D) NEVER collide with actions!
+		var k: Key = event.physical_keycode
 		if k == KEY_ESCAPE:
-			if _drone_active:
+			if knot_wheel != null and knot_wheel.active:
+				knot_wheel.close_and_commit()
+			elif _drone_active:
 				_toggle_drone_mode()
 			elif ui.is_blocking_gameplay():
 				ui.hide_all_overlays()
@@ -499,10 +532,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					if not msg.is_empty():
 						show_toast(msg)
 				get_viewport().set_input_as_handled()
-		elif k == KEY_Z:
-			if not ui.is_blocking_gameplay() and active_region != null and active_region.sandbox_physics != null and active_region.sandbox_physics.has_method("cycle_knot_mode"):
-				var kinfo: Dictionary = active_region.sandbox_physics.cycle_knot_mode()
-				show_toast("Knot: %s" % str(kinfo.get("name", "Clove Hitch")))
+		elif k == KEY_4 or k == KEY_Z:
+			if not ui.is_blocking_gameplay() and knot_wheel != null and not knot_wheel.active:
+				knot_wheel.open_wheel()
 				get_viewport().set_input_as_handled()
 		elif k == KEY_R:
 			if not ui.is_blocking_gameplay() and active_region != null and active_region.dragon != null:

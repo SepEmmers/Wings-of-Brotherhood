@@ -1002,6 +1002,8 @@ def build_building_colliders(
     embed_depth: float = 0.50,
     extra_boxes: list[tuple[tuple[float, float, float], tuple[float, float, float]]] | None = None,
     door_openings: list[dict] | None = None,
+    cx: float = 0.0,
+    cy: float = 0.0,
 ) -> bpy.types.Object:
     """Create `-colonly` physics collision mesh.
 
@@ -1018,7 +1020,7 @@ def build_building_colliders(
         zc = z_floor + wh * 0.5
         # Solid floor slab down into ground
         fh = z_floor + embed_depth
-        bm_add_box(bm_col, (w + 0.14, d + 0.14, fh), center=(0.0, 0.0, -embed_depth + fh * 0.5))
+        bm_add_box(bm_col, (w + 0.14, d + 0.14, fh), center=(cx, cy, -embed_depth + fh * 0.5))
         # Front wall (-Y): split cleanly around doorway opening when specified
         front_ops = [op for op in (door_openings or []) if op.get("side", "front") == "front"]
         if front_ops:
@@ -1029,23 +1031,23 @@ def build_building_colliders(
             x0, x1 = du - dw * 0.5, du + dw * 0.5
             left_w = max(0.05, x0 - (-hw))
             right_w = max(0.05, hw - x1)
-            bm_add_box(bm_col, (left_w, wall_thick, wh), center=(-hw + left_w * 0.5, -hd + ht, zc))
-            bm_add_box(bm_col, (right_w, wall_thick, wh), center=(x1 + right_w * 0.5, -hd + ht, zc))
+            bm_add_box(bm_col, (left_w, wall_thick, wh), center=(cx - hw + left_w * 0.5, cy - hd + ht, zc))
+            bm_add_box(bm_col, (right_w, wall_thick, wh), center=(cx + x1 + right_w * 0.5, cy - hd + ht, zc))
             if wh > dh:
                 hdr_h = wh - dh
-                bm_add_box(bm_col, (dw, wall_thick, hdr_h), center=(du, -hd + ht, z_floor + dh + hdr_h * 0.5))
+                bm_add_box(bm_col, (dw, wall_thick, hdr_h), center=(cx + du, cy - hd + ht, z_floor + dh + hdr_h * 0.5))
         else:
-            bm_add_box(bm_col, (w, wall_thick, wh), center=(0.0, -hd + ht, zc))
+            bm_add_box(bm_col, (w, wall_thick, wh), center=(cx, cy - hd + ht, zc))
         # Remaining 3 hollow perimeter walls
-        bm_add_box(bm_col, (w, wall_thick, wh), center=(0.0, hd - ht, zc))
-        bm_add_box(bm_col, (wall_thick, d - wall_thick * 2.0, wh), center=(-hw + ht, 0.0, zc))
-        bm_add_box(bm_col, (wall_thick, d - wall_thick * 2.0, wh), center=(hw - ht, 0.0, zc))
+        bm_add_box(bm_col, (w, wall_thick, wh), center=(cx, cy + hd - ht, zc))
+        bm_add_box(bm_col, (wall_thick, d - wall_thick * 2.0, wh), center=(cx - hw + ht, cy, zc))
+        bm_add_box(bm_col, (wall_thick, d - wall_thick * 2.0, wh), center=(cx + hw - ht, cy, zc))
         # Roof cap
         if ridge_h > 0.2:
-            bm_add_box(bm_col, (w + 0.2, d + 0.2, 0.35), center=(0.0, 0.0, eave_z + ridge_h * 0.45))
+            bm_add_box(bm_col, (w + 0.2, d + 0.2, 0.35), center=(cx, cy, eave_z + ridge_h * 0.45))
     else:
         total_h = eave_z + embed_depth
-        bm_add_box(bm_col, (w + 0.12, d + 0.12, total_h), center=(0.0, 0.0, -embed_depth + total_h * 0.5))
+        bm_add_box(bm_col, (w + 0.12, d + 0.12, total_h), center=(cx, cy, -embed_depth + total_h * 0.5))
 
     if extra_boxes:
         for sz, ctr in extra_boxes:

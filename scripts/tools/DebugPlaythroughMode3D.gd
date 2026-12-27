@@ -623,9 +623,11 @@ func collect_diagnostic_context(include_heavy: bool = true) -> Dictionary:
 	var dragon_info: Dictionary = {}
 	if region != null and "dragon" in region and region.dragon != null and is_instance_valid(region.dragon):
 		var dr = region.dragon
+		var dr_stage := int(dr.stage) if "stage" in dr else (int(dr.growth_stage) if "growth_stage" in dr else -1)
+		var dr_posture := str(dr.posture) if "posture" in dr else (str(dr.posture_mode) if "posture_mode" in dr else "follow")
 		dragon_info = {
-			"stage": int(dr.growth_stage) if "growth_stage" in dr else -1,
-			"posture": str(dr.posture_mode) if "posture_mode" in dr else "?",
+			"stage": dr_stage,
+			"posture": dr_posture,
 			"pos": [snappedf(dr.global_position.x, 0.1), snappedf(dr.global_position.y, 0.1), snappedf(dr.global_position.z, 0.1)],
 		}
 		if "partner_ctrl" in dr and dr.partner_ctrl != null and "current_order" in dr.partner_ctrl:
