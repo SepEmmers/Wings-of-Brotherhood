@@ -34,6 +34,7 @@ const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueDa
 
 const BrabantFarmScript := preload("res://scripts/world3d/BrabantFarm3D.gd")
 const BrabantTerrainMathScript := preload("res://scripts/world3d/BrabantTerrainMath3D.gd")
+const BrugesCh1Script := preload("res://scripts/world3d/BrugesChapter1Controller3D.gd")
 const CORRIDORS_SCRIPT_PATH := "res://scripts/world3d/OverworldCorridors3D.gd"
 const BRUGES_BUILDER_PATH := "res://scripts/world3d/PortOfBrugesBuilder3D.gd"
 const GHENT_BUILDER_PATH := "res://scripts/world3d/GhentKorenleiBuilder3D.gd"
@@ -453,7 +454,7 @@ func _get_district_required_glbs(district_id: String) -> PackedStringArray:
 	var npc_glbs: Array[String] = []
 	match district_id:
 		"port_of_bruges":
-			npc_glbs = ["char_hendrick_3d", "char_vos_3d", "char_clara_3d", "char_baker_3d", "char_inquisitor_3d", "char_dockhand_3d", "char_willem_3d", "char_watchman_3d", "dragon_golden_3d"]
+			npc_glbs = ["char_hendrick_3d", "char_vos_3d", "char_clara_3d", "char_baker_3d", "char_inquisitor_3d", "char_dockhand_3d", "char_willem_3d", "char_watchman_3d", "char_anna_3d", "char_brotherhood_rider_3d", "dragon_golden_3d"]
 		"ghent_city":
 			npc_glbs = ["char_clara_3d", "char_baker_3d", "char_villager_3d", "char_vos_3d", "char_hendrick_3d", "char_dockhand_3d", "char_watchman_3d", "char_inquisitor_3d"]
 		"brabant_fens":
@@ -1030,45 +1031,122 @@ func _populate_bruges_slot(slot: Dictionary) -> void:
 	])
 	slot["interiors"] = interiors
 
-	_spawn_slot_npc(slot, "Shipmaster Hendrik", false, [Vector3(-16.2, 0.72, 1.2)], Color.WHITE, "char_hendrick_3d")
-	_spawn_slot_npc(slot, "Quartermaster Vos", false, [Vector3(-2.4, 0.08, -10.8)], Color.WHITE, "char_vos_3d")
+	var npc_hendrick = _spawn_slot_npc(slot, "Shipmaster Hendrik", false, [Vector3(-16.2, 0.72, 1.2)], Color.WHITE, "char_hendrick_3d")
+	var npc_vos = _spawn_slot_npc(slot, "Quartermaster Vos", false, [Vector3(-2.4, 0.08, -10.8)], Color.WHITE, "char_vos_3d")
 	var clara_r = _spawn_slot_npc(slot, "Clara", false, [Vector3(17.5, 0.08, -11.4)], Color.WHITE, "char_clara_3d")
-	_spawn_slot_npc(slot, "Baker Pieter", false, [Vector3(6.2, 0.08, 8.6)], Color.WHITE, "char_baker_3d")
-	_spawn_slot_npc(slot, "Church Inquisitor", true, [Vector3(8.8, 0.72, -2.5)], Color.WHITE, "char_inquisitor_3d", "inquisitor")
-	_spawn_slot_npc(slot, "Dockhand Jan", false, [Vector3(-8.4, 0.08, 12.2)], Color(0.86, 0.94, 0.84), "char_dockhand_3d")
-	_spawn_slot_npc(slot, "Dockhand Piet", false, [Vector3(-5.8, 0.08, 4.2)], Color(0.94, 0.88, 0.78), "char_dockhand_3d")
-	_spawn_slot_npc(slot, "Uncle Willem", false, [Vector3(24.6, 0.62, 15.2)], Color.WHITE, "char_willem_3d")
+	var npc_baker = _spawn_slot_npc(slot, "Baker Pieter", false, [Vector3(6.2, 0.08, 8.6)], Color.WHITE, "char_baker_3d")
+	var npc_herald = _spawn_slot_npc(slot, "Church Inquisitor", true, [Vector3(8.8, 0.72, -2.5)], Color.WHITE, "char_inquisitor_3d", "inquisitor")
+	var npc_jan = _spawn_slot_npc(slot, "Dockhand Jan", false, [Vector3(-8.4, 0.08, 12.2)], Color(0.86, 0.94, 0.84), "char_dockhand_3d")
+	var npc_piet = _spawn_slot_npc(slot, "Dockhand Piet", false, [Vector3(-5.8, 0.08, 4.2)], Color(0.94, 0.88, 0.78), "char_dockhand_3d")
+	var npc_willem = _spawn_slot_npc(slot, "Uncle Willem", false, [Vector3(24.6, 0.62, 15.2)], Color.WHITE, "char_willem_3d")
 	var clara_h = _spawn_slot_npc(slot, "Clara", false, [Vector3(24.2, 0.62, 17.1)], Color.WHITE, "char_clara_3d")
+	slot["state"]["hendrick"] = npc_hendrick
+	slot["state"]["vos"] = npc_vos
 	slot["state"]["clara_rope"] = clara_r
 	slot["state"]["clara_home"] = clara_h
+	slot["state"]["baker"] = npc_baker
+	slot["state"]["herald"] = npc_herald
+	slot["state"]["jan"] = npc_jan
+	slot["state"]["piet"] = npc_piet
+	slot["state"]["willem"] = npc_willem
 
-	# Dawn Watchmen (hidden until dawn missing-Clara beat) & Virelai (Brotherhood ambush beat)
+	# Brotherhood ambush cast (hidden until dawn Church Square ambush beat)
+	var npc_anna = _spawn_slot_npc(slot, "Captain Anna", false, [Vector3(6.8, 0.08, -1.8)], Color.WHITE, "char_anna_3d")
+	var npc_rider_l = _spawn_slot_npc(slot, "Brotherhood Rider", false, [Vector3(4.2, 0.08, 0.2)], Color.WHITE, "char_brotherhood_rider_3d")
+	var npc_rider_r = _spawn_slot_npc(slot, "Brotherhood Rider", false, [Vector3(8.0, 0.08, 1.4)], Color.WHITE, "char_brotherhood_rider_3d")
+	for a in [npc_anna, npc_rider_l, npc_rider_r]:
+		if a != null:
+			a.patrol_enabled = false
+			a.visible = false
+			a.set_physics_process(false)
+			a.collision_layer = 0
+	slot["state"]["anna"] = npc_anna
+	slot["state"]["rider_l"] = npc_rider_l
+	slot["state"]["rider_r"] = npc_rider_r
+
+	# Dawn Watchmen (hidden until dawn missing-Clara clue beat) with visible ground lantern sight-cones
 	var dw_list: Array = []
+	var dw_cones: Array = []
 	for dw_cfg in [
-		["Dawn Watchman", [Vector3(-4.0, 0.08, 6.0), Vector3(6.0, 0.08, 6.0)]],
-		["Dawn Watchman", [Vector3(10.0, 0.08, -6.0), Vector3(18.0, 0.08, -6.0)]],
+		["Church Watchman", [Vector3(2.0, 0.08, 5.2), Vector3(13.5, 0.08, 5.2), Vector3(13.5, 0.08, 11.2), Vector3(2.0, 0.08, 11.2)]],
+		["Church Watchman", [Vector3(-3.5, 0.08, -2.5), Vector3(-3.5, 0.08, 8.0), Vector3(4.5, 0.08, 8.0), Vector3(4.5, 0.08, -2.5)]],
+		["Church Watchman", [Vector3(13.5, 0.08, -8.5), Vector3(5.0, 0.08, -8.5), Vector3(5.0, 0.08, -1.5)]],
 	]:
 		var typed_pts: Array[Vector3] = []
 		for pt in dw_cfg[1]:
 			typed_pts.append(pt as Vector3)
 		var dw = _spawn_slot_npc(slot, str(dw_cfg[0]), true, typed_pts, Color(0.84, 0.86, 0.94), "char_watchman_3d", "inquisitor")
 		if dw != null:
+			var cone := MeshInstance3D.new()
+			cone.name = "watch_lantern_cone_prop"
+			var cm := PlaneMesh.new()
+			cm.size = Vector2(3.6, 5.6)
+			var cmat := StandardMaterial3D.new()
+			cmat.albedo_color = Color(1.0, 0.78, 0.34, 0.24)
+			cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			cmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			cm.material = cmat
+			cone.mesh = cm
+			cone.position = Vector3(0.0, 0.08, 2.8)
+			cone.visible = false
+			if "visual_root" in dw and dw.visual_root != null:
+				dw.visual_root.add_child(cone)
+			else:
+				dw.add_child(cone)
+			dw_cones.append(cone)
 			dw.visible = false
+			dw.set_physics_process(false)
+			dw.collision_layer = 0
 			dw_list.append(dw)
 	slot["state"]["dawn_watchmen"] = dw_list
+	slot["state"]["dawn_cones"] = dw_cones
 	dawn_watchmen = dw_list
 
 	var vir := Node3D.new()
 	vir.name = "VirelaiDragon"
-	vir.position = Vector3(10.5, 0.0, -7.5)
+	vir.position = Vector3(11.0, 22.0, -18.0)
 	var vir_glb: Node3D = loader.instantiate_glb("dragon_golden_3d")
 	if vir_glb != null:
-		vir_glb.scale = Vector3.ONE * 1.45
+		vir_glb.scale = Vector3.ONE * 1.85
+		for mi in vir_glb.find_children("*", "MeshInstance3D", true, false):
+			var m_inst := mi as MeshInstance3D
+			if m_inst.mesh == null:
+				continue
+			for s in range(m_inst.mesh.get_surface_count()):
+				var mat := m_inst.get_active_material(s)
+				if mat is StandardMaterial3D:
+					var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					var mname := dup.resource_name.to_lower()
+					if "gold" in mname or "brass" in mname or "amber" in mname or "eye" in mname:
+						dup.albedo_color = Color(0.88, 0.74, 0.30)
+						dup.metallic = 0.60
+					else:
+						dup.albedo_texture = null
+						dup.albedo_color = Color(0.11, 0.48, 0.28)
+						dup.roughness = 0.38
+						dup.emission_enabled = true
+						dup.emission = Color(0.03, 0.18, 0.09)
+						dup.emission_energy_multiplier = 0.22
+					m_inst.set_surface_override_material(s, dup)
+		var ap_list := vir_glb.find_children("*", "AnimationPlayer", true, false)
+		if not ap_list.is_empty():
+			var vap := ap_list[0] as AnimationPlayer
+			for preferred in ["Fly", "Hover", "Glide", "Idle"]:
+				if vap.has_animation(preferred):
+					vap.get_animation(preferred).loop_mode = Animation.LOOP_LINEAR
+					vap.play(preferred)
+					break
 		vir.add_child(vir_glb)
 	vir.visible = false
 	root.add_child(vir)
 	slot["state"]["virelai"] = vir
 	virelai_node = vir
+
+	var ch1 = BrugesCh1Script.new()
+	root.add_child(ch1)
+	ch1.setup(self, slot)
+	slot["bruges_ch1"] = ch1
 
 	# East Steenstraat Border Archway connecting seamlessly onto the Bruges-Ghent Polder Causeway
 	_attach_portal(slot, {
@@ -1557,6 +1635,9 @@ func step_region(delta: float) -> void:
 		var dp = slot.get("diegetic", null)
 		if dp != null and dp.has_method("step_prompts"):
 			dp.step_prompts(delta, ppos - origin, not _controls_enabled)
+		var ch1 = slot.get("bruges_ch1", null)
+		if ch1 != null and ch1.has_method("step_chapter1"):
+			ch1.step_chapter1(delta)
 
 	if world_clock != null:
 		world_clock.step_clock(delta)
@@ -1710,7 +1791,7 @@ func _get_local_spawn_xz(district_id: String, spawn_id: String) -> Vector2:
 				"wharf": return Vector2(-8.4, 4.0)
 				"cottage": return Vector2(19.4, 16.0)
 				"barge_landing": return Vector2(-7.4, 16.5)
-				_: return Vector2(-7.0, 2.5)
+				_: return Vector2(-16.2, 4.6)
 		"ghent_city":
 			match spawn_id:
 				"brabant_gate": return Vector2(98.0, 4.0)
@@ -1814,9 +1895,14 @@ func reload_layout_json() -> int:
 	return 0
 
 
-func apply_beat(beat_id: String, _skip_intro: bool = false) -> void:
+func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 	if current_district_id != "port_of_bruges":
 		teleport_to_district("port_of_bruges", "default", {"silent": true})
+	var slot: Dictionary = _streamed_slots.get("port_of_bruges", {})
+	var ch1 = slot.get("bruges_ch1", null)
+	if ch1 != null and ch1.has_method("apply_beat"):
+		ch1.apply_beat(beat_id, skip_intro)
+		return
 	match beat_id:
 		"ch1_harbor_errands":
 			GameState.current_step = GameState.QuestStep.EXPLORE_BRUGES
@@ -1854,13 +1940,18 @@ func apply_beat(beat_id: String, _skip_intro: bool = false) -> void:
 			GameState.current_step = GameState.QuestStep.ON_THE_SHIP
 			if world_builder != null and world_builder.has_method("set_ship_arrival_progress"):
 				world_builder.set_ship_arrival_progress(1.0)
-				world_builder.set_gangplank_deployed(true)
+				world_builder.set_gangplank_deployed(false)
 			if world_clock != null:
 				world_clock.set_time_and_weather(16.8, false)
 			teleport_player("default")
 
 
 func complete_mooring() -> void:
+	var slot: Dictionary = _streamed_slots.get("port_of_bruges", {})
+	var ch1 = slot.get("bruges_ch1", null)
+	if ch1 != null and ch1.has_method("complete_mooring"):
+		ch1.complete_mooring()
+		return
 	GameState.ship_docked = true
 	GameState.ship_moored = true
 	if world_builder != null and world_builder.has_method("set_gangplank_deployed"):
@@ -1869,6 +1960,11 @@ func complete_mooring() -> void:
 
 
 func deliver_herring_crate() -> void:
+	var slot: Dictionary = _streamed_slots.get("port_of_bruges", {})
+	var ch1 = slot.get("bruges_ch1", null)
+	if ch1 != null and ch1.has_method("deliver_herring_crate"):
+		ch1.deliver_herring_crate()
+		return
 	GameState.cargo_delivered = true
 	GameState.player_coins += 12
 	GameState.emit_signal("state_updated")
@@ -1876,6 +1972,11 @@ func deliver_herring_crate() -> void:
 
 
 func inspect_knot_clue() -> void:
+	var slot: Dictionary = _streamed_slots.get("port_of_bruges", {})
+	var ch1 = slot.get("bruges_ch1", null)
+	if ch1 != null and ch1.has_method("inspect_knot_clue"):
+		ch1.inspect_knot_clue()
+		return
 	GameState.inspected_knot_clue = true
 	for dw in dawn_watchmen:
 		if is_instance_valid(dw):
@@ -1893,6 +1994,10 @@ func try_interact() -> bool:
 	var slot: Dictionary = _streamed_slots.get(current_district_id, {})
 	if slot.is_empty():
 		return false
+	if current_district_id == "port_of_bruges":
+		var ch1 = slot.get("bruges_ch1", null)
+		if ch1 != null and ch1.has_method("try_interact") and ch1.try_interact():
+			return true
 	var ppos: Vector3 = player.global_position
 	var local_p := ppos - (slot["origin"] as Vector3)
 

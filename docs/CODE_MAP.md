@@ -33,9 +33,9 @@
 - `ChunkedGrassSpawner3D.gd` (371L) — `ChunkedGrassSpawner3D` — Spatially-chunked MultiMeshInstance3D Grass & Wildflower Spawner (@tool
 - `ChunkedTreeSpawner3D.gd` (422L) — `ChunkedTreeSpawner3D` — Flight-Ready Hierarchical Tree LOD (HLOD) & 6-Triangle Shadow Proxy Spaw
 - `FlightGrassRing3D.gd` (537L) — `FlightGrassRing3D` — Multi-Tier Frustum-Culled Concentric Clipmap GPU Grass, Clover & Wildflo
-- `FoliageMeshLibrary.gd` (986L) — `FoliageMeshLibrary` — Procedural ArrayMesh & Silhouette Texture Library for the Seamless Folia
+- `FoliageMeshLibrary.gd` (1045L) — `FoliageMeshLibrary` — Procedural ArrayMesh & Silhouette Texture Library for the Seamless Folia
 - `FoliagePipelineTest.gd` (451L) — Self-contained Flight-Ready Foliage Pipeline Showcase (Godot 4.3 Forward
-- `FoliageTerrainSampler.gd` (292L) — `FoliageTerrainSampler` — Unified Terrain Height, Normal, Albedo & Biome Sampler + LUT Texture Bak
+- `FoliageTerrainSampler.gd` (403L) — `FoliageTerrainSampler` — Unified Terrain Height, Normal, Albedo & Biome Sampler + LUT Texture Bak
 
 ## `scripts/systems/` (6)
 - `CityHeatHelper.gd` (137L) — `CityHeatHelper` — City Bounty Heat & Concealment Manager (Book II walled towns)
@@ -46,7 +46,7 @@
 - `WorldClockWeather.gd` (426L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
 ## `scripts/tools/` (7)
-- `DebugBugReportModal.gd` (267L) — Fast 1-key in-game Bug / Problem Reporter modal for Debug Playthrough Mo
+- `DebugBugReportModal.gd` (534L) — Fast 1-key in-game Bug / Problem Reporter modal for Debug Playthrough Mo
 - `DebugFrametimeGraph.gd` (53L) — Lightweight real-time frametime bar graph widget for Debug Playthrough M
 - `DebugFrametimeProfiler3D.gd` (487L) — High-precision frametime spike profiler & session telemetry logger for D
 - `DebugHitboxVisualizer3D.gd` (560L) — Live 3D Hitbox, Collider, Trigger, Chemistry & AI Wireframe Visualizer f
@@ -84,28 +84,29 @@
 - `Village3DCollisionAudit.gd` (292L) — `Village3DCollisionAudit` — Strict spatial solid-object collision coverage auditor for all Full-3D r
 - `Village3DDragon.gd` (1446L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
 - `Village3DDroneCamera.gd` (186L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
-- `Village3DFoliageSystem.gd` (898L) — `Village3DFoliageSystem` — Spatially-chunked (16x16m grass/flower cells + 32x32m crop/reed/fern cel
+- `Village3DFoliageSystem.gd` (1025L) — `Village3DFoliageSystem` — Spatially-chunked (16x16m grass/flower cells + 32x32m crop/reed/fern cel
 - `Village3DFootIK.gd` (138L) — `Village3DFootIK` — RDR2-style runtime Grounded Foot / Terrain Adaptation IK for Full-3D Vil
 - `Village3DLedgeSystem.gd` (244L) — `Village3DLedgeSystem` — Registers fixed GTA 6-style graspable ledge lines across the 3D Medieval
 - `Village3DNpcAI.gd` (1399L) — `Village3DNpcAI` — Living 3D Villager, Merchant, Watchman, Smuggler & Inquisitor AI
 - `Village3DPlayer.gd` (1754L) — `Village3DPlayer` — GTA 6 / RDR2-inspired 3rd-person protagonist controller for the Full-3D
 - `Village3DPoCMain.gd` (1291L) — Root director for the Full-3D Medieval Flemish Village Proof of Concept
-- `Village3DProceduralTrees.gd` (972L) — `Village3DProceduralTrees` — Procedural multi-species Medieval Flanders tree & bush generator for God
+- `Village3DProceduralTrees.gd` (1044L) — `Village3DProceduralTrees` — Procedural multi-species Medieval Flanders tree & bush generator for God
 - `Village3DRageBridge.gd` (292L) — `Village3DRageBridge` — GDScript bridge to the native C++20 `RageEngine3D` GDExtension class
 - `Village3DSettlementLayout.gd` (933L) — `Village3DSettlementLayout` — Builds the expanded 304m x 304m Medieval Flanders countryside valley
-- `Village3DWorldBuilder.gd` (1287L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
+- `Village3DWorldBuilder.gd` (1435L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
 - `Village3DZFightAudit.gd` (385L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
 
-## `scripts/world3d/` (34)
+## `scripts/world3d/` (35)
 - `BorderPortal3D.gd` (416L) — `BorderPortal3D` — Reusable Flemish stone-and-oak overworld travel landmark
-- `BrabantFarm3D.gd` (2076L) — `BrabantFarm3D` — Wave 3B — Brabant Farmstead, Livestock, Automation & Rube Goldberg Defen
-- `BrabantFensBuilder3D.gd` (2446L) — `BrabantFensBuilder3D` — Builds the flagship 384m x 384m "Brabant Mill-Weir & Reed-Fens" 3D map
+- `BrabantFarm3D.gd` (2097L) — `BrabantFarm3D` — Wave 3B — Brabant Farmstead, Livestock, Automation & Rube Goldberg Defen
+- `BrabantFensBuilder3D.gd` (2659L) — `BrabantFensBuilder3D` — Builds the flagship 384m x 384m "Brabant Mill-Weir & Reed-Fens" 3D map
 - `BrabantFensRegion3D.gd` (1213L) — `BrabantFensRegion3D` — Flagship Playable Full-3D Sandbox Region: "Brabant Mill-Weir & Reed-Fens
 - `BrabantTerrainMath3D.gd` (316L) — `BrabantTerrainMath3D` — Single source of truth for ALL terrain height, river, millrace, road, an
+- `BrugesChapter1Controller3D.gd` (809L) — `BrugesChapter1Controller3D` — Full Chapter 1 (Port of Bruges — Smoke Over Flanders) story progression
 - `DiegeticPrompt3D.gd` (976L) — `DiegeticPrompt3D` — Zero-clutter, 100% word-free medieval world-space affordance system
 - `DragonPartnerController3D.gd` (359L) — `DragonPartnerController3D` — GTA 6-Inspired Companion / Partner AI Controller for the Golden Dragon (
 - `FarmAndHoard3D.gd` (295L) — `FarmAndHoard3D` — West Farmstead 3D Crop Beds & Growing Physical 3D Dragon Shiny Hoard Mou
-- `GhentKorenleiBuilder3D.gd` (1967L) — `GhentKorenleiBuilder3D` — Builds the flagship 280m x 280m "Ghent Korenlei & Gravensteen" Full-3D m
+- `GhentKorenleiBuilder3D.gd` (2205L) — `GhentKorenleiBuilder3D` — Builds the flagship 280m x 280m "Ghent Korenlei & Gravensteen" Full-3D m
 - `GhentKorenleiRegion3D.gd` (858L) — `GhentKorenleiRegion3D` — Flagship Playable Full-3D Urban Canal Region: "Ghent Korenlei & Gravenst
 - `GhentTerrainMath3D.gd` (292L) — `GhentTerrainMath3D` — Single source of truth for ALL heights, River Leie canal geometry, Grave
 - `HeverleeValleyRegion3D.gd` (466L) — `HeverleeValleyRegion3D` — Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
@@ -116,11 +117,11 @@
 - `OrganicCrime3D.gd` (1106L) — `OrganicCrime3D` — Region-agnostic Full-3D organic crime, heat, and stealth-tool system
 - `OverworldCorridors3D.gd` (1240L) — `OverworldCorridors3D` — Continuous GTA-style open-world countryside connecting all 4 playable 3D
 - `PlayerCombat3D.gd` (533L) — `PlayerCombat3D` — Full-3D Player Melee Combat, Stamina, I-Frames, and Procedural Dock Knif
-- `PortOfBrugesBuilder3D.gd` (779L) — `PortOfBrugesBuilder3D` — Full-3D Chapter 1 Environment Builder: Port of Bruges (Zwin Estuary & Ha
+- `PortOfBrugesBuilder3D.gd` (811L) — `PortOfBrugesBuilder3D` — Full-3D Chapter 1 Environment Builder: Port of Bruges (Zwin Estuary & Ha
 - `PortOfBrugesRegion3D.gd` (1062L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
 - `PushDoor3D.gd` (339L) — `PushDoor3D` — GTA-style walk-through hinged oak physics door
 - `SandboxPhysics3D.gd` (837L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
-- `SeamlessOverworld3D.gd` (1982L) — `SeamlessOverworld3D` — GTA-style One-Map Seamless Open World Host for Wings of the Brotherhood
+- `SeamlessOverworld3D.gd` (2286L) — `SeamlessOverworld3D` — GTA-style One-Map Seamless Open World Host for Wings of the Brotherhood
 - `StoryDirector3D.gd` (1284L) — `StoryDirector3D` — Data-driven GTA 6-style 3D Story, Lead Discovery, Kestrel Mail, Bartel U
 - `SystemicRegionPack3D.gd` (211L) — `SystemicRegionPack3D` — Unified single-source-of-truth attachable GTA6/RDR2/TOTK Systemic Freedo
 - `SystemicWorldBus3D.gd` (231L) — `SystemicWorldBus3D` — Unified per-region systemic event & spatial registry hub
