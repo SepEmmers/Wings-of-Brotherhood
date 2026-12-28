@@ -9,6 +9,77 @@ extends RefCounted
 const WORLD_SIZE_M := Vector2(2400.0, 1600.0)
 const ACTIVE_REGION_ID := "port_of_bruges"
 
+const SEAMLESS_DISTRICTS: Dictionary = {
+	"port_of_bruges": {
+		"origin": Vector3(-560.0, 0.0, 0.0),
+		"bounds_min": Vector2(-24.0, -38.0),
+		"bounds_max": Vector2(46.0, 38.0),
+		"half_extents": Vector2(46.0, 38.0),
+		"default_spawn": Vector3(-7.0, 0.15, 2.5),
+		"spawns": {
+			"default": Vector3(-7.0, 0.15, 2.5),
+			"barge_landing": Vector3(-9.5, 0.15, 16.5),
+			"east_gate": Vector3(32.0, 0.15, 4.0),
+			"harbor_square": Vector3(8.0, 0.15, 3.0),
+		},
+		"banner_title": "PORT OF BRUGES",
+		"banner_sub": "Zwin Estuary & Hanseatic Quays",
+	},
+	"ghent_city": {
+		"origin": Vector3(-200.0, 0.0, 0.0),
+		"bounds_min": Vector2(-140.0, -140.0),
+		"bounds_max": Vector2(140.0, 140.0),
+		"half_extents": Vector2(140.0, 140.0),
+		"default_spawn": Vector3(-18.0, 0.4, 14.0),
+		"spawns": {
+			"default": Vector3(-18.0, 0.4, 14.0),
+			"west_gate": Vector3(-120.0, 0.4, 4.0),
+			"brabant_gate": Vector3(98.0, 0.4, 4.0),
+			"east_gate": Vector3(98.0, 0.4, 4.0),
+			"barge_landing": Vector3(-14.0, 0.4, 42.0),
+			"gravensteen": Vector3(-26.0, 0.4, -48.0),
+		},
+		"banner_title": "GRAND CITY OF GHENT",
+		"banner_sub": "Korenlei, Graslei & Gravensteen",
+	},
+	"brabant_fens": {
+		"origin": Vector3(320.0, 0.0, 0.0),
+		"bounds_min": Vector2(-192.0, -192.0),
+		"bounds_max": Vector2(192.0, 192.0),
+		"half_extents": Vector2(192.0, 192.0),
+		"default_spawn": Vector3(16.0, 0.4, 14.0),
+		"spawns": {
+			"default": Vector3(16.0, 0.4, 14.0),
+			"west_gate": Vector3(-92.0, 0.4, 14.0),
+			"east_gate": Vector3(110.0, 0.4, 10.0),
+			"barge_landing": Vector3(-78.0, 0.4, 80.0),
+			"homestead": Vector3(-56.0, 0.4, 18.0),
+		},
+		"banner_title": "BRABANT MILL-WEIR & REED-FENS",
+		"banner_sub": "Water-Mill Homestead & Fen Borderlands",
+	},
+	"heverlee_valley": {
+		"origin": Vector3(820.0, 0.0, 0.0),
+		"bounds_min": Vector2(-152.0, -152.0),
+		"bounds_max": Vector2(152.0, 152.0),
+		"half_extents": Vector2(152.0, 152.0),
+		"default_spawn": Vector3(0.0, 0.4, 12.0),
+		"spawns": {
+			"default": Vector3(0.0, 0.4, 12.0),
+			"west_gate": Vector3(-116.0, 0.4, 10.0),
+		},
+		"banner_title": "HEVERLEE MILL-CROSSROADS",
+		"banner_sub": "Brabant Valley & Church Hill",
+	},
+}
+
+const SEAMLESS_DISTRICT_ORDER: Array[String] = [
+	"port_of_bruges",
+	"ghent_city",
+	"brabant_fens",
+	"heverlee_valley",
+]
+
 const REGIONS: Dictionary = {
 	"heverlee_valley": {
 		"id": "heverlee_valley",
@@ -202,6 +273,90 @@ static func get_region_landmarks(region_id: String) -> Array:
 static func is_playable(region_id: String) -> bool:
 	var r: Dictionary = get_region(region_id)
 	return bool(r.get("playable", false))
+
+
+static func get_seamless_origin(region_id: String) -> Vector3:
+	var d: Dictionary = SEAMLESS_DISTRICTS.get(region_id, {})
+	return d.get("origin", Vector3.ZERO)
+
+
+static func get_seamless_spawn_world(region_id: String, spawn_id: String = "default") -> Vector3:
+	var d: Dictionary = SEAMLESS_DISTRICTS.get(region_id, {})
+	if d.is_empty():
+		return Vector3.ZERO
+	var origin: Vector3 = d.get("origin", Vector3.ZERO)
+	var spawns: Dictionary = d.get("spawns", {})
+	var local_spawn: Vector3 = spawns.get(spawn_id, d.get("default_spawn", Vector3.ZERO))
+	return origin + local_spawn
+
+
+static func local_to_seamless_world(region_id: String, local_pos: Vector3) -> Vector3:
+	return get_seamless_origin(region_id) + local_pos
+
+
+static func seamless_world_to_local(region_id: String, world_pos: Vector3) -> Vector3:
+	return world_pos - get_seamless_origin(region_id)
+
+
+static func get_seamless_district_at(world_pos: Vector3) -> String:
+	for region_id in SEAMLESS_DISTRICT_ORDER:
+		var d: Dictionary = SEAMLESS_DISTRICTS.get(region_id, {})
+		if d.is_empty():
+			continue
+		var origin: Vector3 = d.get("origin", Vector3.ZERO)
+		var bmin: Vector2 = d.get("bounds_min", Vector2.ZERO)
+		var bmax: Vector2 = d.get("bounds_max", Vector2.ZERO)
+		var lx := world_pos.x - origin.x
+		var lz := world_pos.z - origin.z
+		if lx >= bmin.x and lx <= bmax.x and lz >= bmin.y and lz <= bmax.y:
+			return region_id
+	return ""
+
+
+static func distance_to_district_edge(region_id: String, world_pos: Vector3) -> float:
+	var d: Dictionary = SEAMLESS_DISTRICTS.get(region_id, {})
+	if d.is_empty():
+		return INF
+	var origin: Vector3 = d.get("origin", Vector3.ZERO)
+	var bmin: Vector2 = d.get("bounds_min", Vector2.ZERO)
+	var bmax: Vector2 = d.get("bounds_max", Vector2.ZERO)
+	var lx := world_pos.x - origin.x
+	var lz := world_pos.z - origin.z
+	var dx := maxf(maxf(bmin.x - lx, 0.0), lx - bmax.x)
+	var dz := maxf(maxf(bmin.y - lz, 0.0), lz - bmax.y)
+	return sqrt(dx * dx + dz * dz)
+
+
+static func seamless_world_to_kingdom_xz(world_pos: Vector3) -> Vector2:
+	var count := SEAMLESS_DISTRICT_ORDER.size()
+	var first_id := SEAMLESS_DISTRICT_ORDER[0]
+	var first_origin: Vector3 = SEAMLESS_DISTRICTS[first_id]["origin"]
+	var first_k := get_region_center_global(first_id)
+	if world_pos.x <= first_origin.x:
+		var p := first_k + Vector2(world_pos.x - first_origin.x, world_pos.z - first_origin.z)
+		return Vector2(clampf(p.x, 0.0, WORLD_SIZE_M.x), clampf(p.y, 0.0, WORLD_SIZE_M.y))
+
+	var last_id := SEAMLESS_DISTRICT_ORDER[count - 1]
+	var last_origin: Vector3 = SEAMLESS_DISTRICTS[last_id]["origin"]
+	var last_k := get_region_center_global(last_id)
+	if world_pos.x >= last_origin.x:
+		var p := last_k + Vector2(world_pos.x - last_origin.x, world_pos.z - last_origin.z)
+		return Vector2(clampf(p.x, 0.0, WORLD_SIZE_M.x), clampf(p.y, 0.0, WORLD_SIZE_M.y))
+
+	for i in range(count - 1):
+		var id_a := SEAMLESS_DISTRICT_ORDER[i]
+		var id_b := SEAMLESS_DISTRICT_ORDER[i + 1]
+		var ox_a: float = (SEAMLESS_DISTRICTS[id_a]["origin"] as Vector3).x
+		var ox_b: float = (SEAMLESS_DISTRICTS[id_b]["origin"] as Vector3).x
+		if world_pos.x >= ox_a and world_pos.x <= ox_b:
+			var t := (world_pos.x - ox_a) / maxf(ox_b - ox_a, 0.001)
+			var k_a := get_region_center_global(id_a)
+			var k_b := get_region_center_global(id_b)
+			var base_k := k_a.lerp(k_b, t)
+			var mapped := base_k + Vector2(0.0, world_pos.z)
+			return Vector2(clampf(mapped.x, 0.0, WORLD_SIZE_M.x), clampf(mapped.y, 0.0, WORLD_SIZE_M.y))
+
+	return first_k
 
 
 # Compatibility surface for the medieval parchment [M] Realm Map UI

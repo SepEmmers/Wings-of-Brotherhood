@@ -9,7 +9,9 @@ extends Node3D
 ##     via [E] (is_player_near() + trigger_now()) so walking on docks is safe.
 
 signal portal_triggered(target_region: String, target_spawn: String, banner_title: String, banner_sub: String)
+signal seamless_crossing(target_region: String, banner_title: String, banner_sub: String)
 
+var seamless_mode: bool = false
 var portal_id: String = "portal"
 var portal_kind: String = "road"
 var portal_style: String = "rural_arch"
@@ -39,6 +41,8 @@ func setup(cfg: Dictionary) -> void:
 	sign_text = str(cfg.get("sign_text", ""))
 	_arm_timer = float(cfg.get("arm_delay", 2.6))
 	_cooldown = 0.0
+	if cfg.has("seamless_mode"):
+		seamless_mode = (cfg.get("seamless_mode") == true)
 
 	name = "BorderPortal_" + portal_id
 
@@ -73,6 +77,9 @@ func trigger_now() -> void:
 	if _cooldown > 0.0 or target_region.is_empty():
 		return
 	_cooldown = 3.0
+	if seamless_mode and portal_kind == "road":
+		seamless_crossing.emit(target_region, banner_title, banner_sub)
+		return
 	portal_triggered.emit(target_region, target_spawn, banner_title, banner_sub)
 
 
@@ -86,6 +93,9 @@ func _on_trigger_body_entered(body: Node3D) -> void:
 	if target_region.is_empty():
 		return
 	_cooldown = 3.0
+	if seamless_mode and portal_kind == "road":
+		seamless_crossing.emit(target_region, banner_title, banner_sub)
+		return
 	portal_triggered.emit(target_region, target_spawn, banner_title, banner_sub)
 
 
@@ -203,7 +213,7 @@ func _build_road_milestone_archway() -> void:
 	var mat_stone_dk := _make_pbr_mat("PortalStoneBase", "stone_masonry", Color(0.42, 0.40, 0.37), 0.58, 0.93, 0.0)
 	var mat_brick := _make_pbr_mat("PortalCityBrick", "brick_flemish", Color(0.76, 0.62, 0.56), 0.58, 0.90, 0.0)
 	var mat_bluestone := _make_pbr_mat("PortalCityBluestone", "res://assets/hd2d/textures/tex_limestone_ashlar", Color(0.46, 0.48, 0.52), 0.52, 0.89, 0.0)
-	var mat_oak := _make_pbr_mat("PortalOak", "oak_timber", Color(0.48, 0.34, 0.22), 0.68, 0.88, 0.0)
+	var mat_oak := _make_pbr_mat("PortalOak", "oak_timber", Color(0.74, 0.58, 0.42), 0.68, 0.88, 0.0)
 	var mat_iron := _make_pbr_mat("PortalIron", "res://assets/hd2d/textures/tex_wrought_iron", Color(0.24, 0.24, 0.26), 1.20, 0.50, 0.68)
 	var mat_slate := _make_pbr_mat("PortalMilestoneSlate", "res://assets/hd2d/textures/tex_slate_roof", Color(0.18, 0.19, 0.21), 1.15, 0.88, 0.0)
 	var mat_lantern := _make_mat("PortalLanternGlass", Color(1.0, 0.80, 0.40), 0.38, 0.0, Color(1.0, 0.74, 0.32), 2.4)
@@ -304,21 +314,21 @@ func _build_road_milestone_archway() -> void:
 			var ztag := "F" if side_z > 0.0 else "B"
 			# Dark slate plaque seated 5mm into shaft face (±0.28) with outer face at ±0.325
 			# Iron cleats proud by 0.023m (outer face ±0.348) so ZERO Z-fight with plaque face!
-			_add_box(self, "MilestonePlaque_" + ztag, Vector3(1.28, 0.74, 0.05), Vector3(ox, 1.24, float(side_z) * 0.300), mat_slate)
-			_add_box(self, "MilestoneCleatTop_" + ztag, Vector3(1.34, 0.05, 0.096), Vector3(ox, 1.645, float(side_z) * 0.300), mat_iron)
-			_add_box(self, "MilestoneCleatBot_" + ztag, Vector3(1.34, 0.05, 0.096), Vector3(ox, 0.835, float(side_z) * 0.300), mat_iron)
+			_add_box(self, "MilestonePlaque_" + ztag, Vector3(1.44, 0.84, 0.05), Vector3(ox, 1.24, float(side_z) * 0.300), mat_slate)
+			_add_box(self, "MilestoneCleatTop_" + ztag, Vector3(1.50, 0.05, 0.096), Vector3(ox, 1.695, float(side_z) * 0.300), mat_iron)
+			_add_box(self, "MilestoneCleatBot_" + ztag, Vector3(1.50, 0.05, 0.096), Vector3(ox, 0.785, float(side_z) * 0.300), mat_iron)
 			var lbl := Label3D.new()
 			lbl.name = "MilestoneText_" + ztag
 			lbl.text = sign_text
-			lbl.position = Vector3(ox, 1.24, float(side_z) * 0.352)
+			lbl.position = Vector3(ox, 1.24, float(side_z) * 0.354)
 			if side_z < 0.0:
 				lbl.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-			lbl.font_size = 34
-			lbl.pixel_size = 0.0032
+			lbl.font_size = 42
+			lbl.pixel_size = 0.0033
 			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			lbl.width = 365.0
+			lbl.width = 415.0
 			lbl.modulate = Color(0.96, 0.91, 0.78, 1.0)
-			lbl.outline_size = 7
+			lbl.outline_size = 8
 			lbl.outline_modulate = Color(0.08, 0.06, 0.04, 0.96)
 			lbl.shaded = false
 			lbl.double_sided = false

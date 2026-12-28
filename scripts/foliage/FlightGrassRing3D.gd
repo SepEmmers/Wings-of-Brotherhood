@@ -490,8 +490,18 @@ func _process(_delta: float) -> void:
 
 	var ground_y := 0.0
 	if _height_sampler_cb.is_valid():
-		ground_y = float(_height_sampler_cb.call(cam_pos.x, cam_pos.z))
+		var local_cam := cam_pos - global_position
+		ground_y = float(_height_sampler_cb.call(local_cam.x, local_cam.z))
 	_last_agl = maxf(0.0, cam_pos.y - ground_y)
+
+	# Cull entire district grass ring cleanly when camera is well outside this district's LUT footprint
+	var inv_sx := maxf(world_bounds.z, 0.00001)
+	var inv_sz := maxf(world_bounds.w, 0.00001)
+	var b_min_x := world_bounds.x - 140.0
+	var b_max_x := world_bounds.x + (1.0 / inv_sx) + 140.0
+	var b_min_z := world_bounds.y - 140.0
+	var b_max_z := world_bounds.y + (1.0 / inv_sz) + 140.0
+	var in_district_range := (cam_pos.x >= b_min_x and cam_pos.x <= b_max_x and cam_pos.z >= b_min_z and cam_pos.z <= b_max_z)
 
 	# Compute generous camera frustum cosine limit from live vertical FOV & viewport aspect ratio
 	var vp_sz := vp.get_visible_rect().size
@@ -506,7 +516,7 @@ func _process(_delta: float) -> void:
 		var dmat: ShaderMaterial = ld["draw_mat"]
 		var agl_lim: float = float(ld["agl_cutoff"])
 
-		var layer_active := visible and emitting and (_last_agl < agl_lim)
+		var layer_active := visible and emitting and in_district_range and (_last_agl < agl_lim)
 		if gp.visible != layer_active:
 			gp.visible = layer_active
 			gp.emitting = layer_active

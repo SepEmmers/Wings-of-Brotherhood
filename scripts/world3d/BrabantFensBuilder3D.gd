@@ -970,7 +970,7 @@ func _build_stone_arch_bridge(parent: Node3D) -> void:
 
 		# Solid foundation abutment under the ramp extending deep into riverbank
 		_add_static_box(root, "BridgeAbutment_%s" % ("W" if side < 0.0 else "E"),
-			Vector3(absf(rdx) + 0.4, 2.8, 6.4), Vector3(rxm, minf(y_outer, y_inner) - 1.46, 0.0), mat_stone, true)
+			Vector3(absf(rdx) + 0.4, 2.8, 6.22), Vector3(rxm, minf(y_outer, y_inner) - 1.46, 0.0), mat_stone, true)
 
 		# Visual + walkable sloped cobblestone ramp (top surface flush from road to bridge!)
 		var ramp_sb := StaticBody3D.new()
@@ -991,14 +991,14 @@ func _build_stone_arch_bridge(parent: Node3D) -> void:
 		root.add_child(ramp_sb)
 
 		# Matching sloped stone approach parapets framing the ramp
-		for sz in [-2.88, 2.88]:
+		for sz in [-2.82, 2.82]:
 			var p_sb := StaticBody3D.new()
 			p_sb.name = "ApproachParapet"
 			p_sb.position = Vector3(rxm, rym + 0.48, sz)
 			p_sb.rotation.z = rslope
 			var p_mi := MeshInstance3D.new()
 			var p_bm := BoxMesh.new()
-			p_bm.size = Vector3(rlen - 0.2, 1.02, 0.56)
+			p_bm.size = Vector3(rlen - 0.2, 1.02, 0.50)
 			p_mi.mesh = p_bm
 			p_mi.material_override = mat_stone
 			p_sb.add_child(p_mi)
@@ -1051,7 +1051,7 @@ func _build_millrace_footbridge(parent: Node3D) -> void:
 		ramp_sb.rotation.z = rslope
 		var r_mi := MeshInstance3D.new()
 		var r_bm := BoxMesh.new()
-		r_bm.size = Vector3(rlen, 0.24, 4.4)
+		r_bm.size = Vector3(rlen, 0.24, 4.26)
 		r_mi.mesh = r_bm
 		r_mi.material_override = mat_oak
 		ramp_sb.add_child(r_mi)

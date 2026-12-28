@@ -14,6 +14,7 @@ const TerrainSamplerScript := preload("res://scripts/foliage/FoliageTerrainSampl
 
 var loader
 var world_root: Node3D
+var open_world_mode: bool = false
 var settlement_layout
 var tree_generator
 var foliage_system
@@ -40,15 +41,18 @@ func build(parent_root: Node3D, asset_loader, defer_outer_districts: bool = fals
 	physics_props.clear()
 	_prop_spawns.clear()
 
-	_setup_lighting_and_sky()
+	if not open_world_mode:
+		_setup_lighting_and_sky()
 	var t_env := Time.get_ticks_msec()
 	tree_generator = ProceduralTreesScript.new()
 	foliage_system = FoliageSystemScript.new()
 	_build_terrain_and_canal()
 	var t_terr := Time.get_ticks_msec()
-	_build_distant_flanders_horizon()
+	if not open_world_mode:
+		_build_distant_flanders_horizon()
 	var t_hor := Time.get_ticks_msec()
-	_build_perimeter_bounds()
+	if not open_world_mode:
+		_build_perimeter_bounds()
 
 	settlement_layout = SettlementLayoutScript.new()
 	settlement_layout.defer_outer_districts = defer_outer_districts

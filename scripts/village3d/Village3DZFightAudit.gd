@@ -262,9 +262,11 @@ static func _check_pair(ta: Dictionary, tb: Dictionary, cluster_map: Dictionary)
 
 	# 5. Exact 2D Sutherland-Hodgman triangle overlap area
 	var overlap := _tri_overlap_area_2d(ta, tb, ca, na)
-	# Skip internal tiny same-mesh sub-millimeter bevel contacts; ALWAYS fail cross-node overlaps
-	# and significant same-mesh cross-material overlaps (doors flush on walls, overlapping slabs, etc.).
+	# Skip internal tiny same-mesh sub-millimeter bevel contacts and intentional >=6mm architectural ledges;
+	# ALWAYS fail cross-node overlaps and coplanar same-mesh cross-material overlaps (< 5mm).
 	var cross_node: bool = ta["node_id"] != tb["node_id"]
+	if not cross_node and sep > 0.0055:
+		return
 	var min_area := OVERLAP_AREA_MIN if cross_node else (0.05 if ta["surf"] != tb["surf"] else 0.35)
 	if overlap <= min_area:
 		return

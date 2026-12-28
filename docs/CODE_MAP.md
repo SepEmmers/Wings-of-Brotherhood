@@ -50,7 +50,7 @@
 - `DebugFrametimeProfiler3D.gd` (487L) — High-precision frametime spike profiler & session telemetry logger for D
 - `DebugHitboxVisualizer3D.gd` (560L) — Live 3D Hitbox, Collider, Trigger, Chemistry & AI Wireframe Visualizer f
 - `DebugPlaythroughMode3D.gd` (1437L) — Full Debug Playthrough Mode for Wings of the Brotherhood (Full-3D)
-- `Main3DSmokeRunner.gd` (626L) — `Main3DSmokeRunner` — Automated headless smoke verifier (`--smoke-3d-main`) and visual capture
+- `Main3DSmokeRunner.gd` (638L) — `Main3DSmokeRunner` — Automated headless smoke verifier (`--smoke-3d-main`) and visual capture
 - `ToonVisualSlice.gd` (645L) — Real-Time Godot 4.3 Stylized Painterly 3D Visual Slice ("Port of Bruges
 
 ## `scripts/ui/` (22)
@@ -81,7 +81,7 @@
 - `Village3DAnimAudit.gd` (215L) — `Village3DAnimAudit` — Smart automated biomechanical & gameplay animation audit for the Full-3D
 - `Village3DAssetLoader.gd` (647L) — `Village3DAssetLoader` — Loads Blender-exported .glb assets and PBR textures for the Full-3D Vill
 - `Village3DCollisionAudit.gd` (292L) — `Village3DCollisionAudit` — Strict spatial solid-object collision coverage auditor for all Full-3D r
-- `Village3DDragon.gd` (1417L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
+- `Village3DDragon.gd` (1420L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
 - `Village3DDroneCamera.gd` (186L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
 - `Village3DFoliageSystem.gd` (892L) — `Village3DFoliageSystem` — Spatially-chunked (16x16m grass/flower cells + 32x32m crop/reed/fern cel
 - `Village3DFootIK.gd` (138L) — `Village3DFootIK` — RDR2-style runtime Grounded Foot / Terrain Adaptation IK for Full-3D Vil
@@ -93,7 +93,7 @@
 - `Village3DRageBridge.gd` (292L) — `Village3DRageBridge` — GDScript bridge to the native C++20 `RageEngine3D` GDExtension class
 - `Village3DSettlementLayout.gd` (932L) — `Village3DSettlementLayout` — Builds the expanded 304m x 304m Medieval Flanders countryside valley
 - `Village3DWorldBuilder.gd` (1205L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
-- `Village3DZFightAudit.gd` (383L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
+- `Village3DZFightAudit.gd` (385L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
 
 ## `scripts/world3d/` (33)
 - `BorderPortal3D.gd` (416L) — `BorderPortal3D` — Reusable Flemish stone-and-oak overworld travel landmark
@@ -119,7 +119,7 @@
 - `PortOfBrugesRegion3D.gd` (1060L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
 - `PushDoor3D.gd` (339L) — `PushDoor3D` — GTA-style walk-through hinged oak physics door
 - `SandboxPhysics3D.gd` (821L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
-- `SeamlessOverworld3D.gd` (1599L) — `SeamlessOverworld3D` — GTA-style One-Map Seamless Open World Host for Wings of the Brotherhood
+- `SeamlessOverworld3D.gd` (1668L) — `SeamlessOverworld3D` — GTA-style One-Map Seamless Open World Host for Wings of the Brotherhood
 - `SystemicRegionPack3D.gd` (194L) — `SystemicRegionPack3D` — Unified single-source-of-truth attachable GTA6/RDR2/TOTK Systemic Freedo
 - `SystemicWorldBus3D.gd` (231L) — `SystemicWorldBus3D` — Unified per-region systemic event & spatial registry hub
 - `TitheCaper3D.gd` (231L) — `TitheCaper3D` — First Multi-Approach Full-3D Open-World Caper

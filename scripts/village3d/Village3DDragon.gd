@@ -288,6 +288,9 @@ func play_eat_reaction() -> void:
 
 func _spawn_ring_vfx(origin: Vector3, start_r: float, end_r: float, duration: float, col: Color) -> void:
 	var mi := MeshInstance3D.new()
+	mi.name = "DragonRingVFX"
+	mi.set_meta("zfight_ignore", true)
+	mi.set_meta("col_audit_exempt", true)
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.84
 	torus.outer_radius = 1.0

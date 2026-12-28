@@ -181,6 +181,12 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 		crop_gold_cb
 	)
 	_terrain_maps = sampler.bake_terrain_maps(int(config.get("lut_resolution", 160)))
+	# Shift GPU world_bounds into world space when hosted inside an offset SeamlessOverworld3D district slot!
+	if _dressing_root.is_inside_tree() and _terrain_maps.has("world_bounds"):
+		var w_off: Vector3 = _dressing_root.global_position
+		if w_off.length_squared() > 0.0001:
+			var wb: Vector4 = _terrain_maps["world_bounds"]
+			_terrain_maps["world_bounds"] = Vector4(wb.x + w_off.x, wb.y + w_off.z, wb.z, wb.w)
 	for smat in _shared_mats:
 		TerrainSamplerScript.apply_maps_to_material(smat, _terrain_maps)
 

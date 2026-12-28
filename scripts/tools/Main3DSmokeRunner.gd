@@ -19,9 +19,17 @@ var _frame: int = 0
 var _done: bool = false
 var _phase: int = 0
 var _fails: Array[String] = []
+var _initial_world_id: int = 0
+var _initial_player_id: int = 0
 var _cap_cam: Camera3D = null
 var _cap_shots: Array[Dictionary] = []
 var _cap_idx: int = 0
+
+
+func _slot_origin(region) -> Vector3:
+	if region != null and str(region.name) == "SeamlessOverworld3D":
+		return region.world_origin
+	return Vector3.ZERO
 
 
 func start(director, run_smoke: bool, run_capture: bool) -> void:
@@ -65,7 +73,16 @@ func _physics_process(_delta: float) -> void:
 			else:
 				for f in _fails:
 					print("MAIN3D_SMOKE_FAIL ", f)
-			get_tree().quit(0 if _fails.is_empty() else 1)
+			if main_dir != null and main_dir.active_region != null and is_instance_valid(main_dir.active_region):
+				main_dir.active_region.queue_free()
+				main_dir.active_region = null
+			call_deferred("_finish_quit", 0 if _fails.is_empty() else 1)
+
+
+func _finish_quit(code: int) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().quit(code)
 
 
 func _run_brabant_smoke() -> void:
@@ -126,10 +143,13 @@ func _run_brabant_smoke() -> void:
 		_fails.append("Brabant missing collisions: %d" % int(col_res.get("missing", 0)))
 
 	# 4. NavMesh, Diegetic Prompts & Overworld Border Portals check
+	var b_orig: Vector3 = _slot_origin(region)
+	if _initial_world_id != 0 and (region.get_instance_id() != _initial_world_id or p.get_instance_id() != _initial_player_id):
+		_fails.append("Seamless open-world broken in Brabant: world/player instance changed!")
 	var nav_sum: Dictionary = NavMeshBuilderScript.get_nav_summary(region.nav_region) if region.nav_region != null else {}
 	var nav_polys: int = int(nav_sum.get("polygons", 0))
-	var bridge_from := Vector3(24.0, region.world_builder.sample_ground_y(24.0, 8.0) + 0.2, 8.0)
-	var bridge_to := Vector3(-28.0, region.world_builder.sample_ground_y(-28.0, 10.0) + 0.2, 10.0)
+	var bridge_from := b_orig + Vector3(24.0, region.world_builder.sample_ground_y(24.0, 8.0) + 0.2, 8.0)
+	var bridge_to := b_orig + Vector3(-28.0, region.world_builder.sample_ground_y(-28.0, 10.0) + 0.2, 10.0)
 	var nav_path: PackedVector3Array = NavMeshBuilderScript.query_path(region.nav_region, bridge_from, bridge_to) if region.nav_region != null else PackedVector3Array()
 	var dp_reg: int = region.diegetic_prompts.get_registered_count() if region.diegetic_prompts != null else 0
 	var dp_vis: int = 0
@@ -195,14 +215,18 @@ func _run_ghent_smoke() -> void:
 	if p == null or region.dragon == null:
 		_fails.append("Ghent player or dragon missing")
 		return
-	# Verify brabant_gate spawn landed near East Gate
-	if p.global_position.distance_to(Vector3(98.0, p.global_position.y, 4.0)) > 8.0:
-		_fails.append("Ghent brabant_gate spawn mismatch: %s" % str(p.global_position))
+	var g_orig: Vector3 = _slot_origin(region)
+	if _initial_world_id != 0 and (region.get_instance_id() != _initial_world_id or p.get_instance_id() != _initial_player_id):
+		_fails.append("Seamless open-world broken in Ghent: world/player instance changed!")
+	# Verify brabant_gate spawn landed near East Gate (world-offset aware!)
+	var expected_gate := g_orig + Vector3(98.0, p.global_position.y, 4.0)
+	if p.global_position.distance_to(expected_gate) > 8.0:
+		_fails.append("Ghent brabant_gate spawn mismatch: %s vs %s" % [str(p.global_position), str(expected_gate)])
 	else:
 		print("PORTAL_TRANSITION_PASS target=ghent_city spawn=brabant_gate pos=(%.1f,%.1f)" % [p.global_position.x, p.global_position.z])
 
 	if region.world_builder != null and region.world_builder.has_method("step_environment"):
-		region.world_builder.step_environment(0.0, p.global_position, region.dragon.global_position, 1.0)
+		region.world_builder.step_environment(0.0, p.global_position - g_orig, region.dragon.global_position - g_orig, 1.0)
 
 	var zf = ZFightAuditScript.run_audit(region)
 	var zf_h: int = int(zf.get("h_hits", 0))
@@ -230,8 +254,8 @@ func _run_ghent_smoke() -> void:
 
 	var nav_sum: Dictionary = NavMeshBuilderScript.get_nav_summary(region.nav_region) if region.nav_region != null else {}
 	var nav_polys: int = int(nav_sum.get("polygons", 0))
-	var bridge_from := Vector3(-18.0, region.world_builder.sample_ground_y(-18.0, 2.0) + 0.2, 2.0)
-	var bridge_to := Vector3(18.0, region.world_builder.sample_ground_y(18.0, 2.0) + 0.2, 2.0)
+	var bridge_from := g_orig + Vector3(-18.0, region.world_builder.sample_ground_y(-18.0, 2.0) + 0.2, 2.0)
+	var bridge_to := g_orig + Vector3(18.0, region.world_builder.sample_ground_y(18.0, 2.0) + 0.2, 2.0)
 	var nav_path: PackedVector3Array = NavMeshBuilderScript.query_path(region.nav_region, bridge_from, bridge_to) if region.nav_region != null else PackedVector3Array()
 	var dp_reg: int = region.diegetic_prompts.get_registered_count() if region.diegetic_prompts != null else 0
 	var dp_vis: int = 0
@@ -255,7 +279,17 @@ func _run_bruges_smoke() -> void:
 	if not WorldAtlas3DScript.is_playable("port_of_bruges"):
 		_fails.append("WorldAtlas3D port_of_bruges not playable")
 
-	# 1. Title screen -> Embark flow in Chapter 1
+	# 1. Title screen -> Embark flow in Chapter 1 + record persistent SeamlessOverworld IDs
+	if str(region.name) == "SeamlessOverworld3D":
+		_initial_world_id = region.get_instance_id()
+		_initial_player_id = region.player.get_instance_id()
+		var c1_y: float = region.sample_ground_y(-430.0, 4.0)
+		var c2_y: float = region.sample_ground_y(35.0, 9.0)
+		var c3_y: float = region.sample_ground_y(590.0, 10.0)
+		if absf(c1_y) > 8.0 or absf(c2_y) > 8.0 or absf(c3_y) > 8.0:
+			_fails.append("Overworld corridor heights invalid: %.2f, %.2f, %.2f" % [c1_y, c2_y, c3_y])
+		else:
+			print("SEAMLESS_OPEN_WORLD_PASS host=SeamlessOverworld3D corridors_y=(%.2f,%.2f,%.2f)" % [c1_y, c2_y, c3_y])
 	if main_dir.ui == null or not main_dir.ui.is_title_visible():
 		_fails.append("Title screen did not boot visible in Chapter 1")
 	main_dir.embark_from_title("Bram")
@@ -407,14 +441,14 @@ func _run_heverlee_smoke() -> void:
 func _setup_capture_shots() -> void:
 	_cap_cam = Camera3D.new()
 	_cap_cam.fov = 50.0
-	_cap_cam.far = 1200.0
+	_cap_cam.far = 1400.0
 	add_child(_cap_cam)
 	_cap_shots = [
-		{"name": "ghent_01_korenlei_bridge.png", "region": "ghent_city", "mode": "ghent_korenlei"},
-		{"name": "ghent_02_gravensteen_keep.png", "region": "ghent_city", "mode": "ghent_gravensteen"},
+		{"name": "overworld_03_bruges_pulpit.png", "region": "port_of_bruges", "mode": "bruges_pulpit"},
+		{"name": "overworld_01_bruges_ghent_corridor.png", "region": "port_of_bruges", "mode": "corridor_bruges_ghent"},
 		{"name": "ghent_03_vrijdagmarkt_toll.png", "region": "ghent_city", "mode": "ghent_toll"},
 		{"name": "ghent_04_brabantpoort_portal.png", "region": "ghent_city", "mode": "ghent_portal"},
-		{"name": "brabant_08_diegetic_prompts.png", "region": "brabant_fens", "mode": "brabant_diegetic"},
+		{"name": "overworld_02_ghent_brabant_corridor.png", "region": "ghent_city", "mode": "corridor_ghent_brabant"},
 		{"name": "brabant_09_east_border_arch.png", "region": "brabant_fens", "mode": "brabant_east_arch"},
 	]
 	_cap_idx = 0
@@ -424,7 +458,10 @@ func _setup_capture_shots() -> void:
 func _step_capture() -> void:
 	if _cap_idx >= _cap_shots.size():
 		_done = true
-		get_tree().quit(0)
+		if main_dir != null and main_dir.active_region != null and is_instance_valid(main_dir.active_region):
+			main_dir.active_region.queue_free()
+			main_dir.active_region = null
+		call_deferred("_finish_quit", 0)
 		return
 	var shot: Dictionary = _cap_shots[_cap_idx]
 	var step_f := _frame % 26
@@ -444,16 +481,37 @@ func _step_capture() -> void:
 			if main_dir != null and "_reticle" in main_dir and main_dir._reticle != null:
 				main_dir._reticle.visible = false
 			_cap_cam.current = true
-			if m == "brabant_crossroads":
+			var orig: Vector3 = _slot_origin(region)
+			if m == "bruges_pulpit":
+				region.apply_beat("ch1_harbor_errands", true)
+				_cap_cam.global_position = orig + Vector3(3.2, 3.0, 4.8)
+				_cap_cam.look_at(orig + Vector3(9.5, 1.5, -2.5), Vector3.UP)
+			elif m == "corridor_bruges_ghent":
+				if region.world_clock != null:
+					region.world_clock.set_time_and_weather(16.6, false)
+				if region.has_method("ensure_district_streamed"):
+					region.ensure_district_streamed("ghent_city")
+				var cy: float = region.sample_ground_y(-455.0, 4.0) if region.has_method("sample_ground_y") else 0.5
+				_cap_cam.global_position = Vector3(-465.0, cy + 5.8, 13.0)
+				_cap_cam.look_at(Vector3(-390.0, cy + 2.2, 3.0), Vector3.UP)
+			elif m == "corridor_ghent_brabant":
+				if region.world_clock != null:
+					region.world_clock.set_time_and_weather(16.6, false)
+				if region.has_method("ensure_district_streamed"):
+					region.ensure_district_streamed("brabant_fens")
+				var cy2: float = region.sample_ground_y(18.0, 8.5) if region.has_method("sample_ground_y") else 0.5
+				_cap_cam.global_position = Vector3(-18.0, cy2 + 6.2, 17.0)
+				_cap_cam.look_at(Vector3(65.0, cy2 + 2.5, 10.0), Vector3.UP)
+			elif m == "brabant_crossroads":
 				if region.world_clock != null:
 					region.world_clock.set_time_and_weather(16.8, false)
-				_cap_cam.global_position = Vector3(17.5, 7.2, 16.5)
-				_cap_cam.look_at(Vector3(36.0, 2.5, -4.0), Vector3.UP)
+				_cap_cam.global_position = orig + Vector3(17.5, 7.2, 16.5)
+				_cap_cam.look_at(orig + Vector3(36.0, 2.5, -4.0), Vector3.UP)
 			elif m == "brabant_farmstead":
 				if region.farm_mgr_3d != null:
 					region.farm_mgr_3d.install_copper_still()
-				_cap_cam.global_position = Vector3(-34.0, 14.0, 52.0)
-				_cap_cam.look_at(Vector3(-62.0, 2.4, 16.0), Vector3.UP)
+				_cap_cam.global_position = orig + Vector3(-34.0, 14.0, 52.0)
+				_cap_cam.look_at(orig + Vector3(-62.0, 2.4, 16.0), Vector3.UP)
 			elif m == "brabant_watermill_interior" and region.interior_mgr != null:
 				var c: Vector3 = region.interior_mgr.get_interior_zone_floor_pos("watermill_hall")
 				var d = region.interior_mgr.get_door_by_id("watermill_hall")
@@ -464,16 +522,16 @@ func _step_capture() -> void:
 				_cap_cam.global_position = c + fwd * 1.9 - right * 2.1 + Vector3(0.0, 1.6, 0.0)
 				_cap_cam.look_at(c - fwd * 1.1 + right * 0.6 + Vector3(0.0, 0.9, 0.0), Vector3.UP)
 			elif m == "brabant_bastion":
-				_cap_cam.global_position = Vector3(14.0, 13.5, -52.0)
-				_cap_cam.look_at(Vector3(52.0, 4.2, -84.0), Vector3.UP)
+				_cap_cam.global_position = orig + Vector3(14.0, 13.5, -52.0)
+				_cap_cam.look_at(orig + Vector3(52.0, 4.2, -84.0), Vector3.UP)
 			elif m == "brabant_ridge":
 				if region.dragon != null:
 					GameState.set_dragon_max_stage(4)
 					region.dragon.set_stage(4)
 					var ry: float = region.world_builder.sample_ground_y(88.0, 72.0)
-					region.dragon.global_position = Vector3(88.0, ry + 0.1, 72.0)
-				_cap_cam.global_position = Vector3(122.0, 24.0, 114.0)
-				_cap_cam.look_at(Vector3(28.0, 3.0, 16.0), Vector3.UP)
+					region.dragon.global_position = orig + Vector3(88.0, ry + 0.1, 72.0)
+				_cap_cam.global_position = orig + Vector3(122.0, 24.0, 114.0)
+				_cap_cam.look_at(orig + Vector3(28.0, 3.0, 16.0), Vector3.UP)
 			elif m == "brabant_traps_dragon":
 				if region.farm_mgr_3d != null:
 					region.farm_mgr_3d.build_all_defenses_demo()
@@ -481,51 +539,51 @@ func _step_capture() -> void:
 					GameState.set_dragon_max_stage(3)
 					region.dragon.set_stage(3)
 					var dy: float = region.world_builder.sample_ground_y(-30.0, 14.0)
-					region.dragon.global_position = Vector3(-30.0, dy + 0.1, 14.0)
-				_cap_cam.global_position = Vector3(-8.0, 7.2, 24.5)
-				_cap_cam.look_at(Vector3(-24.0, 2.2, 10.0), Vector3.UP)
+					region.dragon.global_position = orig + Vector3(-30.0, dy + 0.1, 14.0)
+				_cap_cam.global_position = orig + Vector3(-8.0, 7.2, 24.5)
+				_cap_cam.look_at(orig + Vector3(-24.0, 2.2, 10.0), Vector3.UP)
 			elif m == "ghent_korenlei":
 				if region.world_clock != null:
 					region.world_clock.set_time_and_weather(16.8, false)
-				_cap_cam.global_position = Vector3(-16.0, 10.5, 34.0)
-				_cap_cam.look_at(Vector3(4.0, 3.2, -16.0), Vector3.UP)
+				_cap_cam.global_position = orig + Vector3(-16.0, 10.5, 34.0)
+				_cap_cam.look_at(orig + Vector3(4.0, 3.2, -16.0), Vector3.UP)
 			elif m == "ghent_gravensteen":
 				if region.world_clock != null:
 					region.world_clock.set_time_and_weather(16.6, false)
 				if region.player != null:
-					region.player.global_position = Vector3(-42.0, region.world_builder.sample_ground_y(-42.0, -44.0) + 0.15, -44.0)
-				_cap_cam.global_position = Vector3(-19.5, 14.0, -64.0)
-				_cap_cam.look_at(Vector3(-56.0, 9.0, -54.0), Vector3.UP)
+					region.player.global_position = orig + Vector3(-42.0, region.world_builder.sample_ground_y(-42.0, -44.0) + 0.15, -44.0)
+				_cap_cam.global_position = orig + Vector3(-19.5, 14.0, -64.0)
+				_cap_cam.look_at(orig + Vector3(-56.0, 9.0, -54.0), Vector3.UP)
 			elif m == "ghent_toll":
 				if region.player != null:
-					region.player.global_position = Vector3(13.8, region.world_builder.sample_ground_y(13.8, -31.5) + 0.15, -31.5)
+					region.player.global_position = orig + Vector3(13.8, region.world_builder.sample_ground_y(13.8, -31.5) + 0.15, -31.5)
 				if region.diegetic_prompts != null:
-					region.diegetic_prompts.step_prompts(1.0, region.player.global_position, false)
-				_cap_cam.global_position = Vector3(1.5, 6.2, -18.5)
-				_cap_cam.look_at(Vector3(5.5, 1.8, -36.5), Vector3.UP)
+					region.diegetic_prompts.step_prompts(1.0, Vector3(13.8, 1.0, -31.5), false)
+				_cap_cam.global_position = orig + Vector3(1.5, 6.2, -18.5)
+				_cap_cam.look_at(orig + Vector3(5.5, 1.8, -36.5), Vector3.UP)
 			elif m == "ghent_portal":
 				if region.player != null:
-					region.player.global_position = Vector3(101.0, region.world_builder.sample_ground_y(101.0, 4.0) + 0.15, 4.0)
+					region.player.global_position = orig + Vector3(101.0, region.world_builder.sample_ground_y(101.0, 4.0) + 0.15, 4.0)
 				if region.diegetic_prompts != null:
-					region.diegetic_prompts.step_prompts(1.0, region.player.global_position, false)
-				_cap_cam.global_position = Vector3(95.0, 4.6, 13.5)
-				_cap_cam.look_at(Vector3(108.5, 2.8, 4.0), Vector3.UP)
+					region.diegetic_prompts.step_prompts(1.0, Vector3(101.0, 1.0, 4.0), false)
+				_cap_cam.global_position = orig + Vector3(95.0, 4.6, 13.5)
+				_cap_cam.look_at(orig + Vector3(108.5, 2.8, 4.0), Vector3.UP)
 			elif m == "brabant_diegetic":
 				if region.world_clock != null:
 					region.world_clock.set_time_and_weather(16.8, false)
 				if region.player != null:
-					region.player.global_position = Vector3(15.5, region.world_builder.sample_ground_y(15.5, 26.5) + 0.15, 26.5)
+					region.player.global_position = orig + Vector3(15.5, region.world_builder.sample_ground_y(15.5, 26.5) + 0.15, 26.5)
 				if region.diegetic_prompts != null:
-					region.diegetic_prompts.step_prompts(1.0, region.player.global_position, false)
-				_cap_cam.global_position = Vector3(9.0, 4.0, 34.5)
-				_cap_cam.look_at(Vector3(16.0, 1.8, 26.5), Vector3.UP)
+					region.diegetic_prompts.step_prompts(1.0, Vector3(15.5, 1.0, 26.5), false)
+				_cap_cam.global_position = orig + Vector3(9.0, 4.0, 34.5)
+				_cap_cam.look_at(orig + Vector3(16.0, 1.8, 26.5), Vector3.UP)
 			elif m == "brabant_east_arch":
 				if region.player != null:
-					region.player.global_position = Vector3(114.0, region.world_builder.sample_ground_y(114.0, 10.0) + 0.15, 10.0)
+					region.player.global_position = orig + Vector3(114.0, region.world_builder.sample_ground_y(114.0, 10.0) + 0.15, 10.0)
 				if region.diegetic_prompts != null:
-					region.diegetic_prompts.step_prompts(1.0, region.player.global_position, false)
-				_cap_cam.global_position = Vector3(107.0, 4.6, 18.5)
-				_cap_cam.look_at(Vector3(122.0, 2.8, 10.0), Vector3.UP)
+					region.diegetic_prompts.step_prompts(1.0, Vector3(114.0, 1.0, 10.0), false)
+				_cap_cam.global_position = orig + Vector3(107.0, 4.6, 18.5)
+				_cap_cam.look_at(orig + Vector3(122.0, 2.8, 10.0), Vector3.UP)
 			elif m == "bruges_wharf":
 				region.apply_beat("ch1_harbor_errands", true)
 				_cap_cam.global_position = Vector3(-4.0, 5.4, 15.5)

@@ -10,6 +10,7 @@ const ProceduralTreesScript := preload("res://scripts/village3d/Village3DProcedu
 
 var loader
 var world_root: Node3D
+var open_world_mode: bool = false
 var settlement_layout = null
 var tree_generator = null
 var foliage_system = null
@@ -44,11 +45,13 @@ func build(parent_root: Node3D, asset_loader) -> void:
 	lantern_lights.clear()
 	physics_props.clear()
 
-	_setup_lighting_and_sky()
+	if not open_world_mode:
+		_setup_lighting_and_sky()
 	tree_generator = ProceduralTreesScript.new()
 
 	_build_ground_and_estuary()
-	_build_perimeter_bounds()
+	if not open_world_mode:
+		_build_perimeter_bounds()
 	_build_de_zwaan_cog()
 	_build_harbor_props_and_landmarks()
 	_build_buildings()
@@ -649,11 +652,14 @@ func _build_coastal_trees() -> void:
 		Vector3(24.0, 0.0, -29.0),
 	]
 	for i in range(spots.size()):
+		var pos: Vector3 = spots[i]
+		if open_world_mode and pos.x > 25.0 and pos.z >= 1.0 and pos.z <= 10.0:
+			pos.z += 4.0 if pos.z >= 5.5 else -4.0
 		var t_node: Node3D = loader.instantiate_glb("stylized_oak_tree")
 		if t_node != null:
 			var sc := 1.0 + (i % 3) * 0.14
 			t_node.name = "BrugesOak_%d" % i
-			t_node.position = spots[i]
+			t_node.position = pos
 			t_node.rotation_degrees = Vector3(0.0, float((i * 53) % 360), 0.0)
 			t_node.scale = Vector3.ONE * sc
 			world_root.add_child(t_node)

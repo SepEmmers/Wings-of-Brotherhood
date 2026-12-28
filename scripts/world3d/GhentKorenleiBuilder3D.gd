@@ -36,6 +36,7 @@ var procedural_trees: Village3DProceduralTrees = null
 var terrain_splat_mat: ShaderMaterial = null
 var water_shader_mat: ShaderMaterial = null
 var current_mood: String = "afternoon"
+var open_world_mode: bool = false
 var windmill_sails_pivot: Node3D = null
 var watermill_wheel_pivot: Node3D = null
 
@@ -97,17 +98,21 @@ func build(parent: Node3D, asset_loader) -> void:
 	procedural_trees = ProceduralTreesScript.new()
 	foliage_system = FoliageSystemScript.new()
 
-	_setup_environment()
+	if not open_world_mode:
+		_setup_environment()
 	_build_terrain()
-	_build_horizon_ring()
+	if not open_world_mode:
+		_build_horizon_ring()
 	_build_water()
-	_build_perimeter_bounds()
+	if not open_world_mode:
+		_build_perimeter_bounds()
 
 	var setpieces_root := Node3D.new()
 	setpieces_root.name = "GhentHeroSetpieces"
 	world_root.add_child(setpieces_root)
 	_build_quay_embankment_walls(setpieces_root)
 	_build_sint_michielsbrug(setpieces_root)
+	_build_north_canal_bridge(setpieces_root)
 	_build_gravensteen_castle(setpieces_root)
 	_build_canal_toll_chain_and_winch(setpieces_root)
 	_build_river_barges(setpieces_root)
@@ -286,7 +291,7 @@ func step_environment(delta: float, player_pos: Vector3, dragon_pos: Vector3, dr
 	if _chain_broken and _chain_drop_t < 1.0:
 		_chain_drop_t = minf(1.0, _chain_drop_t + delta * 1.15)
 		if toll_chain_node != null and is_instance_valid(toll_chain_node):
-			toll_chain_node.position.y = lerpf(0.96, -1.65, _chain_drop_t)
+			toll_chain_node.position.y = lerpf(0.0, -2.55, _chain_drop_t)
 		if toll_winch_wheel != null and is_instance_valid(toll_winch_wheel):
 			toll_winch_wheel.rotation.x += delta * 5.2
 
@@ -986,6 +991,81 @@ func _build_sint_michielsbrug(parent: Node3D) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Distant North Leie Multi-Arch Stone Bridge (z = -122m) framing canal exit
+# ---------------------------------------------------------------------------
+
+func _build_north_canal_bridge(parent: Node3D) -> void:
+	var nbr := Node3D.new()
+	nbr.name = "NorthLeieCanalBridge"
+	var cx: float = TerrainMath.leie_center_x(-122.0)
+	nbr.position = Vector3(cx, 0.0, -122.0)
+	parent.add_child(nbr)
+
+	var mat_stone := _make_hd2d_pbr("NorthBrStone", "tex_limestone_ashlar", Color(0.76, 0.72, 0.65), 0.36, 0.90, 0.0, 0.92)
+	var mat_trim := _make_hd2d_pbr("NorthBrTrim", "tex_limestone_ashlar", Color(0.84, 0.80, 0.72), 0.42, 0.88, 0.0, 0.80)
+	var mat_dk := _make_hd2d_pbr("NorthBrDark", "tex_weir_stone", Color(0.50, 0.49, 0.46), 0.38, 0.92, 0.0, 0.95)
+	var mat_arch := _make_hd2d_pbr("NorthBrArch", "tex_weir_stone", Color(0.28, 0.27, 0.26), 0.44, 0.94, 0.0, 0.90)
+
+	# 3-arch medieval stone bridge spanning x in [-18.5 .. +18.5] embedded firmly into both banks
+	var segs := 10
+	var x_min := -18.5
+	var x_max := 18.5
+	var dx := (x_max - x_min) / float(segs)
+	for i in range(segs):
+		var xa := x_min + float(i) * dx
+		var xb := xa + dx
+		var xm := (xa + xb) * 0.5
+		var ta := clampf(absf(xa) / 18.5, 0.0, 1.0)
+		var tb := clampf(absf(xb) / 18.5, 0.0, 1.0)
+		var ya := lerpf(1.45, 3.15, 0.5 * (1.0 + cos(ta * PI)))
+		var yb := lerpf(1.45, 3.15, 0.5 * (1.0 + cos(tb * PI)))
+		var ym := (ya + yb) * 0.5
+		var seg_l := sqrt(dx * dx + (yb - ya) * (yb - ya)) + 0.08
+		var pitch_deg := rad_to_deg(atan2(yb - ya, dx))
+		var deck_w: float = 6.26 if (i % 2 == 0) else 6.14
+		var deck_h: float = 0.68 if (i % 2 == 0) else 0.62
+		_add_static_box(nbr, "NorthBrDeck_%d" % i, Vector3(seg_l, deck_h, deck_w),
+			Vector3(xm, ym - deck_h * 0.5, 0.0), mat_stone, true, Vector3(0.0, 0.0, pitch_deg))
+		for sz in [-1.0, 1.0]:
+			var pz := float(sz) * 2.80
+			var ptag := "N" if sz < 0.0 else "S"
+			_add_static_box(nbr, "NorthBrParapet_%s_%d" % [ptag, i], Vector3(dx - 0.05, 0.96, 0.48),
+				Vector3(xm, ym + 0.48, pz), mat_trim, true, Vector3(0.0, 0.0, pitch_deg))
+			_add_static_box(nbr, "NorthBrCoping_%s_%d" % [ptag, i], Vector3(dx - 0.02, 0.16, 0.62),
+				Vector3(xm, ym + 1.04, pz), mat_dk, true, Vector3(0.0, 0.0, pitch_deg))
+
+	# Two river cutwater piers creating 3 crisp medieval arch bays
+	for sx in [-1.0, 1.0]:
+		var px := float(sx) * 5.8
+		var stag := "W" if sx < 0.0 else "E"
+		_add_static_box(nbr, "NorthBrPier_" + stag, Vector3(2.4, 4.2, 6.8),
+			Vector3(px, 0.05, 0.0), mat_dk, true)
+		_add_static_cyl(nbr, "NorthBrCutwaterS_" + stag, 1.05, 1.25, 3.44,
+			Vector3(px, -0.17, 3.55), mat_stone, true, Vector3(0.0, 45.0, 0.0), 4)
+		_add_static_cyl(nbr, "NorthBrCutwaterN_" + stag, 1.05, 1.25, 3.44,
+			Vector3(px, -0.17, -3.55), mat_stone, true, Vector3(0.0, 45.0, 0.0), 4)
+		_add_static_box(nbr, "NorthBrPierCap_" + stag, Vector3(2.68, 0.24, 7.2),
+			Vector3(px, 2.18, 0.0), mat_trim, true)
+
+	# Heavy flanking embankment abutment walls sealing the north canal exit naturally
+	for sx in [-1.0, 1.0]:
+		var ax := float(sx) * 14.5
+		var atag := "W" if sx < 0.0 else "E"
+		_add_static_box(nbr, "NorthBrAbutment_" + atag, Vector3(9.4, 4.4, 7.4),
+			Vector3(ax, 0.0, 0.0), mat_dk, true)
+		# Dark recessed arch face framing outer river bank
+		_add_static_box(nbr, "NorthBrArchRing_" + atag, Vector3(1.1, 2.0, 5.2),
+			Vector3(float(sx) * 9.5, 0.85, 0.0), mat_arch, true)
+
+	# Subtle recessed dark soffit rib under the center & side arches for deep medieval shadow contrast
+	for arch_x in [-11.5, 0.0, 11.5]:
+		var arch_y: float = 2.05 if absf(float(arch_x)) < 1.0 else 1.65
+		var arch_w: float = 8.4 if absf(float(arch_x)) < 1.0 else 3.2
+		_add_static_box(nbr, "NorthBrSoffit_%d" % int(arch_x), Vector3(arch_w, 0.28, 5.6),
+			Vector3(float(arch_x), arch_y, 0.0), mat_arch, true)
+
+
+# ---------------------------------------------------------------------------
 # Gravensteen Castle Keep, Moat Drawbridge, Culvert & Silk Vault Coffer
 # ---------------------------------------------------------------------------
 
@@ -1213,10 +1293,11 @@ func _build_canal_toll_chain_and_winch(parent: Node3D) -> void:
 	root.name = "CanalTollChainAssembly"
 	parent.add_child(root)
 
-	var mat_oak := _make_pbr_triplanar("oak_timber", Color(0.74, 0.64, 0.54), 0.44, 0.88, 0.82)
-	var mat_oak_dk := _make_pbr_triplanar("oak_timber", Color(0.46, 0.38, 0.32), 0.48, 0.90, 0.85)
-	var mat_iron := _make_flat_mat("TollChainIron", Color(0.20, 0.20, 0.22), 0.42, 0.78)
-	var mat_stone := _make_pbr_triplanar("stone_masonry", Color(0.68, 0.65, 0.58), 0.38, 0.90, 0.88)
+	var mat_oak := _make_hd2d_pbr("TollOakPlanks", "tex_oak_planks", Color(0.84, 0.72, 0.58), 0.52, 0.88, 0.0, 0.85)
+	var mat_oak_dk := _make_hd2d_pbr("TollDarkTimber", "tex_dark_timber", Color(0.66, 0.56, 0.48), 0.56, 0.90, 0.0, 0.88)
+	var mat_canvas := _make_hd2d_pbr("TollWinchCanvas", "tex_woven_canvas", Color(0.76, 0.70, 0.58), 0.65, 0.92, 0.0, 0.75)
+	var mat_iron := _make_hd2d_pbr("TollWroughtIron", "tex_wrought_iron", Color(0.38, 0.37, 0.39), 1.15, 0.42, 0.78, 1.05)
+	var mat_stone := _make_hd2d_pbr("TollStone", "tex_limestone_ashlar", Color(0.74, 0.70, 0.63), 0.40, 0.90, 0.0, 0.90)
 
 	# East Winch Housing on Graslei Quay (+13.5, -34.0)
 	var ey := TerrainMath.sample_ground_y(13.5, -34.0)
@@ -1224,40 +1305,94 @@ func _build_canal_toll_chain_and_winch(parent: Node3D) -> void:
 	winch.name = "TollWinchHouse"
 	winch.position = Vector3(13.5, ey, -34.0)
 	root.add_child(winch)
-	_add_static_box(winch, "WinchBase", Vector3(2.2, 0.34, 2.6), Vector3(0.0, 0.17, 0.0), mat_stone, true)
-	_add_static_box(winch, "WinchPostN", Vector3(0.28, 1.72, 0.28), Vector3(0.0, 1.20, -0.82), mat_oak_dk, true)
-	_add_static_box(winch, "WinchPostS", Vector3(0.28, 1.72, 0.28), Vector3(0.0, 1.20, 0.82), mat_oak_dk, true)
-	_add_static_box(winch, "WinchRoof", Vector3(2.4, 0.18, 2.8), Vector3(0.0, 2.15, 0.0), mat_oak, true)
+	_add_static_box(winch, "WinchBase", Vector3(2.2, 0.36, 2.6), Vector3(0.0, 0.18, 0.0), mat_stone, true)
+	_add_static_box(winch, "WinchPostN", Vector3(0.28, 1.92, 0.28), Vector3(0.0, 1.32, -0.84), mat_oak_dk, true)
+	_add_static_box(winch, "WinchPostS", Vector3(0.28, 1.92, 0.28), Vector3(0.0, 1.32, 0.84), mat_oak_dk, true)
+	_add_static_box(winch, "WinchBeamN", Vector3(1.88, 0.18, 0.24), Vector3(0.0, 2.26, -0.84), mat_oak, true)
+	_add_static_box(winch, "WinchBeamS", Vector3(1.88, 0.18, 0.24), Vector3(0.0, 2.26, 0.84), mat_oak, true)
+	# Pitched timber-framed woven canvas canopy with oak ridge beam
+	_add_static_box(winch, "WinchRoofW", Vector3(1.38, 0.12, 2.90), Vector3(-0.60, 2.52, 0.0), mat_canvas, true, Vector3(0.0, 0.0, 22.0))
+	_add_static_box(winch, "WinchRoofE", Vector3(1.38, 0.12, 2.86), Vector3(0.60, 2.52, 0.0), mat_canvas, true, Vector3(0.0, 0.0, -22.0))
+	_add_static_box(winch, "WinchRoofRidge", Vector3(0.20, 0.16, 2.98), Vector3(0.0, 2.78, 0.0), mat_oak_dk, true)
+	_add_static_box(winch, "WinchSideBraceN", Vector3(0.16, 0.90, 0.16), Vector3(-0.42, 1.88, -0.84), mat_oak, true, Vector3(0.0, 0.0, 42.0))
+	_add_static_box(winch, "WinchSideBraceS", Vector3(0.16, 0.90, 0.16), Vector3(-0.42, 1.88, 0.84), mat_oak, true, Vector3(0.0, 0.0, 42.0))
 
 	toll_winch_wheel = Node3D.new()
 	toll_winch_wheel.name = "WinchCapstan"
-	toll_winch_wheel.position = Vector3(0.0, 1.25, 0.0)
+	toll_winch_wheel.position = Vector3(0.0, 1.48, 0.0)
 	winch.add_child(toll_winch_wheel)
-	_add_static_cyl(toll_winch_wheel, "WinchDrum", 0.34, 0.34, 1.48, Vector3.ZERO, mat_iron, true, Vector3(90.0, 0.0, 0.0), 10)
-	_add_static_box(toll_winch_wheel, "WinchSpokeA", Vector3(1.85, 0.10, 0.10), Vector3(0.0, 0.0, 0.78), mat_oak, true)
-	_add_static_box(toll_winch_wheel, "WinchSpokeB", Vector3(0.10, 1.85, 0.10), Vector3(0.0, 0.0, 0.78), mat_oak, true)
+	_add_static_cyl(toll_winch_wheel, "WinchDrum", 0.36, 0.36, 1.48, Vector3.ZERO, mat_iron, true, Vector3(90.0, 0.0, 0.0), 12)
+	_add_static_cyl(toll_winch_wheel, "WinchFlangeN", 0.50, 0.50, 0.08, Vector3(0.0, 0.0, -0.68), mat_oak_dk, true, Vector3(90.0, 0.0, 0.0), 12)
+	_add_static_cyl(toll_winch_wheel, "WinchFlangeS", 0.50, 0.50, 0.08, Vector3(0.0, 0.0, 0.68), mat_oak_dk, true, Vector3(90.0, 0.0, 0.0), 12)
+	_add_static_box(toll_winch_wheel, "WinchSpokeA", Vector3(1.92, 0.11, 0.08), Vector3(0.0, 0.0, 0.80), mat_oak, true)
+	_add_static_box(toll_winch_wheel, "WinchSpokeB", Vector3(0.11, 1.92, 0.08), Vector3(0.0, 0.0, 0.90), mat_oak, true)
+
+	# East Quay-Edge Iron Guide Bollard cleanly above cobbles so chain never dips into Graslei ground
+	var east_edge_x: float = TerrainMath.leie_center_x(-34.0) + TerrainMath.LEIE_HALF_WIDTH + 1.55
+	var eb_y := TerrainMath.sample_ground_y(east_edge_x, -34.0)
+	var east_chain_y: float = eb_y + 1.24
+	var winch_drum_y: float = ey + 1.48
+	_add_static_box(root, "TollEastGuideBase", Vector3(1.10, 0.90, 1.10), Vector3(east_edge_x, eb_y + 0.45, -34.0), mat_stone, true)
+	_add_static_cyl(root, "TollEastGuideIron", 0.22, 0.26, 0.62, Vector3(east_edge_x, eb_y + 1.20, -34.0), mat_iron, true, Vector3.ZERO, 10)
+	_add_static_cyl(root, "TollEastGuideCap", 0.28, 0.28, 0.10, Vector3(east_edge_x, eb_y + 1.52, -34.0), mat_iron, true, Vector3.ZERO, 10)
 
 	# West Mooring Anchor Pier on Korenlei Quay (-13.5, -34.0)
 	var wy := TerrainMath.sample_ground_y(-13.5, -34.0)
-	_add_static_box(root, "TollWestAnchorBase", Vector3(1.5, 0.85, 1.5), Vector3(-13.5, wy + 0.42, -34.0), mat_stone, true)
-	_add_static_cyl(root, "TollWestAnchorIron", 0.24, 0.28, 0.65, Vector3(-13.5, wy + 1.18, -34.0), mat_iron, true)
+	var west_chain_y: float = wy + 1.20
+	_add_static_box(root, "TollWestAnchorBase", Vector3(1.45, 0.92, 1.45), Vector3(-13.5, wy + 0.46, -34.0), mat_stone, true)
+	_add_static_cyl(root, "TollWestAnchorIron", 0.24, 0.28, 0.68, Vector3(-13.5, wy + 1.22, -34.0), mat_iron, true, Vector3.ZERO, 10)
+	_add_static_cyl(root, "TollWestAnchorCap", 0.31, 0.31, 0.10, Vector3(-13.5, wy + 1.58, -34.0), mat_iron, true, Vector3.ZERO, 10)
 
-	# Catenary sagging heavy forged-iron blockade chain across the River Leie
+	# Continuous forged-iron blockade boom & interlocking heavy chain links
+	# (Built in exact world Y relative to node y=0 so dropping when broken works seamlessly!)
 	toll_chain_node = Node3D.new()
 	toll_chain_node.name = "TollChainLinks"
-	toll_chain_node.position = Vector3(0.0, 0.96, -34.0)
+	toll_chain_node.position = Vector3(0.0, 0.0, -34.0)
 	root.add_child(toll_chain_node)
-	var link_count := 19
-	for i in range(link_count):
-		var t := float(i) / float(link_count - 1)
-		var lx := lerpf(-12.6, 12.6, t)
-		var sag := -0.88 * sin(t * PI)
-		var dsag_dx := (-0.88 * PI * cos(t * PI)) / 25.2
-		var slope_deg := rad_to_deg(atan(dsag_dx))
+
+	# Span A: Taut inland winch-to-quay-bollard feed chain (strictly >= 1.24m above cobbles!)
+	var feed_len: float = 13.5 - east_edge_x
+	var feed_steps := 8
+	for i in range(feed_steps):
+		var t0 := float(i) / float(feed_steps)
+		var t1 := float(i + 1) / float(feed_steps)
+		var xm := lerpf(east_edge_x, 13.5, (t0 + t1) * 0.5)
+		var ym := lerpf(east_chain_y, winch_drum_y, (t0 + t1) * 0.5)
+		var slope_f := rad_to_deg(atan2(winch_drum_y - east_chain_y, feed_len))
+		var seg_l := (feed_len / float(feed_steps)) * 1.28
 		if i % 2 == 0:
-			_add_static_box(toll_chain_node, "ChainLink_%d" % i, Vector3(1.26, 0.36, 0.14), Vector3(lx, sag, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_deg))
+			_add_static_box(toll_chain_node, "FeedLink_%d" % i, Vector3(seg_l, 0.24, 0.12), Vector3(xm, ym, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_f))
 		else:
-			_add_static_box(toll_chain_node, "ChainLink_%d" % i, Vector3(1.26, 0.16, 0.34), Vector3(lx, sag, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_deg))
+			_add_static_box(toll_chain_node, "FeedLink_%d" % i, Vector3(seg_l, 0.13, 0.24), Vector3(xm, ym, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_f))
+
+	# Span B: Continuous sagging catenary boom across River Leie (-13.5 -> east_edge_x)
+	# Mid-span lowest Y = ~1.35m (1.80m above waterline -0.45m -> ZERO clipping!)
+	var span_x0 := -13.5
+	var span_x1 := east_edge_x
+	var sag_amp := 0.58
+	var link_count := 24
+	for i in range(link_count):
+		var ta := float(i) / float(link_count)
+		var tb := float(i + 1) / float(link_count)
+		var lx0 := lerpf(span_x0, span_x1, ta)
+		var lx1 := lerpf(span_x0, span_x1, tb)
+		var ly0 := lerpf(west_chain_y, east_chain_y, ta) - sag_amp * sin(ta * PI)
+		var ly1 := lerpf(west_chain_y, east_chain_y, tb) - sag_amp * sin(tb * PI)
+		var lxm := (lx0 + lx1) * 0.5
+		var lym := (ly0 + ly1) * 0.5
+		var seg_dx := lx1 - lx0
+		var seg_dy := ly1 - ly0
+		var seg_d := sqrt(seg_dx * seg_dx + seg_dy * seg_dy)
+		var slope_deg := rad_to_deg(atan2(seg_dy, seg_dx))
+		# Continuous core cable rod + overlapping forged-iron chain links (ZERO gaps!)
+		_add_static_cyl(toll_chain_node, "ChainCore_%d" % i, 0.065, 0.065, seg_d * 1.12,
+			Vector3(lxm, lym, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_deg - 90.0), 8)
+		if i % 2 == 0:
+			_add_static_box(toll_chain_node, "ChainLink_%d" % i, Vector3(seg_d * 1.32, 0.30, 0.14),
+				Vector3(lxm, lym, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_deg))
+		else:
+			_add_static_box(toll_chain_node, "ChainLink_%d" % i, Vector3(seg_d * 1.32, 0.15, 0.30),
+				Vector3(lxm, lym, 0.0), mat_iron, true, Vector3(0.0, 0.0, slope_deg))
 
 
 # ---------------------------------------------------------------------------
@@ -1285,15 +1420,21 @@ func _build_river_barge(parent: Node3D, bname: String, pos: Vector3, yaw_deg: fl
 	parent.add_child(barge)
 
 	var hull_tint := Color(
-		clampf(hull_col.r * 2.15, 0.32, 0.72),
-		clampf(hull_col.g * 2.20, 0.30, 0.66),
-		clampf(hull_col.b * 2.25, 0.26, 0.58)
+		clampf(hull_col.r * 2.25, 0.40, 0.78),
+		clampf(hull_col.g * 2.30, 0.36, 0.72),
+		clampf(hull_col.b * 2.35, 0.30, 0.62)
 	)
-	var mat_hull := _make_pbr_triplanar("oak_timber", hull_tint, 0.55, 0.89, 0.88)
-	var mat_deck := _make_pbr_triplanar("oak_timber", Color(0.76, 0.66, 0.56), 0.58, 0.88, 0.82)
-	var mat_dark := _make_pbr_triplanar("oak_timber", Color(0.42, 0.35, 0.29), 0.62, 0.90, 0.88)
-	var mat_iron := _make_flat_mat("BargeIron", Color(0.18, 0.18, 0.20), 0.44, 0.76)
-	var mat_tarp := _make_flat_mat(bname + "_Tarp", tarp_col, 0.94, 0.0)
+	var mat_hull := _make_hd2d_pbr(bname + "_HullOak", "tex_oak_planks", hull_tint, 0.48, 0.89, 0.0, 0.92)
+	var mat_deck := _make_hd2d_pbr(bname + "_DeckOak", "tex_oak_planks", Color(0.84, 0.73, 0.60), 0.52, 0.88, 0.0, 0.85)
+	var mat_dark := _make_hd2d_pbr(bname + "_DarkTimber", "tex_dark_timber", Color(0.56, 0.46, 0.38), 0.56, 0.90, 0.0, 0.90)
+	var mat_iron := _make_hd2d_pbr("BargeWroughtIron", "tex_wrought_iron", Color(0.36, 0.35, 0.37), 1.15, 0.44, 0.76, 1.0)
+	var tarp_tex_name := "tex_woven_canvas" if bname.find("Smuggler") != -1 else "tex_sail_canvas"
+	var tarp_tint := Color(
+		clampf(tarp_col.r * 1.45, 0.38, 0.88),
+		clampf(tarp_col.g * 1.45, 0.40, 0.86),
+		clampf(tarp_col.b * 1.45, 0.36, 0.80)
+	)
+	var mat_tarp := _make_hd2d_pbr(bname + "_TarpCanvas", tarp_tex_name, tarp_tint, 0.62, 0.93, 0.0, 0.80)
 
 	_add_static_box(barge, "HullBase", Vector3(width, 0.68, length), Vector3(0.0, 0.22, 0.0), mat_hull, true)
 	_add_static_box(barge, "DeckFloor", Vector3(width - 0.60, 0.12, length - 0.88), Vector3(0.0, 0.64, 0.0), mat_deck, true)
@@ -1535,6 +1676,36 @@ func _make_pbr_triplanar(tex_name: String, tint: Color, uv_scale: float = 0.34, 
 	mat.roughness = maxf(rough, 0.84)
 	mat.metallic = 0.0
 	mat.metallic_specular = 0.12
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3.ONE * uv_scale
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mat_cache[cache_key] = mat
+	return mat
+
+
+func _make_hd2d_pbr(cache_key: String, tex_base: String, tint: Color, uv_scale: float = 0.55, rough: float = 0.88, metal: float = 0.0, normal_scale: float = 0.90) -> StandardMaterial3D:
+	if _mat_cache.has(cache_key):
+		return _mat_cache[cache_key] as StandardMaterial3D
+	var mat := StandardMaterial3D.new()
+	mat.resource_name = cache_key
+	mat.albedo_color = tint
+	var alb_path := "res://assets/hd2d/textures/%s.png" % tex_base
+	var nrm_path := "res://assets/hd2d/textures/%s_n.png" % tex_base
+	if ResourceLoader.exists(alb_path):
+		var alb := load(alb_path) as Texture2D
+		if alb != null:
+			mat.albedo_texture = alb
+	if ResourceLoader.exists(nrm_path):
+		var nrm := load(nrm_path) as Texture2D
+		if nrm != null:
+			mat.normal_enabled = true
+			mat.normal_texture = nrm
+			mat.normal_scale = normal_scale
+	mat.roughness = rough
+	mat.metallic = metal
+	if metal <= 0.02:
+		mat.metallic_specular = 0.14
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3.ONE * uv_scale
