@@ -234,8 +234,12 @@ func hide_all_overlays() -> void:
 	_pending_ui_queue.clear()
 
 
-func update_world_map_state(region_id: String, player_pos: Vector2) -> void:
-	if map_panel != null and map_panel.has_method("set_player_location"):
+func update_world_map_state(region_id: String, player_pos: Vector2, params: Dictionary = {}) -> void:
+	if map_panel == null:
+		return
+	if map_panel.has_method("set_player_global_location"):
+		map_panel.set_player_global_location(player_pos, region_id, params)
+	elif map_panel.has_method("set_player_location"):
 		map_panel.set_player_location(region_id, player_pos)
 
 

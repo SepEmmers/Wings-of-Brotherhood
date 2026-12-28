@@ -26,7 +26,7 @@
 - `PlaytestPresets.gd` (531L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Jump Menu (Full-3D Main Gam
 - `PlaytestPresetsBook2.gd` (689L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
 - `SettingsConfig.gd` (351L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
-- `WorldMapLeadsData.gd` (416L) — `WorldMapLeadsData` — Wave A4: Single Source of Truth for Diegetic Story Leads, Wax-Seal Map P
+- `WorldMapLeadsData.gd` (473L) — `WorldMapLeadsData` — Wave A4: Single Source of Truth for Diegetic Story Leads, Wax-Seal Map P
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
 
 ## `scripts/foliage/` (6)
@@ -64,7 +64,7 @@
 - `DragonNamePanel.gd` (116L) — `DragonNamePanel` — Compact parchment modal for naming the Golden Hatchling upon emergence
 - `FailureScreenPanel.gd` (191L) — Dedicated modal screen for Combat/Fatal Defeat ("YOU DIED") and Stealth/
 - `FarmBuildPanel.gd` (1182L) — `FarmBuildPanel` — Brabant Mill Farmstead Homestead Ledger UI (Milestones F1 & F2 — Polishe
-- `ForestMapPanel.gd` (1111L) — RDR2-Primary + GTA 6-Polished Interactive Full-Bleed Cartographic Atlas
+- `ForestMapPanel.gd` (1170L) — RDR2-Primary + GTA 6-Polished Interactive Full-Bleed Cartographic Atlas
 - `HudOverlay.gd` (553L) — Minimal Zelda-like HUD overlay: top-left crimson pixel hearts (+ context
 - `ItemAcquireBanner.gd` (170L) — `ItemAcquireBanner` — Zelda Ocarina of Time-style item acquisition fanfare banner with rotatin
 - `JournalModal.gd` (108L) — 4-Tab Character Sheet, Satchel Inventory, Boy's Diary, Field Bestiary, &
@@ -76,7 +76,7 @@
 - `SettingsPanel.gd` (929L) — fns: `setup_panel, open_settings, close_settings`
 - `TimeSkipPanel.gd` (126L) — Non-blocking floating era stamp overlay for animated time-skip montage s
 - `TitleScreenPanel.gd` (561L) — fns: `setup_panel, apply_post_theme_fixes, show_main_menu`
-- `WorldRealmChartDraw.gd` (1068L) — `WorldRealmChartDraw` — RDR2-Primary + GTA 6-Polished Flemish Cartographic Atlas Renderer for [M
+- `WorldRealmChartDraw.gd` (1303L) — `WorldRealmChartDraw` — RDR2-Primary + GTA 6-Polished Flemish Cartographic Atlas Renderer for [M
 
 ## `scripts/village3d/` (16)
 - `Village3DAnimAudit.gd` (215L) — `Village3DAnimAudit` — Smart automated biomechanical & gameplay animation audit for the Full-3D

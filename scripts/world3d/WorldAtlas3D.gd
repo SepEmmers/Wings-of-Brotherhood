@@ -366,7 +366,14 @@ const OVERWORLD_REGION_ORDER: Array[String] = [
 ]
 const BORDERLAND_LANDMARKS: Array = [
 	{"id": "de_zwaan", "name": "De Zwaan Berth", "region": "port_of_bruges", "global": Vector2(243.2, 384.0), "pos": Vector2(243.2, 384.0), "kind": "harbor"},
+	{"id": "vos_warehouse", "name": "Vos's Warehouse", "region": "port_of_bruges", "global": Vector2(258.0, 364.5), "pos": Vector2(258.0, 364.5), "kind": "square"},
+	{"id": "ropewalk", "name": "Bruges Ropewalk", "region": "port_of_bruges", "global": Vector2(277.5, 361.5), "pos": Vector2(277.5, 361.5), "kind": "square"},
 	{"id": "willem_cottage", "name": "Uncle Willem's Cottage", "region": "port_of_bruges", "global": Vector2(284.0, 396.0), "pos": Vector2(284.0, 396.0), "kind": "house"},
+	{"id": "korenlei_bridge", "name": "Sint-Michielsbrug & Korenlei", "region": "ghent_city", "global": Vector2(902.0, 616.0), "pos": Vector2(902.0, 616.0), "kind": "square"},
+	{"id": "gravensteen", "name": "Gravensteen Castle Keep", "region": "ghent_city", "global": Vector2(864.0, 556.0), "pos": Vector2(864.0, 556.0), "kind": "fortress"},
+	{"id": "vrijdagmarkt", "name": "Vrijdagmarkt Guild Bazaar", "region": "ghent_city", "global": Vector2(974.0, 602.0), "pos": Vector2(974.0, 602.0), "kind": "square"},
+	{"id": "crooked_loom", "name": "The Crooked Loom Tavern", "region": "ghent_city", "global": Vector2(876.0, 626.0), "pos": Vector2(876.0, 626.0), "kind": "tavern"},
+	{"id": "korenlei_barge", "name": "Korenlei River Barge Quay", "region": "ghent_city", "global": Vector2(904.5, 656.0), "pos": Vector2(904.5, 656.0), "kind": "harbor"},
 	{"id": "watermill_homestead", "name": "Brabant Water-Mill", "region": "brabant_fens", "global": Vector2(1078.0, 924.0), "pos": Vector2(1078.0, 924.0), "kind": "farm"},
 	{"id": "mill_crossroads", "name": "Mill-Weir Crossroads", "region": "brabant_fens", "global": Vector2(1158.0, 922.0), "pos": Vector2(1158.0, 922.0), "kind": "square"},
 	{"id": "reed_tavern", "name": "The Reed & Flagon", "region": "brabant_fens", "global": Vector2(1148.0, 896.0), "pos": Vector2(1148.0, 896.0), "kind": "tavern"},
