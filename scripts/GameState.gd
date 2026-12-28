@@ -198,6 +198,14 @@ var lit_wayside_stops: Array[String] = []
 var caper_flags: Dictionary = {}
 var active_caper_id: String = ""
 var caper_stage: Dictionary = {}
+# Canonical GTA 6 Post-Snap Story Campaign State (docs/STORY_BIBLE.md)
+var story_chapter: int = 1
+var discovered_leads: Array[String] = []
+var completed_story_beats: Array[String] = []
+var discovered_secrets: Array[String] = []
+var recruited_allies: Array[String] = []
+var dragon_fracture_active: bool = false
+var final_ending_choice: String = "" # "" | "expose_rot" | "shadow_accord" | "dragon_sovereign"
 var map_custom_pins: Array[Dictionary] = []
 var _next_map_pin_id: int = 1
 var book2_started: bool = false
@@ -345,6 +353,13 @@ func reset_prologue(chosen_name: String) -> void:
 	caper_flags.clear()
 	active_caper_id = ""
 	caper_stage.clear()
+	story_chapter = 1
+	discovered_leads.clear()
+	completed_story_beats.clear()
+	discovered_secrets.clear()
+	recruited_allies.clear()
+	dragon_fracture_active = false
+	final_ending_choice = ""
 	map_custom_pins.clear()
 	_next_map_pin_id = 1
 	cut_wilds_brambles.clear()
@@ -462,6 +477,13 @@ func reset_book2_state(from_book1_finale: bool = false) -> void:
 	caper_flags.clear()
 	active_caper_id = ""
 	caper_stage.clear()
+	story_chapter = 1
+	discovered_leads.clear()
+	completed_story_beats.clear()
+	discovered_secrets.clear()
+	recruited_allies.clear()
+	dragon_fracture_active = false
+	final_ending_choice = ""
 	map_custom_pins.clear()
 	_next_map_pin_id = 1
 	book2_started = from_book1_finale
@@ -782,6 +804,13 @@ func to_save_dict() -> Dictionary:
 		"tax_raids_repelled": tax_raids_repelled,
 		"caper_stage": caper_stage.duplicate(true),
 		"caper_flags": caper_flags.duplicate(true),
+		"story_chapter": story_chapter,
+		"discovered_leads": discovered_leads.duplicate(),
+		"completed_story_beats": completed_story_beats.duplicate(),
+		"discovered_secrets": discovered_secrets.duplicate(),
+		"recruited_allies": recruited_allies.duplicate(),
+		"dragon_fracture_active": dragon_fracture_active,
+		"final_ending_choice": final_ending_choice,
 		"city_heat": city_heat,
 		"npc_grudges": npc_grudges.duplicate(true),
 		"confiscated_loot": confiscated_loot.duplicate(),
@@ -882,6 +911,34 @@ func from_save_dict(d: Dictionary) -> void:
 	if d.get("caper_flags") is Dictionary:
 		for k in (d["caper_flags"] as Dictionary).keys():
 			caper_flags[str(k)] = (d["caper_flags"] as Dictionary)[k]
+
+	story_chapter = clampi(int(d.get("story_chapter", 1)), 1, 5)
+	discovered_leads.clear()
+	if d.get("discovered_leads") is Array:
+		for v in (d["discovered_leads"] as Array):
+			var sv := str(v)
+			if not sv.is_empty() and not discovered_leads.has(sv):
+				discovered_leads.append(sv)
+	completed_story_beats.clear()
+	if d.get("completed_story_beats") is Array:
+		for v in (d["completed_story_beats"] as Array):
+			var sv := str(v)
+			if not sv.is_empty() and not completed_story_beats.has(sv):
+				completed_story_beats.append(sv)
+	discovered_secrets.clear()
+	if d.get("discovered_secrets") is Array:
+		for v in (d["discovered_secrets"] as Array):
+			var sv := str(v)
+			if not sv.is_empty() and not discovered_secrets.has(sv):
+				discovered_secrets.append(sv)
+	recruited_allies.clear()
+	if d.get("recruited_allies") is Array:
+		for v in (d["recruited_allies"] as Array):
+			var sv := str(v)
+			if not sv.is_empty() and not recruited_allies.has(sv):
+				recruited_allies.append(sv)
+	dragon_fracture_active = bool(d.get("dragon_fracture_active", false))
+	final_ending_choice = str(d.get("final_ending_choice", ""))
 
 	city_heat = clampf(float(d.get("city_heat", 0.0)), 0.0, 100.0)
 	npc_grudges.clear()
@@ -1097,6 +1154,65 @@ func complete_caper(caper_id: String) -> bool:
 	emit_signal("caper_updated", cid, 100)
 	emit_signal("state_updated")
 	return true
+
+
+func discover_lead(lead_id: String) -> bool:
+	var lid := lead_id.strip_edges()
+	if lid.is_empty() or discovered_leads.has(lid):
+		return false
+	discovered_leads.append(lid)
+	emit_signal("state_updated")
+	return true
+
+
+func has_lead(lead_id: String) -> bool:
+	return discovered_leads.has(lead_id.strip_edges())
+
+
+func complete_story_beat(beat_id: String) -> bool:
+	var bid := beat_id.strip_edges()
+	if bid.is_empty() or completed_story_beats.has(bid):
+		return false
+	completed_story_beats.append(bid)
+	if not discovered_leads.has(bid):
+		discovered_leads.append(bid)
+	emit_signal("state_updated")
+	return true
+
+
+func is_story_beat_complete(beat_id: String) -> bool:
+	return completed_story_beats.has(beat_id.strip_edges())
+
+
+func record_secret_discovery(secret_id: String) -> bool:
+	var sid := secret_id.strip_edges()
+	if sid.is_empty() or discovered_secrets.has(sid):
+		return false
+	discovered_secrets.append(sid)
+	emit_signal("state_updated")
+	return true
+
+
+func is_secret_discovered(secret_id: String) -> bool:
+	return discovered_secrets.has(secret_id.strip_edges())
+
+
+func recruit_ally(ally_id: String) -> bool:
+	var aid := ally_id.strip_edges()
+	if aid.is_empty() or recruited_allies.has(aid):
+		return false
+	recruited_allies.append(aid)
+	emit_signal("state_updated")
+	return true
+
+
+func has_ally(ally_id: String) -> bool:
+	return recruited_allies.has(ally_id.strip_edges())
+
+
+func set_dragon_fracture(active: bool) -> void:
+	dragon_fracture_active = active
+	emit_signal("state_updated")
 
 
 func serialize_caper_state() -> Dictionary:

@@ -769,6 +769,8 @@ func _update_interact_prompt() -> void:
 
 func try_interact() -> bool:
 	if _nearest_interact.is_empty():
+		if player != null and is_instance_valid(player) and systemic_pack != null and systemic_pack.has_method("try_interact"):
+			return bool(systemic_pack.try_interact(player.global_position))
 		return false
 	var id := str(_nearest_interact["id"])
 	var ui = director.ui if director != null else null

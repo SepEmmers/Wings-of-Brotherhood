@@ -4,10 +4,10 @@
 > **Token-saving rule:** Search this map or `Select-String` first to find the exact file, then read only the needed line range (`StartLine`/`EndLine`). Deep subsystem specs remain in `docs/ARCHITECTURE.md`.
 
 ## `scripts/` (6)
-- `GameState.gd` (1582L) — Global story, non-linear quest flags, knot progression, and bestiary sta
+- `GameState.gd` (1698L) — Global story, non-linear quest flags, knot progression, and bestiary sta
 - `GameUI.gd` (908L) — Centralized medieval parchment UI coordinator owning HUD, Title Prompt
 - `KnotMinigame.gd` (482L) — `KnotMinigame` — Interactive 2-stage Mouse-Only Medieval Knotting Minigame
-- `Main.gd` (903L) — Native Full-3D Main Game Director for Wings of the Brotherhood
+- `Main.gd` (931L) — Native Full-3D Main Game Director for Wings of the Brotherhood
 - `PixelAssets.gd` (814L) — Shared palette-locked pixel-art texture cache, 9-slice medieval UI style
 - `SoundManager.gd` (1397L) — Autoload audio manager supporting Godot AudioStreamRandomizer banks (.tr
 
@@ -17,13 +17,13 @@
 - `procedural_materials.gd` (348L) — `ProceduralMaterials3D` — Reusable PBR Material Library for procedural code-generated Flemish arch
 
 ## `scripts/data/` (10)
-- `BurnoutDialogueData.gd` (273L) — `BurnoutDialogueData` — Satirical "Burnout / Intrusive Thought" dialogue choices (Book I -> Leuv
+- `BurnoutDialogueData.gd` (260L) — `BurnoutDialogueData` — Grounded 15th-century Flemish burnout dialogue choices (Book I -> Louvai
 - `DialogueOverrides.gd` (90L) — `DialogueOverrides` — Runtime dialogue override loader for edits made in the In-Browser Dialog
 - `FarmCatalog.gd` (349L) — `FarmCatalog` — Canonical Milestone F1 definitions for Brabant Farmstead hub stations
 - `ItemCatalog.gd` (197L) — `ItemCatalog` — Canonical metadata catalog (16x16 pixel icon, category badge, lore & eff
 - `JournalLoreData.gd` (255L) — `JournalLoreData` — Narrative formatting helpers for the Boy's Diary, Field Bestiary, and Kn
 - `KnotCatalog.gd` (70L) — `KnotCatalog` — Canonical knot progression order, gameplay parameters, and pegboard geom
-- `PlaytestPresets.gd` (471L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Jump Menu (Full-3D Main Gam
+- `PlaytestPresets.gd` (507L) — `PlaytestPresets` — Single source of truth for the [F1] Playtest Jump Menu (Full-3D Main Gam
 - `PlaytestPresetsBook2.gd` (689L) — Book II+ ("The Golden Heir") presets and state setup delegated by Playte
 - `SettingsConfig.gd` (351L) — fns: `ensure_default_input_actions, reset_controls_to_defaults, get_action_primary_keycode`
 - `WorldRealmChartData.gd` (292L) — `WorldRealmChartData` — Canonical Macro Geography & Campaign Charter for Medieval Flanders
@@ -31,7 +31,7 @@
 ## `scripts/foliage/` (6)
 - `ChunkedGrassSpawner3D.gd` (371L) — `ChunkedGrassSpawner3D` — Spatially-chunked MultiMeshInstance3D Grass & Wildflower Spawner (@tool
 - `ChunkedTreeSpawner3D.gd` (422L) — `ChunkedTreeSpawner3D` — Flight-Ready Hierarchical Tree LOD (HLOD) & 6-Triangle Shadow Proxy Spaw
-- `FlightGrassRing3D.gd` (527L) — `FlightGrassRing3D` — Multi-Tier Frustum-Culled Concentric Clipmap GPU Grass, Clover & Wildflo
+- `FlightGrassRing3D.gd` (537L) — `FlightGrassRing3D` — Multi-Tier Frustum-Culled Concentric Clipmap GPU Grass, Clover & Wildflo
 - `FoliageMeshLibrary.gd` (986L) — `FoliageMeshLibrary` — Procedural ArrayMesh & Silhouette Texture Library for the Seamless Folia
 - `FoliagePipelineTest.gd` (451L) — Self-contained Flight-Ready Foliage Pipeline Showcase (Godot 4.3 Forward
 - `FoliageTerrainSampler.gd` (292L) — `FoliageTerrainSampler` — Unified Terrain Height, Normal, Albedo & Biome Sampler + LUT Texture Bak
@@ -41,7 +41,7 @@
 - `FarmHomesteadManager.gd` (782L) — `FarmHomesteadManager` — Milestone F1 Brabant Farmstead manager: handles persistent crop plot lif
 - `FarmLivestockHoardHelper.gd` (300L) — `FarmLivestockHoardHelper` — Milestone F2 Brabant Farmstead manager: handles fenced livestock pens
 - `SaveManager3D.gd` (91L) — `SaveManager3D` — Full-3D JSON persistence manager for Wings of the Brotherhood
-- `WorldCaperDirector.gd` (385L) — `WorldCaperDirector` — Canonical Open-World Main Story & Optional Side-Caper Director
+- `WorldCaperDirector.gd` (494L) — `WorldCaperDirector` — Canonical Open-World Main Story & Optional Side-Caper Director
 - `WorldClockWeather.gd` (426L) — `WorldClockWeather` — Phase 5 Living World continuous day-night clock & organic weather contro
 
 ## `scripts/tools/` (7)
@@ -83,7 +83,7 @@
 - `Village3DCollisionAudit.gd` (292L) — `Village3DCollisionAudit` — Strict spatial solid-object collision coverage auditor for all Full-3D r
 - `Village3DDragon.gd` (1420L) — `Village3DDragon` — Articulated 3D Golden Dragon companion (canonical obsidian-black scale c
 - `Village3DDroneCamera.gd` (186L) — `Village3DDroneCamera` — Free-fly 6-DOF Drone Inspection Camera for the Full-3D Village PoC
-- `Village3DFoliageSystem.gd` (892L) — `Village3DFoliageSystem` — Spatially-chunked (16x16m grass/flower cells + 32x32m crop/reed/fern cel
+- `Village3DFoliageSystem.gd` (898L) — `Village3DFoliageSystem` — Spatially-chunked (16x16m grass/flower cells + 32x32m crop/reed/fern cel
 - `Village3DFootIK.gd` (138L) — `Village3DFootIK` — RDR2-style runtime Grounded Foot / Terrain Adaptation IK for Full-3D Vil
 - `Village3DLedgeSystem.gd` (244L) — `Village3DLedgeSystem` — Registers fixed GTA 6-style graspable ledge lines across the 3D Medieval
 - `Village3DNpcAI.gd` (1347L) — `Village3DNpcAI` — Living 3D Villager, Merchant, Watchman, Smuggler & Inquisitor AI
@@ -95,19 +95,19 @@
 - `Village3DWorldBuilder.gd` (1205L) — `Village3DWorldBuilder` — Builds the expanded 304m x 304m Medieval Flanders countryside valley ("H
 - `Village3DZFightAudit.gd` (385L) — `Village3DZFightAudit` — Automated geometric Z-fighting detector for the Full-3D Village PoC
 
-## `scripts/world3d/` (33)
+## `scripts/world3d/` (34)
 - `BorderPortal3D.gd` (416L) — `BorderPortal3D` — Reusable Flemish stone-and-oak overworld travel landmark
 - `BrabantFarm3D.gd` (2076L) — `BrabantFarm3D` — Wave 3B — Brabant Farmstead, Livestock, Automation & Rube Goldberg Defen
 - `BrabantFensBuilder3D.gd` (2310L) — `BrabantFensBuilder3D` — Builds the flagship 384m x 384m "Brabant Mill-Weir & Reed-Fens" 3D map
-- `BrabantFensRegion3D.gd` (1202L) — `BrabantFensRegion3D` — Flagship Playable Full-3D Sandbox Region: "Brabant Mill-Weir & Reed-Fens
+- `BrabantFensRegion3D.gd` (1204L) — `BrabantFensRegion3D` — Flagship Playable Full-3D Sandbox Region: "Brabant Mill-Weir & Reed-Fens
 - `BrabantTerrainMath3D.gd` (316L) — `BrabantTerrainMath3D` — Single source of truth for ALL terrain height, river, millrace, road, an
 - `DiegeticPrompt3D.gd` (976L) — `DiegeticPrompt3D` — Zero-clutter, 100% word-free medieval world-space affordance system
-- `DragonPartnerController3D.gd` (350L) — `DragonPartnerController3D` — GTA 6-Inspired Companion / Partner AI Controller for the Golden Dragon (
+- `DragonPartnerController3D.gd` (359L) — `DragonPartnerController3D` — GTA 6-Inspired Companion / Partner AI Controller for the Golden Dragon (
 - `FarmAndHoard3D.gd` (295L) — `FarmAndHoard3D` — West Farmstead 3D Crop Beds & Growing Physical 3D Dragon Shiny Hoard Mou
 - `GhentKorenleiBuilder3D.gd` (1867L) — `GhentKorenleiBuilder3D` — Builds the flagship 280m x 280m "Ghent Korenlei & Gravensteen" Full-3D m
-- `GhentKorenleiRegion3D.gd` (836L) — `GhentKorenleiRegion3D` — Flagship Playable Full-3D Urban Canal Region: "Ghent Korenlei & Gravenst
+- `GhentKorenleiRegion3D.gd` (838L) — `GhentKorenleiRegion3D` — Flagship Playable Full-3D Urban Canal Region: "Ghent Korenlei & Gravenst
 - `GhentTerrainMath3D.gd` (292L) — `GhentTerrainMath3D` — Single source of truth for ALL heights, River Leie canal geometry, Grave
-- `HeverleeValleyRegion3D.gd` (458L) — `HeverleeValleyRegion3D` — Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
+- `HeverleeValleyRegion3D.gd` (466L) — `HeverleeValleyRegion3D` — Playable Full-3D Main Game Region: "Heverlee Mill-Crossroads"
 - `InteriorManager3D.gd` (477L) — `InteriorManager3D` — Manages seamless walk-in 3D interiors & GTA-style walk-through PushDoor3
 - `LivingWorld3D.gd` (601L) — `LivingWorld3D` — Region-agnostic Full-3D Living World director
 - `MaterialChemistry3D.gd` (571L) — `MaterialChemistry3D` — TOTK-inspired IRL-faithful medieval material & elemental chemistry engin
@@ -116,11 +116,12 @@
 - `OverworldCorridors3D.gd` (1071L) — `OverworldCorridors3D` — Continuous GTA-style open-world countryside connecting all 4 playable 3D
 - `PlayerCombat3D.gd` (533L) — `PlayerCombat3D` — Full-3D Player Melee Combat, Stamina, I-Frames, and Procedural Dock Knif
 - `PortOfBrugesBuilder3D.gd` (702L) — `PortOfBrugesBuilder3D` — Full-3D Chapter 1 Environment Builder: Port of Bruges (Zwin Estuary & Ha
-- `PortOfBrugesRegion3D.gd` (1060L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
+- `PortOfBrugesRegion3D.gd` (1062L) — `PortOfBrugesRegion3D` — Playable Full-3D Chapter 1: Port of Bruges & The Missing Night (Book I —
 - `PushDoor3D.gd` (339L) — `PushDoor3D` — GTA-style walk-through hinged oak physics door
-- `SandboxPhysics3D.gd` (821L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
+- `SandboxPhysics3D.gd` (837L) — `SandboxPhysics3D` — TOTK-style Full-3D systemic physics layer for Wings of the Brotherhood
 - `SeamlessOverworld3D.gd` (1668L) — `SeamlessOverworld3D` — GTA-style One-Map Seamless Open World Host for Wings of the Brotherhood
-- `SystemicRegionPack3D.gd` (194L) — `SystemicRegionPack3D` — Unified single-source-of-truth attachable GTA6/RDR2/TOTK Systemic Freedo
+- `StoryDirector3D.gd` (1046L) — `StoryDirector3D` — Data-driven GTA 6-style 3D Story, Lead Discovery, Kestrel Mail, Bartel U
+- `SystemicRegionPack3D.gd` (211L) — `SystemicRegionPack3D` — Unified single-source-of-truth attachable GTA6/RDR2/TOTK Systemic Freedo
 - `SystemicWorldBus3D.gd` (231L) — `SystemicWorldBus3D` — Unified per-region systemic event & spatial registry hub
 - `TitheCaper3D.gd` (231L) — `TitheCaper3D` — First Multi-Approach Full-3D Open-World Caper
 - `WorldAtlas3D.gd` (423L) — `WorldAtlas3D` — Canonical Full-3D Kingdom World Atlas for Medieval Flanders, Brabant & M

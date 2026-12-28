@@ -1,0 +1,289 @@
+{
+  "meta": {
+    "version": 1,
+    "title": "Wings of the Brotherhood",
+    "default_boy_name": "Bram",
+    "default_dragon_name": "Aurelius",
+    "villains": {
+      "prelate": "Legate Boudewijn van der Meulen",
+      "alchemist": "Magister Bartholomeus van Luik (Master Bartel)"
+    }
+  },
+  "chapters": [
+    {
+      "id": 1,
+      "title": "Chapter 1: A Quiet Life in the Fens",
+      "regions": ["brabant_fens", "heverlee_valley"],
+      "finale_id": "ch1_finale_weir_reckoning",
+      "required_leads_for_finale": ["ch1_copper_boiler"],
+      "min_optional_main_for_finale": 1
+    },
+    {
+      "id": 2,
+      "title": "Chapter 2: Guilds, Tolls & Bad Coin",
+      "regions": ["ghent_city", "port_of_bruges"],
+      "finale_id": "ch2_finale_gravensteen",
+      "required_leads_for_finale": ["ch2_leie_toll"],
+      "min_optional_main_for_finale": 1
+    },
+    {
+      "id": 3,
+      "title": "Chapter 3: Iron, Rope, and Blood",
+      "regions": ["meuse_crossroads", "sanctuary_cliffs", "namur_citadel"],
+      "finale_id": "ch3_finale_harness_yard",
+      "required_leads_for_finale": ["ch3_hesbaye_convoy", "ch3_quarry_hoist"],
+      "min_optional_main_for_finale": 0
+    },
+    {
+      "id": 4,
+      "title": "Chapter 4: Wings of the Brotherhood",
+      "regions": ["ardennes_ridge", "blood_citadel"],
+      "finale_id": "ch4_blood_citadel",
+      "required_leads_for_finale": ["ch4_sunken_cairn"],
+      "min_optional_main_for_finale": 0
+    }
+  ],
+  "kestrel_letters": {
+    "ch1_weir_warning": {
+      "title": "Kestrel Dispatch: Weir Barge",
+      "seal": "Captain Anna, Sanctuary Cliffs",
+      "unlocks_leads": ["ch1_copper_boiler", "ch1_dymphna_stones"],
+      "body": "{BOY},\n\nKestrel flew home smelling of turnip mash and damp straw. If you mean to squat inside that ruined water-mill, at least watch your own river.\n\nLegate Boudewijn moored an Inquisition blood-barge at your east weir last night. Scouts counted iron wing-cuffs, oil casks, and one confiscated Bruges copper still aboard. Keep clear of the pier, and check the old shrine stones on St. Dymphna's Ridge where my forward scout stashed dry beeswax.\n\nDo not let {DRAGON} swoop over the bridge in daylight.\n\nAnna"
+    },
+    "ch1_reliquary_fury": {
+      "title": "Kestrel Dispatch: What Did You Steal",
+      "seal": "Captain Anna, Beyond Patience",
+      "unlocks_leads": ["ch1_finale_weir_reckoning", "ch2_leie_toll"],
+      "body": "{BOY},\n\nMy river scouts report Boudewijn's weir barge ran aground last night, its catchpoles half-drowned and its copper boiler gone. Ten leagues downriver, a clerk swears he saw a black-and-gold wyrm dragging brewery iron toward a mill.\n\nIf you cracked the crimson reliquary wedged beneath that vat, leave the wax stopper shut. Boudewijn is already pulling crossbows off the Ghent road. And stop tying Brotherhood harness knots onto stolen distillery pipe. Every saddler in Brabant knows my stitching.\n\nAnna"
+    },
+    "ch2_ghent_warning": {
+      "title": "Kestrel Dispatch: Ghent Alleys",
+      "seal": "Captain Anna, Forward Roost",
+      "unlocks_leads": ["ch2_hendrick_cell", "ch2_bruges_charter", "ch2_finale_gravensteen"],
+      "body": "{BOY},\n\nSince you marched straight into Ghent to peddle untaxed spirits, listen closely. Saddler Hendrick's elders are sweeping the Three Towers alleys for {DRAGON}, and Boudewijn's apothecary, Master Bartel, moved a blood-ledger into Gravensteen Keep.\n\nUncle Willem also sent word out of Bruges: Boudewijn sealed the Ropewalk under his Staple-Charter. If you walk past Gravensteen without checking Clara's transfer rolls, do not bother writing back.\n\nAnna"
+    }
+  },
+  "noticeboards": {
+    "brabant_tavern_board": {
+      "region": "brabant_fens",
+      "title": "Brabant Parish & Guild Notices",
+      "unlocks_leads": ["ch1_prize_bull", "ch1_tithe_still", "ch1_dymphna_stones"],
+      "body": "BY ORDER OF BAILIFF VERMEER:\n1. TEN SILVER GROATS for news of Lord Van Dalen's champion Flemish Bull, fenced at the NW Pasture Knoll. Trespassers answer to the stocks.\n2. CONFISCATED COPPERWARE from Heverlee parish sits under guard at the South Canal Lock Tithe-Camp awaiting Legate Boudewijn's tally.\n3. STAY OFF ST. DYMPHNA'S RIDGE after dusk. Strange ash-marks were carved on the shrine lintel and parish sheep will not graze near the stone."
+    },
+    "heverlee_market_board": {
+      "region": "heverlee_valley",
+      "title": "Heverlee Market & Tithe Writs",
+      "unlocks_leads": ["ch1_tithe_still", "ch1_windmill_rig", "chain_lazy_hendrik", "sf_cheese_bailiff"],
+      "body": "DECRETUM OF LEGATE BOUDEWIJN VAN DER MEULEN:\n1. All unlicensed stills and copper condensers are forfeit to the South Canal Lock Tithe-Wagon.\n2. Windmill Ridge crown-gears remain ducal property; transit papers require the Church Hill vestry wax-stamp.\n3. DEBT WARRANT: Abbey apprentice 'Lazy' Hendrik van de Kuip fled toward West Farmstead owing four casks of malted barley.\n4. NOTICE: Bailiff Vermeer's private 'Gouda Fasting Indulgences' are sold behind The Golden Goose after midday."
+    },
+    "ghent_bridge_board": {
+      "region": "ghent_city",
+      "title": "Korenlei Harbor Tolls & Guild Writs",
+      "unlocks_leads": ["ch2_leie_toll", "ch2_crooked_loom", "chain_ghent_printer", "sf_herring_gauge"],
+      "body": "PORT ORDER OF THE LEIE (LEGATE BOUDEWIJN):\n1. No Brabant spirit barges pass Sint-Michielsbrug until the iron Toll-Chain winch clears guild customs.\n2. All tavern ale in Ghent shall draw from chartered Bruges brewers at The Crooked Loom.\n3. ARREST WARRANT: Woodcut-carver Willemijn for printing slanderous pamphlets depicting the Legate as a fattened goose. Last seen in alleys off Vrijdagmarkt.\n4. GUILD COURT: Herring Barrel Wardens meet at Vrijdagmarkt to settle the 26-thumb versus 27-thumb barrel dispute."
+    },
+    "bruges_return_board": {
+      "region": "port_of_bruges",
+      "title": "Zwin Staple-Charter Decree",
+      "unlocks_leads": ["ch2_bruges_charter"],
+      "body": "STAPLE-CHARTER OF PORT OF BRUGES:\nBy seal of Legate Boudewijn van der Meulen, all hemp cordage at Bruges Ropewalk and all spirit casks entering the Zwin fall under direct ecclesiastical levy. Five senior rope-riggers remain reassigned east to the Meuse works under Master Bartel's authority."
+    }
+  },
+  "ash_clues": [
+    {
+      "id": "ash_brabant_dymphna",
+      "region": "brabant_fens",
+      "title": "Carved Ash-Herald Lintel",
+      "mind_voice": "Cold iron and burnt horn. That carving is older than Louvain's abbey, {BOY}. Look at the hooded figure above the pit: those are not human hands."
+    },
+    {
+      "id": "ash_brabant_reliquary",
+      "region": "brabant_fens",
+      "title": "Bartel's Crimson Blood Reliquary",
+      "mind_voice": "Ugh. Shut the lid, {BOY}. That wax seals dragon blood mixed with kiln-ash and spoiled marrow. No human apothecary distills blood like this."
+    },
+    {
+      "id": "ash_heverlee_phial",
+      "region": "heverlee_valley",
+      "title": "Bartel's Iron-Salt Phial",
+      "mind_voice": "Smell that salt from the tithe wagon? Burnt horn beneath rosemary oil. Whoever signed this crate leaves cold air behind him."
+    },
+    {
+      "id": "ash_ghent_gravensteen",
+      "region": "ghent_city",
+      "title": "Gravensteen Blood-Siphon Grate",
+      "mind_voice": "Stop walking, {BOY}. Beneath those iron bars I smell fresh wyrm blood and the same cold kiln-ash from Brabant. Look down."
+    }
+  ],
+  "discoveries": {
+    "secret_sunken_bell": {
+      "region": "brabant_fens",
+      "title": "The Sunken Bell of Reed-Hollow",
+      "hoard_reward": 85,
+      "gold_reward": 18,
+      "item_label": "Gilded Abbey Weathercock",
+      "lines": [
+        {"speaker": "Reed-Cutter Gerrit", "portrait": "portrait_uncle.png", "text": "Blast your ears! You ring that bog-bell one more time and the geese will nest in my chimney!"},
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Relax, old man. Something brass was wedged inside the clapper. Looks like an abbey weathercock."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Solid gilt over bronze. Leave the angry geese to him and carry that home to the hoard at once."}
+      ]
+    },
+    "secret_dymphna_echo": {
+      "region": "brabant_fens",
+      "title": "St. Dymphna's Echo Pocket",
+      "hoard_reward": 55,
+      "gold_reward": 24,
+      "item_label": "Pilgrim Copper Purse",
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Dry chalk cave right behind the chapel stones. Somebody scratched 'Brother Jan still owes me two geese, 1384' into the wall."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Listen to the resonance off this dome. If I roar in here, every sheep between Brabant and Heverlee will jump its fence."}
+      ]
+    },
+    "secret_willow_swing": {
+      "region": "brabant_fens",
+      "title": "The Willow Rope-Swing",
+      "hoard_reward": 35,
+      "gold_reward": 15,
+      "item_label": "Smuggler's Tin Flask",
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Someone tied a twenty-foot swing rope to this willow bend and hid a waxed coin-pouch in the fork."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Hardly dignified rigging, though I admit watching Bailiff Vermeer sail off that knot into the reeds would be educational."}
+      ]
+    },
+    "secret_fasting_cellar": {
+      "region": "heverlee_valley",
+      "title": "The 'Fasting' Root Cellar",
+      "hoard_reward": 70,
+      "gold_reward": 28,
+      "item_label": "Abbey Silver Cheese-Knife",
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Twelve wheels of aged Gouda, smoked capons, and a diary complaining the parish choir sings flat during Lent."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Men preach poverty from stone pulpits and store roast fowl beneath their gravestones. Pass me one of those capons before we take the silver knife."}
+      ]
+    },
+    "secret_windmill_haystack": {
+      "region": "heverlee_valley",
+      "title": "The Windmill Daredevil Launch",
+      "hoard_reward": 40,
+      "gold_reward": 15,
+      "item_label": "Brass Vane Finial",
+      "lines": [
+        {"speaker": "Shepherd Koen", "portrait": "portrait_uncle.png", "text": "That haystack took me three mornings to fork, you madman! Next time jump off the miller's own barn!"},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Your landing was inelegant, {BOY}, though you did dislodge a very handsome brass finial from the ridge eaves."}
+      ]
+    },
+    "secret_wet_cellar": {
+      "region": "ghent_city",
+      "title": "The Wet Cellar (Midnight Fight Club)",
+      "hoard_reward": 120,
+      "gold_reward": 45,
+      "item_label": "Ghent Dock-Champion Belt",
+      "lines": [
+        {"speaker": "Barge-Brawler Dirk", "portrait": "portrait_hendrick.png", "text": "After midnight under Sint-Michielsbrug, no guild badges and no watch pikes. You dropped my best haulers flat, kid. Take the belt."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Heavy gilded buckles! Bruised knuckles were a small price for a trophy of this caliber."}
+      ]
+    },
+    "secret_pigeon_king": {
+      "region": "ghent_city",
+      "title": "The Rooftop Pigeon-King of Graslei",
+      "hoard_reward": 65,
+      "gold_reward": 20,
+      "item_label": "Silver Falconer's Ring",
+      "lines": [
+        {"speaker": "Old Falconer Roeland", "portrait": "portrait_uncle.png", "text": "Step soft! That gray hen is Duke Philip, and she bites. Brought crusts? Take my old silver ring. Whistle near Korenlei and my birds will blind any watchman chasing you."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Forty pigeons named after Flemish counts. Truly, human nobility baffles me more every week."}
+      ]
+    },
+    "secret_bad_poet_gargoyle": {
+      "region": "ghent_city",
+      "title": "The Bad Poet's Gargoyle",
+      "hoard_reward": 90,
+      "gold_reward": 10,
+      "item_label": "Emerald Cloak-Pin",
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Lead tube stuffed in a gargoyle's teeth. 'Oh Katrijn, thine eyes shine like wet river-eels.' Christ, no wonder he hid this on a turret."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Dreadful verse, excellent emerald pin. He clearly spent his coin better than his ink."}
+      ]
+    },
+    "secret_bruges_figurehead": {
+      "region": "port_of_bruges",
+      "title": "The Low-Tide Smuggler's Figurehead",
+      "hoard_reward": 95,
+      "gold_reward": 25,
+      "item_label": "Carved Oak Mermaid Figurehead",
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Painted oak mermaid wedged under the north pilings beside a forgotten rum keg. That would look ridiculous bolted over our Brabant mill door."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Ridiculous? On the contrary, every respectable homestead ought to display maritime sculpture."}
+      ]
+    }
+  },
+  "story_scenes": {
+    "ch1_dymphna_stones": {
+      "title": "Saints & Ash-Marks",
+      "reward_hoard": 45,
+      "reward_gold": 20,
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Anna's scout left beeswax, smoke pellets, and a charcoal sketch of a gray-robed man. Look at the stone lintel behind the chest."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "I know that stink now. Cold iron and burnt horn. That carving shows a hooded creature feeding dragon hearts into a pit, {BOY}. It predates the abbey by centuries."},
+        {"speaker": "{BOY}", "portrait": "boy_angry", "text": "Great. A greedy bishop wasn't enough; his alchemist is carving tomb murals in my backyard. Pocket the beeswax and let's go."}
+      ]
+    },
+    "ch1_windmill_rig": {
+      "title": "Sails & Gear-Teeth",
+      "reward_hoard": 35,
+      "reward_gold": 25,
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Spare cast-iron crown gear from Windmill Ridge and a fresh vestry wax-stamp from Church Hill. Our Brabant waterwheel will sing now."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Did you hear the clerk inside Church Hill? Legate Boudewijn told parish priests to watch for a boy with a soot-colored hound that breathes sparks. A hound! Honestly, the insult."}
+      ]
+    },
+    "chain_lazy_hendrik_p1": {
+      "title": "The Saint of Unpaid Labor",
+      "ally_id": "lazy_hendrik",
+      "reward_hoard": 25,
+      "reward_gold": 15,
+      "lines": [
+        {"speaker": "Lazy Hendrik", "portrait": "portrait_dockhand.png", "text": "Keep your voice down! The abbey bailiffs want four casks of barley I already drank. You're the lad squatting at the Brabant mill?"},
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Need a brewer who knows copper coils. I've got a waterwheel so you barely have to lift a bucket."},
+        {"speaker": "Lazy Hendrik", "portrait": "portrait_dockhand.png", "text": "Barely lift a bucket? Friend, you just hired the finest brewer in Brabant. I'll pack my ladle."}
+      ]
+    },
+    "chain_ghent_printer": {
+      "title": "The Forged Broadsheet",
+      "ally_id": "willemijn",
+      "reward_hoard": 50,
+      "reward_gold": 30,
+      "lines": [
+        {"speaker": "Willemijn the Woodcut-Carver", "portrait": "portrait_clara.png", "text": "Watch the wet ink! Boudewijn's watchmen smashed two presses trying to stop my 'Legate Swan' woodcut. Got dry rags and nerve?"},
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Half of Ghent already hates his river tolls. Give me a bundle of broadsheets and we'll rain them from the roofs."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "A fine satirical likeness of the Legate. Distribute them properly, {BOY}; public mockery wounds tyrants deeper than stones."}
+      ]
+    },
+    "ch2_bruges_charter": {
+      "title": "Homecoming at Kraanrei",
+      "reward_hoard": 60,
+      "reward_gold": 40,
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_angry", "text": "Boudewijn's Bruges Staple-Charter. And pinned inside the ribbon... a quarry transfer roll signed 'M. Bartel.'"},
+        {"speaker": "{BOY}", "portrait": "boy_angry", "text": "'Five Ropewalk riggers reassigned east to Namur.' Clara's name is underlined twice in red wax."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "That red wax reeks of the same cold ash we smelled in Brabant. {BOY}, your sister is not a rumor anymore."}
+      ]
+    },
+    "ch2_finale_gravensteen": {
+      "title": "Chapter 2 Finale: The Gravensteen Ledger Job",
+      "sets_fracture": true,
+      "advances_chapter": 3,
+      "reward_hoard": 140,
+      "reward_gold": 75,
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_angry", "text": "Christ... look through the bars. That's a chained Ochre Gale-Wing down there. They've got brass siphon-jugs tapped straight into its flanks."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "And above the grate stood a pale gray-robed man writing figures in a book. No warm breath in the cold air, {BOY}. Master Bartel."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Your sister's name sits on that brass harness tally. The barge leaves on the morning tide for Namur. Why are you walking toward the south gate?"},
+        {"speaker": "{BOY}", "portrait": "boy_angry", "text": "Because twenty crossbows hold that quay and I've got a dock knife and a half-built mill! You saw what Bartel's men did to Hendrick's scouts!"},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "I saw a dragon bled into jars like lamp-oil while a creature wearing human skin took notes."},
+        {"speaker": "{BOY}", "portrait": "boy_angry", "text": "What do you want me to do, die in a Ghent ditch so your pride feels better? Clara's been gone five years! For all we know that tally's an old lie."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Say that again when you are not afraid to look at the ink, {BOY}. Go back to your barley if you must. Do not ask me to pretend you are only resting."}
+      ]
+    }
+  }
+}

@@ -782,10 +782,12 @@ func try_interact() -> bool:
 		if bool(enc_res.get("ok", false)):
 			return true
 
-	# 11. Farmstead interactables & Prize Bull coax
+	# 11. Farmstead interactables, Prize Bull coax & StoryDirector3D (Kestrel Porch, Noticeboards, Secrets)
 	if farm_mgr_3d != null and farm_mgr_3d.has_method("try_interact") and bool(farm_mgr_3d.try_interact(ppos)):
 		return true
 	if capers_3d != null and capers_3d.try_coax_prize_bull(ppos):
+		return true
+	if systemic_pack != null and systemic_pack.has_method("try_interact") and bool(systemic_pack.try_interact(ppos)):
 		return true
 
 	# 12. Return false so Village3DPlayer's [E] prop/unconscious-NPC pickup runs normally!

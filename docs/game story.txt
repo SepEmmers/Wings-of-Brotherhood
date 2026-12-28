@@ -1,20 +1,22 @@
 WINGS OF THE BROTHERHOOD — CANONICAL STORY OUTLINE
 (Original Dark-Medieval Dragon Fantasy — Flanders, Brabant & the Meuse Borderlands)
+> **Master Reference:** See `docs/STORY_BIBLE.md` for full Cast Voice DNA, Dual-Antagonist dossiers (Legate Boudewijn & Magister Bartholomeus), GTA 6–style Post-Snap Chapter/Mission architecture, 3-Tier Side Stories, and the 3 Post-Game Endings.
 
 ================================================================================
 PART 1: WORLD PREMISE & THE SECRET CONSPIRACY
 ================================================================================
 
-1. THE LIE OF THE CHURCH (THE DEVILDRAGON PLOT)
+1. THE LIE OF THE CHURCH (THE TWO-HEADED DEVILDRAGON PLOT)
 Publicly, the Church rules medieval towns and trade guilds through fear, preaching that all dragons are soulless monsters to be hunted and purged from Christendom.
-Secretly, the Church's inner cabal (led by the High Inquisitor and senior Alchemists) is running a covert continent-spanning harvest:
-- Catchpoles, Inquisitors, and hunter guilds use sleeping-draughts, iron net-wagons, and spiked capture rigs to seize dragons ALIVE—draining dragon blood and harvesting dragon hearts.
-- Their goal is a forbidden ancient ritual to summon/awaken a monstrous "Devildragon" capable of crushing every kingdom and placing the entire continent under the Church's absolute dominion.
+Secretly, two figures have hijacked the regional Inquisition from within:
+- **Legate Boudewijn van der Meulen** (public face): A corrupt merchant-prelate who infiltrated the Church to build an absolute **Bruges-to-Meuse trade monopoly**—treating captive dragons, iron quarries, and the Boy's untaxed moonshine farm as competing monopolies to crush. He believes the ancient ritual will grant him a chained war-beast to enforce his tariffs forever.
+- **Magister Bartholomeus van Luik ("Master Bartel")** (hidden brain): The quiet senior Alchemist holding the real ritual lore and overseeing live dragon blood-and-heart harvests. Secretly—even from Boudewijn—he is an inhuman **Ash-Herald** manipulating Boudewijn's greed to **resurrect his true master, the Devildragon**.
+- Catchpoles, Inquisitors, and hunter guilds use sleeping-draughts, iron net-wagons, and spiked capture rigs to seize dragons ALIVE—draining dragon blood and harvesting dragon hearts for the Blood-Citadel chasm.
 
 2. THE GOLDEN DRAGON PROPHECY
 Ancient carvings older than the Church foretell that only a true GOLDEN DRAGON—uniquely wise, perceptive, anciently powerful, and capable of unifying wild and captive dragonkind—can rally the dragons together and defeat the Devildragon.
-- That is why the Church hunted the Black-Scaled Dragon to death in the Whispering Pines, and why Father Anselm and the Inquisitor immediately placed a dawn silver bounty across Bruges on anyone seen carrying a black-with-gold egg.
-- The dying Black-Scaled Dragon was the last Shadow-Guardian, camouflaged in soot-black obsidian scales to conceal the Golden Heir egg inside her nest. As the hatchling grows across the campaign, its dark outer shell-plates crack and shed away to reveal true gold underneath.
+- That is why the Church hunted the Black-Scaled Dragon to death in the Whispering Pines, and why Father Anselm and Legate Boudewijn immediately placed a dawn silver bounty across Bruges on anyone seen carrying a black-with-gold egg.
+- The dying Black-Scaled Dragon was the last Shadow-Guardian, wearing soot-black obsidian scales threaded with gold. Across ALL 4 growth stages (even full adulthood), the Golden Dragon retains his sleek obsidian-black scale coat accented with ever-more-radiant royal-gold filigree, wing spars, crest, and ember seams.
 
 3. THE PARENTS' BETRAYAL AT OLD HEVERLEE (9 YEARS BEFORE BOOK II)
 - The protagonist (named by the player at game start) was born in Louvain.
@@ -39,49 +41,15 @@ PART 2: PROLOGUE — BOOK I ("SMOKE OVER FLANDERS") [ALREADY IMPLEMENTED]
 - Council Debate & Midnight Heist: Saddler Hendrick and the Council elders demand the egg be locked under iron vault in Ghent. Sent to scout Bruges City, the boy tails Father Anselm to Bruges Keep and overhears the Inquisitor ordering a dawn bounty on any black-with-gold egg. Returning to Sanctuary, the boy lies to Anna and Hendrick, steals the egg back at midnight, and escapes into the night sky atop Kestrel as the main story begins.
 
 ================================================================================
-PART 3: MAIN STORY — BOOK II+ ("THE GOLDEN HEIR") [3-ACT DUAL-PERSPECTIVE CAMPAIGN]
+PART 3: MAIN STORY — POST-LOUVAIN SNAP & OPEN-WORLD CHAPTERS (GTA 6 STRUCTURE)
 ================================================================================
+> Full mission pins, character quest chains, Strangers & Freaks, and 3 endings live in `docs/STORY_BIBLE.md`.
 
-STRUCTURAL PILLAR — DUAL PERSPECTIVES & KESTREL COURIER LINK:
-- After escaping Bruges, the story alternates between TWO playable perspectives:
-  1. THE BOY'S PERSPECTIVE (Ground Journey, Cities, Hatchling Bond & Shrines):
-     Travels across Flanders, Brabant, and the Meuse highlands with the hatching Golden Dragon following on foot (tucked into a hooded cloak-sling inside walled cities). Uncovers his parents' mystery, hunts clues to Clara, solves Golden Shrines, and raises the dragon through 4 gameplay-changing growth stages.
-  2. ANNA'S PERSPECTIVE (Brotherhood Politics, Virelai Aerial Raids & Dragon Rescues):
-     Back at Sanctuary and across regional skies aboard *Virelai*, Anna stalls Saddler Hendrick and the cautious Council elders from hunting her nephew, sends scouts and supply drops ahead to aid the Boy's route, intercepts Church blood-harvest barges/convoys, and rescues captive wild dragons—building the dragon coalition needed for the finale.
-- KESTREL'S ROLE:
-  Once Kestrel sets the Boy down safely in Brabant outside walled Louvain, she cannot hover openly near bounty-lit cities. Kestrel remains with Anna's forward scouts as the **main winged messenger between Anna and the Boy**—carrying dispatches, intel, and supplies back and forth and linking their alternating chapters.
-
-DRAGON GROWTH & TELEPATHIC BOND (4 STAGES):
-- Stage 1 (Hatchling — Act I): Cat-sized soot-black dragonet with flickering gold scale-seams. Mute chirps/purrs at first, sending faint wordless feelings before unlocking early Navi-style telepathic nudges directly into the Boy's mind. Gameplay: vent/grate crawling, ember puffs for torches/briars, gold-sense chirps near prophetic clues.
-- Stage 2 (Fledgling — Act II): Wolf-sized; dark plates shed along wings and crest revealing radiant gold. Clear telepathic voice (heard only by the Boy) offering tactical hints, observations, and dry curiosity. Gameplay: short glide-boosts across chasms, knot-snare combo lunges against armored Catchpoles, sonic resonance cracks on weak masonry/alarm bells.
-- Stage 3 (Young Drake — Early Act III): Pony-sized armored gold-and-obsidian silhouette; too large to conceal in towns. Gameplay: fortress wall hops, melting Golden Flame against iron portcullises/shields, wing-shield protection against crossbow volleys.
-- Stage 4 (Awakened Golden Dragon — Climax): Full sovereign golden form. Unlocks full aerial flight and the Golden Rally—awakening and uniting wild and Brotherhood dragons against the Church's Devildragon!
-
-ACT I: FLEMISH FENS -> LOUVAIN -> OLD HEVERLEE
-- Boy — Leg 1 (Brabant Fens & First Camp): Kestrel lands in misty river ruins west of Louvain before returning to Anna's scout roost. At the first sheltered campfire, the obsidian-and-gold egg hatches! The tiny dragonet imprints on the Boy and learns to crawl narrow vents and puff sparks.
-- Boy — Hub 1 (Louvain — City of Bells & Locked Archives):
-  - Character: Scholarly walled river city on the Dijle with stone bell-foundries, guild cloisters, dyers' alleys, and an old Hunters' Tavern—now patrolled by Catchpoles posting dawn bounty notices.
-  - Plot: Concealing the hatchling inside his hooded travel-sling, the Boy visits his childhood parish and the Hunters' Guild Tavern, learning his parents burned their Church contracts right before their final trip. Infiltrating the Abbey Scriptorium (using the hatchling to slip through crypt vents and light dark vaults), he uncovers two truths: (1) his parents' deaths were signed off by Church Decree over a missing "Old Heverlee Shrine Key," and (2) a 5-year-old requisition warrant transferred *"Clara of Bruges, rope-maker"* east to the Church's **Namur Iron Quarry & Fortress**. Bounty hounds ambush the courtyard; the cornered hatchling emits a blinding Golden Resonance shriek that shatters stained glass, letting the Boy flee south toward Old Heverlee.
-  - Side Stories: (a) Deaf Bell-Founder needing river-clay & a crane knot-repair (rewards Bronze Resonance Chime); (b) Dyers' Quarter Herbalist brewing Smoke-Pellets/Sleep-Salts; (c) One-Eyed Old Heverlee Survivor confessing Inquisitors ambushed his comrades in the trees once his pawned compass/ring is recovered.
-- Boy — Leg 2 (Old Heverlee Woods & First Golden Shrine):
-  - Playable haunted forest & ruined shrine site where the parents died. With the hatchling's Golden Sense (and Louvain clues), the Boy discovers the hidden shrine chamber—learning what the Devildragon ritual actually requires (blood and hearts of dragons!) and recovering the missing **Old Heverlee Relic Key** his parents died hiding!
-- Anna — Parallel Chapter 1 (Sanctuary Standoff & First Blood-Barge Raid):
-  - Kestrel reaches Anna with the Boy's Louvain/Old Heverlee dispatch. Anna deceives Hendrick's search party (pointing them toward the coast while sending scouts ahead to Hesbaye with supplies for her nephew), then flies *Virelai* to smash a Church river-chain convoy hauling sedated captive dragons—discovering blood-vial harvest crates firsthand.
-
-ACT II: HESBAYE UPLANDS -> NAMUR CLIFF-CITADEL
-- Boy — Leg 3 (Hesbaye Uplands Route):
-  - Long wilderness trek east along broken Roman roads, hunter roadblocks, and wind-scoured hills. Using Anna's Kestrel-dropped supplies and feeding/bonding at wild campfires (unlocking the Hatchling -> Stage 2 **Fledgling** shed!), the duo explores a buried Dragon Waystation shrine and overcomes heavy patrols using glide-boosts and knot-combo combat.
-- Boy — Hub 2 (Namur Cliff-Citadel — The Iron & Quarry City):
-  - Character: Sheer limestone cliff-fortress overlooking the Meuse River—smoky iron foundries, river barge locks, cliffside cable hoists, and heavily guarded Church dragon-rigging workshops.
-  - Plot: Working with river smugglers and Anna's hidden city contacts, the Boy infiltrates the Quarry Rig-Works—finally seeing **Clara** alive behind forge bars, forced to weave spiked suppression harnesses while Inquisitors press her about Old Heverlee! Before he can cut her free, the High Inquisitor arrives, recognizes Clara's tie to the stolen Golden Child, and moves Clara plus the harvested dragon hearts east by armored river-barge toward the **Blood-Citadel** to begin the Devildragon summoning.
-  - Side Stories: Quarry Forge-Saboteurs freeing captive miners; Meuse Ferryman smuggling dragon scales; Broken Bellows Master upgrading the Boy's grapple/gear.
-- Anna — Parallel Chapter 2 (Council Rift & Mass Rescue):
-  - With the Sanctuary Council threatening open arrest, Anna breaks openly with Hendrick—taking Matthijs's loyalists, Kestrel, and *Virelai* on a daring multi-dragon raid to liberate a Church holding-pen, rallying dozens of freed dragons behind her as she flies east to reinforce the Boy.
-
-ACT III: ARDENNES HIGHLANDS -> THE CHURCH BLOOD-CITADEL (CONVERGENCE)
-- Boy — Leg 4 (Ardennes Blackwood & Sunken Dragon-Cairn):
-  - Harsh granite crags and ancient forest tombs where the Fledgling grows into a Stage 3 **Young Drake** (golden armor plates, wall-vaults, Golden Flame). Using the Old Heverlee Relic Key at the Sunken Cairn, the Boy unlocks the full prophecy—and learns the truth from Anna's forward scouts / Kestrel as the armies converge.
-- Finale — The Blood-Citadel & Awakening of the Golden Dragon:
-  - As the High Inquisitor initiates the blood-and-heart ritual inside the Citadel chasm—and the terrifying **Devildragon** begins tearing out of the summoning pit—**Anna and *Virelai* swoop down from the storm clouds** to rescue the Boy, finally revealing she is his mother's sister!
-  - Together with **Clara** (who turns her forced Ropewalk harness lines into sabotage anchors to snap the Devildragon's ritual chains) and **Kestrel**, the Boy's bond triggers the final transformation: **Stage 4 — The Awakened Golden Dragon**.
-  - Unleashing a resonant Golden Roar across the sky, the Golden Dragon rallies *Virelai*, Kestrel, and every freed wild dragon into a coordinated sky-and-citadel battle—destroying the Devildragon, shattering the Church's cabal, reuniting the Boy with Clara and Aunt Anna, and ushering in a new dawn where dragons walk and fly free.
+STRUCTURAL PILLAR — 100% BOY + GOLDEN DRAGON PLAYABLE (ANNA AS NPC FOIL):
+- Full Pre-Louvain Book I & Act I (Port of Bruges -> Sanctuary -> Obsidian Hollow -> Bruges City -> Brabant Hatching -> Louvain & Old Heverlee) remain playable intact.
+- **The Post-Louvain Snap:** Exhausted by five years of unpaid labor, trauma, and dead priests' tax rolls, the 17-year-old Boy snaps and retreats to a ruined water-mill in the Brabant Fens to live in peace with his earnest, principled Golden Dragon.
+- **Open-Order Hustles -> Chapter Finales:** Picking up mission leads from tavern gossip, locals, noticeboards/posters, and **Captain Anna's** increasingly furious **Kestrel** letters (Anna is 100% NPC foil, not playable), the Boy pursues seemingly selfish farm/smuggling capers in any order—each chapter escalating into one major Chapter Finale that slams straight back into the Devildragon conspiracy:
+  - **Chapter 1 (*A Quiet Life in the Fens* — Brabant & Heverlee):** Tithe-cart still, Lord Van Dalen's Prize Bull, Lazy Hendrik chain, Copper Boiler Heist -> Finale (*The Weir-Bastion Reckoning* — accidentally bagging Bartel's Blood Reliquary & drawing Boudewijn's tax-raid + Anna's furious arrival on *Virelai*).
+  - **Chapter 2 (*Guilds, Tolls & Bad Coin* — Grand City of Ghent):** Leie Toll-Chain & Silk Vault, Crooked Loom front, Saddler Hendrick's rogue cell, Willemijn's Broadsheet chain -> Finale (*The Gravensteen Ledger Job* — exposing Bartel's live dragon-blood siphons & Clara's harness tally, sparking the **Stage 3 Boy ↔ Golden Dragon mid-game fracture**).
+  - **Chapter 3 (*Iron, Rope, and Blood* — Hesbaye & Namur Cliff-Citadel):** Hesbaye seized-casks convoy, Quarry hoist/bellows setups -> Finale (*The Harness Yard* — breaking in for seized farm cargo drops the Boy straight into **Clara** chained at the forge; Bartel hauls her east; **Aunt Anna** reveals she is his mother's sister; Boy & Dragon reconcile as equals).
+  - **Chapter 4 (*Wings of the Brotherhood* — Ardennes & Blood-Citadel Climax):** Sunken Cairn unlocks **Stage 4 Awakened Sovereign**; **Master Bartel** sheds his human guise as the **Ash-Herald** and casts aside **Legate Boudewijn**; **Clara** sabotages the ritual chains; **Saddler Hendrick** pays the climax's heavy price; recruited Syndicate misfits + *Virelai* + *Kestrel* + freed wild dragons shatter the Devildragon -> **3-Way Final Strategic Choice** (*Expose the Rot* / *The Shadow Accord* / *Dragon Sovereign's Mandate*) into live post-game free-roam.

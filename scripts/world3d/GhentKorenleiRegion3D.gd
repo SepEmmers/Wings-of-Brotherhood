@@ -578,11 +578,13 @@ func try_interact() -> bool:
 		_open_korenlei_barge_dialogue()
 		return true
 
-	# 9. Active LivingWorld Encounter
+	# 9. Active LivingWorld Encounter & StoryDirector3D (Noticeboard, Gravensteen Finale, Willemijn, Secrets)
 	if living_world != null:
 		var enc_res: Dictionary = living_world.interact_active_encounter(ppos)
 		if (enc_res.get("ok", false) == true):
 			return true
+	if systemic_pack != null and systemic_pack.has_method("try_interact") and bool(systemic_pack.try_interact(ppos)):
+		return true
 
 	return false
 

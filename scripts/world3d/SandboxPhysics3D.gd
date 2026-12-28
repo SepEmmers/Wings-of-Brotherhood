@@ -9,6 +9,7 @@ extends Node3D
 
 signal loot_collected(item_id: String, value: int)
 signal explosion_triggered(origin: Vector3, radius: float)
+signal ash_clue_sensed(clue: Dictionary)
 
 const WATERLINE_Y := -0.46
 const MAX_TETHERS := 10
@@ -29,6 +30,7 @@ var water_check_cb: Callable = Callable()
 var waterline_y: float = -0.46
 var winches_ref: Array = []
 var livestock_ref: Array = []
+var ash_clues_ref: Array = [] # Bartel Cold-Ash Umwelt clues: {"id", "pos", "title", "mind_voice"}
 
 var _tethers: Array[Dictionary] = []
 var _pending_anchor_a: Dictionary = {}
@@ -585,6 +587,20 @@ func pulse_gold_sense(origin: Vector3, radius: float = 22.0) -> int:
 		if wpos.distance_to(origin) <= radius:
 			_spawn_gold_beacon(wpos, Color(0.98, 0.78, 0.30, 0.62), 6.0)
 			count += 1
+	# Dual-Signature Dragon Umwelt: Master Bartel's cold kiln-ash & marrow clues glow cold slate-blue!
+	var nearest_ash: Dictionary = {}
+	var nearest_ash_d: float = radius * 1.2
+	for ac in ash_clues_ref:
+		var apos: Vector3 = ac.get("pos", Vector3.ZERO)
+		var d: float = apos.distance_to(origin)
+		if d <= radius * 1.2:
+			_spawn_gold_beacon(apos, Color(0.36, 0.68, 0.96, 0.78), 7.5)
+			count += 1
+			if d < nearest_ash_d:
+				nearest_ash_d = d
+				nearest_ash = ac
+	if not nearest_ash.is_empty():
+		ash_clue_sensed.emit(nearest_ash)
 	return count
 
 

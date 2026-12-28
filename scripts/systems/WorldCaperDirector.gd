@@ -11,6 +11,12 @@ const FarmLivestockHoardHelperScript := preload("res://scripts/systems/FarmLives
 const CAPER_COPPER_BOILER := "copper_boiler_heist"
 const CAPER_PRIZE_BULL := "prize_bull_heist"
 const CAPER_BRUGES_MOONSHINE := "bruges_moonshine_smuggle"
+const CAPER_TITHE_STILL := "ch1_tithe_still"
+const CAPER_WINDMILL_RIG := "ch1_windmill_rig"
+const CAPER_DYMPHNA_STONES := "ch1_dymphna_stones"
+const CAPER_LEIE_TOLL := "ch2_leie_toll"
+const CAPER_BRUGES_CHARTER := "ch2_bruges_charter"
+const CAPER_GRAVENSTEEN_FINALE := "ch2_finale_gravensteen"
 
 const STAGE_AVAILABLE := 0
 const STAGE_STARTED := 1
@@ -81,8 +87,109 @@ const CAPERS: Array[Dictionary] = [
 		"unlock_label": "Unlocks Automated Bruges Smuggling Route",
 		"stage_notes": {
 			0: "An untaxed cask of Brabant Fen-Moonshine waits inside Bruges's South Port Gate. Fence Pieter 'Leaky-Keel' pays heavy silver at the West Kraanrei Tavern Quay.",
-			1: "Slip the Fen-Moonshine Cask past Bruges's watchmen and canal bridges — creep by night, ride a canal barge, zip the watergate winch, or spark a market distraction.",
-			100: "Complete — Fence Pieter poured out forty groschen and stamped a Bruges wax pass for regular moonshine barges.",
+			1: "Slip the Fen-Moonshine Cask past Bruges's watchmen and canal bridges: creep by night, ride a canal barge, zip the watergate winch, or spark a market distraction.",
+			100: "Complete: Fence Pieter poured out forty groats and stamped a Bruges wax pass for regular moonshine barges.",
+		},
+	},
+	{
+		"id": CAPER_TITHE_STILL,
+		"kind": "main",
+		"seal_code": "T",
+		"title": "The Heverlee Tithe-Cart",
+		"short_title": "Heverlee Tithe-Cart",
+		"region_id": "heverlee_valley",
+		"realm_node_id": "old_heverlee",
+		"realm_pin_offset": Vector2(-0.018, -0.032),
+		"world_mode0_pos": Vector2(-1000.0, -1000.0),
+		"location_label": "Heverlee Valley — South Canal Lock Tithe-Camp",
+		"reward_gold": 30,
+		"reward_hoard": 40,
+		"reward_item": "Bartel's Cold-Salt Phial",
+		"unlock_label": "Feeds Chapter 1 Finale & Distillery Parts",
+		"stage_notes": {
+			0: "Bailiff Vermeer's decree outside The Golden Goose brags about a confiscated copper still parked at the South Canal Lock.",
+			1: "Liberate the copper still from the Tithe-Wagon by rope, keg blast, or dragon airlift.",
+			100: "Complete: the still crate held Legate Boudewijn's requisition and a cold iron-salt phial that set your dragon's crest on edge.",
+		},
+	},
+	{
+		"id": CAPER_DYMPHNA_STONES,
+		"kind": "main",
+		"seal_code": "D",
+		"title": "Saints & Ash-Marks",
+		"short_title": "St. Dymphna's Shrine",
+		"region_id": "brabant_fens",
+		"realm_node_id": "brabant_fens",
+		"realm_pin_offset": Vector2(0.032, 0.022),
+		"world_mode0_pos": Vector2(-1000.0, -1000.0),
+		"location_label": "Brabant Fens — SE St. Dymphna's Ridge",
+		"reward_gold": 20,
+		"reward_hoard": 45,
+		"reward_item": "Ash-Herald Charcoal Sketch",
+		"unlock_label": "Reveals Master Bartel's First Clue",
+		"stage_notes": {
+			0: "Parish notices warn shepherds off St. Dymphna's Ridge, and Anna's Kestrel letter mentions dry beeswax cached by the shrine.",
+			100: "Complete: the pre-Church lintel depicts an inhuman Ash-Herald feeding dragon hearts into a pit.",
+		},
+	},
+	{
+		"id": CAPER_LEIE_TOLL,
+		"kind": "main",
+		"seal_code": "G",
+		"title": "The Leie Toll-Chain & Silk Vault",
+		"short_title": "Leie Toll-Chain",
+		"region_id": "ghent_city",
+		"realm_node_id": "ghent_city",
+		"realm_pin_offset": Vector2(0.018, -0.022),
+		"world_mode0_pos": Vector2(-1000.0, -1000.0),
+		"location_label": "Grand City of Ghent — Sint-Michielsbrug & Gravensteen",
+		"reward_gold": 50,
+		"reward_hoard": 180,
+		"reward_item": "Ghent Dragon-Eel Manifest",
+		"unlock_label": "Reopens Ghent Smuggling & Unlocks Ch. 2 Finale",
+		"stage_notes": {
+			0: "Legate Boudewijn's iron toll-chain strangles your moonshine barges on the River Leie. Break the winch or crawl the Gravensteen culvert.",
+			100: "Complete: the silk vault hid double-entry manifests billing sedated coastal wyrms as salted eel barrels bound for Namur.",
+		},
+	},
+	{
+		"id": CAPER_BRUGES_CHARTER,
+		"kind": "main",
+		"seal_code": "C",
+		"title": "Homecoming at Kraanrei",
+		"short_title": "Bruges Staple-Charter",
+		"region_id": "port_of_bruges",
+		"realm_node_id": "bruges_port",
+		"realm_pin_offset": Vector2(0.016, 0.020),
+		"world_mode0_pos": Vector2(-1000.0, -1000.0),
+		"location_label": "Port of Bruges — Vos's Warehouse & Uncle Willem's Cottage",
+		"reward_gold": 40,
+		"reward_hoard": 60,
+		"reward_item": "Bartel's Ropewalk Transfer Roll",
+		"unlock_label": "Confirms Clara's Name on Bartel's Namur Ledger",
+		"stage_notes": {
+			0: "Return to Port of Bruges to nick Legate Boudewijn's Staple-Charter and check on Uncle Willem.",
+			100: "Complete: pinned to the charter sits Master Bartel's transfer roll with Clara's name underlined twice in red wax.",
+		},
+	},
+	{
+		"id": CAPER_GRAVENSTEEN_FINALE,
+		"kind": "main",
+		"seal_code": "II",
+		"title": "Chapter 2 Finale: The Gravensteen Ledger Job",
+		"short_title": "Gravensteen Finale",
+		"region_id": "ghent_city",
+		"realm_node_id": "ghent_city",
+		"realm_pin_offset": Vector2(-0.022, -0.024),
+		"world_mode0_pos": Vector2(-1000.0, -1000.0),
+		"location_label": "Grand City of Ghent — Gravensteen Subterranean Holding Grate",
+		"reward_gold": 75,
+		"reward_hoard": 140,
+		"reward_item": "Bartel's Ghent Blood-Ledger",
+		"unlock_label": "Unlocks Chapter 3 & Mid-Game Dragon Fracture",
+		"stage_notes": {
+			0: "Slip into Gravensteen Keep's lower grate to wipe your smuggling warrants and inspect Master Bartel's blood-ledger.",
+			100: "Complete: witnessing a chained Ochre Gale-Wing drained beneath Gravensteen cracked the bond between you and your dragon.",
 		},
 	},
 ]
@@ -111,7 +218,9 @@ static func is_caper_visible_on_map(caper: Dictionary) -> bool:
 	var cid := str(caper.get("id", ""))
 	if cid.is_empty():
 		return false
-	if GameState.post_leuven_flipped:
+	if GameState.has_lead(cid):
+		return true
+	if GameState.post_leuven_flipped and cid in [CAPER_COPPER_BOILER, CAPER_PRIZE_BULL, CAPER_BRUGES_MOONSHINE]:
 		return true
 	return GameState.get_caper_stage(cid) > 0 or GameState.is_caper_complete(cid)
 
@@ -147,14 +256,14 @@ static func format_map_parchment_note(caper_id: String) -> String:
 static func get_anna_copper_boiler_dispatch(completed: bool) -> Dictionary:
 	if completed:
 		return {
-			"title": "Kestrel Dispatch — YOU STOLE WHAT?!",
-			"body": "\"%s,\n\nI sent you three urgent dispatches about the High Inquisitor's Blood-Barge moored on the Brabant weir, and you ignored every single one until you heard it carried a COPPER STILL?!\n\nWorse—our riverside scouts report you cracked open the crate and accidentally walked off with the Inquisitor's Sacred Blood Reliquary! Do NOT use a priceless Church blood-vessel as a mash funnel. Keep it hidden at your mill until Virelai reaches Brabant—half the Inquisitors between Louvain and Namur will notice it missing by sundown!\"" % GameState.player_name,
-			"seal": "Captain Anna — Beyond Furious (Brotherhood Sanctuary)",
+			"title": "Kestrel Dispatch: What Did You Steal",
+			"body": "%s,\n\nMy river scouts report Legate Boudewijn's weir barge ran aground last night, its catchpoles half-drowned and its copper boiler gone. Ten leagues downriver, a bailiff's clerk swears he saw a black-and-gold wyrm hauling brewery iron toward a ruined mill.\n\nIf you cracked the crimson reliquary wedged beneath that boiler, leave the wax stopper shut. Boudewijn is already pulling crossbows off the Ghent road, and stop tying Brotherhood harness knots onto stolen distillery pipe. Every saddler in Brabant knows my stitching." % GameState.player_name,
+			"seal": "Captain Anna, Beyond Patience",
 		}
 	return {
-		"title": "Kestrel Dispatch — BLOOD-BARGE AT THE FEN WEIR!",
-		"body": "\"%s,\n\nStop tinkering with turnip rows and read this twice. An Inquisitor Blood-Barge just dropped anchor beside your own east fen weir—loaded with iron cages, lamp-oil casks, and a confiscated Flemish copper boiler.\n\nWhy on earth did Kestrel fly back with a note from you asking what gauge copper pipe they use?! Clear those catchpoles off the Brabant weir before they spot your dragon—whether you drain the weir sluice, slip under their dock timbers, or scatter them into the reeds.\"" % GameState.player_name,
-		"seal": "Captain Anna — Brotherhood Sanctuary (Exasperated)",
+		"title": "Kestrel Dispatch: Weir Barge",
+		"body": "%s,\n\nQuit tinkering with turnip beds and read this twice. Legate Boudewijn moored an Inquisition blood-barge at your east fen weir last night, loaded with iron wing-cuffs, oil casks, and one confiscated Bruges copper still.\n\nKeep %s out of sight in daylight. Clear those catchpoles off the weir before they spot your mill smoke, whether you drain their sluice, slip under the dock planks, or scatter them into the reeds." % [GameState.player_name, GameState.gold_dragon_name],
+		"seal": "Captain Anna, Sanctuary Cliffs",
 	}
 
 
@@ -163,13 +272,13 @@ static func get_copper_boiler_start_dialogue() -> Array:
 		{
 			"speaker": GameState.player_name,
 			"portrait": GameState.get_boy_portrait(false),
-			"text": "Wait—an Inquisitor Blood-Barge parked right on our east fen weir with a genuine guild-grade copper boiler? That saves me two hundred groschen.",
+			"text": "An Inquisition barge moored right at our east weir with a guild-grade Bruges copper boiler? That saves me two hundred groats.",
 		},
 		{
 			"speaker": GameState.gold_dragon_name,
 			"portrait": GameState.get_hatchling_portrait(),
 			"telepathic": true,
-			"text": "Anna's letter is practically on fire, and all you heard was free distillery plumbing. I like how you think—let's check the east weir.",
+			"text": "Anna's parchment is practically smoking at the margins, and you fixed exclusively upon the copper plumbing. Very well. Let us inspect this weir.",
 		},
 	]
 
@@ -181,13 +290,13 @@ static func get_copper_boiler_approach_dialogue(approach: String) -> Array:
 				{
 					"speaker": GameState.player_name,
 					"portrait": GameState.get_boy_portrait(false),
-					"text": "Weir sluice is wide open—their flat-bottom barge just kissed the mudbank. Watch those catchpoles scramble west across the bridge.",
+					"text": "Weir sluice is wide open. Their flat-bottom barge just kissed the mudbank.",
 				},
 				{
 					"speaker": GameState.gold_dragon_name,
 					"portrait": GameState.get_hatchling_portrait(),
 					"telepathic": true,
-					"text": "The boiler clamp popped loose in the jolt! Grab that copper crate and let's haul it home to the mill before they plug the weir.",
+					"text": "The boiler clamp snapped loose in the jolt. Haul that copper crate back to the mill before they plug the gate.",
 				},
 			]
 		"culvert":
@@ -196,12 +305,12 @@ static func get_copper_boiler_approach_dialogue(approach: String) -> Array:
 					"speaker": GameState.gold_dragon_name,
 					"portrait": GameState.get_hatchling_portrait(),
 					"telepathic": true,
-					"text": "Tiny scales win again—I slipped right under the dock planks and snapped the brass lock-pin without a single guard turning around.",
+					"text": "A dignified crawl beneath the timbers, and the brass lock-pin is sprung without a single guard looking down.",
 				},
 				{
 					"speaker": GameState.player_name,
 					"portrait": GameState.get_boy_portrait(false),
-					"text": "Cleanest job in Brabant. Now let's drag that copper boiler back to the mill yard while they're still staring at the reeds.",
+					"text": "Cleanest job in Brabant. Grab the boiler before they notice the deck is lighter.",
 				},
 			]
 		_:
@@ -209,45 +318,45 @@ static func get_copper_boiler_approach_dialogue(approach: String) -> Array:
 				{
 					"speaker": GameState.player_name,
 					"portrait": GameState.get_boy_portrait(false),
-					"text": "So much for quiet fen retirement—those oil barrels blew the boiler clamp clean off its timbers!",
+					"text": "So much for staying quiet. Those oil barrels blew the boiler clamp clean off its timbers.",
 				},
 				{
 					"speaker": GameState.gold_dragon_name,
 					"portrait": GameState.get_hatchling_portrait(),
 					"telepathic": true,
-					"text": "Catchpoles are swimming with the eels! Grab the gilded copper crate and haul it back to our mill yard!",
+					"text": "Rather louder than I would have advised, yet effective. Seize the copper crate and retreat west to the mill.",
 				},
 			]
 
 
 static func get_copper_boiler_twist_dialogue(approach: String) -> Array:
-	var brag := "Not even a scratch on the copper coil—draining their own weir never gets old."
+	var brag := "Not a dent on the copper coil. Draining their own weir never gets old."
 	if approach == "culvert":
-		brag = "Silent as marsh fog—they won't notice the still is gone till dusk."
+		brag = "Quiet as marsh fog. They won't miss the vat till dusk."
 	elif approach == "chaos":
-		brag = "Smells like roasted fen-oil and victory. Best still in Brabant."
+		brag = "Smells like scorched fen-oil and honest work."
 	return [
 		{
 			"speaker": GameState.player_name,
 			"portrait": GameState.get_boy_portrait(false),
-			"text": "%s Hold on—why is there a velvet-wrapped gold casket wedged inside the copper condenser?" % brag,
+			"text": "%s Hold on. Why is a crimson-and-gold casket wedged inside the condenser?" % brag,
 		},
 		{
 			"speaker": GameState.gold_dragon_name,
 			"portrait": GameState.get_hatchling_portrait(),
 			"telepathic": true,
-			"text": "Whoa—that's an Inquisitor's Sacred Blood Reliquary! Smells like old dragon ash and bishop's gold. We just accidentally robbed the Church's grand conspiracy.",
+			"text": "Shut the lid at once, %s. That wax seals dragon blood mixed with kiln-ash and spoiled marrow. No human apothecary brews a stink like that." % GameState.player_name,
 		},
 		{
 			"speaker": GameState.player_name,
 			"portrait": GameState.get_boy_portrait(true),
-			"text": "Unbelievable. I steal one copper still for honest turnip moonshine and the plot still crawls out of the crate. Toss the shiny junk on your hoard—I'm keeping the boiler.",
+			"text": "Christ. I steal one copper still for Brabant spirits and Legate Boudewijn's whole blood racket crawls out of the crate. Keep the box away from the stove.",
 		},
 		{
 			"speaker": GameState.gold_dragon_name,
 			"portrait": GameState.get_hatchling_portrait(),
 			"telepathic": true,
-			"text": "Wait till Anna reads Kestrel's next report. Go check the mail perch whenever you want to hear her scream through parchment.",
+			"text": "Anna will be furious once Kestrel smells that casket. Check the mill porch perch when you are braced for a lecture.",
 		},
 	]
 

@@ -110,7 +110,10 @@ func command_split_up(custom_spot: Vector3 = Vector3.INF) -> Dictionary:
 	dragon._stay_anchor = spot
 	dragon.force_sky_orbit = false
 	GameState.dragon_posture = "stay"
-	partner_order_changed.emit("Split Up", "Holding back so horses and town stay calm")
+	if GameState.dragon_fracture_active:
+		partner_order_changed.emit("Split Up", "Holding out of sight, watching the eastern road")
+	else:
+		partner_order_changed.emit("Split Up", "Holding back so horses and town stay calm")
 	return {"ok": true, "order": "Split Up", "anchor": spot}
 
 
@@ -188,6 +191,12 @@ func command_haul_or_fence(mode: String = "farm", explicit_target: Node3D = null
 	## Hand loot/cattle/crates/boats to your dragon to fly back to Brabant Farm or Smuggler Fence!
 	if dragon == null or player == null or bus == null:
 		return {"ok": false, "reason": "No partner ready"}
+	# Ludonarrative Fracture State (Ch. 2 Ghent Finale -> Ch. 3 Namur Reconciliation):
+	# Aurelius still covers Bram in danger, but refuses frivolous smuggling errands!
+	if GameState.dragon_fracture_active and mode == "fence":
+		var msg := "Fence your own barrels, %s. We have real business east of the Meuse." % GameState.player_name
+		partner_order_changed.emit("Refused", msg)
+		return {"ok": false, "order": "Refused", "reason": msg}
 	var p_pos: Vector3 = (player as Node3D).global_position
 	var target := explicit_target
 	if target == null:

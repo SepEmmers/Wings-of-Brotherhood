@@ -777,6 +777,15 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 					active_region.living_world.trigger_random_encounter("tax_shakedown")
 			"brabant_smuggler_quay":
 				active_region.teleport_player("smuggler")
+			"brabant_story_kestrel":
+				active_region.teleport_player("farm")
+				if active_region.player != null:
+					var b_off := Vector3.ZERO
+					if active_region.has_method("get_district_origin"):
+						b_off = active_region.get_district_origin("brabant_fens")
+					active_region.player.global_position = b_off + Vector3(-48.5, 1.2, 19.2)
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(2)
 		_sync_mouse_and_controls()
 		return
 	if preset_id.begins_with("ghent_"):
@@ -810,6 +819,25 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 					active_region.player.global_position = g_off + Vector3(13.5, 1.0, -28.0)
 			"ghent_brabant_gate":
 				active_region.teleport_player("brabant_gate")
+			"ghent_gravensteen_finale":
+				active_region.teleport_player("gravensteen")
+				GameState.set_dragon_max_stage(3)
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(3)
+				if active_region.player != null:
+					var gf_off := Vector3.ZERO
+					if active_region.has_method("get_district_origin"):
+						gf_off = active_region.get_district_origin("ghent_city")
+					active_region.player.global_position = gf_off + Vector3(-45.5, 1.0, -52.0)
+			"ghent_wet_cellar_midnight":
+				active_region.teleport_player("korenlei")
+				if active_region.world_clock != null:
+					active_region.world_clock.set_time_and_weather(0.5, false)
+				if active_region.player != null:
+					var gm_off := Vector3.ZERO
+					if active_region.has_method("get_district_origin"):
+						gm_off = active_region.get_district_origin("ghent_city")
+					active_region.player.global_position = gm_off + Vector3(-16.0, 1.0, -1.2)
 		_sync_mouse_and_controls()
 		return
 	if preset_id.begins_with("ch1_"):

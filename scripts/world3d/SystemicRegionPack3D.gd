@@ -18,12 +18,14 @@ const BusScript := preload("res://scripts/world3d/SystemicWorldBus3D.gd")
 const ToysScript := preload("res://scripts/world3d/WorldToys3D.gd")
 const PartnerScript := preload("res://scripts/world3d/DragonPartnerController3D.gd")
 const CleanupScript := preload("res://scripts/world3d/WorldCleanupCrew3D.gd")
+const StoryDirectorScript := preload("res://scripts/world3d/StoryDirector3D.gd")
 
 var region = null
 var bus = null
 var toys = null
 var partner = null
 var cleanup_crew = null
+var story_director = null
 
 
 func attach_to_region(p_region: Node, cfg: Dictionary = {}) -> void:
@@ -157,6 +159,19 @@ func attach_to_region(p_region: Node, cfg: Dictionary = {}) -> void:
 			_forward_notice("Town carpenter re-strung the alarm bell rope.")
 	)
 
+	# 9. Data-Driven GTA 6 Story Director, Kestrel Mail, Bartel Ash-Clues & Unmarked Secrets
+	story_director = StoryDirectorScript.new()
+	add_child(story_director)
+	story_director.setup(region, reg_id, bus, sp, sample_cb)
+	story_director.story_notice.connect(func(msg): _forward_notice(msg))
+
+
+func try_interact(player_pos: Vector3) -> bool:
+	if story_director != null and story_director.has_method("try_interact"):
+		if bool(story_director.try_interact(player_pos)):
+			return true
+	return false
+
 
 func _process(delta: float) -> void:
 	if toys != null:
@@ -165,6 +180,8 @@ func _process(delta: float) -> void:
 		partner.step_partner(delta)
 	if cleanup_crew != null:
 		cleanup_crew.step_cleanup(delta)
+	if story_director != null:
+		story_director.step_story(delta)
 
 
 func handle_watch_capture() -> Dictionary:

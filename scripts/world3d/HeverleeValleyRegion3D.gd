@@ -164,7 +164,15 @@ func enter_region(main_director, _opts: Dictionary = {}) -> void:
 func _on_tithe_caper_completed() -> void:
 	_emit_status("Copper Boiler Still delivered! (+140 Hoard)")
 	if director != null and director.ui != null and director.ui.has_method("show_parchment_note"):
-		director.ui.show_parchment_note("Kestrel Dispatch — Captain Anna", tithe_caper.get_anna_letter_text())
+		director.ui.show_parchment_note("Kestrel Dispatch: Captain Anna", tithe_caper.get_anna_letter_text())
+
+
+func try_interact() -> bool:
+	if player == null or not is_instance_valid(player):
+		return false
+	if systemic_pack != null and systemic_pack.has_method("try_interact") and bool(systemic_pack.try_interact(player.global_position)):
+		return true
+	return false
 
 
 func set_controls_enabled(enabled: bool) -> void:
