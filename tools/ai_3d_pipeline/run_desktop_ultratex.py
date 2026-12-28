@@ -105,9 +105,12 @@ def build_ultratex_prompt(
     albedo_steps: int = 4,
     mr_steps: int = 8,
     seed: int = 1,
+    left_image_name: str = "",
+    right_image_name: str = "",
+    back_image_name: str = "",
 ) -> dict:
-    """Build native ComfyUI v0.50 UltraTex 6-view PBR texturing workflow."""
-    return {
+    """Build native ComfyUI v0.50 UltraTex 6-view PBR texturing workflow (supports multi-view references!)."""
+    prompt: dict = {
         "1": {
             "class_type": "UNETLoader",
             "inputs": {
@@ -326,6 +329,36 @@ def build_ultratex_prompt(
         },
     }
 
+    # Wire optional multi-view extra reference images (left / right / back) into UltraTexConditioning!
+    extra_map = [
+        ("right", right_image_name, "301", "302"),
+        ("back", back_image_name, "303", "304"),
+        ("left", left_image_name, "305", "306"),
+    ]
+    any_extra = any(bool(name) for _, name, _, _ in extra_map)
+    if any_extra:
+        prompt["16"]["inputs"]["extra_views"] = "on"
+        for view_key, img_fname, load_id, pad_id in extra_map:
+            if not img_fname:
+                continue
+            prompt[load_id] = {
+                "class_type": "LoadImage",
+                "inputs": {"image": img_fname},
+            }
+            prompt[pad_id] = {
+                "class_type": "ResizeAndPadImage",
+                "inputs": {
+                    "image": [load_id, 0],
+                    "target_width": view_res,
+                    "target_height": view_res,
+                    "padding_color": "white",
+                    "interpolation": "area",
+                },
+            }
+            prompt["16"]["inputs"][f"extra_views.{view_key}"] = [pad_id, 0]
+
+    return prompt
+
 
 def _reconcile_inputs_from_object_info(base_url: str, prompt: dict) -> dict:
     """Auto-align exact node input names/defaults against live ComfyUI /object_info."""
@@ -400,6 +433,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Run UltraTex 6-view 2K PBR re-texturing on gpu-desktop ComfyUI.")
     p.add_argument("--mesh", required=True, help="Clean UV-unwrapped .glb path")
     p.add_argument("--image", required=True, help="Crisp front reference image (.jpg/.png)")
+    p.add_argument("--left-image", default="", help="Optional left-side 90 deg studio reference")
+    p.add_argument("--right-image", default="", help="Optional right-side 90 deg studio reference")
+    p.add_argument("--back-image", default="", help="Optional back 180 deg studio reference")
     p.add_argument("--output", required=True, help="Output textured .glb path")
     p.add_argument("--url", default="http://127.0.0.1:8188")
     p.add_argument("--view-res", type=int, default=1024, help="Multi-view render & latent size (1024 recommended for 8GB VRAM)")
@@ -413,8 +449,13 @@ def main() -> None:
     print(f"[UTX] Uploading UV-unwrapped mesh {args.mesh} to gpu-desktop input/3d/...", flush=True)
     mesh_rel = scp_mesh_to_desktop(args.mesh, f"{slug}_uv.glb")
 
-    print(f"[UTX] Uploading reference image {args.image}...", flush=True)
+    print(f"[UTX] Uploading front reference image {args.image}...", flush=True)
     img_name = upload_image(args.url, args.image, f"{slug}_ref.png")
+    left_name = upload_image(args.url, args.left_image, f"{slug}_left.png") if args.left_image else ""
+    right_name = upload_image(args.url, args.right_image, f"{slug}_right.png") if args.right_image else ""
+    back_name = upload_image(args.url, args.back_image, f"{slug}_back.png") if args.back_image else ""
+    if any((left_name, right_name, back_name)):
+        print(f"[UTX] Multi-view extra references enabled: left={bool(left_name)}, right={bool(right_name)}, back={bool(back_name)}", flush=True)
 
     prompt = build_ultratex_prompt(
         mesh_rel_path=mesh_rel,
@@ -425,6 +466,9 @@ def main() -> None:
         albedo_steps=args.albedo_steps,
         mr_steps=args.mr_steps,
         seed=args.seed,
+        left_image_name=left_name,
+        right_image_name=right_name,
+        back_image_name=back_name,
     )
 
     t0 = time.time()

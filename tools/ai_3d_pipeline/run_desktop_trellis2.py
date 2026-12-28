@@ -156,14 +156,41 @@ def build_trellis2_prompt(
     seed: int = 42,
     shape_res: int = 1024,
     tex_size: int = 1024,
-    decimate_tris: int = 60000,
+    decimate_tris: int = 150000,
     clip_vision_name: str = "dino_v3_vit_l.safetensors",
 ) -> dict:
-    """Build native ComfyUI v0.50+ TRELLIS.2 INT8 API workflow (8 GB VRAM tuned)."""
+    """Build native ComfyUI v0.50+ TRELLIS.2 INT8 API workflow (8 GB VRAM tuned).
+    Uses ComfyUI's native BiRefNet v2 + ImageCropToMask(pad_factor=1.0, grow_mask=2)
+    and higher decimate budget so dark armor/scales never suffer Swiss-cheese cutouts.
+    """
     return {
         "10": {
             "class_type": "LoadImage",
             "inputs": {"image": uploaded_filename, "upload": "image"},
+        },
+        "11": {
+            "class_type": "LoadBackgroundRemovalModel",
+            "inputs": {"bg_removal_name": "birefnet_v2_dis5k_bf16.safetensors"},
+        },
+        "12_bg": {
+            "class_type": "RemoveBackground",
+            "inputs": {
+                "bg_removal_model": ["11", 0],
+                "image": ["10", 0],
+                "resolution": 1024,
+            },
+        },
+        "13_crop": {
+            "class_type": "ImageCropToMask",
+            "inputs": {
+                "images": ["10", 0],
+                "masks": ["12_bg", 0],
+                "width": 1024,
+                "height": 1024,
+                "pad_factor": 1.0,
+                "grow_mask": 2,
+                "background": "#000000",
+            },
         },
         "15": {
             "class_type": "CLIPVisionLoader",
@@ -188,7 +215,7 @@ def build_trellis2_prompt(
             "class_type": "Trellis2Conditioning",
             "inputs": {
                 "clip_vision_model": ["15", 0],
-                "image": ["10", 0],
+                "image": ["13_crop", 0],
             },
         },
         # Stage 1: Coarse 32^3 Structure
@@ -379,6 +406,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--shape-res", type=int, default=1024, help="TRELLIS.2 shape resolution (1024 or 1536)")
     p.add_argument("--tex-size", type=int, default=1024, help="PBR texture resolution")
+    p.add_argument("--decimate-tris", type=int, default=150000, help="DecimateMesh target face count (default: 150000)")
     p.add_argument("--inspect-nodes", action="store_true", help="Print /object_info for TRELLIS.2 nodes and exit")
     args = p.parse_args()
 
@@ -399,12 +427,11 @@ def main() -> None:
         return
 
     slug = os.path.splitext(os.path.basename(args.output))[0]
-    tmp_rgba = os.path.join(os.path.dirname(os.path.abspath(args.output)), f"{slug}_rgba.png")
-    print(f"[TRELLIS2] Creating clean RGBA matte from {args.image} -> {tmp_rgba}")
-    flood_fill_white_bg_to_rgba(args.image, tmp_rgba)
-
-    print(f"[TRELLIS2] Uploading {tmp_rgba} to {args.server} ...")
-    uploaded = upload_image(args.server, tmp_rgba)
+    tmp_src_png = os.path.join(os.path.dirname(os.path.abspath(args.output)), f"{slug}_src.png")
+    os.makedirs(os.path.dirname(os.path.abspath(tmp_src_png)), exist_ok=True)
+    Image.open(args.image).convert("RGB").save(tmp_src_png, "PNG")
+    print(f"[TRELLIS2] Uploading crisp RGB source {tmp_src_png} to {args.server} ...")
+    uploaded = upload_image(args.server, tmp_src_png)
     print(f"[TRELLIS2] Uploaded as: {uploaded}")
 
     prompt = build_trellis2_prompt(
@@ -413,6 +440,7 @@ def main() -> None:
         seed=args.seed,
         shape_res=args.shape_res,
         tex_size=args.tex_size,
+        decimate_tris=args.decimate_tris,
     )
     print(f"[TRELLIS2] Queueing prompt (shape_res={args.shape_res}, tex={args.tex_size}, seed={args.seed})...")
     try:

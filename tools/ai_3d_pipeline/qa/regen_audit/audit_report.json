@@ -1,0 +1,25 @@
+[
+  {
+    "name": "dragon_stage1_hatchling_raw",
+    "file": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\raw\\dragon_stage1_hatchling_raw.glb",
+    "mb": 6.49,
+    "meshes": 1,
+    "verts": 137941,
+    "tris": 143189,
+    "non_manifold_edges": 118378,
+    "boundary_edges": 117997,
+    "dims": [
+      1.0,
+      0.997,
+      0.509
+    ],
+    "materials": [
+      "Material_0"
+    ],
+    "textures": [
+      "Image_0:1024x1024",
+      "Image_1:1024x1024"
+    ],
+    "sheet": "C:\\Users\\seppi\\Desktop\\Persoonlijk\\code projecten\\games\\Temeraire game\\tools\\ai_3d_pipeline\\qa\\regen_audit\\dragon_stage1_hatchling_raw_sheet.png"
+  }
+]

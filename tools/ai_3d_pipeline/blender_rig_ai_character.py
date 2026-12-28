@@ -100,7 +100,19 @@ def import_highpoly_normalized(filepath: str, target_height: float, rotate_z_deg
     bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     if len(meshes) > 1:
-        bpy.ops.object.join()
+        # Filter out tiny stray helper spheres/artifacts (< 1% of the primary mesh's vertices) before joining
+        max_v = max(len(m.data.vertices) for m in meshes)
+        keep_meshes = [m for m in meshes if len(m.data.vertices) >= max(200, int(max_v * 0.01))]
+        drop_meshes = [m for m in meshes if m not in keep_meshes]
+        for dm in drop_meshes:
+            print(f"[AI-RIG] Dropping stray sub-mesh '{dm.name}' ({len(dm.data.vertices)} verts)")
+            bpy.data.objects.remove(dm, do_unlink=True)
+        bpy.ops.object.select_all(action="DESELECT")
+        for m in keep_meshes:
+            m.select_set(True)
+        bpy.context.view_layer.objects.active = keep_meshes[0]
+        if len(keep_meshes) > 1:
+            bpy.ops.object.join()
 
     obj = bpy.context.view_layer.objects.active
     obj.name = "HighPolySource"
@@ -286,15 +298,15 @@ def build_watertight_retopo_and_bake(
     low_obj.select_set(True)
     bpy.context.view_layer.objects.active = low_obj
 
-    # Tight cage prevents cross-ray hits across sleeves, cheeks, vest folds, and fingers!
-    cage = max(0.008, height * 0.0065)
-    print(f"[AI-BAKE] Baking {tex_size}x{tex_size} Albedo (EMIT pass, cage={cage:.4f}m)...")
+    # Generous cage + max_ray_distance=0.0 prevents black ray-miss blotches on vests, aprons & armor folds!
+    cage = max(0.026, height * 0.016)
+    print(f"[AI-BAKE] Baking {tex_size}x{tex_size} Albedo (EMIT pass, cage={cage:.4f}m, max_ray=0)...")
     nt_low.nodes.active = tex_alb
     bpy.ops.object.bake(
         type="EMIT",
         use_selected_to_active=True,
         cage_extrusion=cage,
-        max_ray_distance=cage * 2.2,
+        max_ray_distance=0.0,
         margin=16,
     )
     img_alb.pack()
@@ -311,7 +323,7 @@ def build_watertight_retopo_and_bake(
         type="NORMAL",
         use_selected_to_active=True,
         cage_extrusion=cage,
-        max_ray_distance=cage * 2.2,
+        max_ray_distance=0.0,
         margin=16,
     )
     img_nrm.pack()
@@ -527,6 +539,59 @@ def main() -> None:
         bpy.ops.mesh.remove_doubles(threshold=0.0001)
         bpy.ops.mesh.normals_make_consistent(inside=False)
         bpy.ops.object.mode_set(mode="OBJECT")
+        # Drop any tiny stray floating micro-islands (< 0.5% verts, e.g. accidental helper icosphere)
+        bm_iso = bmesh.new()
+        bm_iso.from_mesh(obj.data)
+        bm_iso.verts.ensure_lookup_table()
+        vis_iso: set[int] = set()
+        comps_iso: list[list[bmesh.types.BMVert]] = []
+        for vv in bm_iso.verts:
+            if vv.index in vis_iso:
+                continue
+            st_iso = [vv]
+            cp_iso: list[bmesh.types.BMVert] = []
+            while st_iso:
+                cu = st_iso.pop()
+                if cu.index in vis_iso:
+                    continue
+                vis_iso.add(cu.index)
+                cp_iso.append(cu)
+                for ee in cu.link_edges:
+                    ov = ee.other_vert(cu)
+                    if ov.index not in vis_iso:
+                        st_iso.append(ov)
+            comps_iso.append(cp_iso)
+        comps_iso.sort(key=len, reverse=True)
+        if len(comps_iso) > 1:
+            main_n = len(comps_iso[0])
+            drop_v = [vv for cp in comps_iso[1:] if len(cp) < max(60, int(main_n * 0.005)) for vv in cp]
+            if drop_v:
+                bmesh.ops.delete(bm_iso, geom=drop_v, context="VERTS")
+                print(f"[AI-RIG] Dropped {len(drop_v)} stray floating micro-island verts (kept main={main_n}).")
+        bm_iso.to_mesh(obj.data)
+        bm_iso.free()
+        # Optional UV-preserving gentle decimate on high-poly raw AI meshes (keeps spotless raw textures!)
+        cur_t = count_tris(obj)
+        if args.target_tris > 0 and cur_t > args.target_tris:
+            select_only_obj = obj
+            bpy.ops.object.select_all(action="DESELECT")
+            select_only_obj.select_set(True)
+            bpy.context.view_layer.objects.active = select_only_obj
+            ratio = max(0.20, min(1.0, float(args.target_tris) / float(cur_t)))
+            dec = select_only_obj.modifiers.new(name="GentleRawDecimate", type="DECIMATE")
+            dec.decimate_type = "COLLAPSE"
+            dec.ratio = ratio
+            dec.use_collapse_triangulate = True
+            bpy.ops.object.modifier_apply(modifier=dec.name)
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            bpy.ops.mesh.remove_doubles(threshold=0.0001)
+            bpy.ops.mesh.normals_make_consistent(inside=False)
+            bpy.ops.object.mode_set(mode="OBJECT")
+        try:
+            bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        except Exception:
+            pass
         obj.data.validate(verbose=False)
         for p in obj.data.polygons:
             p.use_smooth = True

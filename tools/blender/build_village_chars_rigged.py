@@ -1193,6 +1193,24 @@ def _bake_humanoid_animations(
             elbow_bend_deg=54.0 + 4.0 * arm_s, forearm_in_deg=7.0, hand_pitch_deg=-4.0 * arm_s,
         )
 
+    def _relaxed_idle_arms_overlay(arm: bpy.types.Object, p: float) -> None:
+        """Override wide mocap A-pose arms in Idle with relaxed, natural asymmetric arms hanging close to the hips."""
+        w1 = math.sin(p * math.tau)
+        w2 = math.sin(p * math.tau * 2.0)
+        set_bone_char_rot(arm, "ShoulderL", ry_deg=1.4 * w2)
+        set_bone_char_rot(arm, "ShoulderR", ry_deg=-1.4 * w2)
+        # Left arm: gently bent forward/inward near belt/pocket; Right arm: relaxed loosely down at side
+        set_arm_pose_anatomical(
+            arm, "L",
+            pitch_deg=-4.5 + 1.5 * w1, abduct_deg=5.5 + 0.6 * w2, twist_deg=6.0,
+            elbow_bend_deg=22.0 + 2.5 * w2, forearm_in_deg=9.0, hand_pitch_deg=3.0 * w1,
+        )
+        set_arm_pose_anatomical(
+            arm, "R",
+            pitch_deg=2.0 - 1.5 * w1, abduct_deg=4.2 + 0.5 * w2, twist_deg=4.0,
+            elbow_bend_deg=12.0 - 2.0 * w1, forearm_in_deg=5.0, hand_pitch_deg=-2.0 * w1,
+        )
+
     def _carry_arms_overlay(arm: bpy.types.Object, p: float) -> None:
         a = p * math.tau
         set_arm_pose_anatomical(
@@ -1233,8 +1251,8 @@ def _bake_humanoid_animations(
     if idle_mc is not None:
         bake_mocap_nla_action(
             arm_obj, "Idle", idle_mc, loop=True, stride_scale=stride_scale,
-            mask_bones=arm_mask_both if is_watchman else None,
-            overlay_callback=_watchman_arms_overlay if is_watchman else None,
+            mask_bones=arm_mask_both,
+            overlay_callback=_watchman_arms_overlay if is_watchman else _relaxed_idle_arms_overlay,
         )
     else:
         bake_nla_action(arm_obj, "Idle", 72, pose_idle, fps=30, loop=True, step=3)

@@ -141,25 +141,25 @@ func _spawn_npcs() -> void:
 			"role": "Tavernkeeper",
 			"watch": false,
 			"tint": Color(0.48, 0.18, 0.20),
-			"route": [Vector3(-6.2, 0.1, -6.5), Vector3(-2.5, 0.1, -4.5), Vector3(-6.5, 0.1, -3.5)],
+			"route": [Vector3(-12.5, 0.1, -8.5), Vector3(-10.2, 0.1, -6.5), Vector3(-13.0, 0.1, -5.0)],
 		},
 		{
 			"role": "Blacksmith",
 			"watch": false,
 			"tint": Color(0.28, 0.22, 0.18),
-			"route": [Vector3(-7.6, 0.1, 7.6), Vector3(-5.8, 0.1, 4.2), Vector3(-8.4, 0.1, 5.2)],
+			"route": [Vector3(-11.2, 0.1, 10.6), Vector3(-12.6, 0.1, 8.8), Vector3(-10.2, 0.1, 11.4)],
 		},
 		{
 			"role": "Merchant",
 			"watch": false,
 			"tint": Color(0.22, 0.30, 0.44),
-			"route": [Vector3(2.8, 0.1, -3.6), Vector3(-1.8, 0.1, 4.0), Vector3(3.4, 0.1, 2.2)],
+			"route": [Vector3(1.8, 0.1, 2.5), Vector3(3.2, 0.1, 1.6), Vector3(2.4, 0.1, -2.8)],
 		},
 		{
 			"role": "Townswoman",
 			"watch": false,
 			"tint": Color(0.45, 0.18, 0.23),
-			"route": [Vector3(4.5, 0.1, -7.2), Vector3(2.0, 0.1, 0.8), Vector3(-2.6, 0.1, -1.8)],
+			"route": [Vector3(3.6, 0.1, -3.0), Vector3(2.6, 0.1, -1.8), Vector3(4.2, 0.1, -4.0)],
 		},
 		{
 			"role": "Orchardist",
@@ -207,7 +207,7 @@ func _spawn_npcs() -> void:
 			"role": "Watchman Pieter",
 			"watch": true,
 			"tint": Color.WHITE,
-			"route": [Vector3(-4.2, 0.1, -2.5), Vector3(4.2, 0.1, -2.5), Vector3(4.2, 0.1, 3.8), Vector3(-4.2, 0.1, 3.8)],
+			"route": [Vector3(6.2, 0.1, 4.6), Vector3(4.6, 0.1, -2.5), Vector3(-4.2, 0.1, -2.5), Vector3(-4.2, 0.1, 3.8)],
 		},
 		{
 			"role": "Watchman Hendrik",
@@ -219,7 +219,7 @@ func _spawn_npcs() -> void:
 			"role": "Watchman Jan",
 			"watch": true,
 			"tint": Color.WHITE,
-			"route": [Vector3(-2.0, 0.1, -14.0), Vector3(-2.0, 0.1, -29.0), Vector3(-2.0, 0.1, -42.5), Vector3(-2.0, 0.1, -24.0)],
+			"route": [Vector3(-2.0, 0.1, -56.0), Vector3(-2.0, 0.1, -42.5), Vector3(-2.0, 0.1, -29.0), Vector3(-2.0, 0.1, -46.0)],
 		},
 	]
 	for s in specs:
@@ -868,7 +868,11 @@ func _setup_capture_shots() -> void:
 			"mood": "afternoon",
 			"stage": 2,
 			"pos": Vector3(10.2, 3.8, 5.2),
-			"target": Vector3(-4.5, 2.2, -5.0),
+			"target": Vector3(-3.6, 1.9, -2.5),
+			"player_pos": Vector3(-1.3, 0.0, 3.1),
+			"player_yaw": 0.45,
+			"dragon_pos": Vector3(-3.8, 0.0, 2.2),
+			"dragon_yaw": 0.92,
 		},
 		{
 			"name": "village_poc_player_pov_canal.png",
@@ -885,49 +889,64 @@ func _setup_capture_shots() -> void:
 			"pos": Vector3(1.2, 1.72, 6.2),
 			"target": Vector3(-5.2, 1.65, -4.5),
 			"player_pos": Vector3(-1.0, 0.0, 2.8),
+			"player_yaw": -0.20,
+			"dragon_pos": Vector3(-4.2, 0.0, 1.8),
+			"dragon_yaw": 0.85,
 		},
 		{
 			"name": "village_poc_sunset_dragon.png",
 			"mood": "sunset",
 			"stage": 2,
-			"pos": Vector3(-0.2, 2.05, 7.6),
-			"target": Vector3(-4.2, 1.35, 3.2),
+			"pos": Vector3(-1.2, 1.72, -31.2),
+			"target": Vector3(-3.8, 0.92, -37.2),
+			"player_pos": Vector3(-1.3, 0.0, -36.6),
+			"player_yaw": -0.45,
+			"dragon_pos": Vector3(-4.4, 0.0, -37.2),
+			"dragon_yaw": 0.88,
 		},
 		{
 			"name": "village_poc_dragon_stage1.png",
 			"mood": "afternoon",
 			"stage": 1,
-			"pos": Vector3(-0.4, 1.25, 5.4),
-			"target": Vector3(-2.1, 0.45, 3.3),
-			"dragon_pos": Vector3(-2.1, 0.0, 3.3),
-			"dragon_yaw": 0.45,
+			"pos": Vector3(-2.1, 0.98, -33.2),
+			"target": Vector3(-3.4, 0.56, -36.8),
+			"player_pos": Vector3(-2.3, 0.0, -36.6),
+			"player_yaw": -0.45,
+			"dragon_pos": Vector3(-4.0, 0.0, -36.8),
+			"dragon_yaw": 0.85,
 		},
 		{
 			"name": "village_poc_dragon_stage2.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(0.1, 1.85, 6.2),
-			"target": Vector3(-2.1, 0.85, 3.3),
-			"dragon_pos": Vector3(-2.1, 0.0, 3.3),
-			"dragon_yaw": 0.45,
+			"pos": Vector3(-1.2, 1.65, -31.2),
+			"target": Vector3(-3.8, 0.90, -37.2),
+			"player_pos": Vector3(-1.3, 0.0, -36.6),
+			"player_yaw": -0.45,
+			"dragon_pos": Vector3(-4.4, 0.0, -37.2),
+			"dragon_yaw": 0.88,
 		},
 		{
 			"name": "village_poc_dragon_stage3.png",
 			"mood": "afternoon",
 			"stage": 3,
-			"pos": Vector3(1.1, 2.65, 7.8),
-			"target": Vector3(-2.1, 1.45, 3.3),
-			"dragon_pos": Vector3(-2.1, 0.0, 3.3),
-			"dragon_yaw": 0.45,
+			"pos": Vector3(-0.6, 2.35, -28.6),
+			"target": Vector3(-4.2, 1.42, -37.8),
+			"player_pos": Vector3(-0.5, 0.0, -36.6),
+			"player_yaw": -0.50,
+			"dragon_pos": Vector3(-5.0, 0.0, -37.8),
+			"dragon_yaw": 0.90,
 		},
 		{
 			"name": "village_poc_dragon_stage4.png",
 			"mood": "afternoon",
 			"stage": 4,
-			"pos": Vector3(2.4, 3.85, 10.2),
-			"target": Vector3(-2.1, 2.25, 3.3),
-			"dragon_pos": Vector3(-2.1, 0.0, 3.3),
-			"dragon_yaw": 0.45,
+			"pos": Vector3(-0.2, 3.25, -26.2),
+			"target": Vector3(-4.5, 2.05, -38.8),
+			"player_pos": Vector3(0.4, 0.0, -36.8),
+			"player_yaw": -0.55,
+			"dragon_pos": Vector3(-5.4, 0.0, -38.8),
+			"dragon_yaw": 0.92,
 		},
 		{
 			"name": "village_poc_player_house.png",
@@ -1000,13 +1019,28 @@ func _step_capture_mode() -> void:
 		world_builder.set_time_mood(shot["mood"])
 		dragon.set_stage(int(shot["stage"]))
 		if shot.has("dragon_pos"):
-			dragon.global_position = shot["dragon_pos"]
-			dragon.rotation.y = float(shot.get("dragon_yaw", 0.45))
+			# Freeze autonomous follow/perch logic during showcase shots so all 4 stages frame cleanly!
+			dragon.set_process(false)
+			dragon.move_mode = dragon.MoveMode.GROUND
+			var dpos: Vector3 = shot["dragon_pos"]
+			var dgy: float = world_builder.sample_ground_y(dpos.x, dpos.z)
+			dragon.global_position = Vector3(dpos.x, dgy, dpos.z)
+			dragon.rotation = Vector3(0.0, float(shot.get("dragon_yaw", 0.55)), 0.0)
+			dragon.force_update_transform()
+			if dragon._anim_player != null and dragon._anim_player.has_animation("GroundIdle"):
+				dragon._anim_player.play("GroundIdle")
+				dragon._anim_player.seek(0.45, true)
+		else:
+			dragon.set_process(true)
 		_capture_cam.global_position = shot["pos"]
 		_capture_cam.look_at(shot["target"], Vector3.UP)
 		if shot.has("player_pos"):
-			player.global_position = shot["player_pos"]
+			var ppos: Vector3 = shot["player_pos"]
+			var pgy: float = world_builder.sample_ground_y(ppos.x, ppos.z)
+			player.global_position = Vector3(ppos.x, pgy, ppos.z)
 			player.velocity = Vector3.ZERO
+			if shot.has("player_yaw") and player.visual_root != null:
+				player.visual_root.rotation.y = float(shot["player_yaw"])
 			player.force_update_transform()
 	elif _test_frame == 12:
 		var out_dir := ProjectSettings.globalize_path("res://tools/audit_shots")
