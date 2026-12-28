@@ -42,7 +42,7 @@ func _run_all() -> void:
 	# Route test logs to a clean temporary directory so we don't pollute docs/PLAYTHROUGH_BUG_LOG.md
 	var tmp_dir := ProjectSettings.globalize_path("user://verify_debug_playthrough_tmp")
 	DirAccess.make_dir_recursive_absolute(tmp_dir)
-	for old_f in ["frametime_spikes.jsonl", "bugs.jsonl", "anomalies.jsonl", "session_summary.md", "PLAYTHROUGH_BUG_LOG_TEST.md"]:
+	for old_f in ["frametime_spikes.jsonl", "bugs.jsonl", "anomalies.jsonl", "session_summary.md", "PLAYTHROUGH_BUG_LOG_TEST.md", "bug_categories.json"]:
 		var old_p := tmp_dir.path_join(old_f)
 		if FileAccess.file_exists(old_p):
 			DirAccess.remove_absolute(old_p)
@@ -52,6 +52,8 @@ func _run_all() -> void:
 	dbg.bugs_jsonl_path = tmp_dir.path_join("bugs.jsonl")
 	dbg.anomalies_jsonl_path = tmp_dir.path_join("anomalies.jsonl")
 	dbg.bug_log_md_path = tmp_dir.path_join("PLAYTHROUGH_BUG_LOG_TEST.md")
+	if dbg.bug_modal != null:
+		dbg.bug_modal.load_categories(tmp_dir.path_join("bug_categories.json"))
 	dbg.profiler.init_session(tmp_dir)
 	dbg.profiler._region_grace_timer = 0.0
 
@@ -120,6 +122,42 @@ func _run_all() -> void:
 
 	var md_txt := FileAccess.get_file_as_string(dbg.bug_log_md_path)
 	_check(md_txt.find("Bug #1") != -1 and md_txt.find("Stutter near tavern corner") != -1 and md_txt.find("region=`brabant_fens`") != -1, "Markdown bug log contains structured repro entries")
+
+	# 3b. Custom F10 Bug Categories (Add, Dedupe, Submit, Remove, Last-Category Guard, Persistence, Reset)
+	var bm = dbg.bug_modal
+	var cat_cfg_path := tmp_dir.path_join("bug_categories.json")
+	_check(bm.get_categories().size() == bm.DEFAULT_CATEGORIES.size(), "Default categories loaded cleanly (%d)" % bm.get_categories().size())
+	_check(not bm.add_category("   "), "Blank category name rejected")
+	_check(bm.add_category("  Audio/SFX  "), "Custom category 'Audio/SFX' added & trimmed")
+	_check(bm.selected_category == "Audio/SFX" and bm.get_categories().has("Audio/SFX"), "Newly added custom category auto-selected")
+	_check(not bm.add_category("audio/sfx"), "Case-insensitive duplicate category rejected")
+	_check(FileAccess.file_exists(cat_cfg_path), "Custom categories persisted to JSON on disk")
+
+	# Submit a report using the custom category
+	dbg.open_bug_report_modal("Audio/SFX")
+	bm._note_edit.text = "River loop cuts out near lock gate"
+	bm._submit()
+	var md_txt2 := FileAccess.get_file_as_string(dbg.bug_log_md_path)
+	_check(md_txt2.find("Audio/SFX") != -1 and md_txt2.find("River loop cuts out near lock gate") != -1, "Custom category saved cleanly in bug report Markdown log")
+
+	# Remove a built-in category and verify reload persistence
+	_check(bm.remove_category("NPC/AI"), "Built-in category 'NPC/AI' removed cleanly")
+	_check(not bm.get_categories().has("NPC/AI"), "Removed category no longer in active list")
+	bm.categories.clear()
+	bm.load_categories(cat_cfg_path)
+	_check(bm.get_categories().has("Audio/SFX") and not bm.get_categories().has("NPC/AI"), "Added & removed categories persist across reload")
+
+	# Remove down to 1 category and verify last-category protection
+	while bm.get_categories().size() > 1:
+		var victim: String = bm.get_categories()[0]
+		bm.remove_category(victim)
+	_check(bm.get_categories().size() == 1 and not bm.remove_category(bm.get_categories()[0]), "Cannot delete the last remaining category")
+	var last_cat: String = bm.get_categories()[0]
+	_check(bm.selected_category == last_cat and bm._cat_remove_buttons[last_cat].disabled, "Last remaining category stays selected with remove button disabled")
+
+	# Reset back to defaults
+	bm.reset_categories()
+	_check(bm.get_categories().size() == bm.DEFAULT_CATEGORIES.size() and bm.get_categories().has("NPC/AI") and not bm.get_categories().has("Audio/SFX"), "Reset restores built-in default categories cleanly")
 
 	# 4. Triage Helpers (Unstuck, Blink, God+NoHeat, Speed Cycle)
 	player.global_position = Vector3(10.0, -40.0, 10.0)

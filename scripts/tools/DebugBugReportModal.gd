@@ -6,8 +6,9 @@ extends PanelContainer
 
 signal report_submitted(category: String, severity: String, note: String)
 signal report_cancelled
+signal categories_changed(categories: Array[String])
 
-const CATEGORIES: Array[String] = [
+const DEFAULT_CATEGORIES: Array[String] = [
 	"Collision/Clip",
 	"Stuck/Fall",
 	"Frametime Spike",
@@ -19,6 +20,11 @@ const CATEGORIES: Array[String] = [
 	"Controls/Cam",
 	"Other",
 ]
+# Back-compat alias for any external scripts referencing CATEGORIES
+const CATEGORIES: Array[String] = DEFAULT_CATEGORIES
+
+const MAX_CATEGORY_NAME_LEN: int = 32
+const DEFAULT_STATUS_TEXT: String = "Appends to docs/PLAYTHROUGH_BUG_LOG.md + tools/debug_playthrough/<session>/"
 
 const SEVERITIES: Array[String] = [
 	"Blocker",
@@ -27,11 +33,18 @@ const SEVERITIES: Array[String] = [
 	"Polish",
 ]
 
+var categories: Array[String] = []
+var categories_config_path: String = ""
 var selected_category: String = "Collision/Clip"
 var selected_severity: String = "Major"
 
+var _cat_grid: GridContainer = null
 var _cat_buttons: Dictionary = {}
+var _cat_remove_buttons: Dictionary = {}
 var _sev_buttons: Dictionary = {}
+var _new_cat_edit: LineEdit = null
+var _add_cat_btn: Button = null
+var _reset_cat_btn: Button = null
 var _preview_tex: TextureRect = null
 var _ctx_label: Label = null
 var _note_edit: TextEdit = null
@@ -40,15 +53,18 @@ var _status_lbl: Label = null
 var _sb_chip_idle: StyleBoxFlat
 var _sb_chip_active: StyleBoxFlat
 var _sb_sev_active: StyleBoxFlat
+var _sb_del_idle: StyleBoxFlat
+var _sb_del_hover: StyleBoxFlat
+var _sb_del_disabled: StyleBoxFlat
 
 
 func _ready() -> void:
 	name = "DebugBugReportModal"
 	set_anchors_preset(Control.PRESET_CENTER)
-	offset_left = -380
-	offset_top = -275
-	offset_right = 380
-	offset_bottom = 275
+	offset_left = -400
+	offset_top = -300
+	offset_right = 400
+	offset_bottom = 300
 	visible = false
 
 	var panel_sb := StyleBoxFlat.new()
@@ -65,6 +81,9 @@ func _ready() -> void:
 	_sb_chip_idle = _flat_sb(Color(0.13, 0.15, 0.20, 0.95), Color(0.32, 0.37, 0.46, 0.85), 1)
 	_sb_chip_active = _flat_sb(Color(0.22, 0.34, 0.48, 0.98), Color(0.42, 0.84, 1.0, 1.0), 2)
 	_sb_sev_active = _flat_sb(Color(0.46, 0.16, 0.14, 0.98), Color(1.0, 0.48, 0.34, 1.0), 2)
+	_sb_del_idle = _flat_sb(Color(0.18, 0.12, 0.14, 0.92), Color(0.42, 0.24, 0.26, 0.80), 1, 2)
+	_sb_del_hover = _flat_sb(Color(0.55, 0.16, 0.16, 0.98), Color(1.0, 0.44, 0.44, 1.0), 1, 2)
+	_sb_del_disabled = _flat_sb(Color(0.11, 0.12, 0.15, 0.65), Color(0.22, 0.24, 0.28, 0.55), 1, 2)
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 8)
@@ -108,28 +127,57 @@ func _ready() -> void:
 	_ctx_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ctx_box.add_child(_ctx_label)
 
-	# Category chips
+	# Category header + inline custom category controls
+	var cat_hdr := HBoxContainer.new()
+	cat_hdr.add_theme_constant_override("separation", 6)
+	root.add_child(cat_hdr)
+
 	var cat_lbl := Label.new()
-	cat_lbl.text = "CATEGORY"
+	cat_lbl.text = "CATEGORY  (click to select, × to remove)"
 	cat_lbl.add_theme_font_size_override("font_size", 11)
 	cat_lbl.add_theme_color_override("font_color", Color(0.72, 0.82, 0.94))
-	root.add_child(cat_lbl)
+	cat_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cat_hdr.add_child(cat_lbl)
 
-	var cat_grid := GridContainer.new()
-	cat_grid.columns = 5
-	cat_grid.add_theme_constant_override("h_separation", 5)
-	cat_grid.add_theme_constant_override("v_separation", 5)
-	root.add_child(cat_grid)
+	_new_cat_edit = LineEdit.new()
+	_new_cat_edit.placeholder_text = "New category..."
+	_new_cat_edit.max_length = MAX_CATEGORY_NAME_LEN
+	_new_cat_edit.custom_minimum_size = Vector2(185, 24)
+	_new_cat_edit.add_theme_font_size_override("font_size", 11)
+	_new_cat_edit.text_submitted.connect(_on_new_category_submitted)
+	cat_hdr.add_child(_new_cat_edit)
 
-	for c in CATEGORIES:
-		var b := Button.new()
-		b.text = c
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 26)
-		b.add_theme_font_size_override("font_size", 11)
-		b.pressed.connect(func(): _select_category(c))
-		cat_grid.add_child(b)
-		_cat_buttons[c] = b
+	_add_cat_btn = Button.new()
+	_add_cat_btn.text = "+ Add"
+	_add_cat_btn.custom_minimum_size = Vector2(58, 24)
+	_add_cat_btn.add_theme_font_size_override("font_size", 11)
+	_add_cat_btn.add_theme_stylebox_override("normal", _flat_sb(Color(0.14, 0.30, 0.22, 0.95), Color(0.38, 0.78, 0.52, 0.95), 1, 6))
+	_add_cat_btn.tooltip_text = "Add custom category (saved across sessions)"
+	_add_cat_btn.pressed.connect(_on_add_category_pressed)
+	cat_hdr.add_child(_add_cat_btn)
+
+	_reset_cat_btn = Button.new()
+	_reset_cat_btn.text = "Reset"
+	_reset_cat_btn.custom_minimum_size = Vector2(54, 24)
+	_reset_cat_btn.add_theme_font_size_override("font_size", 11)
+	_reset_cat_btn.add_theme_stylebox_override("normal", _flat_sb(Color(0.16, 0.16, 0.21, 0.92), Color(0.38, 0.42, 0.50, 0.85), 1, 6))
+	_reset_cat_btn.tooltip_text = "Restore built-in default categories"
+	_reset_cat_btn.pressed.connect(reset_categories)
+	cat_hdr.add_child(_reset_cat_btn)
+
+	# Scrollable category chips grid (handles many custom categories cleanly at 720p)
+	var cat_scroll := ScrollContainer.new()
+	cat_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	cat_scroll.custom_minimum_size = Vector2(0, 92)
+	cat_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.add_child(cat_scroll)
+
+	_cat_grid = GridContainer.new()
+	_cat_grid.columns = 4
+	_cat_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cat_grid.add_theme_constant_override("h_separation", 6)
+	_cat_grid.add_theme_constant_override("v_separation", 5)
+	cat_scroll.add_child(_cat_grid)
 
 	# Severity chips
 	var sev_row := HBoxContainer.new()
@@ -171,10 +219,11 @@ func _ready() -> void:
 	root.add_child(ftr)
 
 	_status_lbl = Label.new()
-	_status_lbl.text = "Appends to docs/PLAYTHROUGH_BUG_LOG.md + tools/debug_playthrough/<session>/"
+	_status_lbl.text = DEFAULT_STATUS_TEXT
 	_status_lbl.add_theme_font_size_override("font_size", 11)
 	_status_lbl.add_theme_color_override("font_color", Color(0.62, 0.72, 0.78))
 	_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_lbl.clip_text = true
 	ftr.add_child(_status_lbl)
 
 	var cancel_btn := Button.new()
@@ -190,14 +239,232 @@ func _ready() -> void:
 	save_btn.pressed.connect(_submit)
 	ftr.add_child(save_btn)
 
+	load_categories()
+
+
+func _resolve_categories_config_path() -> String:
+	if not categories_config_path.is_empty():
+		return categories_config_path
+	var repo_dir := ProjectSettings.globalize_path("res://tools/debug_playthrough")
+	if DirAccess.make_dir_recursive_absolute(repo_dir) == OK:
+		categories_config_path = repo_dir.path_join("bug_categories.json")
+	else:
+		var user_dir := ProjectSettings.globalize_path("user://debug_playthrough")
+		DirAccess.make_dir_recursive_absolute(user_dir)
+		categories_config_path = user_dir.path_join("bug_categories.json")
+	return categories_config_path
+
+
+func get_categories() -> Array[String]:
+	return categories.duplicate()
+
+
+func load_categories(custom_path: String = "") -> void:
+	if not custom_path.is_empty():
+		categories_config_path = custom_path
+	var cfg_path := _resolve_categories_config_path()
+	var loaded: Array[String] = []
+
+	if FileAccess.file_exists(cfg_path):
+		var raw_txt := FileAccess.get_file_as_string(cfg_path)
+		var parsed: Variant = JSON.parse_string(raw_txt)
+		var raw_list: Variant = null
+		if parsed is Dictionary and (parsed as Dictionary).has("categories"):
+			raw_list = (parsed as Dictionary).get("categories")
+		elif parsed is Array:
+			raw_list = parsed
+		if raw_list is Array:
+			var seen_lower: Dictionary = {}
+			for item in raw_list:
+				var cleaned := _sanitize_category_name(str(item))
+				if cleaned.is_empty():
+					continue
+				var key := cleaned.to_lower()
+				if seen_lower.has(key):
+					continue
+				seen_lower[key] = true
+				loaded.append(cleaned)
+
+	if loaded.is_empty():
+		categories = DEFAULT_CATEGORIES.duplicate()
+	else:
+		categories = loaded
+
+	if not (selected_category in categories):
+		selected_category = categories[0]
+	_rebuild_category_chips()
+
+
+func save_categories() -> bool:
+	var cfg_path := _resolve_categories_config_path()
+	var dir_path := cfg_path.get_base_dir()
+	if not dir_path.is_empty():
+		DirAccess.make_dir_recursive_absolute(dir_path)
+	var fa := FileAccess.open(cfg_path, FileAccess.WRITE)
+	if fa == null:
+		return false
+	var payload := {"categories": categories}
+	fa.store_string(JSON.stringify(payload, "\t"))
+	fa.close()
+	return true
+
+
+func add_category(raw_name: String, auto_select: bool = true) -> bool:
+	var cleaned := _sanitize_category_name(raw_name)
+	if cleaned.is_empty():
+		_set_status("Enter a category name first.", Color(0.95, 0.76, 0.42))
+		return false
+
+	var existing_idx := _find_category_index_ci(cleaned)
+	if existing_idx != -1:
+		var existing_name := categories[existing_idx]
+		if auto_select:
+			_select_category(existing_name)
+		_set_status("Category '%s' already exists — selected." % existing_name, Color(0.95, 0.80, 0.45))
+		return false
+
+	categories.append(cleaned)
+	if auto_select:
+		selected_category = cleaned
+	save_categories()
+	_rebuild_category_chips()
+	categories_changed.emit(get_categories())
+	_set_status("Added category '%s' (saved)." % cleaned, Color(0.55, 0.94, 0.65))
+	return true
+
+
+func remove_category(cat_name: String) -> bool:
+	if categories.size() <= 1:
+		_set_status("Keep at least 1 category.", Color(0.96, 0.56, 0.46))
+		return false
+
+	var idx := categories.find(cat_name)
+	if idx == -1:
+		idx = _find_category_index_ci(cat_name)
+	if idx == -1:
+		return false
+
+	var removed_name := categories[idx]
+	categories.remove_at(idx)
+	if selected_category == removed_name or not (selected_category in categories):
+		var next_idx: int = clampi(idx, 0, categories.size() - 1)
+		selected_category = categories[next_idx]
+
+	save_categories()
+	_rebuild_category_chips()
+	categories_changed.emit(get_categories())
+	_set_status("Removed category '%s' (saved)." % removed_name, Color(0.95, 0.72, 0.56))
+	return true
+
+
+func reset_categories() -> void:
+	categories = DEFAULT_CATEGORIES.duplicate()
+	if not (selected_category in categories):
+		selected_category = categories[0]
+	save_categories()
+	_rebuild_category_chips()
+	categories_changed.emit(get_categories())
+	_set_status("Restored default categories.", Color(0.70, 0.86, 0.98))
+
+
+func _sanitize_category_name(raw_name: String) -> String:
+	var s := raw_name.strip_edges().replace("\n", " ").replace("\r", " ")
+	while s.find("  ") != -1:
+		s = s.replace("  ", " ")
+	if s.length() > MAX_CATEGORY_NAME_LEN:
+		s = s.substr(0, MAX_CATEGORY_NAME_LEN).strip_edges()
+	return s
+
+
+func _find_category_index_ci(cat_name: String) -> int:
+	var target := cat_name.strip_edges().to_lower()
+	for i in range(categories.size()):
+		if categories[i].to_lower() == target:
+			return i
+	return -1
+
+
+func _on_new_category_submitted(submitted_text: String) -> void:
+	if add_category(submitted_text, true):
+		if _new_cat_edit != null:
+			_new_cat_edit.text = ""
+
+
+func _on_add_category_pressed() -> void:
+	if _new_cat_edit == null:
+		return
+	if add_category(_new_cat_edit.text, true):
+		_new_cat_edit.text = ""
+
+
+func _rebuild_category_chips() -> void:
+	if _cat_grid == null:
+		return
+	for ch in _cat_grid.get_children():
+		_cat_grid.remove_child(ch)
+		ch.queue_free()
+	_cat_buttons.clear()
+	_cat_remove_buttons.clear()
+
+	var can_remove := categories.size() > 1
+	for c in categories:
+		var cell := HBoxContainer.new()
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_theme_constant_override("separation", 2)
+
+		var b := Button.new()
+		b.text = c
+		b.tooltip_text = c
+		b.clip_text = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 26)
+		b.add_theme_font_size_override("font_size", 11)
+		var cat_copy := c
+		b.pressed.connect(func(): _select_category(cat_copy))
+		cell.add_child(b)
+		_cat_buttons[c] = b
+
+		var del_btn := Button.new()
+		del_btn.text = "×"
+		del_btn.custom_minimum_size = Vector2(22, 26)
+		del_btn.disabled = not can_remove
+		del_btn.tooltip_text = ("Remove '%s'" % c) if can_remove else "Keep at least 1 category"
+		del_btn.add_theme_font_size_override("font_size", 12)
+		del_btn.add_theme_stylebox_override("normal", _sb_del_idle)
+		del_btn.add_theme_stylebox_override("hover", _sb_del_hover)
+		del_btn.add_theme_stylebox_override("pressed", _sb_del_hover)
+		del_btn.add_theme_stylebox_override("disabled", _sb_del_disabled)
+		del_btn.add_theme_color_override("font_color", Color(0.95, 0.66, 0.66))
+		del_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.94, 0.94))
+		del_btn.add_theme_color_override("font_disabled_color", Color(0.42, 0.44, 0.48))
+		del_btn.pressed.connect(func(): remove_category(cat_copy))
+		cell.add_child(del_btn)
+		_cat_remove_buttons[c] = del_btn
+
+		_cat_grid.add_child(cell)
+
 	_refresh_chip_styles()
 
 
+func _set_status(msg: String, col: Color = Color(0.62, 0.72, 0.78)) -> void:
+	if _status_lbl == null:
+		return
+	_status_lbl.text = msg
+	_status_lbl.add_theme_color_override("font_color", col)
+
+
 func open_report(shot_img: Image, summary_text: String, default_category: String = "") -> void:
-	if not default_category.is_empty() and default_category in CATEGORIES:
-		selected_category = default_category
+	if not default_category.is_empty():
+		var idx := _find_category_index_ci(default_category)
+		if idx != -1:
+			selected_category = categories[idx]
+	if not (selected_category in categories) and not categories.is_empty():
+		selected_category = categories[0]
 	_ctx_label.text = summary_text
 	_note_edit.text = ""
+	if _new_cat_edit != null:
+		_new_cat_edit.text = ""
+	_set_status(DEFAULT_STATUS_TEXT)
 	if shot_img != null and not shot_img.is_empty():
 		_preview_tex.texture = ImageTexture.create_from_image(shot_img)
 	else:
@@ -254,14 +521,14 @@ func _cancel() -> void:
 	report_cancelled.emit()
 
 
-func _flat_sb(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
+func _flat_sb(bg: Color, border: Color, bw: int, pad_x: int = 8) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(bw)
 	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
 	sb.content_margin_top = 4
 	sb.content_margin_bottom = 4
 	return sb
