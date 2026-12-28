@@ -60,6 +60,7 @@ var _coffer_opened: bool = false
 var _has_foliage_built: bool = false
 var _coffer_light: OmniLight3D = null
 var _chunk_state: Dictionary = {}
+var _chunk_base_state: Dictionary = {}
 
 
 static func get_required_glb_names() -> PackedStringArray:
@@ -99,7 +100,7 @@ func is_water_at(x: float, z: float) -> bool:
 	return TerrainMath.is_water_at(x, z)
 
 
-func build_base(parent: Node3D, asset_loader) -> void:
+func begin_chunked_base(parent: Node3D, asset_loader) -> void:
 	world_root = parent
 	loader = asset_loader
 	settlement_layout = self
@@ -111,6 +112,7 @@ func build_base(parent: Node3D, asset_loader) -> void:
 	_chain_drop_t = 0.0
 	_coffer_opened = false
 	_chunk_state.clear()
+	_chunk_base_state.clear()
 
 	proc_materials = ProceduralMaterialsScript.new(asset_loader)
 	procedural_trees = ProceduralTreesScript.new()
@@ -118,22 +120,237 @@ func build_base(parent: Node3D, asset_loader) -> void:
 
 	if not open_world_mode:
 		_setup_environment()
-	_build_terrain()
-	if not open_world_mode:
-		_build_horizon_ring()
-	_build_water()
-	if not open_world_mode:
-		_build_perimeter_bounds()
 
-	var setpieces_root := Node3D.new()
-	setpieces_root.name = "GhentHeroSetpieces"
-	world_root.add_child(setpieces_root)
-	_build_quay_embankment_walls(setpieces_root)
-	_build_sint_michielsbrug(setpieces_root)
-	_build_north_canal_bridge(setpieces_root)
-	_build_gravensteen_castle(setpieces_root)
-	_build_canal_toll_chain_and_winch(setpieces_root)
-	_build_river_barges(setpieces_root)
+	var terrain := Node3D.new()
+	terrain.name = "Terrain"
+	world_root.add_child(terrain)
+
+	var nx := 96
+	var nz := 96
+	var vcount := (nx + 1) * (nz + 1)
+	var heights := PackedFloat32Array()
+	heights.resize(vcount)
+	var verts := PackedVector3Array()
+	verts.resize(vcount)
+	var normals := PackedVector3Array()
+	normals.resize(vcount)
+	var tangents := PackedFloat32Array()
+	tangents.resize(vcount * 4)
+	var uvs := PackedVector2Array()
+	uvs.resize(vcount)
+	var colors := PackedColorArray()
+	colors.resize(vcount)
+
+	_chunk_base_state = {
+		"stage": "terrain_heights",
+		"terrain": terrain,
+		"half": 142.0,
+		"nx": nx,
+		"nz": nz,
+		"row": 0,
+		"heights": heights,
+		"verts": verts,
+		"normals": normals,
+		"tangents": tangents,
+		"uvs": uvs,
+		"colors": colors,
+		"setpieces_root": null,
+		"sp_idx": 0,
+	}
+
+
+func step_chunked_base(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	if _chunk_base_state.is_empty():
+		return true
+	var stage: String = str(_chunk_base_state.get("stage", "done"))
+	if stage == "done":
+		return true
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+	var half: float = float(_chunk_base_state["half"])
+	var nx: int = int(_chunk_base_state["nx"])
+	var nz: int = int(_chunk_base_state["nz"])
+	var stride := nx + 1
+	var step_x := (half * 2.0) / float(nx)
+	var step_z := (half * 2.0) / float(nz)
+
+	while stage != "done":
+		match stage:
+			"terrain_heights":
+				var heights: PackedFloat32Array = _chunk_base_state["heights"]
+				var row: int = int(_chunk_base_state["row"])
+				while row <= nz:
+					var z := lerpf(-half, half, float(row) / float(nz))
+					var base := row * stride
+					for ix in range(stride):
+						var x := lerpf(-half, half, float(ix) / float(nx))
+						heights[base + ix] = TerrainMath.sample_ground_y(x, z)
+					row += 1
+					if not sync_flush and (row & 3) == 0 and (Time.get_ticks_usec() - t0) >= budget_usec:
+						break
+				_chunk_base_state["row"] = row
+				if row > nz:
+					_chunk_base_state["stage"] = "terrain_verts"
+					_chunk_base_state["row"] = 0
+					stage = "terrain_verts"
+				if not sync_flush:
+					return false
+			"terrain_verts":
+				var heights: PackedFloat32Array = _chunk_base_state["heights"]
+				var verts: PackedVector3Array = _chunk_base_state["verts"]
+				var normals: PackedVector3Array = _chunk_base_state["normals"]
+				var tangents: PackedFloat32Array = _chunk_base_state["tangents"]
+				var uvs: PackedVector2Array = _chunk_base_state["uvs"]
+				var colors: PackedColorArray = _chunk_base_state["colors"]
+				var row: int = int(_chunk_base_state["row"])
+				while row <= nz:
+					var tz := float(row) / float(nz)
+					var z := lerpf(-half, half, tz)
+					var base := row * stride
+					var row_u := maxi(row - 1, 0)
+					var row_d := mini(row + 1, nz)
+					var dz_span := float(row_d - row_u) * step_z
+					for ix in range(stride):
+						var tx := float(ix) / float(nx)
+						var x := lerpf(-half, half, tx)
+						var idx := base + ix
+						var y := heights[idx]
+						var ix_l := maxi(ix - 1, 0)
+						var ix_r := mini(ix + 1, nx)
+						var dx_span := float(ix_r - ix_l) * step_x
+						var hl := heights[base + ix_l]
+						var hr := heights[base + ix_r]
+						var hd := heights[row_u * stride + ix]
+						var hu := heights[row_d * stride + ix]
+						var nrm := Vector3((hl - hr) / dx_span, 1.0, (hd - hu) / dz_span).normalized()
+						var t_vec := Vector3(dx_span, hr - hl, 0.0).normalized()
+						var b_vec := Vector3(0.0, hu - hd, dz_span)
+						var t_sign := -1.0 if nrm.cross(t_vec).dot(b_vec) < 0.0 else 1.0
+
+						var c_dist := TerrainMath.cobble_signed_dist(x, z)
+						var r_dist := TerrainMath.road_signed_dist(x, z)
+						var riv_d := TerrainMath.leie_signed_dist(x, z)
+						var moat_d := TerrainMath.moat_signed_dist(x, z)
+
+						var c_fade := 1.0
+						if x > 86.0 and absf(z - 4.0) < 12.0:
+							c_fade = 1.0 - smoothstep(88.0, 102.0, x)
+						var w_cobble := (1.0 - smoothstep(-0.5, 1.2, c_dist)) * c_fade
+						var w_road := (1.0 - smoothstep(-0.4, 1.6, r_dist)) * (1.0 - w_cobble * 0.85)
+						var w_mud := (1.0 - smoothstep(-1.0, 2.5, minf(riv_d, moat_d))) * 0.85
+						var w_dirt := clampf(maxf(w_road, w_mud), 0.0, 1.0)
+						var w_rock := 1.0 - smoothstep(0.70, 0.84, nrm.y)
+
+						verts[idx] = Vector3(x, y, z)
+						normals[idx] = nrm
+						uvs[idx] = Vector2(tx, tz)
+						colors[idx] = Color(w_cobble, w_dirt, 0.0, w_rock)
+						var t4 := idx * 4
+						tangents[t4] = t_vec.x
+						tangents[t4 + 1] = t_vec.y
+						tangents[t4 + 2] = t_vec.z
+						tangents[t4 + 3] = t_sign
+					row += 1
+					if not sync_flush and (row & 3) == 0 and (Time.get_ticks_usec() - t0) >= budget_usec:
+						break
+				_chunk_base_state["row"] = row
+				if row > nz:
+					_chunk_base_state["stage"] = "terrain_commit"
+					stage = "terrain_commit"
+				if not sync_flush:
+					return false
+			"terrain_commit":
+				var indices := PackedInt32Array()
+				indices.resize(nx * nz * 6)
+				var k := 0
+				for iz in range(nz):
+					var r0 := iz * stride
+					var r1 := r0 + stride
+					for ix in range(nx):
+						var a := r0 + ix
+						var b := a + 1
+						var c := r1 + ix + 1
+						var d := r1 + ix
+						indices[k] = a
+						indices[k + 1] = b
+						indices[k + 2] = c
+						indices[k + 3] = a
+						indices[k + 4] = c
+						indices[k + 5] = d
+						k += 6
+				var arrays := []
+				arrays.resize(Mesh.ARRAY_MAX)
+				arrays[Mesh.ARRAY_VERTEX] = _chunk_base_state["verts"]
+				arrays[Mesh.ARRAY_NORMAL] = _chunk_base_state["normals"]
+				arrays[Mesh.ARRAY_TANGENT] = _chunk_base_state["tangents"]
+				arrays[Mesh.ARRAY_TEX_UV] = _chunk_base_state["uvs"]
+				arrays[Mesh.ARRAY_COLOR] = _chunk_base_state["colors"]
+				arrays[Mesh.ARRAY_INDEX] = indices
+
+				var amesh := ArrayMesh.new()
+				amesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+				terrain_splat_mat = _make_ghent_terrain_shader()
+
+				var terrain: Node3D = _chunk_base_state["terrain"]
+				var mi := MeshInstance3D.new()
+				mi.name = "GhentTerrainVisual"
+				mi.mesh = amesh
+				mi.material_override = terrain_splat_mat
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				terrain.add_child(mi)
+				mi.create_trimesh_collision()
+
+				_chunk_base_state.erase("heights")
+				_chunk_base_state.erase("verts")
+				_chunk_base_state.erase("normals")
+				_chunk_base_state.erase("tangents")
+				_chunk_base_state.erase("uvs")
+				_chunk_base_state.erase("colors")
+				_chunk_base_state["stage"] = "water_and_bounds"
+				stage = "water_and_bounds"
+				if not sync_flush:
+					return false
+			"water_and_bounds":
+				if not open_world_mode:
+					_build_horizon_ring()
+				_build_water()
+				if not open_world_mode:
+					_build_perimeter_bounds()
+				var setpieces_root := Node3D.new()
+				setpieces_root.name = "GhentHeroSetpieces"
+				world_root.add_child(setpieces_root)
+				_chunk_base_state["setpieces_root"] = setpieces_root
+				_chunk_base_state["sp_idx"] = 0
+				_chunk_base_state["stage"] = "setpieces"
+				stage = "setpieces"
+				if not sync_flush:
+					return false
+			"setpieces":
+				var sp_root: Node3D = _chunk_base_state["setpieces_root"]
+				var sp_idx: int = int(_chunk_base_state["sp_idx"])
+				while sp_idx < 6:
+					match sp_idx:
+						0: _build_quay_embankment_walls(sp_root)
+						1: _build_sint_michielsbrug(sp_root)
+						2: _build_north_canal_bridge(sp_root)
+						3: _build_gravensteen_castle(sp_root)
+						4: _build_canal_toll_chain_and_winch(sp_root)
+						5: _build_river_barges(sp_root)
+					sp_idx += 1
+					if not sync_flush and (Time.get_ticks_usec() - t0) >= budget_usec:
+						break
+				_chunk_base_state["sp_idx"] = sp_idx
+				if sp_idx >= 6:
+					_chunk_base_state.clear()
+					return true
+				return false
+	return true
+
+
+func build_base(parent: Node3D, asset_loader) -> void:
+	begin_chunked_base(parent, asset_loader)
+	while not step_chunked_base(999.0, true):
+		pass
 
 
 func build_post_layout() -> void:
@@ -248,8 +465,8 @@ func _spawn_layout_fences_and_lanterns(data: Dictionary) -> void:
 		_json_lanterns.append(post)
 
 
-func _build_foliage_groundcover(data: Dictionary, tree_positions: Array) -> void:
-	var foliage_cfg := {
+func _make_foliage_cfg(data: Dictionary, tree_positions: Array) -> Dictionary:
+	return {
 		"data": data,
 		"tree_positions": tree_positions,
 		"half_extent": 134.0,
@@ -273,7 +490,10 @@ func _build_foliage_groundcover(data: Dictionary, tree_positions: Array) -> void
 		"woodland_fern_attempts": 600,
 		"woodland_fern_cap": 200,
 	}
-	foliage_system.build(world_root, self, foliage_cfg)
+
+
+func _build_foliage_groundcover(data: Dictionary, tree_positions: Array) -> void:
+	foliage_system.build(world_root, self, _make_foliage_cfg(data, tree_positions))
 	_has_foliage_built = true
 	if world_env != null:
 		set_time_mood(current_mood)
@@ -299,10 +519,11 @@ func begin_chunked_layout(asset_loader) -> void:
 		"buildings": data.get("buildings", []),
 		"b_idx": 0,
 		"tree_positions": [],
+		"foliage_started": false,
 	}
 
 
-func step_chunked_layout(budget_ms: float = 4.0, _sync_flush: bool = false) -> bool:
+func step_chunked_layout(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
 	if _chunk_state.is_empty():
 		return true
 	var stage: String = str(_chunk_state.get("stage", "done"))
@@ -319,7 +540,7 @@ func step_chunked_layout(budget_ms: float = 4.0, _sync_flush: bool = false) -> b
 				_spawn_layout_building(blds[idx] as Dictionary)
 				idx += 1
 				spawned += 1
-				if spawned >= 2 and (Time.get_ticks_usec() - t0) >= budget_usec:
+				if not sync_flush and spawned >= 2 and (Time.get_ticks_usec() - t0) >= budget_usec:
 					break
 			_chunk_state["b_idx"] = idx
 			if idx >= blds.size():
@@ -330,6 +551,11 @@ func step_chunked_layout(budget_ms: float = 4.0, _sync_flush: bool = false) -> b
 			_chunk_state["stage"] = "trees"
 			return false
 		"trees":
+			if not bool(_chunk_state.get("tree_pool_started", false)):
+				procedural_trees.begin_chunked_variant_pool(loader)
+				_chunk_state["tree_pool_started"] = true
+			if not procedural_trees.step_chunked_variant_pool(budget_ms, sync_flush):
+				return false
 			var tree_stats: Dictionary = procedural_trees.spawn_valley_trees_and_bushes(
 				_layout_root, _chunk_state["data"] as Dictionary, self, false
 			)
@@ -337,7 +563,19 @@ func step_chunked_layout(budget_ms: float = 4.0, _sync_flush: bool = false) -> b
 			_chunk_state["stage"] = "foliage"
 			return false
 		"foliage":
-			_build_foliage_groundcover(_chunk_state["data"] as Dictionary, _chunk_state["tree_positions"] as Array)
+			if not bool(_chunk_state.get("foliage_started", false)):
+				foliage_system.begin_chunked_build(
+					world_root,
+					self,
+					_make_foliage_cfg(_chunk_state["data"] as Dictionary, _chunk_state["tree_positions"] as Array)
+				)
+				_chunk_state["foliage_started"] = true
+			var f_done: bool = foliage_system.step_chunked_build(budget_ms, sync_flush)
+			if not f_done:
+				return false
+			_has_foliage_built = true
+			if world_env != null:
+				set_time_mood(current_mood)
 			_chunk_state.clear()
 			return true
 	return true

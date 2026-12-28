@@ -27,6 +27,7 @@ var _mesh_wheat: ArrayMesh = null
 var _mesh_reed: ArrayMesh = null
 var _mesh_fern: ArrayMesh = null
 var _terrain_maps: Dictionary = {}
+var _chunk_build: Dictionary = {}
 
 var _stats: Dictionary = {}
 
@@ -37,6 +38,10 @@ func get_stats() -> Dictionary:
 
 func get_terrain_maps() -> Dictionary:
 	return _terrain_maps
+
+
+func clear_chunk_state() -> void:
+	_chunk_build.clear()
 
 
 func update_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float, downdraft: Dictionary = {}) -> void:
@@ -88,11 +93,25 @@ func build(parent: Node3D, wb, config: Dictionary = {}) -> Dictionary:
 
 
 func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_positions: Array = [], config: Dictionary = {}) -> Dictionary:
+	begin_chunked_groundcover(world_root, layout_owner, data, tree_positions, config)
+	while not step_chunked_build(999.0, true):
+		pass
+	return _stats
+
+
+func begin_chunked_build(parent: Node3D, wb, config: Dictionary = {}) -> void:
+	var data: Dictionary = config.get("data", {})
+	var tree_positions: Array = config.get("tree_positions", [])
+	begin_chunked_groundcover(parent, wb, data, tree_positions, config)
+
+
+func begin_chunked_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_positions: Array = [], config: Dictionary = {}) -> void:
 	if _dressing_root != null and is_instance_valid(_dressing_root):
 		_dressing_root.queue_free()
 		_dressing_root = null
 	_grass_ring = null
 	_grass_spawner = null
+	_chunk_build.clear()
 
 	_dressing_root = Node3D.new()
 	_dressing_root.name = "GroundDressing"
@@ -101,7 +120,6 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 	_ensure_meshes_and_materials()
 
 	# Optional region-agnostic overrides (when empty, preserves exact Heverlee behavior)
-	var use_custom := not config.is_empty()
 	var half_ext := float(config.get("half_extent", 148.0))
 	var grid_min := -half_ext
 	var grid_max := half_ext
@@ -127,18 +145,6 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 
 	var cell_size := (grid_max - grid_min) / float(grid_cells)
 	var num_cells := grid_cells * grid_cells
-
-	# Pre-allocate cell transform/color arrays for specialized crop, reed & fern layers
-	var wheat_tfs := _alloc_cell_arrays(num_cells)
-	var wheat_cols := _alloc_cell_arrays(num_cells)
-	var fern_tfs := _alloc_cell_arrays(num_cells)
-	var fern_cols := _alloc_cell_arrays(num_cells)
-	var reed_tfs := _alloc_cell_arrays(num_cells)
-	var reed_cols := _alloc_cell_arrays(num_cells)
-
-	var cnt_wheat := 0
-	var cnt_fern := 0
-	var cnt_reed := 0
 
 	# 1. Unified Terrain Height/Normal/Albedo/Biome LUTs + 16x16m 3-Clump Grass & Wildflower Spawner
 	var grass_excl_cb: Callable
@@ -180,241 +186,362 @@ func build_groundcover(world_root: Node3D, layout_owner, data: Dictionary, tree_
 		grass_excl_cb,
 		crop_gold_cb
 	)
-	_terrain_maps = sampler.bake_terrain_maps(int(config.get("lut_resolution", 160)))
-	# Shift GPU world_bounds into world space when hosted inside an offset SeamlessOverworld3D district slot!
-	if _dressing_root.is_inside_tree() and _terrain_maps.has("world_bounds"):
-		var w_off: Vector3 = _dressing_root.global_position
-		if w_off.length_squared() > 0.0001:
-			var wb: Vector4 = _terrain_maps["world_bounds"]
-			_terrain_maps["world_bounds"] = Vector4(wb.x + w_off.x, wb.y + w_off.z, wb.z, wb.w)
-	for smat in _shared_mats:
-		TerrainSamplerScript.apply_maps_to_material(smat, _terrain_maps)
+	sampler.begin_bake_terrain_maps(int(config.get("lut_resolution", 160)))
 
-	# Apply Macro Canopy AO to the terrain splatmap shader so forests stay grounded at 400m flight altitude
-	if not tree_positions.is_empty():
-		var wb_target = null
-		if layout_owner != null:
-			if layout_owner.has_method("apply_macro_canopy_ao"):
-				wb_target = layout_owner
-			elif "world_builder" in layout_owner and layout_owner.world_builder != null and layout_owner.world_builder.has_method("apply_macro_canopy_ao"):
-				wb_target = layout_owner.world_builder
-		if wb_target != null:
-			wb_target.apply_macro_canopy_ao(tree_positions, sampler.world_min, sampler.world_size)
-
-	# Flight-safe GPUParticles3D grass ring on Forward+ (zero CPU streaming stutter + 80m AGL cutoff),
-	# with automatic graceful fallback to 16x16m ChunkedGrassSpawner3D on headless/compatibility backends.
-	var has_forward_rd := (RenderingServer.get_rendering_device() != null and DisplayServer.get_name() != "headless")
-	var use_gpu_ring := bool(config.get("use_gpu_grass_ring", has_forward_rd))
-	var cnt_grass := 0
-	var cnt_sedge := 0
-	var cnt_flower := 0
-	var grass_stats: Dictionary = {}
-
-	if use_gpu_ring:
-		_grass_ring = FlightGrassRingScript.new()
-		_grass_ring.name = "FlightGrassRing3D"
-		var saved_q := str(GameState.foliage_quality) if GameState != null else "high"
-		_grass_ring.quality_preset = str(config.get("foliage_quality", saved_q))
-		_grass_ring.grid_rows = int(config.get("gpu_grid_rows", 30))
-		_grass_ring.grid_spacing = float(config.get("gpu_grid_spacing", 1.50))
-		_grass_ring.clumps_per_cell = int(config.get("clumps_per_cell", 3))
-		_grass_ring.blades_per_clump = int(config.get("gpu_blades_per_clump", 3))
-		_grass_ring.clump_radius = float(config.get("clump_radius", 0.78))
-		_grass_ring.wildflower_chance = float(config.get("wildflower_chance", 0.16))
-		_grass_ring.clover_patch_density = float(config.get("clover_patch_density", 0.62))
-		_grass_ring.max_ring_distance = float(config.get("max_ring_distance", 175.0))
-		_grass_ring.fade_start = 132.0
-		_grass_ring.fade_end = 175.0
-		_grass_ring.altitude_cutoff_agl = float(config.get("altitude_cutoff_agl", 95.0))
-		grass_stats = _grass_ring.configure_from_maps(_terrain_maps, sampler.height_cb)
-		_dressing_root.add_child(_grass_ring)
-		cnt_grass = int(grass_stats.get("gpu_particles", 0))
-		grass_stats["chunks"] = int(grass_stats.get("draw_calls", 5))
-	else:
-		_grass_spawner = ChunkedGrassSpawnerScript.new()
-		_grass_spawner.name = "SeamlessGrassSpawner"
-		_grass_spawner.world_bounds_min = Vector2(grid_min, grid_min)
-		_grass_spawner.world_bounds_size = Vector2(grid_max - grid_min, grid_max - grid_min)
-		_grass_spawner.chunk_size = float(config.get("grass_chunk_size", 16.0))
-		_grass_spawner.clump_cell_size = float(config.get("clump_cell_size", 3.2))
-		_grass_spawner.clumps_per_cell = int(config.get("clumps_per_cell", 3))
-		_grass_spawner.instances_per_clump = int(config.get("instances_per_clump", 9))
-		_grass_spawner.clump_radius = float(config.get("clump_radius", 0.96))
-		_grass_spawner.wildflower_chance = float(config.get("wildflower_chance", 0.14))
-		_grass_spawner.clover_patch_density = float(config.get("clover_patch_density", 0.56))
-		_grass_spawner.scatter_seed = int(config.get("seed", 424299))
-		_grass_spawner.fade_start = 76.0
-		_grass_spawner.fade_end = 102.0
-		_grass_spawner.visibility_range_end = 110.0
-		_grass_spawner.altitude_cutoff_agl = float(config.get("altitude_cutoff_agl", 80.0))
-		_dressing_root.add_child(_grass_spawner)
-
-		grass_stats = _grass_spawner.bake_from_sampler(sampler, grass_excl_cb, poppy_zone_cb, _terrain_maps)
-		cnt_grass = int(grass_stats.get("grass", 0))
-		cnt_sedge = int(grass_stats.get("sedge", 0))
-		cnt_flower = int(grass_stats.get("flowers", 0))
-
-	# 2. Dense Furrow-Aligned 3D Golden Wheat / Barley Fields
-	var wheat_fields: Array = []
-	if has_wheat_rects:
-		for wr in custom_wheat_rects:
-			if wr is Rect2:
-				var r: Rect2 = wr
-				wheat_fields.append([r.get_center(), r.size * 0.5])
-	elif not has_exclude_cb:
-		wheat_fields = [
-			[Vector2(-118.0, -4.0), Vector2(14.6, 10.6)],
-			[Vector2(-76.0, 48.0), Vector2(15.6, 9.6)],
-			[Vector2(92.0, -52.0), Vector2(15.6, 10.6)],
-			[Vector2(104.0, 12.0), Vector2(14.6, 10.6)],
-		]
-	for wf in wheat_fields:
-		var center: Vector2 = wf[0]
-		var half: Vector2 = wf[1]
-		var step_x := 0.72
-		var step_z := 0.78
-		var wx := center.x - half.x
-		while wx <= center.x + half.x:
-			var wz := center.y - half.y
-			while wz <= center.y + half.y:
-				var jx := wx + rng.randf_range(-0.28, 0.28)
-				var jz := wz + rng.randf_range(-0.28, 0.28)
-				var valid_w := false
-				if has_wheat_rects:
-					valid_w = (not has_exclude_cb) or (not bool(exclude_cb.call(jx, jz)))
-				else:
-					valid_w = (not _is_inside_excl_box(jx, jz, excl_boxes)) and (_crop_gold_sdf(jx, jz) < 0.2)
-				if valid_w:
-					var ci := _cell_index_cfg(jx, jz, grid_min, cell_size, grid_cells)
-					var gy: float = _sample_y(layout_owner, jx, jz) - 0.03
-					var sc_y := rng.randf_range(0.86, 1.24)
-					var sc_xz := rng.randf_range(0.92, 1.28)
-					var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc_xz, sc_y, sc_xz)), Vector3(jx, gy, jz))
-					var w_var := rng.randf_range(0.88, 1.12)
-					(wheat_tfs[ci] as Array).append(xf)
-					(wheat_cols[ci] as Array).append(Color(w_var * 1.04, w_var * 0.96, w_var * 0.72))
-					cnt_wheat += 1
-				wz += step_z
-			wx += step_x
-
-	# 3. Reeds & Cattails hugging natural banks / shallow water edges
-	if has_water_edge_cb:
-		var reed_attempts := int(config.get("reed_attempts", 18000))
-		var reed_cap := int(config.get("reed_cap", 2400))
-		for _r in range(reed_attempts):
-			if cnt_reed >= reed_cap:
-				break
-			var rx := rng.randf_range(grid_min + 2.0, grid_max - 2.0)
-			var rz := rng.randf_range(grid_min + 2.0, grid_max - 2.0)
-			if not bool(water_edge_cb.call(rx, rz)):
-				continue
-			var ci := _cell_index_cfg(rx, rz, grid_min, cell_size, grid_cells)
-			var ty: float = _sample_y(layout_owner, rx, rz)
-			var ry: float = maxf(waterline_y - 0.08, ty - 0.12)
-			var rs := rng.randf_range(0.88, 1.44)
-			var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(rs, rs * rng.randf_range(0.92, 1.28), rs)), Vector3(rx, ry, rz))
-			var rt := rng.randf_range(0.86, 1.12)
-			(reed_tfs[ci] as Array).append(xf)
-			(reed_cols[ci] as Array).append(Color(rt, rt * 1.02, rt * 0.88))
-			cnt_reed += 1
-	elif not has_exclude_cb:
-		for _r in range(1350):
-			var rz := rng.randf_range(-140.0, 140.0)
-			# Keep core market bridge, quay warehouse apron, timber footbridge, and south lock clear
-			if absf(rz) < 6.0 or (rz > 14.0 and rz < 29.0) or absf(rz - 90.0) < 5.5:
-				continue
-			var side_e := rng.randf() < 0.5
-			var rx := rng.randf_range(19.65, 20.65) if side_e else rng.randf_range(11.35, 12.35)
-			if _is_inside_excl_box(rx, rz, excl_boxes):
-				continue
-			var ci := _cell_index_cfg(rx, rz, grid_min, cell_size, grid_cells)
-			var ry: float = -0.52 if (rx > 12.2 and rx < 19.8) else (_sample_y(layout_owner, rx, rz) - 0.12)
-			var rs := rng.randf_range(0.85, 1.38)
-			var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(rs, rs * rng.randf_range(0.92, 1.24), rs)), Vector3(rx, ry, rz))
-			var rt := rng.randf_range(0.86, 1.12)
-			(reed_tfs[ci] as Array).append(xf)
-			(reed_cols[ci] as Array).append(Color(rt, rt * 1.02, rt * 0.88))
-			cnt_reed += 1
-
-	# 4. Woodland Ferns clustering organically around tree bases + optional woodland_cb
-	for tp_v in tree_positions:
-		var tp: Vector2 = tp_v
-		if not has_exclude_cb and absf(tp.x + 1.8) < 14.0 and absf(tp.y) < 14.0:
-			continue
-		var f_cnt := rng.randi_range(6, 11)
-		for _f in range(f_cnt):
-			var ang := rng.randf_range(0.0, TAU)
-			var dist := rng.randf_range(0.95, 2.95)
-			var fx := tp.x + cos(ang) * dist
-			var fz := tp.y + sin(ang) * dist
-			if fx < grid_min + 1.0 or fx > grid_max - 1.0 or fz < grid_min + 1.0 or fz > grid_max - 1.0:
-				continue
-			if has_exclude_cb:
-				if bool(exclude_cb.call(fx, fz)):
-					continue
-			else:
-				if fx > 11.4 and fx < 20.6:
-					continue
-				if _is_on_cobble_or_road(fx, fz) or _is_inside_excl_box(fx, fz, excl_boxes):
-					continue
-			var ci := _cell_index_cfg(fx, fz, grid_min, cell_size, grid_cells)
-			var fy: float = _sample_y(layout_owner, fx, fz) - 0.02
-			var fs := rng.randf_range(0.80, 1.35)
-			var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(fs, fs, fs)), Vector3(fx, fy, fz))
-			var ft := rng.randf_range(0.85, 1.12)
-			(fern_tfs[ci] as Array).append(xf)
-			(fern_cols[ci] as Array).append(Color(ft * 0.90, ft * 1.05, ft * 0.86))
-			cnt_fern += 1
-
-	if has_woodland_cb:
-		var fern_attempts := int(config.get("woodland_fern_attempts", 8000))
-		var fern_cap := int(config.get("woodland_fern_cap", 1800))
-		var added_wood := 0
-		for _wf in range(fern_attempts):
-			if added_wood >= fern_cap:
-				break
-			var fx := rng.randf_range(grid_min + 2.0, grid_max - 2.0)
-			var fz := rng.randf_range(grid_min + 2.0, grid_max - 2.0)
-			if not bool(woodland_cb.call(fx, fz)):
-				continue
-			if has_exclude_cb and bool(exclude_cb.call(fx, fz)):
-				continue
-			var ci := _cell_index_cfg(fx, fz, grid_min, cell_size, grid_cells)
-			var fy: float = _sample_y(layout_owner, fx, fz) - 0.02
-			var fs := rng.randf_range(0.85, 1.42)
-			var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(fs, fs, fs)), Vector3(fx, fy, fz))
-			var ft := rng.randf_range(0.82, 1.12)
-			(fern_tfs[ci] as Array).append(xf)
-			(fern_cols[ci] as Array).append(Color(ft * 0.88, ft * 1.06, ft * 0.84))
-			cnt_fern += 1
-			added_wood += 1
-
-	var mat_wheat: ShaderMaterial = _shared_mats[0]
-	var mat_reed: ShaderMaterial = _shared_mats[1]
-	var mat_fern: ShaderMaterial = _shared_mats[2]
-
-	var batches := int(grass_stats.get("chunks", 0))
-	batches += _emit_chunk_meshes("WheatChunk", _mesh_wheat, mat_wheat, wheat_tfs, wheat_cols, 154.0, grid_min, cell_size, grid_cells)
-	batches += _emit_chunk_meshes("ReedChunk", _mesh_reed, mat_reed, reed_tfs, reed_cols, 110.0, grid_min, cell_size, grid_cells)
-	batches += _emit_chunk_meshes("FernChunk", _mesh_fern, mat_fern, fern_tfs, fern_cols, 84.0, grid_min, cell_size, grid_cells)
-
-	# 5. Canal / Fen water lily pads & subtle cream blossoms
-	if has_water_surface_cb:
-		batches += _build_custom_lilies(rng, grid_min, grid_max, waterline_y, water_surface_cb, int(config.get("lily_cap", 260)))
-	elif not has_exclude_cb:
-		batches += _build_canal_lilies(rng)
-
-	_stats = {
-		"grass": cnt_grass,
-		"sedge": cnt_sedge,
-		"wheat": cnt_wheat,
-		"reeds": cnt_reed,
-		"flowers": cnt_flower,
-		"ferns": cnt_fern,
-		"grass_chunks": int(grass_stats.get("chunks", 0)),
-		"batches": batches,
+	_chunk_build = {
+		"stage": "bake_lut",
+		"layout_owner": layout_owner,
+		"tree_positions": tree_positions,
+		"config": config,
+		"sampler": sampler,
+		"rng": rng,
+		"grid_min": grid_min,
+		"grid_max": grid_max,
+		"grid_cells": grid_cells,
+		"cell_size": cell_size,
+		"waterline_y": waterline_y,
+		"exclude_cb": exclude_cb,
+		"water_edge_cb": water_edge_cb,
+		"water_surface_cb": water_surface_cb,
+		"woodland_cb": woodland_cb,
+		"custom_wheat_rects": custom_wheat_rects,
+		"has_exclude_cb": has_exclude_cb,
+		"has_wheat_rects": has_wheat_rects,
+		"has_water_edge_cb": has_water_edge_cb,
+		"has_water_surface_cb": has_water_surface_cb,
+		"has_woodland_cb": has_woodland_cb,
+		"excl_boxes": excl_boxes,
+		"grass_excl_cb": grass_excl_cb,
+		"poppy_zone_cb": poppy_zone_cb,
+		"wheat_tfs": _alloc_cell_arrays(num_cells),
+		"wheat_cols": _alloc_cell_arrays(num_cells),
+		"fern_tfs": _alloc_cell_arrays(num_cells),
+		"fern_cols": _alloc_cell_arrays(num_cells),
+		"reed_tfs": _alloc_cell_arrays(num_cells),
+		"reed_cols": _alloc_cell_arrays(num_cells),
+		"cnt_grass": 0,
+		"cnt_sedge": 0,
+		"cnt_flower": 0,
+		"cnt_wheat": 0,
+		"cnt_reed": 0,
+		"cnt_fern": 0,
+		"grass_stats": {},
 	}
-	return _stats
+
+
+func step_chunked_build(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	if _chunk_build.is_empty():
+		return true
+	var stage: String = str(_chunk_build.get("stage", "done"))
+	if stage == "done":
+		return true
+
+	while stage != "done":
+		var st := _chunk_build
+		var config: Dictionary = st["config"]
+		var layout_owner = st["layout_owner"]
+		var sampler = st["sampler"]
+		var rng: RandomNumberGenerator = st["rng"]
+		var grid_min: float = float(st["grid_min"])
+		var grid_max: float = float(st["grid_max"])
+		var grid_cells: int = int(st["grid_cells"])
+		var cell_size: float = float(st["cell_size"])
+		var waterline_y: float = float(st["waterline_y"])
+		var exclude_cb: Callable = st["exclude_cb"]
+		var water_edge_cb: Callable = st["water_edge_cb"]
+		var water_surface_cb: Callable = st["water_surface_cb"]
+		var woodland_cb: Callable = st["woodland_cb"]
+		var custom_wheat_rects: Array = st["custom_wheat_rects"]
+		var has_exclude_cb: bool = bool(st["has_exclude_cb"])
+		var has_wheat_rects: bool = bool(st["has_wheat_rects"])
+		var has_water_edge_cb: bool = bool(st["has_water_edge_cb"])
+		var has_water_surface_cb: bool = bool(st["has_water_surface_cb"])
+		var has_woodland_cb: bool = bool(st["has_woodland_cb"])
+		var excl_boxes: Array = st["excl_boxes"]
+
+		match stage:
+			"bake_lut":
+				var lut_done: bool = sampler.step_bake_terrain_maps(budget_ms, sync_flush)
+				if not lut_done:
+					return false
+				_terrain_maps = sampler.finish_bake_terrain_maps()
+				if _dressing_root != null and is_instance_valid(_dressing_root) and _dressing_root.is_inside_tree() and _terrain_maps.has("world_bounds"):
+					var w_off: Vector3 = _dressing_root.global_position
+					if w_off.length_squared() > 0.0001:
+						var wb: Vector4 = _terrain_maps["world_bounds"]
+						_terrain_maps["world_bounds"] = Vector4(wb.x + w_off.x, wb.y + w_off.z, wb.z, wb.w)
+				for smat in _shared_mats:
+					TerrainSamplerScript.apply_maps_to_material(smat, _terrain_maps)
+				st["stage"] = "grass_and_ao"
+				stage = "grass_and_ao"
+				if not sync_flush:
+					return false
+			"grass_and_ao":
+				var tree_positions: Array = st["tree_positions"]
+				if not tree_positions.is_empty():
+					var wb_target = null
+					if layout_owner != null:
+						if layout_owner.has_method("apply_macro_canopy_ao"):
+							wb_target = layout_owner
+						elif "world_builder" in layout_owner and layout_owner.world_builder != null and layout_owner.world_builder.has_method("apply_macro_canopy_ao"):
+							wb_target = layout_owner.world_builder
+					if wb_target != null:
+						wb_target.apply_macro_canopy_ao(tree_positions, sampler.world_min, sampler.world_size)
+
+				var has_forward_rd := (RenderingServer.get_rendering_device() != null and DisplayServer.get_name() != "headless")
+				var use_gpu_ring := bool(config.get("use_gpu_grass_ring", has_forward_rd))
+				var cnt_grass := 0
+				var cnt_sedge := 0
+				var cnt_flower := 0
+				var grass_stats: Dictionary = {}
+
+				if use_gpu_ring:
+					_grass_ring = FlightGrassRingScript.new()
+					_grass_ring.name = "FlightGrassRing3D"
+					var saved_q := str(GameState.foliage_quality) if GameState != null else "high"
+					_grass_ring.quality_preset = str(config.get("foliage_quality", saved_q))
+					_grass_ring.grid_rows = int(config.get("gpu_grid_rows", 30))
+					_grass_ring.grid_spacing = float(config.get("gpu_grid_spacing", 1.50))
+					_grass_ring.clumps_per_cell = int(config.get("clumps_per_cell", 3))
+					_grass_ring.blades_per_clump = int(config.get("gpu_blades_per_clump", 3))
+					_grass_ring.clump_radius = float(config.get("clump_radius", 0.78))
+					_grass_ring.wildflower_chance = float(config.get("wildflower_chance", 0.16))
+					_grass_ring.clover_patch_density = float(config.get("clover_patch_density", 0.62))
+					_grass_ring.max_ring_distance = float(config.get("max_ring_distance", 175.0))
+					_grass_ring.fade_start = 132.0
+					_grass_ring.fade_end = 175.0
+					_grass_ring.altitude_cutoff_agl = float(config.get("altitude_cutoff_agl", 95.0))
+					grass_stats = _grass_ring.configure_from_maps(_terrain_maps, sampler.height_cb)
+					_dressing_root.add_child(_grass_ring)
+					cnt_grass = int(grass_stats.get("gpu_particles", 0))
+					grass_stats["chunks"] = int(grass_stats.get("draw_calls", 5))
+				else:
+					_grass_spawner = ChunkedGrassSpawnerScript.new()
+					_grass_spawner.name = "SeamlessGrassSpawner"
+					_grass_spawner.world_bounds_min = Vector2(grid_min, grid_min)
+					_grass_spawner.world_bounds_size = Vector2(grid_max - grid_min, grid_max - grid_min)
+					_grass_spawner.chunk_size = float(config.get("grass_chunk_size", 16.0))
+					_grass_spawner.clump_cell_size = float(config.get("clump_cell_size", 3.2))
+					_grass_spawner.clumps_per_cell = int(config.get("clumps_per_cell", 3))
+					_grass_spawner.instances_per_clump = int(config.get("instances_per_clump", 9))
+					_grass_spawner.clump_radius = float(config.get("clump_radius", 0.96))
+					_grass_spawner.wildflower_chance = float(config.get("wildflower_chance", 0.14))
+					_grass_spawner.clover_patch_density = float(config.get("clover_patch_density", 0.56))
+					_grass_spawner.scatter_seed = int(config.get("seed", 424299))
+					_grass_spawner.fade_start = 76.0
+					_grass_spawner.fade_end = 102.0
+					_grass_spawner.visibility_range_end = 110.0
+					_grass_spawner.altitude_cutoff_agl = float(config.get("altitude_cutoff_agl", 80.0))
+					_dressing_root.add_child(_grass_spawner)
+
+					grass_stats = _grass_spawner.bake_from_sampler(sampler, st["grass_excl_cb"], st["poppy_zone_cb"], _terrain_maps)
+					cnt_grass = int(grass_stats.get("grass", 0))
+					cnt_sedge = int(grass_stats.get("sedge", 0))
+					cnt_flower = int(grass_stats.get("flowers", 0))
+
+				st["cnt_grass"] = cnt_grass
+				st["cnt_sedge"] = cnt_sedge
+				st["cnt_flower"] = cnt_flower
+				st["grass_stats"] = grass_stats
+				st["stage"] = "wheat"
+				stage = "wheat"
+				if not sync_flush:
+					return false
+			"wheat":
+				var wheat_tfs: Array = st["wheat_tfs"]
+				var wheat_cols: Array = st["wheat_cols"]
+				var cnt_wheat: int = int(st["cnt_wheat"])
+
+				# 2. Dense Furrow-Aligned 3D Golden Wheat / Barley Fields
+				var wheat_fields: Array = []
+				if has_wheat_rects:
+					for wr in custom_wheat_rects:
+						if wr is Rect2:
+							var r: Rect2 = wr
+							wheat_fields.append([r.get_center(), r.size * 0.5])
+				elif not has_exclude_cb:
+					wheat_fields = [
+						[Vector2(-118.0, -4.0), Vector2(14.6, 10.6)],
+						[Vector2(-76.0, 48.0), Vector2(15.6, 9.6)],
+						[Vector2(92.0, -52.0), Vector2(15.6, 10.6)],
+						[Vector2(104.0, 12.0), Vector2(14.6, 10.6)],
+					]
+				for wf in wheat_fields:
+					var center: Vector2 = wf[0]
+					var half: Vector2 = wf[1]
+					var step_x := 0.72
+					var step_z := 0.78
+					var wx := center.x - half.x
+					while wx <= center.x + half.x:
+						var wz := center.y - half.y
+						while wz <= center.y + half.y:
+							var jx := wx + rng.randf_range(-0.28, 0.28)
+							var jz := wz + rng.randf_range(-0.28, 0.28)
+							var valid_w := false
+							if has_wheat_rects:
+								valid_w = (not has_exclude_cb) or (not bool(exclude_cb.call(jx, jz)))
+							else:
+								valid_w = (not _is_inside_excl_box(jx, jz, excl_boxes)) and (_crop_gold_sdf(jx, jz) < 0.2)
+							if valid_w:
+								var ci := _cell_index_cfg(jx, jz, grid_min, cell_size, grid_cells)
+								var gy: float = _sample_y(layout_owner, jx, jz) - 0.03
+								var sc_y := rng.randf_range(0.86, 1.24)
+								var sc_xz := rng.randf_range(0.92, 1.28)
+								var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(sc_xz, sc_y, sc_xz)), Vector3(jx, gy, jz))
+								var w_var := rng.randf_range(0.88, 1.12)
+								(wheat_tfs[ci] as Array).append(xf)
+								(wheat_cols[ci] as Array).append(Color(w_var * 1.04, w_var * 0.96, w_var * 0.72))
+								cnt_wheat += 1
+							wz += step_z
+						wx += step_x
+
+				st["cnt_wheat"] = cnt_wheat
+				st["stage"] = "reeds"
+				stage = "reeds"
+				if not sync_flush:
+					return false
+			"reeds":
+				var reed_tfs: Array = st["reed_tfs"]
+				var reed_cols: Array = st["reed_cols"]
+				var cnt_reed: int = int(st["cnt_reed"])
+
+				# 3. Reeds & Cattails hugging natural banks / shallow water edges
+				if has_water_edge_cb:
+					var reed_attempts := int(config.get("reed_attempts", 18000))
+					var reed_cap := int(config.get("reed_cap", 2400))
+					for _r in range(reed_attempts):
+						if cnt_reed >= reed_cap:
+							break
+						var rx := rng.randf_range(grid_min + 2.0, grid_max - 2.0)
+						var rz := rng.randf_range(grid_min + 2.0, grid_max - 2.0)
+						if not bool(water_edge_cb.call(rx, rz)):
+							continue
+						var ci := _cell_index_cfg(rx, rz, grid_min, cell_size, grid_cells)
+						var ty: float = _sample_y(layout_owner, rx, rz)
+						var ry: float = maxf(waterline_y - 0.08, ty - 0.12)
+						var rs := rng.randf_range(0.88, 1.44)
+						var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(rs, rs * rng.randf_range(0.92, 1.28), rs)), Vector3(rx, ry, rz))
+						var rt := rng.randf_range(0.86, 1.12)
+						(reed_tfs[ci] as Array).append(xf)
+						(reed_cols[ci] as Array).append(Color(rt, rt * 1.02, rt * 0.88))
+						cnt_reed += 1
+				elif not has_exclude_cb:
+					for _r in range(1350):
+						var rz := rng.randf_range(-140.0, 140.0)
+						if absf(rz) < 6.0 or (rz > 14.0 and rz < 29.0) or absf(rz - 90.0) < 5.5:
+							continue
+						var side_e := rng.randf() < 0.5
+						var rx := rng.randf_range(19.65, 20.65) if side_e else rng.randf_range(11.35, 12.35)
+						if _is_inside_excl_box(rx, rz, excl_boxes):
+							continue
+						var ci := _cell_index_cfg(rx, rz, grid_min, cell_size, grid_cells)
+						var ry: float = -0.52 if (rx > 12.2 and rx < 19.8) else (_sample_y(layout_owner, rx, rz) - 0.12)
+						var rs := rng.randf_range(0.85, 1.38)
+						var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(rs, rs * rng.randf_range(0.92, 1.24), rs)), Vector3(rx, ry, rz))
+						var rt := rng.randf_range(0.86, 1.12)
+						(reed_tfs[ci] as Array).append(xf)
+						(reed_cols[ci] as Array).append(Color(rt, rt * 1.02, rt * 0.88))
+						cnt_reed += 1
+
+				st["cnt_reed"] = cnt_reed
+				st["stage"] = "ferns"
+				stage = "ferns"
+				if not sync_flush:
+					return false
+			"ferns":
+				var fern_tfs: Array = st["fern_tfs"]
+				var fern_cols: Array = st["fern_cols"]
+				var cnt_fern: int = int(st["cnt_fern"])
+				var tree_positions: Array = st["tree_positions"]
+
+				# 4. Woodland Ferns clustering organically around tree bases + optional woodland_cb
+				for tp_v in tree_positions:
+					var tp: Vector2 = tp_v
+					if not has_exclude_cb and absf(tp.x + 1.8) < 14.0 and absf(tp.y) < 14.0:
+						continue
+					var f_cnt := rng.randi_range(6, 11)
+					for _f in range(f_cnt):
+						var ang := rng.randf_range(0.0, TAU)
+						var dist := rng.randf_range(0.95, 2.95)
+						var fx := tp.x + cos(ang) * dist
+						var fz := tp.y + sin(ang) * dist
+						if fx < grid_min + 1.0 or fx > grid_max - 1.0 or fz < grid_min + 1.0 or fz > grid_max - 1.0:
+							continue
+						if has_exclude_cb:
+							if bool(exclude_cb.call(fx, fz)):
+								continue
+						else:
+							if fx > 11.4 and fx < 20.6:
+								continue
+							if _is_on_cobble_or_road(fx, fz) or _is_inside_excl_box(fx, fz, excl_boxes):
+								continue
+						var ci := _cell_index_cfg(fx, fz, grid_min, cell_size, grid_cells)
+						var fy: float = _sample_y(layout_owner, fx, fz) - 0.02
+						var fs := rng.randf_range(0.80, 1.35)
+						var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(fs, fs, fs)), Vector3(fx, fy, fz))
+						var ft := rng.randf_range(0.85, 1.12)
+						(fern_tfs[ci] as Array).append(xf)
+						(fern_cols[ci] as Array).append(Color(ft * 0.90, ft * 1.05, ft * 0.86))
+						cnt_fern += 1
+
+				if has_woodland_cb:
+					var fern_attempts := int(config.get("woodland_fern_attempts", 8000))
+					var fern_cap := int(config.get("woodland_fern_cap", 1800))
+					var added_wood := 0
+					for _wf in range(fern_attempts):
+						if added_wood >= fern_cap:
+							break
+						var fx := rng.randf_range(grid_min + 2.0, grid_max - 2.0)
+						var fz := rng.randf_range(grid_min + 2.0, grid_max - 2.0)
+						if not bool(woodland_cb.call(fx, fz)):
+							continue
+						if has_exclude_cb and bool(exclude_cb.call(fx, fz)):
+							continue
+						var ci := _cell_index_cfg(fx, fz, grid_min, cell_size, grid_cells)
+						var fy: float = _sample_y(layout_owner, fx, fz) - 0.02
+						var fs := rng.randf_range(0.85, 1.42)
+						var xf := Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(fs, fs, fs)), Vector3(fx, fy, fz))
+						var ft := rng.randf_range(0.82, 1.12)
+						(fern_tfs[ci] as Array).append(xf)
+						(fern_cols[ci] as Array).append(Color(ft * 0.88, ft * 1.06, ft * 0.84))
+						cnt_fern += 1
+						added_wood += 1
+
+				st["cnt_fern"] = cnt_fern
+				st["stage"] = "emit_and_lilies"
+				stage = "emit_and_lilies"
+				if not sync_flush:
+					return false
+			"emit_and_lilies":
+				var mat_wheat: ShaderMaterial = _shared_mats[0]
+				var mat_reed: ShaderMaterial = _shared_mats[1]
+				var mat_fern: ShaderMaterial = _shared_mats[2]
+
+				var grass_stats: Dictionary = st["grass_stats"]
+				var batches := int(grass_stats.get("chunks", 0))
+				batches += _emit_chunk_meshes("WheatChunk", _mesh_wheat, mat_wheat, st["wheat_tfs"], st["wheat_cols"], 154.0, grid_min, cell_size, grid_cells)
+				batches += _emit_chunk_meshes("ReedChunk", _mesh_reed, mat_reed, st["reed_tfs"], st["reed_cols"], 110.0, grid_min, cell_size, grid_cells)
+				batches += _emit_chunk_meshes("FernChunk", _mesh_fern, mat_fern, st["fern_tfs"], st["fern_cols"], 84.0, grid_min, cell_size, grid_cells)
+
+				# 5. Canal / Fen water lily pads & subtle cream blossoms
+				if has_water_surface_cb:
+					batches += _build_custom_lilies(rng, grid_min, grid_max, waterline_y, water_surface_cb, int(config.get("lily_cap", 260)))
+				elif not has_exclude_cb:
+					batches += _build_canal_lilies(rng)
+
+				_stats = {
+					"grass": int(st["cnt_grass"]),
+					"sedge": int(st["cnt_sedge"]),
+					"wheat": int(st["cnt_wheat"]),
+					"reeds": int(st["cnt_reed"]),
+					"flowers": int(st["cnt_flower"]),
+					"ferns": int(st["cnt_fern"]),
+					"grass_chunks": int(grass_stats.get("chunks", 0)),
+					"batches": batches,
+				}
+				_chunk_build.clear()
+				return true
+	return true
 
 
 func _emit_chunk_meshes(

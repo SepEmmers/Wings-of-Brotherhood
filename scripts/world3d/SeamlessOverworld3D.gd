@@ -32,6 +32,8 @@ const KnotCatalogScript := preload("res://scripts/data/KnotCatalog.gd")
 const SaveManager3DScript := preload("res://scripts/systems/SaveManager3D.gd")
 const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueData.gd")
 
+const BrabantFarmScript := preload("res://scripts/world3d/BrabantFarm3D.gd")
+const BrabantTerrainMathScript := preload("res://scripts/world3d/BrabantTerrainMath3D.gd")
 const CORRIDORS_SCRIPT_PATH := "res://scripts/world3d/OverworldCorridors3D.gd"
 const BRUGES_BUILDER_PATH := "res://scripts/world3d/PortOfBrugesBuilder3D.gd"
 const GHENT_BUILDER_PATH := "res://scripts/world3d/GhentKorenleiBuilder3D.gd"
@@ -229,6 +231,10 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 func _clear_builder_refs(builder) -> void:
 	if builder == null:
 		return
+	if "_chunk_base_state" in builder and builder._chunk_base_state is Dictionary:
+		builder._chunk_base_state.clear()
+	if "_chunk_state" in builder and builder._chunk_state is Dictionary:
+		builder._chunk_state.clear()
 	if "settlement_layout" in builder and builder.settlement_layout != null:
 		if builder.settlement_layout != builder and "world_builder" in builder.settlement_layout:
 			builder.settlement_layout.world_builder = null
@@ -238,6 +244,8 @@ func _clear_builder_refs(builder) -> void:
 	if "procedural_trees" in builder:
 		builder.procedural_trees = null
 	if "foliage_system" in builder:
+		if builder.foliage_system != null and builder.foliage_system.has_method("clear_chunk_state"):
+			builder.foliage_system.clear_chunk_state()
 		builder.foliage_system = null
 	if "world_root" in builder:
 		builder.world_root = null
@@ -257,6 +265,7 @@ func _exit_tree() -> void:
 			(nav as NavigationRegion3D).navigation_mesh = null
 		_clear_builder_refs(slot.get("builder", null))
 	_streamed_slots.clear()
+	Village3DProceduralTrees.clear_shared_pool()
 	lantern_lights.clear()
 	physics_props.clear()
 	npcs.clear()
@@ -432,10 +441,28 @@ func _get_district_builder_script(district_id: String):
 
 
 func _get_district_required_glbs(district_id: String) -> PackedStringArray:
+	var seen: Dictionary = {}
+	var out: PackedStringArray = PackedStringArray()
 	var scr = _get_district_builder_script(district_id)
 	if scr != null and scr.has_method("get_required_glb_names"):
-		return scr.get_required_glb_names() as PackedStringArray
-	return PackedStringArray()
+		for g in (scr.get_required_glb_names() as PackedStringArray):
+			if not g.is_empty() and not seen.has(g):
+				seen[g] = true
+				out.append(g)
+	# Also pre-warm each district's rigged NPC character GLBs on worker threads so populate_slot never stalls!
+	var npc_glbs: Array[String] = []
+	match district_id:
+		"port_of_bruges":
+			npc_glbs = ["char_hendrick_3d", "char_vos_3d", "char_clara_3d", "char_baker_3d", "char_inquisitor_3d", "char_dockhand_3d", "char_willem_3d", "char_watchman_3d", "dragon_golden_3d"]
+		"ghent_city":
+			npc_glbs = ["char_clara_3d", "char_baker_3d", "char_villager_3d", "char_vos_3d", "char_hendrick_3d", "char_dockhand_3d", "char_watchman_3d", "char_inquisitor_3d"]
+		"brabant_fens":
+			npc_glbs = ["char_clara_3d", "char_baker_3d", "char_willem_3d", "char_villager_3d", "char_vos_3d", "char_dockhand_3d", "char_watchman_3d", "char_inquisitor_3d", "char_hendrick_3d"]
+	for ng in npc_glbs:
+		if not seen.has(ng):
+			seen[ng] = true
+			out.append(ng)
+	return out
 
 
 func prewarm_district_glbs(district_id: String) -> int:
@@ -464,10 +491,14 @@ func begin_async_district_stream(district_id: String) -> void:
 		"origin": _get_seamless_origin(district_id),
 		"root": null,
 		"builder": null,
+		"slot": null,
+		"pop_state": {},
 		"glbs": glbs,
 		"started_ms": Time.get_ticks_msec(),
 		"frames_spent": 0,
 		"peak_frame_ms": 0.0,
+		"peak_stage": "",
+		"top_frames": [],
 		"total_main_ms": 0.0,
 		"stage_ms": {},
 	}
@@ -477,6 +508,11 @@ func _cancel_pending_stream_job(district_id: String) -> void:
 	if not _pending_stream_jobs.has(district_id):
 		return
 	var job: Dictionary = _pending_stream_jobs[district_id]
+	var slot_v = job.get("slot", null)
+	if slot_v is Dictionary:
+		var nav = (slot_v as Dictionary).get("nav_region", null)
+		if nav != null and is_instance_valid(nav) and nav is NavigationRegion3D:
+			(nav as NavigationRegion3D).navigation_mesh = null
 	_clear_builder_refs(job.get("builder", null))
 	var jroot: Node3D = job.get("root", null)
 	if jroot != null and is_instance_valid(jroot):
@@ -487,6 +523,7 @@ func _cancel_pending_stream_job(district_id: String) -> void:
 func _step_single_stream_job(job: Dictionary, sync_flush: bool = false) -> bool:
 	var did: String = str(job["id"])
 	var stage: String = str(job["stage"])
+	var detail_label: String = stage
 	var t0 := Time.get_ticks_usec()
 
 	match stage:
@@ -498,8 +535,8 @@ func _step_single_stream_job(job: Dictionary, sync_flush: bool = false) -> bool:
 			if loader != null and loader.has_method("get_pending_preload_count"):
 				rem = loader.get_pending_preload_count(glbs)
 			if rem == 0 or sync_flush:
-				job["stage"] = "build_base"
-		"build_base":
+				job["stage"] = "begin_base"
+		"begin_base":
 			var origin: Vector3 = job["origin"]
 			var slot_root := Node3D.new()
 			slot_root.name = "District_" + did
@@ -510,64 +547,105 @@ func _step_single_stream_job(job: Dictionary, sync_flush: bool = false) -> bool:
 			if builder != null:
 				if "open_world_mode" in builder:
 					builder.open_world_mode = true
-				if builder.has_method("build_base"):
+				if builder.has_method("begin_chunked_base"):
+					builder.begin_chunked_base(slot_root, loader)
+					job["stage"] = "step_base"
+				elif builder.has_method("build_base"):
 					builder.build_base(slot_root, loader)
 					job["stage"] = "begin_layout"
 				elif builder.has_method("build"):
 					builder.build(slot_root, loader)
-					job["stage"] = "post_and_populate"
+					job["stage"] = "post_layout"
 			else:
-				job["stage"] = "post_and_populate"
+				job["stage"] = "populate_slot"
 			job["root"] = slot_root
 			job["builder"] = builder
+		"step_base":
+			var builder = job.get("builder", null)
+			if builder != null and "_chunk_base_state" in builder and builder._chunk_base_state is Dictionary:
+				detail_label = "step_base:%s" % str(builder._chunk_base_state.get("stage", ""))
+			if builder != null and builder.has_method("step_chunked_base"):
+				var base_done: bool = builder.step_chunked_base(999.0 if sync_flush else ASYNC_STREAM_FRAME_BUDGET_MS, sync_flush)
+				if base_done:
+					job["stage"] = "begin_layout"
+			else:
+				job["stage"] = "begin_layout"
 		"begin_layout":
 			var builder = job.get("builder", null)
 			if builder != null and builder.has_method("begin_chunked_layout"):
 				builder.begin_chunked_layout(loader)
 				job["stage"] = "step_layout"
 			else:
-				job["stage"] = "post_and_populate"
+				job["stage"] = "post_layout"
 		"step_layout":
 			var builder = job.get("builder", null)
+			if builder != null and "_chunk_state" in builder and builder._chunk_state is Dictionary:
+				detail_label = "step_layout:%s" % str(builder._chunk_state.get("stage", ""))
 			if builder != null and builder.has_method("step_chunked_layout"):
 				var done: bool = builder.step_chunked_layout(999.0 if sync_flush else ASYNC_STREAM_FRAME_BUDGET_MS, sync_flush)
 				if done:
-					job["stage"] = "post_and_populate"
+					job["stage"] = "post_layout"
 			else:
-				job["stage"] = "post_and_populate"
-		"post_and_populate":
+				job["stage"] = "post_layout"
+		"post_layout":
 			var builder = job.get("builder", null)
-			var slot_root: Node3D = job.get("root", null)
-			var origin: Vector3 = job["origin"]
 			if builder != null and builder.has_method("build_post_layout"):
 				builder.build_post_layout()
+			job["stage"] = "populate_slot"
+		"populate_slot":
+			var pop_state: Dictionary = job["pop_state"]
+			if pop_state.is_empty():
+				var builder = job.get("builder", null)
+				var slot_root: Node3D = job.get("root", null)
+				var origin: Vector3 = job["origin"]
+				var slot := _make_empty_slot(did, slot_root, builder, origin)
+				job["slot"] = slot
+				_begin_chunked_populate(slot, pop_state)
+			detail_label = "populate:%s" % str(pop_state.get("stage", ""))
+			var pop_done: bool = _step_chunked_populate(job["slot"] as Dictionary, pop_state, 999.0 if sync_flush else ASYNC_STREAM_FRAME_BUDGET_MS, sync_flush)
+			if pop_done:
+				pop_state.clear()
+				job["stage"] = "bake_navmesh"
+		"bake_navmesh":
+			var slot_root: Node3D = job.get("root", null)
+			var slot: Dictionary = job["slot"]
+			_bake_slot_navmesh(slot, not sync_flush)
 			if slot_root != null and is_instance_valid(slot_root):
 				slot_root.visible = true
-			_finalize_streamed_slot(did, slot_root, builder, origin)
+			_commit_streamed_slot(slot)
 			var dt_ms := float(Time.get_ticks_usec() - t0) * 0.001
-			var smap: Dictionary = job["stage_ms"]
-			smap[stage] = snappedf(float(smap.get(stage, 0.0)) + dt_ms, 0.01)
-			job["frames_spent"] = int(job["frames_spent"]) + 1
-			job["total_main_ms"] = float(job["total_main_ms"]) + dt_ms
-			job["peak_frame_ms"] = maxf(float(job["peak_frame_ms"]), dt_ms)
+			_record_stream_frame_metric(job, stage, detail_label, dt_ms)
 			_last_async_stream_stats[did] = {
 				"frames": int(job["frames_spent"]),
 				"peak_frame_ms": snappedf(float(job["peak_frame_ms"]), 0.01),
+				"peak_stage": str(job["peak_stage"]),
+				"top_frames": (job["top_frames"] as Array).duplicate(),
 				"total_main_ms": snappedf(float(job["total_main_ms"]), 0.01),
 				"wall_ms": Time.get_ticks_msec() - int(job["started_ms"]),
 				"sync_flushed": sync_flush,
-				"stage_ms": smap.duplicate(),
+				"stage_ms": (job["stage_ms"] as Dictionary).duplicate(),
 			}
 			_pending_stream_jobs.erase(did)
 			return true
 
 	var step_ms := float(Time.get_ticks_usec() - t0) * 0.001
-	var smap2: Dictionary = job["stage_ms"]
-	smap2[stage] = snappedf(float(smap2.get(stage, 0.0)) + step_ms, 0.01)
-	job["frames_spent"] = int(job["frames_spent"]) + 1
-	job["total_main_ms"] = float(job["total_main_ms"]) + step_ms
-	job["peak_frame_ms"] = maxf(float(job["peak_frame_ms"]), step_ms)
+	_record_stream_frame_metric(job, stage, detail_label, step_ms)
 	return false
+
+
+func _record_stream_frame_metric(job: Dictionary, stage: String, detail_label: String, dt_ms: float) -> void:
+	var smap: Dictionary = job["stage_ms"]
+	smap[stage] = snappedf(float(smap.get(stage, 0.0)) + dt_ms, 0.01)
+	job["frames_spent"] = int(job["frames_spent"]) + 1
+	job["total_main_ms"] = float(job["total_main_ms"]) + dt_ms
+	if dt_ms > float(job["peak_frame_ms"]):
+		job["peak_frame_ms"] = dt_ms
+		job["peak_stage"] = detail_label
+	var tops: Array = job["top_frames"]
+	tops.append({"stage": detail_label, "ms": snappedf(dt_ms, 0.1)})
+	tops.sort_custom(func(a, b): return float(a["ms"]) > float(b["ms"]))
+	if tops.size() > 5:
+		tops.resize(5)
 
 
 func _step_async_district_streams() -> void:
@@ -599,7 +677,7 @@ func ensure_district_streamed(district_id: String) -> void:
 	# If an async background job is already underway for this district, flush its remaining stages cleanly!
 	if _pending_stream_jobs.has(district_id):
 		var guard := 0
-		while _pending_stream_jobs.has(district_id) and guard < 256:
+		while _pending_stream_jobs.has(district_id) and guard < 512:
 			_step_single_stream_job(_pending_stream_jobs[district_id], true)
 			guard += 1
 		if _streamed_slots.has(district_id):
@@ -623,11 +701,8 @@ func ensure_district_streamed(district_id: String) -> void:
 	_finalize_streamed_slot(district_id, slot_root, builder, origin)
 
 
-func _finalize_streamed_slot(district_id: String, slot_root: Node3D, builder, origin: Vector3) -> void:
-	if corridors != null and corridors.has_method("set_district_streamed"):
-		corridors.set_district_streamed(district_id, true)
-
-	var slot: Dictionary = {
+func _make_empty_slot(district_id: String, slot_root: Node3D, builder, origin: Vector3) -> Dictionary:
+	return {
 		"id": district_id,
 		"root": slot_root,
 		"builder": builder,
@@ -652,18 +727,73 @@ func _finalize_streamed_slot(district_id: String, slot_root: Node3D, builder, or
 		"barge_portal": null,
 		"state": {},
 	}
-	_streamed_slots[district_id] = slot
 
-	# Build district-specific interiors, portals, NPCs, capers & navmesh
-	match district_id:
+
+func _create_and_populate_slot(district_id: String, slot_root: Node3D, builder, origin: Vector3, bake_nav_now: bool = true) -> Dictionary:
+	var slot := _make_empty_slot(district_id, slot_root, builder, origin)
+	var pop_state: Dictionary = {}
+	_begin_chunked_populate(slot, pop_state)
+	while not _step_chunked_populate(slot, pop_state, 999.0, true):
+		pass
+	if bake_nav_now:
+		_bake_slot_navmesh(slot, false)
+	return slot
+
+
+func _begin_chunked_populate(slot: Dictionary, pop_state: Dictionary) -> void:
+	var did: String = str(slot["id"])
+	pop_state["did"] = did
+	pop_state["stage"] = "start"
+	pop_state["npc_idx"] = 0
+	pop_state["npc_defs"] = []
+
+
+func _step_chunked_populate(slot: Dictionary, pop_state: Dictionary, budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	var did: String = str(pop_state.get("did", ""))
+	match did:
 		"port_of_bruges":
 			_populate_bruges_slot(slot)
-		"ghent_city":
-			_populate_ghent_slot(slot)
-		"brabant_fens":
-			_populate_brabant_slot(slot)
+			return true
 		"heverlee_valley":
 			_populate_heverlee_slot(slot)
+			return true
+		"ghent_city":
+			return _step_populate_ghent_slot(slot, pop_state, budget_ms, sync_flush)
+		"brabant_fens":
+			return _step_populate_brabant_slot(slot, pop_state, budget_ms, sync_flush)
+	return true
+
+
+func _bake_slot_navmesh(slot: Dictionary, use_async: bool = true) -> void:
+	var did: String = str(slot.get("id", ""))
+	var root: Node3D = slot.get("root", null)
+	if root == null or not is_instance_valid(root):
+		return
+	var interiors = slot.get("interiors", null)
+	var doors: Array = interiors.push_doors if (interiors != null and "push_doors" in interiors) else []
+	match did:
+		"ghent_city":
+			slot["nav_region"] = NavMeshBuilderScript.build_for_region(root, root, {
+				"waterline_y": -0.45,
+				"half_extent": 134.0,
+				"push_doors": doors,
+				"async_bake": use_async,
+			})
+		"brabant_fens":
+			slot["nav_region"] = NavMeshBuilderScript.build_for_region(root, root, {
+				"waterline_y": -0.50,
+				"half_extent": 182.0,
+				"push_doors": doors,
+				"async_bake": use_async,
+			})
+
+
+func _commit_streamed_slot(slot: Dictionary) -> void:
+	var district_id: String = str(slot["id"])
+	var builder = slot.get("builder", null)
+	if corridors != null and corridors.has_method("set_district_streamed"):
+		corridors.set_district_streamed(district_id, true)
+	_streamed_slots[district_id] = slot
 
 	# Claim persistent warhorse once if Brabant spawns one
 	if warhorse == null and builder != null and "horse_mount_node" in builder and builder.horse_mount_node != null and is_instance_valid(builder.horse_mount_node):
@@ -685,6 +815,11 @@ func _finalize_streamed_slot(district_id: String, slot_root: Node3D, builder, or
 	if district_id == current_district_id:
 		_bind_district_mirrors(district_id)
 	_refresh_aggregated_refs()
+
+
+func _finalize_streamed_slot(district_id: String, slot_root: Node3D, builder, origin: Vector3) -> void:
+	var slot := _create_and_populate_slot(district_id, slot_root, builder, origin, true)
+	_commit_streamed_slot(slot)
 
 
 func unload_district(district_id: String) -> void:
@@ -966,287 +1101,351 @@ func _populate_bruges_slot(slot: Dictionary) -> void:
 	slot["diegetic"] = dp
 
 
-func _populate_ghent_slot(slot: Dictionary) -> void:
+func _step_populate_ghent_slot(slot: Dictionary, pop_state: Dictionary, budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
 	var root: Node3D = slot["root"]
 	var builder = slot["builder"]
-	var interiors = InteriorMgrScript.new()
-	root.add_child(interiors)
-	interiors.build_interiors(builder, GHENT_LAYOUT_JSON)
-	slot["interiors"] = interiors
-
 	var sample_cb := Callable(builder, "sample_ground_y") if (builder != null and builder.has_method("sample_ground_y")) else Callable(self, "sample_ground_y")
-	var cm = OrganicCrimeScript.new()
-	root.add_child(cm)
-	cm.setup({
-		"sample_ground_cb": sample_cb,
-		"poster_spots": [
-			{"pos": _slot_grounded_local(slot, -18.5, 11.5, 1.55), "rot_y": deg_to_rad(90.0)},
-			{"pos": _slot_grounded_local(slot, 55.0, -14.5, 1.55), "rot_y": deg_to_rad(-90.0)},
-			{"pos": _slot_grounded_local(slot, -38.0, 18.0, 1.55), "rot_y": 0.0},
-		],
-		"alarm_bells": [_slot_grounded_local(slot, 52.0, -14.0, 0.0)],
-		"ward_bells": [
-			{"pos": _slot_grounded_local(slot, -40.5, -45.0, 0.0), "radius": 40.0, "label": "Gravensteen Acoustic Ward-Bell"},
-		],
-		"dye_tub_pos": _slot_grounded_local(slot, -34.0, 20.0, 0.0),
-		"evidence_chest_pos": _slot_grounded_local(slot, 65.6, -10.8, 0.78),
-		"bailiff_pos": _slot_grounded_local(slot, 60.0, -8.0, 0.0),
-	})
-	cm.alarm_rung.connect(func(_p): _emit_status("Vrijdagmarkt alarm rung! Watch converging!"))
-	cm.ward_bell_disrupted_dragon.connect(_on_ward_bell_disrupted_dragon)
-	cm.ward_bell_disabled.connect(func(_p, lbl): _emit_status("%s silenced! Skies above Gravensteen are clear." % lbl))
-	cm.poster_torn.connect(func(rem): _emit_status("Wanted poster torn! (%d remaining)" % rem))
-	slot["crime_mgr"] = cm
+	var stage: String = str(pop_state.get("stage", "start"))
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
 
-	var defs: Array[Dictionary] = [
-		{"name": "Innkeeper Greet", "faction": "townfolk", "watch": false, "glb": "char_clara_3d", "tint": Color(0.68, 0.36, 0.32), "pts": [Vector2(-44.0, 22.0), Vector2(-39.5, 22.0)]},
-		{"name": "Baker Hendrik", "faction": "townfolk", "watch": false, "glb": "char_baker_3d", "tint": Color(0.84, 0.70, 0.50), "pts": [Vector2(20.0, 38.0), Vector2(18.0, 28.0)]},
-		{"name": "Weaver Katlijn", "faction": "townfolk", "watch": false, "glb": "char_villager_3d", "tint": Color(0.44, 0.56, 0.42), "pts": [Vector2(-34.0, 16.0), Vector2(-28.0, 12.0)]},
-		{"name": "Grain-Factor Lieven", "faction": "merchant", "watch": false, "glb": "char_vos_3d", "tint": Color(0.56, 0.40, 0.26), "pts": [Vector2(-16.0, -10.0), Vector2(-16.5, 10.0)]},
-		{"name": "Silk-Master Arnout", "faction": "merchant", "watch": false, "glb": "char_hendrick_3d", "tint": Color(0.46, 0.32, 0.52), "pts": [Vector2(44.5, -12.0), Vector2(52.0, -12.0)]},
-		{"name": "Craneman Jozef", "faction": "merchant", "watch": false, "glb": "char_dockhand_3d", "tint": Color(0.56, 0.44, 0.30), "pts": [Vector2(-17.5, 36.0), Vector2(-16.5, 42.0)]},
-		{"name": "Bailiff De Vries", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.26, 0.34, 0.58), "is_bailiff": true, "pts": [Vector2(58.5, -8.0), Vector2(56.0, -11.5)]},
-		{"name": "Watchman Maerten", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.26, 0.36, 0.54), "pts": [Vector2(-14.0, 0.0), Vector2(0.0, 0.0), Vector2(14.0, 0.0)]},
-		{"name": "Watchman Stijn", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.26, 0.36, 0.54), "pts": [Vector2(86.0, 2.0), Vector2(98.0, 4.0)]},
-		{"name": "Boatman Klaas", "faction": "smuggler", "watch": false, "glb": "char_dockhand_3d", "tint": Color(0.28, 0.36, 0.34), "pts": [Vector2(-16.8, 46.0), Vector2(-17.5, 50.0)]},
-		{"name": "Oarsman Fons", "faction": "smuggler", "watch": false, "glb": "char_villager_3d", "tint": Color(0.30, 0.40, 0.34), "pts": [Vector2(-15.5, -28.0), Vector2(-16.5, -36.0)]},
-		{"name": "Inquisitor Castellan Balthasar", "faction": "inquisitor", "watch": true, "glb": "char_inquisitor_3d", "tint": Color(0.56, 0.14, 0.14), "pts": [Vector2(-48.0, -54.0), Vector2(-52.0, -48.0)]},
-	]
-	for d in defs:
-		var rpts: Array[Vector3] = []
-		for pt in d["pts"]:
-			rpts.append(_slot_grounded_local(slot, pt.x, pt.y, 0.08))
-		var n = _spawn_slot_npc(slot, str(d["name"]), (d["watch"] == true), rpts, d["tint"], str(d["glb"]), str(d["faction"]), (d.get("is_bailiff", false) == true))
-		n.crime_system_ref = cm
-		if "push_doors_ref" in n:
-			n.push_doors_ref = interiors.push_doors
-	for n in slot["npcs"]:
-		n.watchmen_ref = slot["watchmen"]
-		n.all_npcs_ref = slot["npcs"]
+	while stage != "done":
+		match stage:
+			"start":
+				var interiors = InteriorMgrScript.new()
+				root.add_child(interiors)
+				interiors.build_interiors(builder, GHENT_LAYOUT_JSON)
+				slot["interiors"] = interiors
 
-	var lw = LivingWorldScript.new()
-	root.add_child(lw)
-	lw.setup({
-		"npcs_ref": slot["npcs"],
-		"player_ref": player,
-		"crime_ref": cm,
-		"sample_ground_cb": sample_cb,
-		"asset_loader": loader,
-		"encounter_anchors": [
-			{"pos": _slot_grounded_local(slot, -16.0, 12.0, 0.0), "tag": "quay"},
-			{"pos": _slot_grounded_local(slot, 48.0, -10.0, 0.0), "tag": "market"},
-			{"pos": _slot_grounded_local(slot, -42.0, 22.0, 0.0), "tag": "tavern"},
-		],
-	})
-	lw.encounter_started.connect(func(_eid, title, _pos): _emit_status("Nearby: %s" % title))
-	lw.encounter_resolved.connect(func(_eid, outcome): _emit_status(outcome))
-	slot["living_world"] = lw
+				var cm = OrganicCrimeScript.new()
+				root.add_child(cm)
+				cm.setup({
+					"sample_ground_cb": sample_cb,
+					"poster_spots": [
+						{"pos": _slot_grounded_local(slot, -18.5, 11.5, 1.55), "rot_y": deg_to_rad(90.0)},
+						{"pos": _slot_grounded_local(slot, 55.0, -14.5, 1.55), "rot_y": deg_to_rad(-90.0)},
+						{"pos": _slot_grounded_local(slot, -38.0, 18.0, 1.55), "rot_y": 0.0},
+					],
+					"alarm_bells": [_slot_grounded_local(slot, 52.0, -14.0, 0.0)],
+					"ward_bells": [
+						{"pos": _slot_grounded_local(slot, -40.5, -45.0, 0.0), "radius": 40.0, "label": "Gravensteen Acoustic Ward-Bell"},
+					],
+					"dye_tub_pos": _slot_grounded_local(slot, -34.0, 20.0, 0.0),
+					"evidence_chest_pos": _slot_grounded_local(slot, 65.6, -10.8, 0.78),
+					"bailiff_pos": _slot_grounded_local(slot, 60.0, -8.0, 0.0),
+				})
+				cm.alarm_rung.connect(func(_p): _emit_status("Vrijdagmarkt alarm rung! Watch converging!"))
+				cm.ward_bell_disrupted_dragon.connect(_on_ward_bell_disrupted_dragon)
+				cm.ward_bell_disabled.connect(func(_p, lbl): _emit_status("%s silenced! Skies above Gravensteen are clear." % lbl))
+				cm.poster_torn.connect(func(rem): _emit_status("Wanted poster torn! (%d remaining)" % rem))
+				slot["crime_mgr"] = cm
 
-	var bp_east = _attach_portal(slot, {
-		"portal_id": "brabantpoort_east",
-		"portal_kind": "road",
-		"target_region": "brabant_fens",
-		"target_spawn": "west_gate",
-		"banner_title": "BRABANT MILL-WEIR",
-		"banner_sub": "Reed-Fens • Water-Mill & Inquisitor Bastion",
-		"sign_text": "BRABANTPOORT\nBRABANT FENS →",
-		"arm_delay": 1.6,
-	}, _slot_grounded_local(slot, 108.0, 4.0, 0.0), 90.0, true)
-	slot["brabant_portal"] = bp_east
+				pop_state["npc_defs"] = [
+					{"name": "Innkeeper Greet", "faction": "townfolk", "watch": false, "glb": "char_clara_3d", "tint": Color(0.68, 0.36, 0.32), "pts": [Vector2(-44.0, 22.0), Vector2(-39.5, 22.0)]},
+					{"name": "Baker Hendrik", "faction": "townfolk", "watch": false, "glb": "char_baker_3d", "tint": Color(0.84, 0.70, 0.50), "pts": [Vector2(20.0, 38.0), Vector2(18.0, 28.0)]},
+					{"name": "Weaver Katlijn", "faction": "townfolk", "watch": false, "glb": "char_villager_3d", "tint": Color(0.44, 0.56, 0.42), "pts": [Vector2(-34.0, 16.0), Vector2(-28.0, 12.0)]},
+					{"name": "Grain-Factor Lieven", "faction": "merchant", "watch": false, "glb": "char_vos_3d", "tint": Color(0.56, 0.40, 0.26), "pts": [Vector2(-16.0, -10.0), Vector2(-16.5, 10.0)]},
+					{"name": "Silk-Master Arnout", "faction": "merchant", "watch": false, "glb": "char_hendrick_3d", "tint": Color(0.46, 0.32, 0.52), "pts": [Vector2(44.5, -12.0), Vector2(52.0, -12.0)]},
+					{"name": "Craneman Jozef", "faction": "merchant", "watch": false, "glb": "char_dockhand_3d", "tint": Color(0.56, 0.44, 0.30), "pts": [Vector2(-17.5, 36.0), Vector2(-16.5, 42.0)]},
+					{"name": "Bailiff De Vries", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.26, 0.34, 0.58), "is_bailiff": true, "pts": [Vector2(58.5, -8.0), Vector2(56.0, -11.5)]},
+					{"name": "Watchman Maerten", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.26, 0.36, 0.54), "pts": [Vector2(-14.0, 0.0), Vector2(0.0, 0.0), Vector2(14.0, 0.0)]},
+					{"name": "Watchman Stijn", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.26, 0.36, 0.54), "pts": [Vector2(86.0, 2.0), Vector2(98.0, 4.0)]},
+					{"name": "Boatman Klaas", "faction": "smuggler", "watch": false, "glb": "char_dockhand_3d", "tint": Color(0.28, 0.36, 0.34), "pts": [Vector2(-16.8, 46.0), Vector2(-17.5, 50.0)]},
+					{"name": "Oarsman Fons", "faction": "smuggler", "watch": false, "glb": "char_villager_3d", "tint": Color(0.30, 0.40, 0.34), "pts": [Vector2(-15.5, -28.0), Vector2(-16.5, -36.0)]},
+					{"name": "Inquisitor Castellan Balthasar", "faction": "inquisitor", "watch": true, "glb": "char_inquisitor_3d", "tint": Color(0.56, 0.14, 0.14), "pts": [Vector2(-48.0, -54.0), Vector2(-52.0, -48.0)]},
+				]
+				pop_state["npc_idx"] = 0
+				pop_state["stage"] = "npcs"
+				stage = "npcs"
+				if not sync_flush:
+					return false
+			"npcs":
+				var defs: Array = pop_state["npc_defs"]
+				var idx: int = int(pop_state["npc_idx"])
+				var cm = slot["crime_mgr"]
+				var interiors = slot["interiors"]
+				var spawned := 0
+				while idx < defs.size():
+					var d: Dictionary = defs[idx]
+					var rpts: Array[Vector3] = []
+					for pt in d["pts"]:
+						rpts.append(_slot_grounded_local(slot, pt.x, pt.y, 0.08))
+					var n = _spawn_slot_npc(slot, str(d["name"]), (d["watch"] == true), rpts, d["tint"], str(d["glb"]), str(d["faction"]), (d.get("is_bailiff", false) == true))
+					n.crime_system_ref = cm
+					if "push_doors_ref" in n:
+						n.push_doors_ref = interiors.push_doors
+					idx += 1
+					spawned += 1
+					if not sync_flush and (spawned >= 3 or (Time.get_ticks_usec() - t0) >= budget_usec):
+						break
+				pop_state["npc_idx"] = idx
+				if idx >= defs.size():
+					for n in slot["npcs"]:
+						n.watchmen_ref = slot["watchmen"]
+						n.all_npcs_ref = slot["npcs"]
+					pop_state["stage"] = "systems"
+					stage = "systems"
+				if not sync_flush:
+					return false
+			"systems":
+				var cm = slot["crime_mgr"]
+				var lw = LivingWorldScript.new()
+				root.add_child(lw)
+				lw.setup({
+					"npcs_ref": slot["npcs"],
+					"player_ref": player,
+					"crime_ref": cm,
+					"sample_ground_cb": sample_cb,
+					"asset_loader": loader,
+					"encounter_anchors": [
+						{"pos": _slot_grounded_local(slot, -16.0, 12.0, 0.0), "tag": "quay"},
+						{"pos": _slot_grounded_local(slot, 48.0, -10.0, 0.0), "tag": "market"},
+						{"pos": _slot_grounded_local(slot, -42.0, 22.0, 0.0), "tag": "tavern"},
+					],
+				})
+				lw.encounter_started.connect(func(_eid, title, _pos): _emit_status("Nearby: %s" % title))
+				lw.encounter_resolved.connect(func(_eid, outcome): _emit_status(outcome))
+				slot["living_world"] = lw
 
-	var barge = _attach_portal(slot, {
-		"portal_id": "korenlei_barge",
-		"portal_kind": "barge",
-		"target_region": "brabant_fens",
-		"target_spawn": "smuggler",
-		"banner_title": "BRABANT MILL-WEIR",
-		"banner_sub": "Smuggler's Reed Quay • River Leie Barge",
-		"sign_text": "KORENLEI QUAY\nBARGE TO BRABANT",
-		"arm_delay": 0.0,
-	}, _slot_grounded_local(slot, -15.5, 46.0, 0.0), -90.0, false)
-	slot["barge_portal"] = barge
+				var bp_east = _attach_portal(slot, {
+					"portal_id": "brabantpoort_east",
+					"portal_kind": "road",
+					"target_region": "brabant_fens",
+					"target_spawn": "west_gate",
+					"banner_title": "BRABANT MILL-WEIR",
+					"banner_sub": "Reed-Fens • Water-Mill & Inquisitor Bastion",
+					"sign_text": "BRABANTPOORT\nBRABANT FENS →",
+					"arm_delay": 1.6,
+				}, _slot_grounded_local(slot, 108.0, 4.0, 0.0), 90.0, true)
+				slot["brabant_portal"] = bp_east
 
-	slot["state"] = {"toll_broken": false, "culvert_entered": false, "silk_looted": false, "caper_done": false}
+				var barge = _attach_portal(slot, {
+					"portal_id": "korenlei_barge",
+					"portal_kind": "barge",
+					"target_region": "brabant_fens",
+					"target_spawn": "smuggler",
+					"banner_title": "BRABANT MILL-WEIR",
+					"banner_sub": "Smuggler's Reed Quay • River Leie Barge",
+					"sign_text": "KORENLEI QUAY\nBARGE TO BRABANT",
+					"arm_delay": 0.0,
+				}, _slot_grounded_local(slot, -15.5, 46.0, 0.0), -90.0, false)
+				slot["barge_portal"] = barge
 
-	# Bake Ghent NavMesh & wire Diegetic Spatial Prompts inside the seamless overworld slot
-	var g_nav := NavMeshBuilderScript.build_for_region(root, root, {
-		"waterline_y": -0.45,
-		"half_extent": 134.0,
-		"push_doors": interiors.push_doors,
-		"async_bake": true,
-	})
-	slot["nav_region"] = g_nav
+				slot["state"] = {"toll_broken": false, "culvert_entered": false, "silk_looted": false, "caper_done": false}
 
-	var g_dp = DiegeticPromptScript.new()
-	root.add_child(g_dp)
-	g_dp.register_prompt("ghent_toll_winch", _slot_grounded_local(slot, 13.5, -34.0, 0.0), "winch", Callable(), 11.0, 4.2, 2.35, true)
-	g_dp.register_prompt("ghent_culvert", _slot_grounded_local(slot, -44.0, -44.0, 0.0), "culvert", Callable(), 10.5, 4.0, 2.0, true)
-	g_dp.register_prompt("ghent_silk_coffer", _slot_grounded_local(slot, -56.0, -56.0, 0.0), "chest", Callable(), 9.5, 3.8, 1.9, true)
-	g_dp.register_prompt("ghent_alarm_bell", _slot_grounded_local(slot, 52.0, -14.0, 0.0), "bell", Callable(), 10.0, 4.0, 2.6, true)
-	g_dp.register_prompt("ghent_dye_tub", _slot_grounded_local(slot, -34.0, 20.0, 0.0), "dye", Callable(), 9.5, 3.6, 1.85, true)
-	g_dp.register_prompt("ghent_evidence_chest", _slot_grounded_local(slot, 65.6, -10.8, 0.78), "chest", Callable(), 9.0, 3.5, 1.85, true)
-	g_dp.register_prompt("ghent_barge", _slot_grounded_local(slot, -15.5, 46.0, 0.0), "barge", Callable(), 11.0, 4.2, 2.4, true)
-	g_dp.register_prompt("ghent_brabantpoort", _slot_grounded_local(slot, 108.0, 4.0, 0.0), "border", Callable(), 9.0, 4.5, 2.8, false)
-	slot["diegetic"] = g_dp
+				# Wire Diegetic Spatial Prompts inside the seamless overworld slot (NavMesh baked in _bake_slot_navmesh)
+				var g_dp = DiegeticPromptScript.new()
+				root.add_child(g_dp)
+				g_dp.register_prompt("ghent_toll_winch", _slot_grounded_local(slot, 13.5, -34.0, 0.0), "winch", Callable(), 11.0, 4.2, 2.35, true)
+				g_dp.register_prompt("ghent_culvert", _slot_grounded_local(slot, -44.0, -44.0, 0.0), "culvert", Callable(), 10.5, 4.0, 2.0, true)
+				g_dp.register_prompt("ghent_silk_coffer", _slot_grounded_local(slot, -56.0, -56.0, 0.0), "chest", Callable(), 9.5, 3.8, 1.9, true)
+				g_dp.register_prompt("ghent_alarm_bell", _slot_grounded_local(slot, 52.0, -14.0, 0.0), "bell", Callable(), 10.0, 4.0, 2.6, true)
+				g_dp.register_prompt("ghent_dye_tub", _slot_grounded_local(slot, -34.0, 20.0, 0.0), "dye", Callable(), 9.5, 3.6, 1.85, true)
+				g_dp.register_prompt("ghent_evidence_chest", _slot_grounded_local(slot, 65.6, -10.8, 0.78), "chest", Callable(), 9.0, 3.5, 1.85, true)
+				g_dp.register_prompt("ghent_barge", _slot_grounded_local(slot, -15.5, 46.0, 0.0), "barge", Callable(), 11.0, 4.2, 2.4, true)
+				g_dp.register_prompt("ghent_brabantpoort", _slot_grounded_local(slot, 108.0, 4.0, 0.0), "border", Callable(), 9.0, 4.5, 2.8, false)
+				slot["diegetic"] = g_dp
+				pop_state["stage"] = "done"
+				return true
+	return true
 
 
-func _populate_brabant_slot(slot: Dictionary) -> void:
+func _step_populate_brabant_slot(slot: Dictionary, pop_state: Dictionary, budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
 	var root: Node3D = slot["root"]
 	var builder = slot["builder"]
-	if ResourceLoader.exists(BRABANT_TERRAIN_MATH_PATH):
-		slot["terrain_math"] = load(BRABANT_TERRAIN_MATH_PATH)
-	var interiors = InteriorMgrScript.new()
-	root.add_child(interiors)
-	interiors.build_interiors(builder, BRABANT_LAYOUT_JSON)
-	slot["interiors"] = interiors
-
 	var sample_cb := Callable(builder, "sample_ground_y") if (builder != null and builder.has_method("sample_ground_y")) else Callable(self, "sample_ground_y")
-	var cm = OrganicCrimeScript.new()
-	root.add_child(cm)
-	cm.setup({
-		"sample_ground_cb": sample_cb,
-		"poster_spots": [
-			{"pos": _slot_grounded_local(slot, 32.0, 12.5, 1.55), "rot_y": 0.0},
-			{"pos": _slot_grounded_local(slot, 28.5, -10.0, 1.55), "rot_y": deg_to_rad(45.0)},
-			{"pos": _slot_grounded_local(slot, 52.5, 9.5, 1.55), "rot_y": deg_to_rad(-90.0)},
-			{"pos": _slot_grounded_local(slot, 42.0, -78.0, 1.55), "rot_y": deg_to_rad(180.0)},
-		],
-		"alarm_bells": [
-			_slot_grounded_local(slot, 46.0, 12.0, 0.0),
-			_slot_grounded_local(slot, 58.0, -80.0, 0.0),
-		],
-		"dye_tub_pos": _slot_grounded_local(slot, 44.0, 22.0, 0.0),
-		"evidence_chest_pos": _slot_grounded_local(slot, 55.0, 5.5, 0.56),
-		"bailiff_pos": _slot_grounded_local(slot, 54.5, 9.2, 0.0),
-	})
-	cm.alarm_rung.connect(func(_p): _emit_status("Alarm bell rung! Watchmen converging!"))
-	cm.poster_torn.connect(func(rem): _emit_status("Wanted poster torn! (%d remaining)" % rem))
-	slot["crime_mgr"] = cm
+	var stage: String = str(pop_state.get("stage", "start"))
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
 
-	var defs: Array[Dictionary] = [
-		{"name": "Innkeeper Mieke", "faction": "townfolk", "watch": false, "glb": "char_clara_3d", "tint": Color(0.68, 0.34, 0.34), "pts": [Vector2(26.0, -9.5), Vector2(31.0, -7.5)]},
-		{"name": "Baker Pieter", "faction": "townfolk", "watch": false, "glb": "char_baker_3d", "tint": Color(0.84, 0.68, 0.48), "pts": [Vector2(34.0, 14.0), Vector2(39.0, 16.0)]},
-		{"name": "Miller Willem", "faction": "townfolk", "watch": false, "glb": "char_willem_3d", "tint": Color(0.62, 0.56, 0.44), "pts": [Vector2(-48.0, 14.0), Vector2(-42.0, 18.0)]},
-		{"name": "Ropemaker Lotte", "faction": "townfolk", "watch": false, "glb": "char_villager_3d", "tint": Color(0.42, 0.56, 0.40), "pts": [Vector2(14.5, 21.0), Vector2(18.5, 25.0)]},
-		{"name": "Quartermaster Vos", "faction": "merchant", "watch": false, "glb": "char_vos_3d", "tint": Color(0.54, 0.40, 0.28), "pts": [Vector2(37.0, 8.0), Vector2(43.0, 10.0)]},
-		{"name": "Timber Mason Bram", "faction": "merchant", "watch": false, "glb": "char_dockhand_3d", "tint": Color(0.58, 0.44, 0.32), "pts": [Vector2(50.0, -31.0), Vector2(56.0, -34.0)]},
-		{"name": "Bailiff Vermeer", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.28, 0.36, 0.58), "is_bailiff": true, "pts": [Vector2(54.5, 9.2), Vector2(58.0, 9.5)]},
-		{"name": "Watchman Dirck", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.28, 0.36, 0.54), "pts": [Vector2(30.0, 6.0), Vector2(45.0, 6.0), Vector2(45.0, 18.0)]},
-		{"name": "Watchman Koen", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.28, 0.36, 0.54), "pts": [Vector2(44.0, -10.0), Vector2(48.0, -28.0)]},
-		{"name": "Fence Pieter Leaky-Keel", "faction": "smuggler", "watch": false, "glb": "char_dockhand_3d", "tint": Color(0.32, 0.36, 0.34), "pts": [Vector2(-42.5, 86.0), Vector2(-39.0, 89.5)]},
-		{"name": "Reed-Runner Joris", "faction": "smuggler", "watch": false, "glb": "char_villager_3d", "tint": Color(0.30, 0.42, 0.36), "pts": [Vector2(-52.0, 76.0), Vector2(-46.0, 84.0)]},
-		{"name": "Inquisitor Catchpole Roel", "faction": "inquisitor", "watch": true, "glb": "char_inquisitor_3d", "tint": Color(0.52, 0.16, 0.16), "pts": [Vector2(38.0, -80.0), Vector2(44.0, -84.0)]},
-		{"name": "Inquisitor Catchpole Ward", "faction": "inquisitor", "watch": true, "glb": "char_inquisitor_3d", "tint": Color(0.52, 0.16, 0.16), "pts": [Vector2(56.0, -80.0), Vector2(64.0, -78.0)]},
-		{"name": "Inquisitor Sergeant Voss", "faction": "inquisitor", "watch": true, "glb": "char_inquisitor_3d", "tint": Color(0.60, 0.14, 0.14), "pts": [Vector2(60.0, -84.0), Vector2(68.0, -84.0)]},
-	]
-	for d in defs:
-		var rpts: Array[Vector3] = []
-		for pt in d["pts"]:
-			rpts.append(_slot_grounded_local(slot, pt.x, pt.y, 0.08))
-		var n = _spawn_slot_npc(slot, str(d["name"]), (d["watch"] == true), rpts, d["tint"], str(d["glb"]), str(d["faction"]), (d.get("is_bailiff", false) == true))
-		n.crime_system_ref = cm
-		if "push_doors_ref" in n:
-			n.push_doors_ref = interiors.push_doors
-	for n in slot["npcs"]:
-		n.watchmen_ref = slot["watchmen"]
-		n.all_npcs_ref = slot["npcs"]
+	while stage != "done":
+		match stage:
+			"start":
+				slot["terrain_math"] = BrabantTerrainMathScript
+				var interiors = InteriorMgrScript.new()
+				root.add_child(interiors)
+				interiors.build_interiors(builder, BRABANT_LAYOUT_JSON)
+				slot["interiors"] = interiors
 
-	var lw = LivingWorldScript.new()
-	root.add_child(lw)
-	lw.setup({
-		"npcs_ref": slot["npcs"],
-		"player_ref": player,
-		"crime_ref": cm,
-		"sample_ground_cb": sample_cb,
-		"asset_loader": loader,
-		"encounter_anchors": [
-			{"pos": _slot_grounded_local(slot, 34.0, 12.0, 0.0), "tag": "square"},
-			{"pos": _slot_grounded_local(slot, 44.0, -24.0, 0.0), "tag": "road"},
-			{"pos": _slot_grounded_local(slot, -42.0, 82.0, 0.0), "tag": "dock"},
-		],
-	})
-	lw.encounter_started.connect(func(_eid, title, _pos): _emit_status("Nearby: %s" % title))
-	lw.encounter_resolved.connect(func(_eid, outcome): _emit_status(outcome))
-	slot["living_world"] = lw
+				var cm = OrganicCrimeScript.new()
+				root.add_child(cm)
+				cm.setup({
+					"sample_ground_cb": sample_cb,
+					"poster_spots": [
+						{"pos": _slot_grounded_local(slot, 32.0, 12.5, 1.55), "rot_y": 0.0},
+						{"pos": _slot_grounded_local(slot, 28.5, -10.0, 1.55), "rot_y": deg_to_rad(45.0)},
+						{"pos": _slot_grounded_local(slot, 52.5, 9.5, 1.55), "rot_y": deg_to_rad(-90.0)},
+						{"pos": _slot_grounded_local(slot, 42.0, -78.0, 1.55), "rot_y": deg_to_rad(180.0)},
+					],
+					"alarm_bells": [
+						_slot_grounded_local(slot, 46.0, 12.0, 0.0),
+						_slot_grounded_local(slot, 58.0, -80.0, 0.0),
+					],
+					"dye_tub_pos": _slot_grounded_local(slot, 44.0, 22.0, 0.0),
+					"evidence_chest_pos": _slot_grounded_local(slot, 55.0, 5.5, 0.56),
+					"bailiff_pos": _slot_grounded_local(slot, 54.5, 9.2, 0.0),
+				})
+				cm.alarm_rung.connect(func(_p): _emit_status("Alarm bell rung! Watchmen converging!"))
+				cm.poster_torn.connect(func(rem): _emit_status("Wanted poster torn! (%d remaining)" % rem))
+				slot["crime_mgr"] = cm
 
-	if ResourceLoader.exists(BRABANT_FARM_PATH):
-		var FarmScript = load(BRABANT_FARM_PATH)
-		if FarmScript != null:
-			var farm = FarmScript.new()
-			root.add_child(farm)
-			if farm.has_method("setup"):
-				farm.setup(builder, loader, interiors, sandbox_physics)
-			if farm.has_signal("open_ledger_requested"):
-				farm.open_ledger_requested.connect(_on_open_farm_ledger)
-			if farm.has_signal("farm_notice"):
-				farm.farm_notice.connect(_emit_status)
-			slot["farm"] = farm
+				pop_state["npc_defs"] = [
+					{"name": "Innkeeper Mieke", "faction": "townfolk", "watch": false, "glb": "char_clara_3d", "tint": Color(0.68, 0.34, 0.34), "pts": [Vector2(26.0, -9.5), Vector2(31.0, -7.5)]},
+					{"name": "Baker Pieter", "faction": "townfolk", "watch": false, "glb": "char_baker_3d", "tint": Color(0.84, 0.68, 0.48), "pts": [Vector2(34.0, 14.0), Vector2(39.0, 16.0)]},
+					{"name": "Miller Willem", "faction": "townfolk", "watch": false, "glb": "char_willem_3d", "tint": Color(0.62, 0.56, 0.44), "pts": [Vector2(-48.0, 14.0), Vector2(-42.0, 18.0)]},
+					{"name": "Ropemaker Lotte", "faction": "townfolk", "watch": false, "glb": "char_villager_3d", "tint": Color(0.42, 0.56, 0.40), "pts": [Vector2(14.5, 21.0), Vector2(18.5, 25.0)]},
+					{"name": "Quartermaster Vos", "faction": "merchant", "watch": false, "glb": "char_vos_3d", "tint": Color(0.54, 0.40, 0.28), "pts": [Vector2(37.0, 8.0), Vector2(43.0, 10.0)]},
+					{"name": "Timber Mason Bram", "faction": "merchant", "watch": false, "glb": "char_dockhand_3d", "tint": Color(0.58, 0.44, 0.32), "pts": [Vector2(50.0, -31.0), Vector2(56.0, -34.0)]},
+					{"name": "Bailiff Vermeer", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.28, 0.36, 0.58), "is_bailiff": true, "pts": [Vector2(54.5, 9.2), Vector2(58.0, 9.5)]},
+					{"name": "Watchman Dirck", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.28, 0.36, 0.54), "pts": [Vector2(30.0, 6.0), Vector2(45.0, 6.0), Vector2(45.0, 18.0)]},
+					{"name": "Watchman Koen", "faction": "watch", "watch": true, "glb": "char_watchman_3d", "tint": Color(0.28, 0.36, 0.54), "pts": [Vector2(44.0, -10.0), Vector2(48.0, -28.0)]},
+					{"name": "Fence Pieter Leaky-Keel", "faction": "smuggler", "watch": false, "glb": "char_dockhand_3d", "tint": Color(0.32, 0.36, 0.34), "pts": [Vector2(-42.5, 86.0), Vector2(-39.0, 89.5)]},
+					{"name": "Reed-Runner Joris", "faction": "smuggler", "watch": false, "glb": "char_villager_3d", "tint": Color(0.30, 0.42, 0.36), "pts": [Vector2(-52.0, 76.0), Vector2(-46.0, 84.0)]},
+					{"name": "Inquisitor Catchpole Roel", "faction": "inquisitor", "watch": true, "glb": "char_inquisitor_3d", "tint": Color(0.52, 0.16, 0.16), "pts": [Vector2(38.0, -80.0), Vector2(44.0, -84.0)]},
+					{"name": "Inquisitor Catchpole Ward", "faction": "inquisitor", "watch": true, "glb": "char_inquisitor_3d", "tint": Color(0.52, 0.16, 0.16), "pts": [Vector2(56.0, -80.0), Vector2(64.0, -78.0)]},
+					{"name": "Inquisitor Sergeant Voss", "faction": "inquisitor", "watch": true, "glb": "char_inquisitor_3d", "tint": Color(0.60, 0.14, 0.14), "pts": [Vector2(60.0, -84.0), Vector2(68.0, -84.0)]},
+				]
+				pop_state["npc_idx"] = 0
+				pop_state["stage"] = "npcs"
+				stage = "npcs"
+				if not sync_flush:
+					return false
+			"npcs":
+				var defs: Array = pop_state["npc_defs"]
+				var idx: int = int(pop_state["npc_idx"])
+				var cm = slot["crime_mgr"]
+				var interiors = slot["interiors"]
+				var spawned := 0
+				while idx < defs.size():
+					var d: Dictionary = defs[idx]
+					var rpts: Array[Vector3] = []
+					for pt in d["pts"]:
+						rpts.append(_slot_grounded_local(slot, pt.x, pt.y, 0.08))
+					var n = _spawn_slot_npc(slot, str(d["name"]), (d["watch"] == true), rpts, d["tint"], str(d["glb"]), str(d["faction"]), (d.get("is_bailiff", false) == true))
+					n.crime_system_ref = cm
+					if "push_doors_ref" in n:
+						n.push_doors_ref = interiors.push_doors
+					idx += 1
+					spawned += 1
+					if not sync_flush and (spawned >= 3 or (Time.get_ticks_usec() - t0) >= budget_usec):
+						break
+				pop_state["npc_idx"] = idx
+				if idx >= defs.size():
+					for n in slot["npcs"]:
+						n.watchmen_ref = slot["watchmen"]
+						n.all_npcs_ref = slot["npcs"]
+					pop_state["stage"] = "farm"
+					stage = "farm"
+				if not sync_flush:
+					return false
+			"farm":
+				if slot.get("farm", null) == null:
+					var farm = BrabantFarmScript.new()
+					root.add_child(farm)
+					farm.begin_chunked_setup(builder, loader, slot["interiors"], sandbox_physics)
+					if farm.has_signal("open_ledger_requested"):
+						farm.open_ledger_requested.connect(_on_open_farm_ledger)
+					if farm.has_signal("farm_notice"):
+						farm.farm_notice.connect(_emit_status)
+					slot["farm"] = farm
+					if not sync_flush:
+						return false
+				var farm_ref = slot.get("farm", null)
+				if farm_ref != null and farm_ref.has_method("step_chunked_setup"):
+					if not farm_ref.step_chunked_setup(budget_ms, sync_flush):
+						return false
+				pop_state["stage"] = "living_world"
+				stage = "living_world"
+				if not sync_flush:
+					return false
+			"living_world":
+				var cm = slot["crime_mgr"]
+				var lw = LivingWorldScript.new()
+				root.add_child(lw)
+				lw.setup({
+					"npcs_ref": slot["npcs"],
+					"player_ref": player,
+					"crime_ref": cm,
+					"sample_ground_cb": sample_cb,
+					"asset_loader": loader,
+					"encounter_anchors": [
+						{"pos": _slot_grounded_local(slot, 34.0, 12.0, 0.0), "tag": "square"},
+						{"pos": _slot_grounded_local(slot, 44.0, -24.0, 0.0), "tag": "road"},
+						{"pos": _slot_grounded_local(slot, -42.0, 82.0, 0.0), "tag": "dock"},
+					],
+				})
+				lw.encounter_started.connect(func(_eid, title, _pos): _emit_status("Nearby: %s" % title))
+				lw.encounter_resolved.connect(func(_eid, outcome): _emit_status(outcome))
+				slot["living_world"] = lw
+				pop_state["stage"] = "capers"
+				stage = "capers"
+				if not sync_flush:
+					return false
+			"capers":
+				var capers = WorldCapersScript.new()
+				root.add_child(capers)
+				capers.setup(builder, slot["farm"], sandbox_physics, dragon, loader)
+				capers.caper_notice.connect(_emit_status)
+				capers.caper_completed.connect(func(_cid, title): _emit_status("Caper Complete: %s!" % title))
+				capers.parchment_letter_ready.connect(_on_parchment_letter_ready)
+				slot["capers"] = capers
+				pop_state["stage"] = "portals"
+				stage = "portals"
+				if not sync_flush:
+					return false
+			"portals":
+				slot["east_portal"] = _attach_portal(slot, {
+					"portal_id": "brabant_east_heverlee",
+					"portal_kind": "road",
+					"target_region": "heverlee_valley",
+					"target_spawn": "west_gate",
+					"banner_title": "HEVERLEE MILL-CROSSROADS",
+					"banner_sub": "Brabant Valley • Market Square & Windmill Ridge",
+					"sign_text": "EAST STEENWEG\nHEVERLEE →",
+					"arm_delay": 1.6,
+				}, _slot_grounded_local(slot, 122.0, 10.0, 0.0), 90.0, true)
 
-	var capers = WorldCapersScript.new()
-	root.add_child(capers)
-	capers.setup(builder, slot["farm"], sandbox_physics, dragon, loader)
-	capers.caper_notice.connect(_emit_status)
-	capers.caper_completed.connect(func(_cid, title): _emit_status("Caper Complete: %s!" % title))
-	capers.parchment_letter_ready.connect(_on_parchment_letter_ready)
-	slot["capers"] = capers
+				slot["west_portal"] = _attach_portal(slot, {
+					"portal_id": "brabant_west_ghent",
+					"portal_kind": "road",
+					"target_region": "ghent_city",
+					"target_spawn": "brabant_gate",
+					"banner_title": "GRAND CITY OF GHENT",
+					"banner_sub": "Korenlei & Graslei • River Leie & Gravensteen",
+					"sign_text": "WEST ROAD\n← GHENT KORENLEI",
+					"arm_delay": 1.6,
+				}, _slot_grounded_local(slot, -104.0, 14.0, 0.0), -90.0, true)
 
-	slot["east_portal"] = _attach_portal(slot, {
-		"portal_id": "brabant_east_heverlee",
-		"portal_kind": "road",
-		"target_region": "heverlee_valley",
-		"target_spawn": "west_gate",
-		"banner_title": "HEVERLEE MILL-CROSSROADS",
-		"banner_sub": "Brabant Valley • Market Square & Windmill Ridge",
-		"sign_text": "EAST STEENWEG\nHEVERLEE →",
-		"arm_delay": 1.6,
-	}, _slot_grounded_local(slot, 122.0, 10.0, 0.0), 90.0, true)
+				slot["barge_portal"] = _attach_portal(slot, {
+					"portal_id": "brabant_smuggler_barge",
+					"portal_kind": "barge",
+					"target_region": "ghent_city",
+					"target_spawn": "barge_landing",
+					"banner_title": "GRAND CITY OF GHENT",
+					"banner_sub": "Korenlei Quay • River Leie",
+					"sign_text": "REED QUAY BARGE\nGHENT • BRUGES",
+					"arm_delay": 0.0,
+				}, _slot_grounded_local(slot, -47.5, 84.8, 0.0), 0.0, false)
 
-	slot["west_portal"] = _attach_portal(slot, {
-		"portal_id": "brabant_west_ghent",
-		"portal_kind": "road",
-		"target_region": "ghent_city",
-		"target_spawn": "brabant_gate",
-		"banner_title": "GRAND CITY OF GHENT",
-		"banner_sub": "Korenlei & Graslei • River Leie & Gravensteen",
-		"sign_text": "WEST ROAD\n← GHENT KORENLEI",
-		"arm_delay": 1.6,
-	}, _slot_grounded_local(slot, -104.0, 14.0, 0.0), -90.0, true)
-
-	slot["barge_portal"] = _attach_portal(slot, {
-		"portal_id": "brabant_smuggler_barge",
-		"portal_kind": "barge",
-		"target_region": "ghent_city",
-		"target_spawn": "barge_landing",
-		"banner_title": "GRAND CITY OF GHENT",
-		"banner_sub": "Korenlei Quay • River Leie",
-		"sign_text": "REED QUAY BARGE\nGHENT • BRUGES",
-		"arm_delay": 0.0,
-	}, _slot_grounded_local(slot, -47.5, 84.8, 0.0), 0.0, false)
-
-	# Bake Brabant NavMesh & wire Diegetic Spatial Prompts inside the seamless overworld slot
-	var b_nav := NavMeshBuilderScript.build_for_region(root, root, {
-		"waterline_y": -0.50,
-		"half_extent": 182.0,
-		"push_doors": interiors.push_doors,
-		"async_bake": true,
-	})
-	slot["nav_region"] = b_nav
-
-	var b_dp = DiegeticPromptScript.new()
-	root.add_child(b_dp)
-	b_dp.register_prompt("brabant_campfire", _slot_grounded_local(slot, 18.0, 30.0, 0.0), "campfire", Callable(), 11.0, 4.2, 2.0, true)
-	b_dp.register_prompt("brabant_ropewalk", _slot_grounded_local(slot, 12.0, 22.0, 0.0), "knot", Callable(), 10.5, 4.0, 2.2, true)
-	b_dp.register_prompt("brabant_crane", _slot_grounded_local(slot, 52.0, -34.0, 0.0), "crane", Callable(), 11.5, 4.4, 2.6, true)
-	b_dp.register_prompt("brabant_shrine", _slot_grounded_local(slot, 92.0, 74.0, 0.0), "shrine", Callable(), 12.0, 4.5, 2.8, true)
-	b_dp.register_prompt("brabant_farm_ledger", _slot_grounded_local(slot, -54.0, 14.0, 0.0), "ledger", Callable(), 10.0, 3.8, 2.0, true)
-	b_dp.register_prompt("brabant_alarm_1", _slot_grounded_local(slot, 46.0, 12.0, 0.0), "bell", Callable(), 10.0, 4.0, 2.6, true)
-	b_dp.register_prompt("brabant_alarm_2", _slot_grounded_local(slot, 58.0, -80.0, 0.0), "bell", Callable(), 10.0, 4.0, 2.6, true)
-	b_dp.register_prompt("brabant_dye_tub", _slot_grounded_local(slot, 44.0, 22.0, 0.0), "dye", Callable(), 9.5, 3.6, 1.85, true)
-	b_dp.register_prompt("brabant_evidence", _slot_grounded_local(slot, 55.0, 5.5, 0.56), "chest", Callable(), 9.0, 3.5, 1.85, true)
-	b_dp.register_prompt("brabant_barge", _slot_grounded_local(slot, -47.5, 84.8, 0.0), "barge", Callable(), 11.0, 4.2, 2.4, true)
-	b_dp.register_prompt("brabant_east_border", _slot_grounded_local(slot, 122.0, 10.0, 0.0), "border", Callable(), 9.0, 4.5, 2.8, false)
-	b_dp.register_prompt("brabant_west_border", _slot_grounded_local(slot, -104.0, 14.0, 0.0), "border", Callable(), 9.0, 4.5, 2.8, false)
-	slot["diegetic"] = b_dp
+				# Wire Diegetic Spatial Prompts inside the seamless overworld slot (NavMesh baked in _bake_slot_navmesh)
+				var b_dp = DiegeticPromptScript.new()
+				root.add_child(b_dp)
+				b_dp.register_prompt("brabant_campfire", _slot_grounded_local(slot, 18.0, 30.0, 0.0), "campfire", Callable(), 11.0, 4.2, 2.0, true)
+				b_dp.register_prompt("brabant_ropewalk", _slot_grounded_local(slot, 12.0, 22.0, 0.0), "knot", Callable(), 10.5, 4.0, 2.2, true)
+				b_dp.register_prompt("brabant_crane", _slot_grounded_local(slot, 52.0, -34.0, 0.0), "crane", Callable(), 11.5, 4.4, 2.6, true)
+				b_dp.register_prompt("brabant_shrine", _slot_grounded_local(slot, 92.0, 74.0, 0.0), "shrine", Callable(), 12.0, 4.5, 2.8, true)
+				b_dp.register_prompt("brabant_farm_ledger", _slot_grounded_local(slot, -54.0, 14.0, 0.0), "ledger", Callable(), 10.0, 3.8, 2.0, true)
+				b_dp.register_prompt("brabant_alarm_1", _slot_grounded_local(slot, 46.0, 12.0, 0.0), "bell", Callable(), 10.0, 4.0, 2.6, true)
+				b_dp.register_prompt("brabant_alarm_2", _slot_grounded_local(slot, 58.0, -80.0, 0.0), "bell", Callable(), 10.0, 4.0, 2.6, true)
+				b_dp.register_prompt("brabant_dye_tub", _slot_grounded_local(slot, 44.0, 22.0, 0.0), "dye", Callable(), 9.5, 3.6, 1.85, true)
+				b_dp.register_prompt("brabant_evidence", _slot_grounded_local(slot, 55.0, 5.5, 0.56), "chest", Callable(), 9.0, 3.5, 1.85, true)
+				b_dp.register_prompt("brabant_barge", _slot_grounded_local(slot, -47.5, 84.8, 0.0), "barge", Callable(), 11.0, 4.2, 2.4, true)
+				b_dp.register_prompt("brabant_east_border", _slot_grounded_local(slot, 122.0, 10.0, 0.0), "border", Callable(), 9.0, 4.5, 2.8, false)
+				b_dp.register_prompt("brabant_west_border", _slot_grounded_local(slot, -104.0, 14.0, 0.0), "border", Callable(), 9.0, 4.5, 2.8, false)
+				slot["diegetic"] = b_dp
+				pop_state["stage"] = "done"
+				return true
+	return true
 
 
 func _populate_heverlee_slot(slot: Dictionary) -> void:

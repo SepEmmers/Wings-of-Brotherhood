@@ -494,8 +494,6 @@ static func get_tree_top_crown_texture(species: String = "oak", tex_size: int = 
 	if _cached_top_crown_tex.has(key):
 		return _cached_top_crown_tex[key] as ImageTexture
 
-	var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("top_crown_" + species)
 
@@ -516,33 +514,64 @@ static func get_tree_top_crown_texture(species: String = "oak", tex_size: int = 
 			leaf_dark = Color(0.14, 0.25, 0.09, 1.0)
 			leaf_light = Color(0.35, 0.47, 0.16, 1.0)
 
-	var lobes: Array = []
+	var n_lobes := 15
+	var lx_arr := PackedFloat32Array()
+	var ly_arr := PackedFloat32Array()
+	var inv_r_arr := PackedFloat32Array()
+	lx_arr.resize(n_lobes)
+	ly_arr.resize(n_lobes)
+	inv_r_arr.resize(n_lobes)
 	for li in range(14):
 		var a := (float(li) / 14.0) * TAU + rng.randf_range(-0.25, 0.25)
 		var r := rng.randf_range(0.12, 0.68) * rad_scale
-		lobes.append([0.5 + cos(a) * r, 0.5 + sin(a) * r, rng.randf_range(0.14, 0.22) * (rad_scale / 0.36)])
-	lobes.append([0.5, 0.5, rad_scale * 0.72])
+		lx_arr[li] = 0.5 + cos(a) * r
+		ly_arr[li] = 0.5 + sin(a) * r
+		inv_r_arr[li] = 1.0 / maxf(rng.randf_range(0.14, 0.22) * (rad_scale / 0.36), 0.01)
+	lx_arr[14] = 0.5
+	ly_arr[14] = 0.5
+	inv_r_arr[14] = 1.0 / maxf(rad_scale * 0.72, 0.01)
+
+	var buf := PackedByteArray()
+	buf.resize(tex_size * tex_size * 4)
+	var inv_sz := 1.0 / float(tex_size)
+	var inv_rad := 1.0 / maxf(rad_scale, 0.05)
+	var dr := leaf_light.r - leaf_dark.r
+	var dg := leaf_light.g - leaf_dark.g
+	var db := leaf_light.b - leaf_dark.b
 
 	for py in range(tex_size):
-		var v := (float(py) + 0.5) / float(tex_size)
+		var v := (float(py) + 0.5) * inv_sz
+		var cv34 := cos(v * 34.0) * 1.7
+		var v41 := v * 41.0
+		var v_lit := (0.5 - v) * 0.25
+		var row_off := py * tex_size
 		for px in range(tex_size):
-			var u := (float(px) + 0.5) / float(tex_size)
+			var u := (float(px) + 0.5) * inv_sz
 			var dens := 0.0
-			for lb in lobes:
-				var dx := (u - float(lb[0])) / float(lb[2])
-				var dy := (v - float(lb[1])) / float(lb[2])
+			for li in range(n_lobes):
+				var inv_r := inv_r_arr[li]
+				var dx := (u - lx_arr[li]) * inv_r
+				var dy := (v - ly_arr[li]) * inv_r
 				var d2 := dx * dx + dy * dy
 				if d2 < 1.0:
-					dens += (1.0 - d2) * (1.0 - d2)
-			var leaf_n := sin(u * 44.0 + cos(v * 34.0) * 1.7) * cos(v * 41.0 - sin(u * 31.0) * 1.5)
+					var m := 1.0 - d2
+					dens += m * m
+			if dens < 0.08:
+				continue
+			var leaf_n := sin(u * 44.0 + cv34) * cos(v41 - sin(u * 31.0) * 1.5)
 			var a := clampf((dens - 0.22 + leaf_n * 0.13) * 3.1, 0.0, 1.0)
 			if a > 0.35:
-				var dist_c := Vector2(u - 0.5, v - 0.5).length() / maxf(rad_scale, 0.05)
-				var lit := clampf(1.0 - dist_c * 0.45 + (0.5 - v) * 0.25 + leaf_n * 0.14, 0.0, 1.0)
-				var col := leaf_dark.lerp(leaf_light, lit)
-				col.a = a
-				img.set_pixel(px, py, col)
+				var du := u - 0.5
+				var dv := v - 0.5
+				var dist_c := sqrt(du * du + dv * dv) * inv_rad
+				var lit := clampf(1.0 - dist_c * 0.45 + v_lit + leaf_n * 0.14, 0.0, 1.0)
+				var p4 := (row_off + px) * 4
+				buf[p4] = clampi(int((leaf_dark.r + dr * lit) * 255.0 + 0.5), 0, 255)
+				buf[p4 + 1] = clampi(int((leaf_dark.g + dg * lit) * 255.0 + 0.5), 0, 255)
+				buf[p4 + 2] = clampi(int((leaf_dark.b + db * lit) * 255.0 + 0.5), 0, 255)
+				buf[p4 + 3] = clampi(int(a * 255.0 + 0.5), 0, 255)
 
+	var img := Image.create_from_data(tex_size, tex_size, false, Image.FORMAT_RGBA8, buf)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cached_top_crown_tex[key] = tex
@@ -555,9 +584,6 @@ static func get_tree_impostor_texture(species: String = "oak", tex_size: int = 1
 	var key := "%s_%d" % [species, tex_size]
 	if _cached_silhouette_tex.has(key):
 		return _cached_silhouette_tex[key] as ImageTexture
-
-	var img := Image.create(tex_size, tex_size, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("impostor_" + species)
@@ -603,54 +629,87 @@ static func get_tree_impostor_texture(species: String = "oak", tex_size: int = 1
 			leaf_light = Color(0.50, 0.64, 0.24, 1.0)
 			lobe_count = 13
 
-	# Pre-generate organic foliage lobes for natural dappled tree silhouette
-	var lobes: Array = []
+	# Pre-generate organic foliage lobes in typed packed arrays for fast inner loop
+	var n_lobes := lobe_count + 1
+	var lx_arr := PackedFloat32Array()
+	var ly_arr := PackedFloat32Array()
+	var inv_rx_arr := PackedFloat32Array()
+	var inv_ry_arr := PackedFloat32Array()
+	lx_arr.resize(n_lobes)
+	ly_arr.resize(n_lobes)
+	inv_rx_arr.resize(n_lobes)
+	inv_ry_arr.resize(n_lobes)
+	var aspect := crown_ry / maxf(crown_rx, 0.05)
 	for li in range(lobe_count):
 		var a := (float(li) / float(lobe_count)) * TAU + rng.randf_range(-0.22, 0.22)
 		var r_frac := rng.randf_range(0.18, 0.72)
-		var lx := 0.5 + cos(a) * crown_rx * r_frac
-		var ly := crown_cy + sin(a) * crown_ry * r_frac
-		var lr := rng.randf_range(0.12, 0.21) * (crown_rx / 0.34)
-		lobes.append([lx, ly, maxf(lr, 0.075)])
+		lx_arr[li] = 0.5 + cos(a) * crown_rx * r_frac
+		ly_arr[li] = crown_cy + sin(a) * crown_ry * r_frac
+		var lr := maxf(rng.randf_range(0.12, 0.21) * (crown_rx / 0.34), 0.075)
+		inv_rx_arr[li] = 1.0 / lr
+		inv_ry_arr[li] = 1.0 / (lr * aspect)
 	# Core crown mass
-	lobes.append([0.5, crown_cy, minf(crown_rx, crown_ry) * 0.78])
+	var core_r := maxf(minf(crown_rx, crown_ry) * 0.78, 0.05)
+	lx_arr[lobe_count] = 0.5
+	ly_arr[lobe_count] = crown_cy
+	inv_rx_arr[lobe_count] = 1.0 / core_r
+	inv_ry_arr[lobe_count] = 1.0 / (core_r * aspect)
+
+	var buf := PackedByteArray()
+	buf.resize(tex_size * tex_size * 4)
+	var inv_sz := 1.0 / float(tex_size)
+	var inv_tw := 1.0 / maxf(trunk_w, 0.01)
+	var inv_trunk_span := 1.0 / maxf(1.0 - trunk_top, 0.01)
+	var inv_crown_h := 1.0 / maxf(crown_ry * 2.1, 0.1)
+	var dr := leaf_light.r - leaf_dark.r
+	var dg := leaf_light.g - leaf_dark.g
+	var db := leaf_light.b - leaf_dark.b
 
 	for py in range(tex_size):
-		var v := (float(py) + 0.5) / float(tex_size)
+		var v := (float(py) + 0.5) * inv_sz
+		var sv31 := sin(v * 31.0) * 1.8
+		var v43 := v * 43.0
+		var v_top_lit := clampf(1.0 - (v - (crown_cy - crown_ry)) * inv_crown_h, 0.0, 1.0) * 0.72
+		var in_trunk_y := (v >= trunk_top and v <= 0.99)
+		var half_tw := 0.0
+		if in_trunk_y:
+			var ft := clampf((v - 0.80) * 5.0, 0.0, 1.0)
+			var flare := 1.0 + ft * ft * 0.75
+			half_tw = trunk_w * 0.5 * flare * lerpf(0.72, 1.0, (v - trunk_top) * inv_trunk_span)
+		var row_off := py * tex_size
 		for px in range(tex_size):
-			var u := (float(px) + 0.5) / float(tex_size)
+			var u := (float(px) + 0.5) * inv_sz
+			var in_trunk := in_trunk_y and absf(u - 0.5) <= half_tw
 
-			# Flared trunk from bottom (v=0.98) up to trunk_top
-			var in_trunk := false
-			if v >= trunk_top and v <= 0.99:
-				var flare := 1.0 + pow(clampf((v - 0.80) / 0.20, 0.0, 1.0), 2.0) * 0.75
-				var half_tw := trunk_w * 0.5 * flare * lerpf(0.72, 1.0, (v - trunk_top) / maxf(1.0 - trunk_top, 0.01))
-				if absf(u - 0.5) <= half_tw:
-					in_trunk = true
-
-			# Soft metaball-style canopy density from lobes + subtle leaf-gap dithering
 			var density := 0.0
-			for lb in lobes:
-				var dx := (u - float(lb[0])) / float(lb[2])
-				var dy := (v - float(lb[1])) / (float(lb[2]) * (crown_ry / maxf(crown_rx, 0.05)))
+			for li in range(n_lobes):
+				var dx := (u - lx_arr[li]) * inv_rx_arr[li]
+				var dy := (v - ly_arr[li]) * inv_ry_arr[li]
 				var d2 := dx * dx + dy * dy
 				if d2 < 1.0:
-					density += (1.0 - d2) * (1.0 - d2)
+					var m := 1.0 - d2
+					density += m * m
 
-			# Organic leafy silhouette edge breakup (dappled canopy light)
-			var leaf_n := sin(u * 47.0 + sin(v * 31.0) * 1.8) * cos(v * 43.0 - cos(u * 29.0) * 1.6)
-			var alpha_f := clampf((density - 0.20 + leaf_n * 0.14) * 3.2, 0.0, 1.0)
+			if density >= 0.06:
+				var leaf_n := sin(u * 47.0 + sv31) * cos(v43 - cos(u * 29.0) * 1.6)
+				var alpha_f := clampf((density - 0.20 + leaf_n * 0.14) * 3.2, 0.0, 1.0)
+				if alpha_f > 0.35:
+					var lit := clampf(v_top_lit + (0.5 - absf(u - 0.5)) * 0.35 + leaf_n * 0.12, 0.0, 1.0)
+					var p4 := (row_off + px) * 4
+					buf[p4] = clampi(int((leaf_dark.r + dr * lit) * 255.0 + 0.5), 0, 255)
+					buf[p4 + 1] = clampi(int((leaf_dark.g + dg * lit) * 255.0 + 0.5), 0, 255)
+					buf[p4 + 2] = clampi(int((leaf_dark.b + db * lit) * 255.0 + 0.5), 0, 255)
+					buf[p4 + 3] = clampi(int(alpha_f * 255.0 + 0.5), 0, 255)
+					continue
+			if in_trunk:
+				var shade := 0.78 + 0.22 * (1.0 - absf(u - 0.5) * inv_tw)
+				var p4 := (row_off + px) * 4
+				buf[p4] = clampi(int(bark_col.r * shade * 255.0 + 0.5), 0, 255)
+				buf[p4 + 1] = clampi(int(bark_col.g * shade * 255.0 + 0.5), 0, 255)
+				buf[p4 + 2] = clampi(int(bark_col.b * shade * 255.0 + 0.5), 0, 255)
+				buf[p4 + 3] = 255
 
-			if alpha_f > 0.35:
-				var lit := clampf(1.0 - (v - (crown_cy - crown_ry)) / maxf(crown_ry * 2.1, 0.1), 0.0, 1.0)
-				lit = clampf(lit * 0.72 + (0.5 - absf(u - 0.5)) * 0.35 + leaf_n * 0.12, 0.0, 1.0)
-				var col := leaf_dark.lerp(leaf_light, lit)
-				col.a = alpha_f
-				img.set_pixel(px, py, col)
-			elif in_trunk:
-				var shade := 0.78 + 0.22 * (1.0 - absf(u - 0.5) / maxf(trunk_w, 0.01))
-				img.set_pixel(px, py, Color(bark_col.r * shade, bark_col.g * shade, bark_col.b * shade, 1.0))
-
+	var img := Image.create_from_data(tex_size, tex_size, false, Image.FORMAT_RGBA8, buf)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_cached_silhouette_tex[key] = tex

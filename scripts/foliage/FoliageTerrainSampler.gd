@@ -23,6 +23,7 @@ var world_size := Vector2(324.0, 324.0)
 var height_cb: Callable = Callable()
 var albedo_cb: Callable = Callable()
 var biome_cb: Callable = Callable()
+var _bake_state: Dictionary = {}
 
 
 func get_world_bounds_vec4() -> Vector4:
@@ -63,43 +64,153 @@ func sample_biome(x: float, z: float) -> Color:
 	return Color(1.0, 0.5, 0.5, 0.5)
 
 
+## Begins an incremental, time-budgeted LUT bake using a single cached height grid
+## (eliminates 4x redundant sample_height() calls for normals and avoids Image.set_pixel overhead).
+func begin_bake_terrain_maps(resolution: int = 160) -> void:
+	var res := clampi(resolution, 32, 512)
+	var heights := PackedFloat32Array()
+	heights.resize(res * res)
+	var buf_alb := PackedByteArray()
+	buf_alb.resize(res * res * 3)
+	var buf_nrm := PackedByteArray()
+	buf_nrm.resize(res * res * 3)
+	var buf_bio := PackedByteArray()
+	buf_bio.resize(res * res * 4)
+	_bake_state = {
+		"stage": "heights",
+		"res": res,
+		"row": 0,
+		"heights": heights,
+		"buf_alb": buf_alb,
+		"buf_nrm": buf_nrm,
+		"buf_bio": buf_bio,
+		"result": {},
+	}
+
+
+func step_bake_terrain_maps(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	if _bake_state.is_empty():
+		return true
+	var stage: String = str(_bake_state.get("stage", "done"))
+	if stage == "done":
+		return true
+	var res: int = int(_bake_state["res"])
+	var inv_res := 1.0 / float(res)
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+
+	while stage != "done":
+		match stage:
+			"heights":
+				var heights: PackedFloat32Array = _bake_state["heights"]
+				var row: int = int(_bake_state["row"])
+				var has_h := height_cb.is_valid()
+				while row < res:
+					var vz := (float(row) + 0.5) * inv_res
+					var wz := world_min.y + vz * world_size.y
+					var base := row * res
+					for ix in range(res):
+						var wx := world_min.x + ((float(ix) + 0.5) * inv_res) * world_size.x
+						heights[base + ix] = float(height_cb.call(wx, wz)) if has_h else 0.0
+					row += 1
+					if not sync_flush and (row & 3) == 0 and (Time.get_ticks_usec() - t0) >= budget_usec:
+						break
+				_bake_state["row"] = row
+				if row >= res:
+					_bake_state["stage"] = "pixels"
+					_bake_state["row"] = 0
+					stage = "pixels"
+				if not sync_flush:
+					return false
+			"pixels":
+				var heights: PackedFloat32Array = _bake_state["heights"]
+				var buf_alb: PackedByteArray = _bake_state["buf_alb"]
+				var buf_nrm: PackedByteArray = _bake_state["buf_nrm"]
+				var buf_bio: PackedByteArray = _bake_state["buf_bio"]
+				var row: int = int(_bake_state["row"])
+				var step_x := world_size.x * inv_res
+				var step_z := world_size.y * inv_res
+				var has_alb := albedo_cb.is_valid()
+				var has_bio := biome_cb.is_valid()
+				while row < res:
+					var vz := (float(row) + 0.5) * inv_res
+					var wz := world_min.y + vz * world_size.y
+					var base := row * res
+					var row_u := maxi(row - 1, 0)
+					var row_d := mini(row + 1, res - 1)
+					var dz_span := float(row_d - row_u) * step_z
+					for ix in range(res):
+						var wx := world_min.x + ((float(ix) + 0.5) * inv_res) * world_size.x
+						var idx := base + ix
+						var ix_l := maxi(ix - 1, 0)
+						var ix_r := mini(ix + 1, res - 1)
+						var dx_span := float(ix_r - ix_l) * step_x
+						var hl := heights[base + ix_l]
+						var hr := heights[base + ix_r]
+						var hd := heights[row_u * res + ix]
+						var hu := heights[row_d * res + ix]
+						var nx := (hl - hr) / maxf(dx_span, 0.001)
+						var nz := (hd - hu) / maxf(dz_span, 0.001)
+						var inv_len := 1.0 / sqrt(nx * nx + 1.0 + nz * nz)
+						var p3 := idx * 3
+						buf_nrm[p3] = clampi(int(((nx * inv_len) * 0.5 + 0.5) * 255.0 + 0.5), 0, 255)
+						buf_nrm[p3 + 1] = clampi(int(((inv_len) * 0.5 + 0.5) * 255.0 + 0.5), 0, 255)
+						buf_nrm[p3 + 2] = clampi(int(((nz * inv_len) * 0.5 + 0.5) * 255.0 + 0.5), 0, 255)
+
+						var alb: Color = albedo_cb.call(wx, wz) if has_alb else Color(0.26, 0.36, 0.15)
+						buf_alb[p3] = clampi(int(alb.r * 255.0 + 0.5), 0, 255)
+						buf_alb[p3 + 1] = clampi(int(alb.g * 255.0 + 0.5), 0, 255)
+						buf_alb[p3 + 2] = clampi(int(alb.b * 255.0 + 0.5), 0, 255)
+
+						var bio: Color = biome_cb.call(wx, wz) if has_bio else Color(1.0, 0.5, 0.5, 0.5)
+						var p4 := idx * 4
+						buf_bio[p4] = clampi(int(bio.r * 255.0 + 0.5), 0, 255)
+						buf_bio[p4 + 1] = clampi(int(bio.g * 255.0 + 0.5), 0, 255)
+						buf_bio[p4 + 2] = clampi(int(bio.b * 255.0 + 0.5), 0, 255)
+						buf_bio[p4 + 3] = clampi(int(bio.a * 255.0 + 0.5), 0, 255)
+					row += 1
+					if not sync_flush and (row & 3) == 0 and (Time.get_ticks_usec() - t0) >= budget_usec:
+						break
+				_bake_state["row"] = row
+				if row >= res:
+					_bake_state["stage"] = "commit"
+					stage = "commit"
+				if not sync_flush:
+					return false
+			"commit":
+				var heights: PackedFloat32Array = _bake_state["heights"]
+				var img_h := Image.create_from_data(res, res, false, Image.FORMAT_RF, heights.to_byte_array())
+				var img_alb := Image.create_from_data(res, res, false, Image.FORMAT_RGB8, _bake_state["buf_alb"] as PackedByteArray)
+				var img_nrm := Image.create_from_data(res, res, false, Image.FORMAT_RGB8, _bake_state["buf_nrm"] as PackedByteArray)
+				var img_bio := Image.create_from_data(res, res, false, Image.FORMAT_RGBA8, _bake_state["buf_bio"] as PackedByteArray)
+				_bake_state["result"] = {
+					"height_map": ImageTexture.create_from_image(img_h),
+					"albedo_map": ImageTexture.create_from_image(img_alb),
+					"normal_map": ImageTexture.create_from_image(img_nrm),
+					"biome_map": ImageTexture.create_from_image(img_bio),
+					"height_image": img_h,
+					"albedo_image": img_alb,
+					"normal_image": img_nrm,
+					"biome_image": img_bio,
+					"world_bounds": get_world_bounds_vec4(),
+				}
+				_bake_state["stage"] = "done"
+				return true
+	return true
+
+
+func finish_bake_terrain_maps() -> Dictionary:
+	var res: Dictionary = _bake_state.get("result", {})
+	_bake_state.clear()
+	return res
+
+
 ## Bakes the world-XZ LUT textures in one pass so both CPU chunk scatterers and GPU shaders
 ## (including GPUParticles3D grass rings) sample identical heights, hillside normals, colors, and biomes.
 func bake_terrain_maps(resolution: int = 160) -> Dictionary:
-	var res := clampi(resolution, 32, 512)
-	var img_h := Image.create(res, res, false, Image.FORMAT_RF)
-	var img_alb := Image.create(res, res, false, Image.FORMAT_RGB8)
-	var img_nrm := Image.create(res, res, false, Image.FORMAT_RGB8)
-	var img_bio := Image.create(res, res, false, Image.FORMAT_RGBA8)
-
-	var inv_res := 1.0 / float(res)
-	var eps := maxf(0.55, (world_size.x * inv_res) * 0.65)
-
-	for iy in range(res):
-		var vz := (float(iy) + 0.5) * inv_res
-		var wz := world_min.y + vz * world_size.y
-		for ix in range(res):
-			var ux := (float(ix) + 0.5) * inv_res
-			var wx := world_min.x + ux * world_size.x
-
-			var h := sample_height(wx, wz)
-			img_h.set_pixel(ix, iy, Color(h, 0.0, 0.0, 1.0))
-			var n := sample_normal(wx, wz, eps)
-			img_nrm.set_pixel(ix, iy, Color(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, n.z * 0.5 + 0.5))
-			img_alb.set_pixel(ix, iy, sample_albedo(wx, wz))
-			img_bio.set_pixel(ix, iy, sample_biome(wx, wz))
-
-	return {
-		"height_map": ImageTexture.create_from_image(img_h),
-		"albedo_map": ImageTexture.create_from_image(img_alb),
-		"normal_map": ImageTexture.create_from_image(img_nrm),
-		"biome_map": ImageTexture.create_from_image(img_bio),
-		"height_image": img_h,
-		"albedo_image": img_alb,
-		"normal_image": img_nrm,
-		"biome_image": img_bio,
-		"world_bounds": get_world_bounds_vec4(),
-	}
+	begin_bake_terrain_maps(resolution)
+	step_bake_terrain_maps(999.0, true)
+	return finish_bake_terrain_maps()
 
 
 ## Bakes a low-resolution Macro Canopy AO map (1.0 = open sky, 0.45 = dense woodland floor)

@@ -32,6 +32,7 @@ var physics_props: Array[RigidBody3D] = []
 var _prop_spawns: Array[Dictionary] = []
 var current_mood: String = "afternoon"
 var _chunk_done: bool = false
+var _chunk_base_state: Dictionary = {}
 
 
 static func get_required_glb_names() -> PackedStringArray:
@@ -57,23 +58,71 @@ static func get_required_glb_names() -> PackedStringArray:
 	return out
 
 
-func build_base(parent_root: Node3D, asset_loader) -> void:
+func begin_chunked_base(parent_root: Node3D, asset_loader) -> void:
 	world_root = parent_root
 	loader = asset_loader
 	lantern_lights.clear()
 	physics_props.clear()
 	_prop_spawns.clear()
 	_chunk_done = false
+	_chunk_base_state.clear()
 
 	if not open_world_mode:
 		_setup_lighting_and_sky()
 	tree_generator = ProceduralTreesScript.new()
 	foliage_system = FoliageSystemScript.new()
-	_build_terrain_and_canal()
-	if not open_world_mode:
-		_build_distant_flanders_horizon()
-	if not open_world_mode:
-		_build_perimeter_bounds()
+
+	var terrain := Node3D.new()
+	terrain.name = "Terrain"
+	world_root.add_child(terrain)
+	terrain_splat_mat = _make_terrain_splatmap_material()
+
+	_chunk_base_state = {
+		"stage": "west_bank",
+		"terrain": terrain,
+		"bank_state": _begin_sculpted_bank_state("WestTerrainVisual", -162.0, 12.06, -162.0, 162.0, 72, 96),
+	}
+
+
+func step_chunked_base(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	if _chunk_base_state.is_empty():
+		return true
+	var stage: String = str(_chunk_base_state.get("stage", "done"))
+	var terrain: Node3D = _chunk_base_state["terrain"]
+	while stage != "done":
+		match stage:
+			"west_bank":
+				var done_w: bool = _step_sculpted_bank_state(_chunk_base_state["bank_state"], terrain, terrain_splat_mat, budget_ms, sync_flush)
+				if not done_w:
+					return false
+				_chunk_base_state["bank_state"] = _begin_sculpted_bank_state("EastTerrainVisual", 19.94, 162.0, -162.0, 162.0, 60, 96)
+				_chunk_base_state["stage"] = "east_bank"
+				stage = "east_bank"
+				if not sync_flush:
+					return false
+			"east_bank":
+				var done_e: bool = _step_sculpted_bank_state(_chunk_base_state["bank_state"], terrain, terrain_splat_mat, budget_ms, sync_flush)
+				if not done_e:
+					return false
+				_chunk_base_state.erase("bank_state")
+				_chunk_base_state["stage"] = "canal_and_water"
+				stage = "canal_and_water"
+				if not sync_flush:
+					return false
+			"canal_and_water":
+				_build_canal_and_water_on_terrain(terrain)
+				if not open_world_mode:
+					_build_distant_flanders_horizon()
+					_build_perimeter_bounds()
+				_chunk_base_state.clear()
+				return true
+	return true
+
+
+func build_base(parent_root: Node3D, asset_loader) -> void:
+	begin_chunked_base(parent_root, asset_loader)
+	while not step_chunked_base(999.0, true):
+		pass
 
 
 func begin_chunked_layout(asset_loader) -> void:
@@ -645,47 +694,143 @@ void fragment() {
 	return smat
 
 
+func _begin_sculpted_bank_state(bname: String, x0: float, x1: float, z0: float, z1: float, nx: int, nz: int) -> Dictionary:
+	var vcount := (nx + 1) * (nz + 1)
+	var heights := PackedFloat32Array()
+	heights.resize(vcount)
+	return {
+		"stage": "heights",
+		"name": bname,
+		"x0": x0, "x1": x1, "z0": z0, "z1": z1,
+		"nx": nx, "nz": nz,
+		"row": 0,
+		"heights": heights,
+	}
+
+
+func _step_sculpted_bank_state(bs: Dictionary, parent: Node3D, mat: Material, budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	var nx: int = int(bs["nx"])
+	var nz: int = int(bs["nz"])
+	var stride := nx + 1
+	var x0: float = float(bs["x0"])
+	var x1: float = float(bs["x1"])
+	var z0: float = float(bs["z0"])
+	var z1: float = float(bs["z1"])
+	var step_x := (x1 - x0) / float(nx)
+	var step_z := (z1 - z0) / float(nz)
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+	var stage: String = str(bs["stage"])
+
+	while stage != "done":
+		match stage:
+			"heights":
+				var heights: PackedFloat32Array = bs["heights"]
+				var row: int = int(bs["row"])
+				while row <= nz:
+					var z := lerpf(z0, z1, float(row) / float(nz))
+					var base := row * stride
+					for ix in range(stride):
+						var x := lerpf(x0, x1, float(ix) / float(nx))
+						heights[base + ix] = sample_ground_y(x, z)
+					row += 1
+					if not sync_flush and (row & 7) == 0 and (Time.get_ticks_usec() - t0) >= budget_usec:
+						break
+				bs["row"] = row
+				if row > nz:
+					bs["stage"] = "commit"
+					stage = "commit"
+				if not sync_flush:
+					return false
+			"commit":
+				var heights: PackedFloat32Array = bs["heights"]
+				var vcount := stride * (nz + 1)
+				var verts := PackedVector3Array()
+				verts.resize(vcount)
+				var normals := PackedVector3Array()
+				normals.resize(vcount)
+				var tangents := PackedFloat32Array()
+				tangents.resize(vcount * 4)
+				var uvs := PackedVector2Array()
+				uvs.resize(vcount)
+
+				for iz in range(nz + 1):
+					var tz := float(iz) / float(nz)
+					var z := lerpf(z0, z1, tz)
+					var base := iz * stride
+					var r_u := maxi(iz - 1, 0)
+					var r_d := mini(iz + 1, nz)
+					var dz_span := float(r_d - r_u) * step_z
+					for ix in range(stride):
+						var tx := float(ix) / float(nx)
+						var x := lerpf(x0, x1, tx)
+						var idx := base + ix
+						var y := heights[idx]
+						var ix_l := maxi(ix - 1, 0)
+						var ix_r := mini(ix + 1, nx)
+						var dx_span := float(ix_r - ix_l) * step_x
+						var hl := heights[base + ix_l]
+						var hr := heights[base + ix_r]
+						var hd := heights[r_u * stride + ix]
+						var hu := heights[r_d * stride + ix]
+						var nrm := Vector3((hl - hr) / dx_span, 1.0, (hd - hu) / dz_span).normalized()
+						var t_vec := Vector3(dx_span, hr - hl, 0.0).normalized()
+						var b_vec := Vector3(0.0, hu - hd, dz_span)
+						var t_sign := -1.0 if nrm.cross(t_vec).dot(b_vec) < 0.0 else 1.0
+						verts[idx] = Vector3(x, y, z)
+						normals[idx] = nrm
+						uvs[idx] = Vector2(tx, tz)
+						var t4 := idx * 4
+						tangents[t4] = t_vec.x
+						tangents[t4 + 1] = t_vec.y
+						tangents[t4 + 2] = t_vec.z
+						tangents[t4 + 3] = t_sign
+
+				var indices := PackedInt32Array()
+				indices.resize(nx * nz * 6)
+				var k := 0
+				for iz in range(nz):
+					var r0 := iz * stride
+					var r1 := r0 + stride
+					for ix in range(nx):
+						var a := r0 + ix
+						var b := a + 1
+						var c := r1 + ix + 1
+						var d := r1 + ix
+						indices[k] = a
+						indices[k + 1] = b
+						indices[k + 2] = c
+						indices[k + 3] = a
+						indices[k + 4] = c
+						indices[k + 5] = d
+						k += 6
+
+				var arrays := []
+				arrays.resize(Mesh.ARRAY_MAX)
+				arrays[Mesh.ARRAY_VERTEX] = verts
+				arrays[Mesh.ARRAY_NORMAL] = normals
+				arrays[Mesh.ARRAY_TANGENT] = tangents
+				arrays[Mesh.ARRAY_TEX_UV] = uvs
+				arrays[Mesh.ARRAY_INDEX] = indices
+
+				var amesh := ArrayMesh.new()
+				amesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+				var mi := MeshInstance3D.new()
+				mi.name = str(bs["name"])
+				mi.mesh = amesh
+				mi.material_override = mat
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				parent.add_child(mi)
+				mi.create_trimesh_collision()
+				bs["stage"] = "done"
+				bs.erase("heights")
+				return true
+	return true
+
+
 func _build_sculpted_bank(parent: Node3D, bname: String, x0: float, x1: float, z0: float, z1: float, nx: int, nz: int, mat: Material) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var eps := 0.55
-
-	var grid: Array = []
-	for iz in range(nz + 1):
-		var tz := float(iz) / float(nz)
-		var z := lerpf(z0, z1, tz)
-		var row: Array = []
-		for ix in range(nx + 1):
-			var tx := float(ix) / float(nx)
-			var x := lerpf(x0, x1, tx)
-			var y := sample_ground_y(x, z)
-			var hl := sample_ground_y(x - eps, z)
-			var hr := sample_ground_y(x + eps, z)
-			var hd := sample_ground_y(x, z - eps)
-			var hu := sample_ground_y(x, z + eps)
-			var nrm := Vector3(hl - hr, 2.0 * eps, hd - hu).normalized()
-			row.append([Vector3(x, y, z), Vector2(tx, tz), nrm])
-		grid.append(row)
-
-	for iz in range(nz):
-		for ix in range(nx):
-			var a = grid[iz][ix]
-			var b = grid[iz][ix + 1]
-			var c = grid[iz + 1][ix + 1]
-			var d = grid[iz + 1][ix]
-			for v in [a, b, c, a, c, d]:
-				st.set_normal(v[2])
-				st.set_uv(v[1])
-				st.add_vertex(v[0])
-
-	st.generate_tangents()
-	var mi := MeshInstance3D.new()
-	mi.name = bname
-	mi.mesh = st.commit()
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
-	mi.create_trimesh_collision()
+	var bs := _begin_sculpted_bank_state(bname, x0, x1, z0, z1, nx, nz)
+	_step_sculpted_bank_state(bs, parent, mat, 999.0, true)
 
 
 func _build_terrain_and_canal() -> void:
@@ -695,15 +840,18 @@ func _build_terrain_and_canal() -> void:
 
 	var splat_mat := _make_terrain_splatmap_material()
 	terrain_splat_mat = splat_mat
+	# Sculpted settlement terrain banks matching sample_ground_y(x, z) 1:1 across 324m x 324m
+	_build_sculpted_bank(terrain, "WestTerrainVisual", -162.0, 12.06, -162.0, 162.0, 72, 96, splat_mat)
+	_build_sculpted_bank(terrain, "EastTerrainVisual", 19.94, 162.0, -162.0, 162.0, 60, 96, splat_mat)
+	_build_canal_and_water_on_terrain(terrain)
+
+
+func _build_canal_and_water_on_terrain(terrain: Node3D) -> void:
 	# Shared world-space horizontal-ashlar Flanders sandstone shader (100% identical to stone_canal_bridge!)
 	var mat_stone_quay: Material = loader.get_canal_stone_material()
 	var mat_capstone: Material = mat_stone_quay
 	var mat_bed: StandardMaterial3D = loader.make_pbr_material("cobble_stone", Vector3(4.0, 32.0, 1.0), 0.92, 0.8)
 	mat_bed.albedo_color = Color(0.24, 0.30, 0.28)
-
-	# Sculpted settlement terrain banks matching sample_ground_y(x, z) 1:1 across 324m x 324m
-	_build_sculpted_bank(terrain, "WestTerrainVisual", -162.0, 12.06, -162.0, 162.0, 72, 96, splat_mat)
-	_build_sculpted_bank(terrain, "EastTerrainVisual", 19.94, 162.0, -162.0, 162.0, 60, 96, splat_mat)
 
 	# Canal bed & stone quay walls (deepened to -2.15m top so treading legs hang freely without touching bottom!)
 	_add_static_box(terrain, "CanalBed", Vector3(7.6, 0.6, 330.0), Vector3(16.0, -2.45, 0.0), mat_bed)

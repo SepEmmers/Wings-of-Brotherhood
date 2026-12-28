@@ -27,73 +27,145 @@ const SPECIES_IMPOSTOR_DIMS := {
 	"birch": Vector2(5.6, 9.8),
 }
 
+static var _shared_variant_pool: Dictionary = {}
+static var _shared_mats: Dictionary = {}
+
 var _variant_pool: Dictionary = {}
 var _bark_mat_std: StandardMaterial3D = null
 var _bark_mat_birch: StandardMaterial3D = null
 var _leaf_mat_oak: ShaderMaterial = null
 var _leaf_mat_willow: ShaderMaterial = null
 var _leaf_mat_bush: ShaderMaterial = null
+var _pool_build_state: Dictionary = {}
+
+
+static func clear_shared_pool() -> void:
+	_shared_variant_pool.clear()
+	_shared_mats.clear()
+
+
+func begin_chunked_variant_pool(loader) -> void:
+	_pool_build_state.clear()
+	if not _variant_pool.is_empty():
+		return
+	if not _shared_variant_pool.is_empty():
+		_ensure_materials(loader)
+		_variant_pool = _shared_variant_pool
+		return
+	_ensure_materials(loader)
+	var tasks: Array = []
+	for i in range(int(VARIANT_COUNTS["oak"])):
+		tasks.append(["oak", 101 + i])
+	for i in range(int(VARIANT_COUNTS["willow"])):
+		tasks.append(["willow", 201 + i])
+	for i in range(int(VARIANT_COUNTS["poplar"])):
+		tasks.append(["poplar", 301 + i])
+	for i in range(int(VARIANT_COUNTS["birch"])):
+		tasks.append(["birch", 401 + i])
+	for i in range(int(VARIANT_COUNTS["bush"])):
+		tasks.append(["bush", 501 + i])
+	# Pre-bake the 8 species impostor/shadow silhouette textures across separate slices so
+	# ChunkedTreeSpawner3D never stalls 1,000ms baking all 8 on a single frame!
+	for sp_imp in ["oak", "willow", "poplar", "birch"]:
+		tasks.append(["imp_side", sp_imp])
+		tasks.append(["imp_top", sp_imp])
+	_pool_build_state = {
+		"tasks": tasks,
+		"idx": 0,
+		"pool": {
+			"oak": [],
+			"willow": [],
+			"poplar": [],
+			"birch": [],
+			"bush": [],
+		},
+	}
+
+
+func step_chunked_variant_pool(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	if _pool_build_state.is_empty():
+		return true
+	var tasks: Array = _pool_build_state["tasks"]
+	var idx: int = int(_pool_build_state["idx"])
+	var pool: Dictionary = _pool_build_state["pool"]
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+	while idx < tasks.size():
+		var t: Array = tasks[idx]
+		var sp: String = str(t[0])
+		match sp:
+			"oak": (pool["oak"] as Array).append(_build_oak_variant(int(t[1])))
+			"willow": (pool["willow"] as Array).append(_build_willow_variant(int(t[1])))
+			"poplar": (pool["poplar"] as Array).append(_build_poplar_variant(int(t[1])))
+			"birch": (pool["birch"] as Array).append(_build_birch_variant(int(t[1])))
+			"bush": (pool["bush"] as Array).append(_build_bush_variant(int(t[1])))
+			"imp_side": FoliageMeshLib.get_tree_impostor_texture(str(t[1]), 128)
+			"imp_top": FoliageMeshLib.get_tree_top_crown_texture(str(t[1]), 128)
+		idx += 1
+		if not sync_flush and (Time.get_ticks_usec() - t0) >= budget_usec:
+			break
+	_pool_build_state["idx"] = idx
+	if idx >= tasks.size():
+		_variant_pool = pool
+		_shared_variant_pool = pool
+		_pool_build_state.clear()
+		return true
+	return false
 
 
 func build_variant_pool(loader) -> Dictionary:
 	if not _variant_pool.is_empty():
 		return _variant_pool
-
-	_ensure_materials(loader)
-
-	var oaks: Array = []
-	for i in range(int(VARIANT_COUNTS["oak"])):
-		oaks.append(_build_oak_variant(101 + i))
-	_variant_pool["oak"] = oaks
-
-	var willows: Array = []
-	for i in range(int(VARIANT_COUNTS["willow"])):
-		willows.append(_build_willow_variant(201 + i))
-	_variant_pool["willow"] = willows
-
-	var poplars: Array = []
-	for i in range(int(VARIANT_COUNTS["poplar"])):
-		poplars.append(_build_poplar_variant(301 + i))
-	_variant_pool["poplar"] = poplars
-
-	var birches: Array = []
-	for i in range(int(VARIANT_COUNTS["birch"])):
-		birches.append(_build_birch_variant(401 + i))
-	_variant_pool["birch"] = birches
-
-	var bushes: Array = []
-	for i in range(int(VARIANT_COUNTS["bush"])):
-		bushes.append(_build_bush_variant(501 + i))
-	_variant_pool["bush"] = bushes
-
+	begin_chunked_variant_pool(loader)
+	step_chunked_variant_pool(999.0, true)
 	return _variant_pool
 
 
 func _ensure_materials(loader) -> void:
 	if _bark_mat_std == null:
-		_bark_mat_std = loader.make_pbr_material("oak_timber", Vector3(1.0, 1.0, 1.0), 0.90, 1.25)
-		_bark_mat_std.vertex_color_use_as_albedo = true
-		_bark_mat_std.vertex_color_is_srgb = true
+		if _shared_mats.has("bark_std"):
+			_bark_mat_std = _shared_mats["bark_std"]
+		else:
+			_bark_mat_std = loader.make_pbr_material("oak_timber", Vector3(1.0, 1.0, 1.0), 0.90, 1.25)
+			_bark_mat_std.vertex_color_use_as_albedo = true
+			_bark_mat_std.vertex_color_is_srgb = true
+			_shared_mats["bark_std"] = _bark_mat_std
 
 	if _bark_mat_birch == null:
-		_bark_mat_birch = StandardMaterial3D.new()
-		_bark_mat_birch.vertex_color_use_as_albedo = true
-		_bark_mat_birch.vertex_color_is_srgb = true
-		_bark_mat_birch.roughness = 0.86
-		_bark_mat_birch.metallic = 0.0
-		var nrm: Texture2D = loader.load_texture("oak_timber_normal.png")
-		if nrm != null:
-			_bark_mat_birch.normal_enabled = true
-			_bark_mat_birch.normal_texture = nrm
-			_bark_mat_birch.normal_scale = 0.72
-			_bark_mat_birch.uv1_scale = Vector3(1.0, 2.5, 1.0)
+		if _shared_mats.has("bark_birch"):
+			_bark_mat_birch = _shared_mats["bark_birch"]
+		else:
+			_bark_mat_birch = StandardMaterial3D.new()
+			_bark_mat_birch.vertex_color_use_as_albedo = true
+			_bark_mat_birch.vertex_color_is_srgb = true
+			_bark_mat_birch.roughness = 0.86
+			_bark_mat_birch.metallic = 0.0
+			var nrm: Texture2D = loader.load_texture("oak_timber_normal.png")
+			if nrm != null:
+				_bark_mat_birch.normal_enabled = true
+				_bark_mat_birch.normal_texture = nrm
+				_bark_mat_birch.normal_scale = 0.72
+				_bark_mat_birch.uv1_scale = Vector3(1.0, 2.5, 1.0)
+			_shared_mats["bark_birch"] = _bark_mat_birch
 
 	if _leaf_mat_oak == null:
-		_leaf_mat_oak = _make_canopy_shader_material(loader, "leaf_cluster_oak", 0.14, 420.0, 520.0)
+		if _shared_mats.has("leaf_oak"):
+			_leaf_mat_oak = _shared_mats["leaf_oak"]
+		else:
+			_leaf_mat_oak = _make_canopy_shader_material(loader, "leaf_cluster_oak", 0.14, 420.0, 520.0)
+			_shared_mats["leaf_oak"] = _leaf_mat_oak
 	if _leaf_mat_willow == null:
-		_leaf_mat_willow = _make_canopy_shader_material(loader, "leaf_cluster_ivy", 0.22, 420.0, 520.0)
+		if _shared_mats.has("leaf_willow"):
+			_leaf_mat_willow = _shared_mats["leaf_willow"]
+		else:
+			_leaf_mat_willow = _make_canopy_shader_material(loader, "leaf_cluster_ivy", 0.22, 420.0, 520.0)
+			_shared_mats["leaf_willow"] = _leaf_mat_willow
 	if _leaf_mat_bush == null:
-		_leaf_mat_bush = _make_canopy_shader_material(loader, "leaf_cluster_oak", 0.07, 92.0, 118.0)
+		if _shared_mats.has("leaf_bush"):
+			_leaf_mat_bush = _shared_mats["leaf_bush"]
+		else:
+			_leaf_mat_bush = _make_canopy_shader_material(loader, "leaf_cluster_oak", 0.07, 92.0, 118.0)
+			_shared_mats["leaf_bush"] = _leaf_mat_bush
 
 
 func _make_canopy_shader_material(loader, tex_prefix: String, sway_amp: float, fade_start: float, fade_end: float) -> ShaderMaterial:

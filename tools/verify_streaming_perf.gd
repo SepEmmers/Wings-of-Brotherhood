@@ -152,7 +152,7 @@ func _run_all() -> void:
 
 	var step_frames := 0
 	var max_step_ms := 0.0
-	while not ow.is_district_streamed("ghent_city") and step_frames < 120:
+	while not ow.is_district_streamed("ghent_city") and step_frames < 240:
 		var tf0 := Time.get_ticks_usec()
 		ow.step_region(0.016)
 		var tf_ms := float(Time.get_ticks_usec() - tf0) * 0.001
@@ -162,7 +162,7 @@ func _run_all() -> void:
 
 	var ghent_stats: Dictionary = (ow.get_streaming_stats()["last_async_stats"] as Dictionary).get("ghent_city", {})
 	_check("Ghent streamed asynchronously across multiple frames",
-		ow.is_district_streamed("ghent_city") and int(ghent_stats.get("frames", 0)) >= 4 and ghent_stats.get("sync_flushed", true) == false,
+		ow.is_district_streamed("ghent_city") and int(ghent_stats.get("frames", 0)) >= 10 and ghent_stats.get("sync_flushed", true) == false,
 		"ghent_async=%s loop_frames=%d max_step_ms=%.1f" % [str(ghent_stats), step_frames, max_step_ms])
 
 	# 4. Approach Brabant Fens from Ghent east corridor (Brabant origin=(320,0,0), half=192 -> west edge=128)
@@ -179,26 +179,46 @@ func _run_all() -> void:
 	_check("Brabant Fens starts async multi-frame stream at 150m", brabant_started_async)
 
 	var b_frames := 0
-	while not ow.is_district_streamed("brabant_fens") and b_frames < 160:
+	var b_max_step_ms := 0.0
+	while not ow.is_district_streamed("brabant_fens") and b_frames < 360:
+		var bf0 := Time.get_ticks_usec()
 		ow.step_region(0.016)
+		var bf_ms := float(Time.get_ticks_usec() - bf0) * 0.001
+		b_max_step_ms = maxf(b_max_step_ms, bf_ms)
 		b_frames += 1
 		await get_tree().process_frame
 
 	var brabant_stats: Dictionary = (ow.get_streaming_stats()["last_async_stats"] as Dictionary).get("brabant_fens", {})
 	_check("Brabant Fens completed async streaming cleanly",
-		ow.is_district_streamed("brabant_fens") and int(brabant_stats.get("frames", 0)) >= 5 and brabant_stats.get("sync_flushed", true) == false,
-		"brabant_async=%s" % str(brabant_stats))
+		ow.is_district_streamed("brabant_fens") and int(brabant_stats.get("frames", 0)) >= 12 and brabant_stats.get("sync_flushed", true) == false,
+		"brabant_async=%s max_step_ms=%.1f" % [str(brabant_stats), b_max_step_ms])
 
 	# Verify Brabant Fens GLB + terrain + setpieces + populate cost is drastically faster than legacy 19,375ms!
-	# Note: Headless mode falls back to CPU ChunkedGrassSpawner3D (~5-6s) because GPU FlightGrassRing3D requires Forward+ RD;
-	# so we assert BOTH: total headless build < 10,000ms AND non-foliage stages (build_base + post_and_populate) < 2,500ms!
 	var brabant_total_ms := float(brabant_stats.get("total_main_ms", 99999.0))
 	var b_stages: Dictionary = brabant_stats.get("stage_ms", {})
 	var wait_glbs_ms := float(b_stages.get("wait_glbs", 999.0))
-	var non_foliage_ms := wait_glbs_ms + float(b_stages.get("build_base", 0.0)) + float(b_stages.get("begin_layout", 0.0)) + float(b_stages.get("post_and_populate", 0.0))
+	var non_foliage_ms := (
+		wait_glbs_ms
+		+ float(b_stages.get("begin_base", 0.0))
+		+ float(b_stages.get("step_base", 0.0))
+		+ float(b_stages.get("begin_layout", 0.0))
+		+ float(b_stages.get("post_layout", 0.0))
+		+ float(b_stages.get("populate_slot", 0.0))
+		+ float(b_stages.get("bake_navmesh", 0.0))
+	)
 	_check("Brabant Fens GLBs pre-warmed on worker threads (wait_glbs < 50ms)",
 		wait_glbs_ms < 50.0,
 		"wait_glbs_ms=%.2f total_ms=%.1f non_foliage_ms=%.1f stages=%s" % [wait_glbs_ms, brabant_total_ms, non_foliage_ms, str(b_stages)])
+
+	if DisplayServer.get_name() != "headless":
+		var g_peak := float(ghent_stats.get("peak_frame_ms", 9999.0))
+		var b_peak := float(brabant_stats.get("peak_frame_ms", 9999.0))
+		_check("Windowed Forward+ peak frame during Ghent async stream < 300ms",
+			g_peak < 300.0,
+			"ghent_peak_ms=%.1f peak_stage=%s" % [g_peak, str(ghent_stats.get("peak_stage", ""))])
+		_check("Windowed Forward+ peak frame during Brabant async stream < 300ms",
+			b_peak < 300.0,
+			"brabant_peak_ms=%.1f peak_stage=%s" % [b_peak, str(brabant_stats.get("peak_stage", ""))])
 
 	# Verify Brabant Fens buildings have 0 missing external textures
 	var b_slot: Dictionary = ow._streamed_slots.get("brabant_fens", {})
@@ -263,9 +283,8 @@ func _capture_visual_shots(ow) -> void:
 		var orig: Vector3 = ow.get_district_origin(did)
 		cam.global_position = orig + (sc[2] as Vector3)
 		cam.look_at(orig + (sc[3] as Vector3), Vector3.UP)
-		for _f in range(6):
+		for _f in range(8):
 			await get_tree().process_frame
-		await RenderingServer.frame_post_draw
 		var img: Image = get_viewport().get_texture().get_image()
 		if img != null and not img.is_empty():
 			var out_path := out_dir.path_join(fname)

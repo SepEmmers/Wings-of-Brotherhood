@@ -105,16 +105,18 @@ var _traps: Dictionary = {}
 var _raid_active: bool = false
 var _raid_player_ref = null
 var _time_sec: float = 0.0
+var _setup_step: int = 0
 
 
 # ── Lifecycle & Setup ────────────────────────────────────────────────────────
 
-func setup(wb, asset_loader, interior_mgr = null, sandbox_physics = null) -> void:
+func begin_chunked_setup(wb, asset_loader, interior_mgr = null, sandbox_physics = null) -> void:
 	name = "BrabantFarm3D"
 	_wb = wb
 	_asset_loader = asset_loader
 	_interior_mgr = interior_mgr
 	_sandbox_physics = sandbox_physics
+	_setup_step = 0
 
 	farm_mgr = FarmHomesteadManagerScript.new()
 	livestock_mgr = FarmLivestockHoardHelperScript.new()
@@ -128,24 +130,43 @@ func setup(wb, asset_loader, interior_mgr = null, sandbox_physics = null) -> voi
 		livestock_mgr.sync_on_enter(null)
 
 	_init_materials()
-	_build_crop_plots()
-	_build_livestock_pens()
-	_build_copper_boiler_station()
-	_build_pulley_conveyor()
-	_build_lazy_hendrik()
-	_build_hoard_mound()
-	_build_ledger_and_signpost()
-	_build_rube_goldberg_traps()
-	_build_raid_bell()
 
-	_sync_livestock_nodes()
-	_sync_crop_visuals(0.0)
-	_sync_automation_visuals(0.0)
-	_refresh_hoard_visuals()
 
-	# Register livestock_nodes with SandboxPhysics3D if provided
-	if _sandbox_physics != null and _sandbox_physics.get("livestock_ref") is Array:
-		_sandbox_physics.livestock_ref = livestock_nodes
+func step_chunked_setup(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+	while _setup_step < 6:
+		match _setup_step:
+			0:
+				_build_crop_plots()
+			1:
+				_build_livestock_pens()
+			2:
+				_build_copper_boiler_station()
+				_build_pulley_conveyor()
+				_build_lazy_hendrik()
+			3:
+				_build_hoard_mound()
+				_build_ledger_and_signpost()
+			4:
+				_build_rube_goldberg_traps()
+				_build_raid_bell()
+			5:
+				_sync_livestock_nodes()
+				_sync_crop_visuals(0.0)
+				_sync_automation_visuals(0.0)
+				_refresh_hoard_visuals()
+				if _sandbox_physics != null and _sandbox_physics.get("livestock_ref") is Array:
+					_sandbox_physics.livestock_ref = livestock_nodes
+		_setup_step += 1
+		if not sync_flush and (Time.get_ticks_usec() - t0) >= budget_usec:
+			break
+	return _setup_step >= 6
+
+
+func setup(wb, asset_loader, interior_mgr = null, sandbox_physics = null) -> void:
+	begin_chunked_setup(wb, asset_loader, interior_mgr, sandbox_physics)
+	step_chunked_setup(999.0, true)
 
 
 func _sample_y(x: float, z: float) -> float:

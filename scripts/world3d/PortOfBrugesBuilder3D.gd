@@ -35,6 +35,7 @@ var brazier_light: OmniLight3D = null
 var _ship_base_pos := Vector3(-16.8, 0.0, 4.0)
 var _ship_docked := false
 var _chunk_state: Dictionary = {}
+var _chunk_base_state: Dictionary = {}
 
 const WATERLINE_Y := -0.46
 const QUAY_EDGE_X := -12.0
@@ -51,22 +52,53 @@ static func get_required_glb_names() -> PackedStringArray:
 	])
 
 
-func build_base(parent_root: Node3D, asset_loader) -> void:
+func begin_chunked_base(parent_root: Node3D, asset_loader) -> void:
 	world_root = parent_root
 	loader = asset_loader
 	lantern_lights.clear()
 	physics_props.clear()
 	_chunk_state.clear()
+	_chunk_base_state.clear()
 
 	if not open_world_mode:
 		_setup_lighting_and_sky()
 	tree_generator = ProceduralTreesScript.new()
+	_chunk_base_state = {"stage": "ground_and_estuary"}
 
-	_build_ground_and_estuary()
-	if not open_world_mode:
-		_build_perimeter_bounds()
-	_build_de_zwaan_cog()
-	_build_harbor_props_and_landmarks()
+
+func step_chunked_base(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	if _chunk_base_state.is_empty():
+		return true
+	var stage: String = str(_chunk_base_state.get("stage", "done"))
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+	while stage != "done":
+		match stage:
+			"ground_and_estuary":
+				_build_ground_and_estuary()
+				if not open_world_mode:
+					_build_perimeter_bounds()
+				_chunk_base_state["stage"] = "de_zwaan_cog"
+				stage = "de_zwaan_cog"
+				if not sync_flush and (Time.get_ticks_usec() - t0) >= budget_usec:
+					return false
+			"de_zwaan_cog":
+				_build_de_zwaan_cog()
+				_chunk_base_state["stage"] = "harbor_props"
+				stage = "harbor_props"
+				if not sync_flush:
+					return false
+			"harbor_props":
+				_build_harbor_props_and_landmarks()
+				_chunk_base_state.clear()
+				return true
+	return true
+
+
+func build_base(parent_root: Node3D, asset_loader) -> void:
+	begin_chunked_base(parent_root, asset_loader)
+	while not step_chunked_base(999.0, true):
+		pass
 
 
 func begin_chunked_layout(asset_loader) -> void:
