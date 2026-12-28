@@ -31,6 +31,88 @@ var moored_boat: Node3D = null
 var physics_props: Array[RigidBody3D] = []
 var _prop_spawns: Array[Dictionary] = []
 var current_mood: String = "afternoon"
+var _chunk_done: bool = false
+
+
+static func get_required_glb_names() -> PackedStringArray:
+	var seen: Dictionary = {}
+	var out: PackedStringArray = PackedStringArray()
+	for base_glb in [
+		"stone_canal_bridge", "village_stone_well", "market_stall", "lantern_post",
+		"physics_crate", "physics_barrel", "powder_keg", "wooden_rowboat", "wooden_horse_cart",
+		"tavern_table_bench", "bunting_garland", "church_lychgate", "wayside_shrine",
+		"nw_toll_gate", "post_windmill", "canal_watermill", "parish_church", "player_house_hero",
+	]:
+		seen[base_glb] = true
+		out.append(base_glb)
+	var lp := "res://data/village_poc_layout.json"
+	if FileAccess.file_exists(lp):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(lp))
+		if parsed is Dictionary:
+			for b in (parsed as Dictionary).get("buildings", []):
+				var glb := str(b.get("glb", ""))
+				if not glb.is_empty() and not seen.has(glb):
+					seen[glb] = true
+					out.append(glb)
+	return out
+
+
+func build_base(parent_root: Node3D, asset_loader) -> void:
+	world_root = parent_root
+	loader = asset_loader
+	lantern_lights.clear()
+	physics_props.clear()
+	_prop_spawns.clear()
+	_chunk_done = false
+
+	if not open_world_mode:
+		_setup_lighting_and_sky()
+	tree_generator = ProceduralTreesScript.new()
+	foliage_system = FoliageSystemScript.new()
+	_build_terrain_and_canal()
+	if not open_world_mode:
+		_build_distant_flanders_horizon()
+	if not open_world_mode:
+		_build_perimeter_bounds()
+
+
+func begin_chunked_layout(asset_loader) -> void:
+	if asset_loader != null:
+		loader = asset_loader
+	settlement_layout = SettlementLayoutScript.new()
+	settlement_layout.defer_outer_districts = true
+	settlement_layout.chunk_cached_outer = true
+	settlement_layout.build_settlement(self, world_root, loader)
+	_chunk_done = (settlement_layout.get_pending_deferred_count() == 0)
+
+
+func step_chunked_layout(budget_ms: float = 4.0, sync_flush: bool = false) -> bool:
+	if _chunk_done or settlement_layout == null:
+		return true
+	if sync_flush:
+		settlement_layout.step_deferred_loads(999, true)
+		_chunk_done = true
+		return true
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+	var spawned := 0
+	while settlement_layout.get_pending_deferred_count() > 0:
+		var n: int = int(settlement_layout.step_deferred_loads(1, false))
+		if n <= 0:
+			break
+		spawned += n
+		if spawned >= 3 and (Time.get_ticks_usec() - t0) >= budget_usec:
+			break
+	if settlement_layout.get_pending_deferred_count() == 0:
+		_chunk_done = true
+		return true
+	return false
+
+
+func build_post_layout() -> void:
+	_build_spatial_audio_emitters()
+	_spawn_physics_props()
+	set_time_mood("afternoon")
 
 
 func build(parent_root: Node3D, asset_loader, defer_outer_districts: bool = false) -> void:

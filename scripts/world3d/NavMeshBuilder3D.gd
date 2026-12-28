@@ -44,11 +44,18 @@ static func build_for_region(parent: Node3D, geometry_root: Node3D, opts: Dictio
 		NavigationServer3D.map_set_cell_size(map_rid, cs)
 		NavigationServer3D.map_set_cell_height(map_rid, ch)
 
+	var async_bake: bool = (opts.get("async_bake", false) == true)
 	if geometry_root != null and is_instance_valid(geometry_root) and geometry_root.is_inside_tree():
 		var src_data := NavigationMeshSourceGeometryData3D.new()
 		NavigationServer3D.parse_source_geometry_data(nav_mesh, src_data, geometry_root)
-		NavigationServer3D.bake_from_source_geometry_data(nav_mesh, src_data)
-		nav_region.navigation_mesh = nav_mesh
+		if async_bake:
+			NavigationServer3D.bake_from_source_geometry_data_async(nav_mesh, src_data, func() -> void:
+				if is_instance_valid(nav_region) and nav_region.is_inside_tree():
+					nav_region.navigation_mesh = nav_mesh
+			)
+		else:
+			NavigationServer3D.bake_from_source_geometry_data(nav_mesh, src_data)
+			nav_region.navigation_mesh = nav_mesh
 	else:
 		push_warning("NavMeshBuilder3D: geometry_root must be in SceneTree before baking.")
 		nav_region.navigation_mesh = nav_mesh

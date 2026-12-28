@@ -34,16 +34,29 @@ var mooring_rope_node: MeshInstance3D = null
 var brazier_light: OmniLight3D = null
 var _ship_base_pos := Vector3(-16.8, 0.0, 4.0)
 var _ship_docked := false
+var _chunk_state: Dictionary = {}
 
 const WATERLINE_Y := -0.46
 const QUAY_EDGE_X := -12.0
 
 
-func build(parent_root: Node3D, asset_loader) -> void:
+static func get_required_glb_names() -> PackedStringArray:
+	return PackedStringArray([
+		"cog_de_zwaan", "wooden_rowboat", "church_pulpit", "bruges_noticeboard",
+		"physics_crate", "physics_barrel", "lantern_post",
+		"quay_warehouse_crane", "farm_timber_barn", "village_bakery", "village_stone_well",
+		"market_stall", "rowhouse_step_a", "rowhouse_step_b", "guildhall_bailiff",
+		"nw_toll_gate", "parish_church", "cottage_brick_terra", "cottage_plaster_terra",
+		"tavern_stables", "player_house_hero", "willem_cottage_props", "stylized_oak_tree",
+	])
+
+
+func build_base(parent_root: Node3D, asset_loader) -> void:
 	world_root = parent_root
 	loader = asset_loader
 	lantern_lights.clear()
 	physics_props.clear()
+	_chunk_state.clear()
 
 	if not open_world_mode:
 		_setup_lighting_and_sky()
@@ -54,9 +67,67 @@ func build(parent_root: Node3D, asset_loader) -> void:
 		_build_perimeter_bounds()
 	_build_de_zwaan_cog()
 	_build_harbor_props_and_landmarks()
+
+
+func begin_chunked_layout(asset_loader) -> void:
+	if asset_loader != null:
+		loader = asset_loader
+	_chunk_state = {
+		"stage": "buildings",
+		"placements": _get_building_placements(),
+		"b_idx": 0,
+	}
+
+
+func step_chunked_layout(budget_ms: float = 4.0, _sync_flush: bool = false) -> bool:
+	if _chunk_state.is_empty():
+		return true
+	var stage: String = str(_chunk_state.get("stage", "done"))
+	if stage == "done":
+		return true
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+	match stage:
+		"buildings":
+			var placements: Array = _chunk_state["placements"]
+			var idx: int = int(_chunk_state["b_idx"])
+			var spawned := 0
+			while idx < placements.size():
+				var p: Array = placements[idx]
+				var inst: Node3D = loader.instantiate_glb(str(p[0]))
+				inst.name = str(p[1])
+				inst.position = p[2]
+				inst.rotation_degrees = Vector3(0.0, float(p[3]), 0.0)
+				world_root.add_child(inst)
+				_ensure_collider_on_glb(inst, p[4])
+				idx += 1
+				spawned += 1
+				if spawned >= 3 and (Time.get_ticks_usec() - t0) >= budget_usec:
+					break
+			_chunk_state["b_idx"] = idx
+			if idx >= placements.size():
+				_chunk_state["stage"] = "hero_willem"
+			return false
+		"hero_willem":
+			_build_willem_hero_cottage()
+			_chunk_state["stage"] = "trees"
+			return false
+		"trees":
+			_build_coastal_trees()
+			_chunk_state.clear()
+			return true
+	return true
+
+
+func build_post_layout() -> void:
+	_build_spatial_audio_emitters()
+
+
+func build(parent_root: Node3D, asset_loader) -> void:
+	build_base(parent_root, asset_loader)
 	_build_buildings()
 	_build_coastal_trees()
-	_build_spatial_audio_emitters()
+	build_post_layout()
 
 
 func _build_spatial_audio_emitters() -> void:
@@ -250,9 +321,9 @@ func _make_tiled_mat(albedo_path: String, normal_path: String, rough_path: Strin
 func _build_ground_and_estuary() -> void:
 	# Real tiled PBR Flemish cobblestones across the entire harbor quay (x: -12..+46, z: -38..+38)
 	var cobble_mat := _make_tiled_mat(
-		"res://assets/models/village_poc/village_stone_well_cobble_stone_albedo.png",
-		"res://assets/models/village_poc/village_stone_well_cobble_stone_normal.png",
-		"res://assets/models/village_poc/village_stone_well_cobble_stone_rough.png",
+		"res://assets/models/village_poc/textures/cobble_stone_albedo.png",
+		"res://assets/models/village_poc/textures/cobble_stone_normal.png",
+		"res://assets/models/village_poc/textures/cobble_stone_rough.png",
 		Vector3(24.0, 32.0, 1.0),
 		Color(0.84, 0.81, 0.76),
 		Color(0.47, 0.45, 0.41),
@@ -262,9 +333,9 @@ func _build_ground_and_estuary() -> void:
 
 	# Dressed granite quay coping lip along the estuary edge (top at y = +0.12, non-coplanar with quay deck!)
 	var coping_mat := _make_tiled_mat(
-		"res://assets/models/village_poc/canal_watermill_limestone_dressed_albedo.png",
-		"res://assets/models/village_poc/canal_watermill_limestone_dressed_normal.png",
-		"res://assets/models/village_poc/canal_watermill_limestone_dressed_rough.png",
+		"res://assets/models/village_poc/textures/limestone_dressed_albedo.png",
+		"res://assets/models/village_poc/textures/limestone_dressed_normal.png",
+		"res://assets/models/village_poc/textures/limestone_dressed_rough.png",
 		Vector3(2.0, 30.0, 1.0),
 		Color(0.86, 0.83, 0.78),
 		Color(0.58, 0.56, 0.51),
@@ -274,9 +345,9 @@ func _build_ground_and_estuary() -> void:
 
 	# Brick quay vertical face band (facing -X toward Zwin Estuary, offset -0.05m so zero Z-fight)
 	var brick_wall_mat := _make_tiled_mat(
-		"res://assets/models/village_poc/canal_watermill_brick_flemish_albedo.png",
-		"res://assets/models/village_poc/canal_watermill_brick_flemish_normal.png",
-		"res://assets/models/village_poc/canal_watermill_brick_flemish_rough.png",
+		"res://assets/models/village_poc/textures/brick_flemish_albedo.png",
+		"res://assets/models/village_poc/textures/brick_flemish_normal.png",
+		"res://assets/models/village_poc/textures/brick_flemish_rough.png",
 		Vector3(2.0, 28.0, 1.0),
 		Color(0.82, 0.76, 0.72),
 		Color(0.44, 0.27, 0.22),
@@ -411,9 +482,9 @@ func _build_de_zwaan_cog() -> void:
 
 	var dark_oak := _make_std_mat(Color(0.24, 0.16, 0.10), 0.86)
 	var deck_oak := _make_tiled_mat(
-		"res://assets/models/village_poc/canal_watermill_wood_planks_albedo.png",
-		"res://assets/models/village_poc/canal_watermill_wood_planks_normal.png",
-		"res://assets/models/village_poc/canal_watermill_wood_planks_rough.png",
+		"res://assets/models/village_poc/textures/wood_planks_albedo.png",
+		"res://assets/models/village_poc/textures/wood_planks_normal.png",
+		"res://assets/models/village_poc/textures/wood_planks_rough.png",
 		Vector3(2.0, 2.0, 1.0),
 		Color(0.86, 0.78, 0.68),
 		Color(0.38, 0.27, 0.17),
@@ -592,8 +663,8 @@ func _build_harbor_props_and_landmarks() -> void:
 		lantern_lights.append(ol)
 
 
-func _build_buildings() -> void:
-	var placements := [
+func _get_building_placements() -> Array:
+	return [
 		["quay_warehouse_crane", "VosWarehouse", Vector3(-2.0, 0.0, -15.5), 10.0, Vector3(9.5, 7.5, 7.0)],
 		["farm_timber_barn", "BrugesRopewalk", Vector3(17.5, 0.0, -18.5), 0.0, Vector3(10.0, 6.0, 6.5)],
 		["village_bakery", "BakerPieterBakery", Vector3(6.0, 0.0, 12.5), 180.0, Vector3(7.0, 5.5, 5.5)],
@@ -609,14 +680,20 @@ func _build_buildings() -> void:
 		["cottage_plaster_terra", "HarborCottageSouth", Vector3(10.5, 0.0, 25.5), 180.0, Vector3(6.5, 5.2, 5.5)],
 		["tavern_stables", "HarborShed", Vector3(-4.5, 0.0, 23.0), 90.0, Vector3(7.0, 4.5, 5.0)],
 	]
-	for p in placements:
+
+
+func _build_buildings() -> void:
+	for p in _get_building_placements():
 		var inst: Node3D = loader.instantiate_glb(str(p[0]))
 		inst.name = str(p[1])
 		inst.position = p[2]
 		inst.rotation_degrees = Vector3(0.0, float(p[3]), 0.0)
 		world_root.add_child(inst)
 		_ensure_collider_on_glb(inst, p[4])
+	_build_willem_hero_cottage()
 
+
+func _build_willem_hero_cottage() -> void:
 	# Hero Landmark: Uncle Willem & Clara's Walk-In Cottage (reuses furnished player_house_hero.glb + Ch1 interior storytelling props!)
 	var willem_house: Node3D = loader.instantiate_glb("player_house_hero")
 	willem_house.name = "Hero_WillemCottage"

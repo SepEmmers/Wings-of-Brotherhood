@@ -59,6 +59,24 @@ var _chain_drop_t: float = 0.0
 var _coffer_opened: bool = false
 var _has_foliage_built: bool = false
 var _coffer_light: OmniLight3D = null
+var _chunk_state: Dictionary = {}
+
+
+static func get_required_glb_names() -> PackedStringArray:
+	var seen: Dictionary = {}
+	var out: PackedStringArray = PackedStringArray()
+	for base_glb in ["lantern_post", "physics_crate", "physics_barrel", "powder_keg", "wooden_rowboat"]:
+		seen[base_glb] = true
+		out.append(base_glb)
+	if FileAccess.file_exists(LAYOUT_JSON_PATH):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_JSON_PATH))
+		if parsed is Dictionary:
+			for b in (parsed as Dictionary).get("buildings", []):
+				var glb := str(b.get("glb", ""))
+				if not glb.is_empty() and not seen.has(glb):
+					seen[glb] = true
+					out.append(glb)
+	return out
 
 
 func get_height_at(x: float, z: float) -> float:
@@ -81,8 +99,7 @@ func is_water_at(x: float, z: float) -> bool:
 	return TerrainMath.is_water_at(x, z)
 
 
-func build(parent: Node3D, asset_loader) -> void:
-	var t0 := Time.get_ticks_msec()
+func build_base(parent: Node3D, asset_loader) -> void:
 	world_root = parent
 	loader = asset_loader
 	settlement_layout = self
@@ -93,6 +110,7 @@ func build(parent: Node3D, asset_loader) -> void:
 	_chain_broken = false
 	_chain_drop_t = 0.0
 	_coffer_opened = false
+	_chunk_state.clear()
 
 	proc_materials = ProceduralMaterialsScript.new(asset_loader)
 	procedural_trees = ProceduralTreesScript.new()
@@ -117,10 +135,17 @@ func build(parent: Node3D, asset_loader) -> void:
 	_build_canal_toll_chain_and_winch(setpieces_root)
 	_build_river_barges(setpieces_root)
 
-	hot_reload_layout(asset_loader)
+
+func build_post_layout() -> void:
 	_spawn_physics_props()
 	set_time_mood("afternoon")
 
+
+func build(parent: Node3D, asset_loader) -> void:
+	var t0 := Time.get_ticks_msec()
+	build_base(parent, asset_loader)
+	hot_reload_layout(asset_loader)
+	build_post_layout()
 	var dt := Time.get_ticks_msec() - t0
 	print("GHENT_KORENLEI_BUILD_MS=%d props=%d lanterns=%d" % [dt, physics_props.size(), lantern_lights.size()])
 
@@ -129,9 +154,7 @@ func reload_layout(asset_loader = null) -> int:
 	return hot_reload_layout(asset_loader if asset_loader != null else loader)
 
 
-func hot_reload_layout(asset_loader) -> int:
-	if asset_loader != null:
-		loader = asset_loader
+func _reset_layout_root() -> void:
 	if _layout_root != null and is_instance_valid(_layout_root):
 		for ln in _json_lanterns:
 			if is_instance_valid(ln):
@@ -146,56 +169,48 @@ func hot_reload_layout(asset_loader) -> int:
 	_layout_root.name = "LayoutRoot"
 	world_root.add_child(_layout_root)
 
-	if not FileAccess.file_exists(LAYOUT_JSON_PATH):
-		push_warning("GhentKorenleiBuilder3D: Missing %s" % LAYOUT_JSON_PATH)
-		return 0
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_JSON_PATH))
-	if not (parsed is Dictionary):
-		push_error("GhentKorenleiBuilder3D: Invalid JSON in %s" % LAYOUT_JSON_PATH)
-		return 0
-	var data: Dictionary = parsed
-	var count := 0
 
-	for b in data.get("buildings", []):
-		var bid := str(b.get("id", "Building"))
-		var glb := str(b.get("glb", ""))
-		if glb.is_empty():
-			continue
-		var p_arr: Array = b.get("pos", [0.0, 0.0])
-		var px := float(p_arr[0])
-		var pz := float(p_arr[1])
-		var py: float = TerrainMath.sample_ground_y(px, pz) + float(b.get("y_offset", 0.0))
-		var yaw := float(b.get("yaw", 0.0))
-		var sc := float(b.get("scale", 1.0))
+func _spawn_layout_building(b: Dictionary) -> bool:
+	var bid := str(b.get("id", "Building"))
+	var glb := str(b.get("glb", ""))
+	if glb.is_empty():
+		return false
+	var p_arr: Array = b.get("pos", [0.0, 0.0])
+	var px := float(p_arr[0])
+	var pz := float(p_arr[1])
+	var py: float = TerrainMath.sample_ground_y(px, pz) + float(b.get("y_offset", 0.0))
+	var yaw := float(b.get("yaw", 0.0))
+	var sc := float(b.get("scale", 1.0))
 
-		var node: Node3D = loader.instantiate_glb(glb)
-		node.name = bid
-		node.position = Vector3(px, py, pz)
-		node.rotation_degrees = Vector3(0.0, yaw, 0.0)
-		node.scale = Vector3.ONE * sc
+	var node: Node3D = loader.instantiate_glb(glb)
+	node.name = bid
+	node.position = Vector3(px, py, pz)
+	node.rotation_degrees = Vector3(0.0, yaw, 0.0)
+	node.scale = Vector3.ONE * sc
 
-		var no_col: bool = (b.get("no_collider", false) == true)
-		if not no_col:
-			var col_sz := Vector3(6.0, 5.0, 5.0)
-			var cs_arr: Array = b.get("col_size", [])
-			if cs_arr.size() == 3:
-				col_sz = Vector3(float(cs_arr[0]), float(cs_arr[1]), float(cs_arr[2]))
-			loader.ensure_static_collider(node, col_sz, Vector3(0.0, col_sz.y * 0.5, 0.0))
+	var no_col: bool = (b.get("no_collider", false) == true)
+	if not no_col:
+		var col_sz := Vector3(6.0, 5.0, 5.0)
+		var cs_arr: Array = b.get("col_size", [])
+		if cs_arr.size() == 3:
+			col_sz = Vector3(float(cs_arr[0]), float(cs_arr[1]), float(cs_arr[2]))
+		loader.ensure_static_collider(node, col_sz, Vector3(0.0, col_sz.y * 0.5, 0.0))
 
-		_layout_root.add_child(node)
-		if (b.get("smoke", false) == true):
-			var sp_arr: Array = b.get("smoke_pos", [1.6, 7.2, -0.5])
-			_add_chimney_smoke(node, Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2])))
+	_layout_root.add_child(node)
+	if (b.get("smoke", false) == true):
+		var sp_arr: Array = b.get("smoke_pos", [1.6, 7.2, -0.5])
+		_add_chimney_smoke(node, Vector3(float(sp_arr[0]), float(sp_arr[1]), float(sp_arr[2])))
 
-		if glb == "village_tavern" and bid == "crooked_loom_tavern":
-			_make_hollow_walkin_collider(node, Vector3(9.8, 7.8, 6.8), 2.1, 2.65, 1.0)
-		elif glb == "guildhall_bailiff" and bid == "gravensteen_bailiff_hall":
-			_make_hollow_walkin_collider(node, Vector3(9.8, 10.8, 7.2), 2.1, 2.65, 1.0)
-		elif glb == "bruges_noticeboard":
-			_offset_mesh_named(node, "decree", Vector3(0.0, 0.0, 0.032))
-		count += 1
+	if glb == "village_tavern" and bid == "crooked_loom_tavern":
+		_make_hollow_walkin_collider(node, Vector3(9.8, 7.8, 6.8), 2.1, 2.65, 1.0)
+	elif glb == "guildhall_bailiff" and bid == "gravensteen_bailiff_hall":
+		_make_hollow_walkin_collider(node, Vector3(9.8, 10.8, 7.2), 2.1, 2.65, 1.0)
+	elif glb == "bruges_noticeboard":
+		_offset_mesh_named(node, "decree", Vector3(0.0, 0.0, 0.032))
+	return true
 
-	# Fences with clean vertical & post separations
+
+func _spawn_layout_fences_and_lanterns(data: Dictionary) -> void:
 	var fence_root := Node3D.new()
 	fence_root.name = "LayoutFences"
 	_layout_root.add_child(fence_root)
@@ -211,7 +226,6 @@ func hot_reload_layout(asset_loader) -> int:
 			(fc.get("skip_end", false) == true),
 		)
 
-	# Warm Flemish iron lantern posts
 	for lt in data.get("lanterns", []):
 		var lx := float(lt[0])
 		var lz := float(lt[1])
@@ -233,9 +247,8 @@ func hot_reload_layout(asset_loader) -> int:
 		lantern_lights.append(light)
 		_json_lanterns.append(post)
 
-	# Lean urban foliage scatter (park & moat banks only — max_grass_instances = 1200!)
-	var tree_stats: Dictionary = procedural_trees.spawn_valley_trees_and_bushes(_layout_root, data, self, false)
-	var tree_positions: Array = tree_stats.get("tree_positions", [])
+
+func _build_foliage_groundcover(data: Dictionary, tree_positions: Array) -> void:
 	var foliage_cfg := {
 		"data": data,
 		"tree_positions": tree_positions,
@@ -262,9 +275,96 @@ func hot_reload_layout(asset_loader) -> int:
 	}
 	foliage_system.build(world_root, self, foliage_cfg)
 	_has_foliage_built = true
-
 	if world_env != null:
 		set_time_mood(current_mood)
+
+
+func begin_chunked_layout(asset_loader) -> void:
+	if asset_loader != null:
+		loader = asset_loader
+	_reset_layout_root()
+	if not FileAccess.file_exists(LAYOUT_JSON_PATH):
+		push_warning("GhentKorenleiBuilder3D: Missing %s" % LAYOUT_JSON_PATH)
+		_chunk_state = {"stage": "done"}
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_JSON_PATH))
+	if not (parsed is Dictionary):
+		push_error("GhentKorenleiBuilder3D: Invalid JSON in %s" % LAYOUT_JSON_PATH)
+		_chunk_state = {"stage": "done"}
+		return
+	var data: Dictionary = parsed
+	_chunk_state = {
+		"stage": "buildings",
+		"data": data,
+		"buildings": data.get("buildings", []),
+		"b_idx": 0,
+		"tree_positions": [],
+	}
+
+
+func step_chunked_layout(budget_ms: float = 4.0, _sync_flush: bool = false) -> bool:
+	if _chunk_state.is_empty():
+		return true
+	var stage: String = str(_chunk_state.get("stage", "done"))
+	if stage == "done":
+		return true
+	var t0 := Time.get_ticks_usec()
+	var budget_usec := int(budget_ms * 1000.0)
+	match stage:
+		"buildings":
+			var blds: Array = _chunk_state["buildings"]
+			var idx: int = int(_chunk_state["b_idx"])
+			var spawned := 0
+			while idx < blds.size():
+				_spawn_layout_building(blds[idx] as Dictionary)
+				idx += 1
+				spawned += 1
+				if spawned >= 2 and (Time.get_ticks_usec() - t0) >= budget_usec:
+					break
+			_chunk_state["b_idx"] = idx
+			if idx >= blds.size():
+				_chunk_state["stage"] = "fences_lanterns"
+			return false
+		"fences_lanterns":
+			_spawn_layout_fences_and_lanterns(_chunk_state["data"] as Dictionary)
+			_chunk_state["stage"] = "trees"
+			return false
+		"trees":
+			var tree_stats: Dictionary = procedural_trees.spawn_valley_trees_and_bushes(
+				_layout_root, _chunk_state["data"] as Dictionary, self, false
+			)
+			_chunk_state["tree_positions"] = tree_stats.get("tree_positions", [])
+			_chunk_state["stage"] = "foliage"
+			return false
+		"foliage":
+			_build_foliage_groundcover(_chunk_state["data"] as Dictionary, _chunk_state["tree_positions"] as Array)
+			_chunk_state.clear()
+			return true
+	return true
+
+
+func hot_reload_layout(asset_loader) -> int:
+	if asset_loader != null:
+		loader = asset_loader
+	_reset_layout_root()
+
+	if not FileAccess.file_exists(LAYOUT_JSON_PATH):
+		push_warning("GhentKorenleiBuilder3D: Missing %s" % LAYOUT_JSON_PATH)
+		return 0
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(LAYOUT_JSON_PATH))
+	if not (parsed is Dictionary):
+		push_error("GhentKorenleiBuilder3D: Invalid JSON in %s" % LAYOUT_JSON_PATH)
+		return 0
+	var data: Dictionary = parsed
+	var count := 0
+	for b in data.get("buildings", []):
+		if _spawn_layout_building(b as Dictionary):
+			count += 1
+
+	_spawn_layout_fences_and_lanterns(data)
+	var tree_stats: Dictionary = procedural_trees.spawn_valley_trees_and_bushes(_layout_root, data, self, false)
+	var tree_positions: Array = tree_stats.get("tree_positions", [])
+	_build_foliage_groundcover(data, tree_positions)
 	return count
 
 
@@ -1659,8 +1759,8 @@ func _make_pbr_triplanar(tex_name: String, tint: Color, uv_scale: float = 0.34, 
 	var mat: StandardMaterial3D = null
 	if tex_name == "roof_slate":
 		mat = StandardMaterial3D.new()
-		var alb := load("res://assets/models/village_poc/canal_watermill_slate_roof_albedo.png") as Texture2D
-		var nrm := load("res://assets/models/village_poc/canal_watermill_slate_roof_normal.png") as Texture2D
+		var alb := load("res://assets/models/village_poc/textures/slate_roof_albedo.png") as Texture2D
+		var nrm := load("res://assets/models/village_poc/textures/slate_roof_normal.png") as Texture2D
 		if alb != null:
 			mat.albedo_texture = alb
 		if nrm != null:

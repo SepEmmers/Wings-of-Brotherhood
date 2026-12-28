@@ -7,11 +7,127 @@ extends RefCounted
 
 const MODEL_DIR := "res://assets/models/village_poc/"
 const TEX_DIR := "res://assets/models/village_poc/textures/"
+const SHARED_MAT_MANIFEST_PATH := "res://data/shared_glb_materials.json"
 
 var _scene_cache: Dictionary = {}
 var _tex_cache: Dictionary = {}
+var _threaded_requests: Dictionary = {}
+var _shared_mat_pool: Dictionary = {}
+var _shared_mat_manifest: Dictionary = {}
+var _shared_mat_manifest_lc: Dictionary = {}
+var _shared_mat_manifest_loaded: bool = false
 var _contact_decal_tex: GradientTexture2D = null
 var _canal_stone_mat: ShaderMaterial = null
+
+
+func get_cache_stats() -> Dictionary:
+	return {
+		"scenes": _scene_cache.size(),
+		"textures": _tex_cache.size(),
+		"shared_materials": _shared_mat_pool.size(),
+	}
+
+
+func clear_caches() -> void:
+	_scene_cache.clear()
+	_tex_cache.clear()
+	_threaded_requests.clear()
+	_shared_mat_pool.clear()
+	_canal_stone_mat = null
+	_contact_decal_tex = null
+
+
+func is_glb_cached(asset_name: String) -> bool:
+	return _scene_cache.has(asset_name)
+
+
+func request_glb_preload(asset_name: String) -> bool:
+	if asset_name.is_empty() or _scene_cache.has(asset_name) or _threaded_requests.has(asset_name):
+		return false
+	var res_path := MODEL_DIR + asset_name + ".glb"
+	if not ResourceLoader.exists(res_path):
+		return false
+	var err := ResourceLoader.load_threaded_request(res_path, "PackedScene")
+	if err == OK:
+		_threaded_requests[asset_name] = res_path
+		return true
+	return false
+
+
+func request_glbs_preload(asset_names: PackedStringArray) -> int:
+	var queued := 0
+	for n in asset_names:
+		if request_glb_preload(str(n)):
+			queued += 1
+	return queued
+
+
+func poll_glb_preloads(max_finish: int = 8) -> int:
+	if _threaded_requests.is_empty():
+		return 0
+	var finished := 0
+	var done_keys: Array[String] = []
+	for asset_name in _threaded_requests.keys():
+		if finished >= max_finish:
+			break
+		var res_path: String = str(_threaded_requests[asset_name])
+		var st := ResourceLoader.load_threaded_get_status(res_path)
+		if st == ResourceLoader.THREAD_LOAD_LOADED:
+			var packed := ResourceLoader.load_threaded_get(res_path) as PackedScene
+			if packed != null:
+				_scene_cache[asset_name] = packed
+			done_keys.append(str(asset_name))
+			finished += 1
+		elif st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			done_keys.append(str(asset_name))
+	for k in done_keys:
+		_threaded_requests.erase(k)
+	return _threaded_requests.size()
+
+
+func get_pending_preload_count(asset_names: PackedStringArray = PackedStringArray()) -> int:
+	if asset_names.is_empty():
+		return _threaded_requests.size()
+	var pending := 0
+	for n in asset_names:
+		if _threaded_requests.has(str(n)):
+			pending += 1
+	return pending
+
+
+func _ensure_shared_mat_manifest() -> void:
+	if _shared_mat_manifest_loaded:
+		return
+	_shared_mat_manifest_loaded = true
+	if not FileAccess.file_exists(SHARED_MAT_MANIFEST_PATH):
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(SHARED_MAT_MANIFEST_PATH))
+	if not (parsed is Dictionary):
+		return
+	var mats = (parsed as Dictionary).get("materials", {})
+	if not (mats is Dictionary):
+		return
+	_shared_mat_manifest = mats as Dictionary
+	for k in _shared_mat_manifest.keys():
+		_shared_mat_manifest_lc[str(k).to_lower()] = _shared_mat_manifest[k]
+
+
+func _lookup_shared_mat_spec(mat_name: String) -> Dictionary:
+	_ensure_shared_mat_manifest()
+	if mat_name.is_empty():
+		return {}
+	if _shared_mat_manifest.has(mat_name):
+		return _shared_mat_manifest[mat_name] as Dictionary
+	var lc := mat_name.to_lower()
+	if _shared_mat_manifest_lc.has(lc):
+		return _shared_mat_manifest_lc[lc] as Dictionary
+	# Strip Blender/Godot numeric duplicate suffixes like ".001" or "_001"
+	var dot_idx := lc.rfind(".")
+	if dot_idx > 0 and lc.substr(dot_idx + 1).is_valid_int():
+		var stem := lc.substr(0, dot_idx)
+		if _shared_mat_manifest_lc.has(stem):
+			return _shared_mat_manifest_lc[stem] as Dictionary
+	return {}
 
 
 func get_canal_stone_material() -> ShaderMaterial:
@@ -128,7 +244,14 @@ func instantiate_glb(asset_name: String) -> Node3D:
 
 	if ResourceLoader.exists(res_path):
 		if not _scene_cache.has(asset_name):
-			var packed := load(res_path) as PackedScene
+			var packed: PackedScene = null
+			if _threaded_requests.has(asset_name):
+				var st := ResourceLoader.load_threaded_get_status(res_path)
+				if st == ResourceLoader.THREAD_LOAD_LOADED or st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+					packed = ResourceLoader.load_threaded_get(res_path) as PackedScene
+				_threaded_requests.erase(asset_name)
+			if packed == null:
+				packed = load(res_path) as PackedScene
 			if packed != null:
 				_scene_cache[asset_name] = packed
 		if _scene_cache.has(asset_name):
@@ -329,18 +452,77 @@ func _configure_mesh_materials(mi: MeshInstance3D, asset_name: String = "") -> v
 	var is_bridge := asset_name == "stone_canal_bridge"
 	var scount := mesh.get_surface_count()
 	for s in range(scount):
-		var mat := mi.get_active_material(s)
+		if mi.get_surface_override_material(s) != null:
+			continue
+		var mat := mesh.surface_get_material(s)
+		if mat == null:
+			mat = mi.get_active_material(s)
 		if not (mat is BaseMaterial3D):
 			continue
-		var bmat := mat as BaseMaterial3D
-		# Enable glTF Vertex Color AO multiply whenever the surface carries vertex colors.
-		# Exception: stone_canal_bridge has overlapping arched box segments whose baked Blender vertex AO
-		# swings from 0.0 to 1.0 (causing dark blotches on inner walls & a pitch-black cobble roadway);
-		# letting Forward+ SSAO + directional shadows shade it produces consistent Flanders masonry!
+		var src_mat := mat as BaseMaterial3D
 		var has_vcol := false
 		if mesh is ArrayMesh:
 			var fmt := (mesh as ArrayMesh).surface_get_format(s)
 			has_vcol = (fmt & Mesh.ARRAY_FORMAT_COLOR) != 0
+
+		var raw_name := src_mat.resource_name
+		var mname := raw_name.to_lower()
+		# Bridge masonry shares the exact horizontal-ashlar world-triplanar shader with CanalWallWest/East
+		if is_bridge and mname.find("stone_masonry") != -1 and mname.find("cobble") == -1:
+			mi.set_surface_override_material(s, get_canal_stone_material())
+			continue
+
+		var can_pool := not raw_name.is_empty()
+		var alb_id := src_mat.albedo_texture.get_instance_id() if src_mat.albedo_texture != null else 0
+		var pool_key := "%s|%d|%d|%d|%s|%d|%s|%.2f|%.2f|%d|%d" % [
+			raw_name,
+			int(is_bridge),
+			int(has_vcol),
+			alb_id,
+			src_mat.albedo_color.to_html(true),
+			int(src_mat.emission_enabled),
+			src_mat.emission.to_html(false) if src_mat.emission_enabled else "0",
+			src_mat.metallic,
+			src_mat.roughness,
+			int(src_mat.transparency),
+			int(src_mat.cull_mode),
+		]
+		if can_pool and _shared_mat_pool.has(pool_key):
+			mi.set_surface_override_material(s, _shared_mat_pool[pool_key] as Material)
+			continue
+
+		var bmat := src_mat.duplicate() as BaseMaterial3D
+		if bmat == null:
+			continue
+
+		# Re-bind deduplicated external PBR textures from data/shared_glb_materials.json
+		var spec := _lookup_shared_mat_spec(raw_name)
+		if not spec.is_empty():
+			if bmat.albedo_texture == null and spec.has("albedo"):
+				var t_alb := load_texture(str(spec["albedo"]))
+				if t_alb != null:
+					bmat.albedo_texture = t_alb
+			if bmat.normal_texture == null and spec.has("normal"):
+				var t_nrm := load_texture(str(spec["normal"]))
+				if t_nrm != null:
+					bmat.normal_enabled = true
+					bmat.normal_texture = t_nrm
+					bmat.normal_scale = float(spec.get("normal_scale", 1.0))
+			if bmat.emission_texture == null and spec.has("emissive"):
+				var t_em := load_texture(str(spec["emissive"]))
+				if t_em != null:
+					bmat.emission_enabled = true
+					bmat.emission_texture = t_em
+			if str(spec.get("alpha_mode", "")) == "MASK":
+				bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				bmat.alpha_scissor_threshold = float(spec.get("alpha_cutoff", 0.45))
+			if bool(spec.get("double_sided", false)):
+				bmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+		# Enable glTF Vertex Color AO multiply whenever the surface carries vertex colors.
+		# Exception: stone_canal_bridge has overlapping arched box segments whose baked Blender vertex AO
+		# swings from 0.0 to 1.0 (causing dark blotches on inner walls & a pitch-black cobble roadway);
+		# letting Forward+ SSAO + directional shadows shade it produces consistent Flanders masonry!
 		if is_bridge:
 			bmat.vertex_color_use_as_albedo = false
 			bmat.vertex_color_is_srgb = false
@@ -352,7 +534,6 @@ func _configure_mesh_materials(mi: MeshInstance3D, asset_name: String = "") -> v
 		bmat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 		# Ensure alpha-cutout foliage & realistic hair cards use crisp alpha scissor & double-sided rendering
-		var mname := bmat.resource_name.to_lower()
 		var is_dragon_gold := mname.find("dragon") != -1 and (mname.find("gold") != -1 or mname.find("ember") != -1)
 		var is_dragon_body := (not is_dragon_gold) and (
 			mname.find("dragon") != -1 or mname.find("scale") != -1 or mname.find("obsidian") != -1
@@ -566,10 +747,6 @@ func _configure_mesh_materials(mi: MeshInstance3D, asset_name: String = "") -> v
 					bmat.roughness = 0.66
 					bmat.metallic_specular = 0.28
 					bmat.normal_scale = 1.35
-				else:
-					# Share the exact horizontal-ashlar world-triplanar shader with CanalWallWest/East & QuayCap
-					# so bridge parapet, lower piers, coping & quay walls match 100% in scale, orientation & color!
-					mi.set_surface_override_material(s, get_canal_stone_material())
 			elif bmat.albedo_texture != null and bmat.albedo_color.is_equal_approx(Color.WHITE):
 				bmat.albedo_color = Color(1.26, 1.19, 1.10)
 		elif mname.find("brick") != -1:
@@ -586,6 +763,10 @@ func _configure_mesh_materials(mi: MeshInstance3D, asset_name: String = "") -> v
 			bmat.metallic_specular = 0.56
 			bmat.emission_enabled = false
 			bmat.emission_energy_multiplier = 0.0
+
+		if can_pool:
+			_shared_mat_pool[pool_key] = bmat
+		mi.set_surface_override_material(s, bmat)
 
 
 func has_static_collider(root: Node) -> bool:

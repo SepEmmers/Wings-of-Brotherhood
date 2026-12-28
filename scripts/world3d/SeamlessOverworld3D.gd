@@ -44,9 +44,11 @@ const GHENT_TERRAIN_MATH_PATH := "res://scripts/world3d/GhentTerrainMath3D.gd"
 const BRABANT_LAYOUT_JSON := "res://data/brabant_fens_layout.json"
 const GHENT_LAYOUT_JSON := "res://data/ghent_korenlei_layout.json"
 
+const PREWARM_GLB_DIST := 230.0
 const STREAM_LOAD_DIST := 165.0
 const STREAM_UNLOAD_DIST := 310.0
 const STREAM_CHECK_INTERVAL := 0.25
+const ASYNC_STREAM_FRAME_BUDGET_MS := 4.5
 const WORLD_FLIGHT_EXTENT := 1150.0
 const DEFAULT_WATERLINE_Y := -0.46
 
@@ -103,6 +105,9 @@ var dawn_watchmen: Array = []
 var virelai_node: Node3D = null
 
 var _streamed_slots: Dictionary = {}
+var _prewarmed_districts: Dictionary = {}
+var _pending_stream_jobs: Dictionary = {}
+var _last_async_stream_stats: Dictionary = {}
 var _stream_timer: float = 0.0
 var _controls_enabled: bool = true
 var _last_status: String = ""
@@ -221,22 +226,36 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 	_refresh_proximity_streaming(true)
 
 
+func _clear_builder_refs(builder) -> void:
+	if builder == null:
+		return
+	if "settlement_layout" in builder and builder.settlement_layout != null:
+		if builder.settlement_layout != builder and "world_builder" in builder.settlement_layout:
+			builder.settlement_layout.world_builder = null
+		builder.settlement_layout = null
+	if "tree_generator" in builder:
+		builder.tree_generator = null
+	if "procedural_trees" in builder:
+		builder.procedural_trees = null
+	if "foliage_system" in builder:
+		builder.foliage_system = null
+	if "world_root" in builder:
+		builder.world_root = null
+	if "loader" in builder:
+		builder.loader = null
+
+
 func _exit_tree() -> void:
+	for jdid in _pending_stream_jobs.keys():
+		_cancel_pending_stream_job(str(jdid))
+	_pending_stream_jobs.clear()
+	_prewarmed_districts.clear()
 	for did in _streamed_slots.keys():
 		var slot: Dictionary = _streamed_slots[did]
 		var nav = slot.get("nav_region", null)
 		if nav != null and is_instance_valid(nav) and nav is NavigationRegion3D:
 			(nav as NavigationRegion3D).navigation_mesh = null
-		var builder = slot.get("builder", null)
-		if builder != null:
-			if "world_root" in builder:
-				builder.world_root = null
-			if "loader" in builder:
-				builder.loader = null
-			if "foliage_system" in builder:
-				builder.foliage_system = null
-			if "settlement_layout" in builder:
-				builder.settlement_layout = null
+		_clear_builder_refs(slot.get("builder", null))
 	_streamed_slots.clear()
 	lantern_lights.clear()
 	physics_props.clear()
@@ -244,10 +263,13 @@ func _exit_tree() -> void:
 	watchmen.clear()
 	dawn_watchmen.clear()
 	if loader != null:
-		if "_scene_cache" in loader:
-			loader._scene_cache.clear()
-		if "_tex_cache" in loader:
-			loader._tex_cache.clear()
+		if loader.has_method("clear_caches"):
+			loader.clear_caches()
+		else:
+			if "_scene_cache" in loader:
+				loader._scene_cache.clear()
+			if "_tex_cache" in loader:
+				loader._tex_cache.clear()
 	loader = null
 	corridors = null
 	world_builder = null
@@ -318,6 +340,20 @@ func is_district_streamed(district_id: String) -> bool:
 	return _streamed_slots.has(district_id)
 
 
+func is_district_streaming(district_id: String) -> bool:
+	return _pending_stream_jobs.has(district_id)
+
+
+func get_streaming_stats() -> Dictionary:
+	return {
+		"streamed": get_streamed_district_ids(),
+		"pending_jobs": _pending_stream_jobs.keys(),
+		"prewarmed": _prewarmed_districts.keys(),
+		"last_async_stats": _last_async_stream_stats.duplicate(true),
+		"loader_cache": loader.get_cache_stats() if (loader != null and loader.has_method("get_cache_stats")) else {},
+	}
+
+
 # ==============================================================================
 # UNIFIED GROUND, SURFACE & WATER SAMPLING
 # ==============================================================================
@@ -376,14 +412,200 @@ func _is_water_at_world(pos: Vector3) -> bool:
 
 
 # ==============================================================================
-# GTA-STYLE PROXIMITY DISTRICT STREAMING
+# GTA-STYLE PROXIMITY DISTRICT STREAMING (Async Threaded Pre-Warm + Multi-Frame)
 # ==============================================================================
+
+func _get_district_builder_script(district_id: String):
+	var path := ""
+	match district_id:
+		"port_of_bruges":
+			path = BRUGES_BUILDER_PATH
+		"ghent_city":
+			path = GHENT_BUILDER_PATH
+		"brabant_fens":
+			path = BRABANT_BUILDER_PATH
+		"heverlee_valley":
+			path = HEVERLEE_BUILDER_PATH
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return null
+	return load(path)
+
+
+func _get_district_required_glbs(district_id: String) -> PackedStringArray:
+	var scr = _get_district_builder_script(district_id)
+	if scr != null and scr.has_method("get_required_glb_names"):
+		return scr.get_required_glb_names() as PackedStringArray
+	return PackedStringArray()
+
+
+func prewarm_district_glbs(district_id: String) -> int:
+	if _streamed_slots.has(district_id) or not FALLBACK_DISTRICTS.has(district_id):
+		return 0
+	if _prewarmed_districts.has(district_id) or loader == null:
+		return 0
+	var glbs := _get_district_required_glbs(district_id)
+	var queued := 0
+	if loader.has_method("request_glbs_preload"):
+		queued = loader.request_glbs_preload(glbs)
+	_prewarmed_districts[district_id] = glbs
+	return queued
+
+
+func begin_async_district_stream(district_id: String) -> void:
+	if _streamed_slots.has(district_id) or _pending_stream_jobs.has(district_id):
+		return
+	if not FALLBACK_DISTRICTS.has(district_id):
+		return
+	prewarm_district_glbs(district_id)
+	var glbs: PackedStringArray = _prewarmed_districts.get(district_id, PackedStringArray())
+	_pending_stream_jobs[district_id] = {
+		"id": district_id,
+		"stage": "wait_glbs",
+		"origin": _get_seamless_origin(district_id),
+		"root": null,
+		"builder": null,
+		"glbs": glbs,
+		"started_ms": Time.get_ticks_msec(),
+		"frames_spent": 0,
+		"peak_frame_ms": 0.0,
+		"total_main_ms": 0.0,
+		"stage_ms": {},
+	}
+
+
+func _cancel_pending_stream_job(district_id: String) -> void:
+	if not _pending_stream_jobs.has(district_id):
+		return
+	var job: Dictionary = _pending_stream_jobs[district_id]
+	_clear_builder_refs(job.get("builder", null))
+	var jroot: Node3D = job.get("root", null)
+	if jroot != null and is_instance_valid(jroot):
+		jroot.queue_free()
+	_pending_stream_jobs.erase(district_id)
+
+
+func _step_single_stream_job(job: Dictionary, sync_flush: bool = false) -> bool:
+	var did: String = str(job["id"])
+	var stage: String = str(job["stage"])
+	var t0 := Time.get_ticks_usec()
+
+	match stage:
+		"wait_glbs":
+			if loader != null and loader.has_method("poll_glb_preloads"):
+				loader.poll_glb_preloads(32 if sync_flush else 6)
+			var glbs: PackedStringArray = job["glbs"]
+			var rem := 0
+			if loader != null and loader.has_method("get_pending_preload_count"):
+				rem = loader.get_pending_preload_count(glbs)
+			if rem == 0 or sync_flush:
+				job["stage"] = "build_base"
+		"build_base":
+			var origin: Vector3 = job["origin"]
+			var slot_root := Node3D.new()
+			slot_root.name = "District_" + did
+			slot_root.position = origin
+			slot_root.visible = false
+			world_root.add_child(slot_root)
+			var builder = _instantiate_district_builder(did)
+			if builder != null:
+				if "open_world_mode" in builder:
+					builder.open_world_mode = true
+				if builder.has_method("build_base"):
+					builder.build_base(slot_root, loader)
+					job["stage"] = "begin_layout"
+				elif builder.has_method("build"):
+					builder.build(slot_root, loader)
+					job["stage"] = "post_and_populate"
+			else:
+				job["stage"] = "post_and_populate"
+			job["root"] = slot_root
+			job["builder"] = builder
+		"begin_layout":
+			var builder = job.get("builder", null)
+			if builder != null and builder.has_method("begin_chunked_layout"):
+				builder.begin_chunked_layout(loader)
+				job["stage"] = "step_layout"
+			else:
+				job["stage"] = "post_and_populate"
+		"step_layout":
+			var builder = job.get("builder", null)
+			if builder != null and builder.has_method("step_chunked_layout"):
+				var done: bool = builder.step_chunked_layout(999.0 if sync_flush else ASYNC_STREAM_FRAME_BUDGET_MS, sync_flush)
+				if done:
+					job["stage"] = "post_and_populate"
+			else:
+				job["stage"] = "post_and_populate"
+		"post_and_populate":
+			var builder = job.get("builder", null)
+			var slot_root: Node3D = job.get("root", null)
+			var origin: Vector3 = job["origin"]
+			if builder != null and builder.has_method("build_post_layout"):
+				builder.build_post_layout()
+			if slot_root != null and is_instance_valid(slot_root):
+				slot_root.visible = true
+			_finalize_streamed_slot(did, slot_root, builder, origin)
+			var dt_ms := float(Time.get_ticks_usec() - t0) * 0.001
+			var smap: Dictionary = job["stage_ms"]
+			smap[stage] = snappedf(float(smap.get(stage, 0.0)) + dt_ms, 0.01)
+			job["frames_spent"] = int(job["frames_spent"]) + 1
+			job["total_main_ms"] = float(job["total_main_ms"]) + dt_ms
+			job["peak_frame_ms"] = maxf(float(job["peak_frame_ms"]), dt_ms)
+			_last_async_stream_stats[did] = {
+				"frames": int(job["frames_spent"]),
+				"peak_frame_ms": snappedf(float(job["peak_frame_ms"]), 0.01),
+				"total_main_ms": snappedf(float(job["total_main_ms"]), 0.01),
+				"wall_ms": Time.get_ticks_msec() - int(job["started_ms"]),
+				"sync_flushed": sync_flush,
+				"stage_ms": smap.duplicate(),
+			}
+			_pending_stream_jobs.erase(did)
+			return true
+
+	var step_ms := float(Time.get_ticks_usec() - t0) * 0.001
+	var smap2: Dictionary = job["stage_ms"]
+	smap2[stage] = snappedf(float(smap2.get(stage, 0.0)) + step_ms, 0.01)
+	job["frames_spent"] = int(job["frames_spent"]) + 1
+	job["total_main_ms"] = float(job["total_main_ms"]) + step_ms
+	job["peak_frame_ms"] = maxf(float(job["peak_frame_ms"]), step_ms)
+	return false
+
+
+func _step_async_district_streams() -> void:
+	if loader != null and loader.has_method("poll_glb_preloads"):
+		loader.poll_glb_preloads(6)
+	if _pending_stream_jobs.is_empty():
+		return
+	# Advance the closest approaching district job by one time-budgeted slice per frame
+	var best_did := ""
+	var best_d := 1e9
+	var ppos: Vector3 = player.global_position if (player != null and is_instance_valid(player)) else Vector3.ZERO
+	for jdid in _pending_stream_jobs.keys():
+		var d := _distance_to_district_edge(str(jdid), ppos)
+		if d < best_d:
+			best_d = d
+			best_did = str(jdid)
+	if best_did.is_empty():
+		return
+	var job: Dictionary = _pending_stream_jobs[best_did]
+	_step_single_stream_job(job, false)
+
 
 func ensure_district_streamed(district_id: String) -> void:
 	if _streamed_slots.has(district_id):
 		return
 	if not FALLBACK_DISTRICTS.has(district_id):
 		return
+
+	# If an async background job is already underway for this district, flush its remaining stages cleanly!
+	if _pending_stream_jobs.has(district_id):
+		var guard := 0
+		while _pending_stream_jobs.has(district_id) and guard < 256:
+			_step_single_stream_job(_pending_stream_jobs[district_id], true)
+			guard += 1
+		if _streamed_slots.has(district_id):
+			return
+		# Safety net: if flush ever failed to complete, tear down partial job so we never spawn duplicates!
+		_cancel_pending_stream_job(district_id)
 
 	var origin := _get_seamless_origin(district_id)
 	var slot_root := Node3D.new()
@@ -398,6 +620,10 @@ func ensure_district_streamed(district_id: String) -> void:
 		if builder.has_method("build"):
 			builder.build(slot_root, loader)
 
+	_finalize_streamed_slot(district_id, slot_root, builder, origin)
+
+
+func _finalize_streamed_slot(district_id: String, slot_root: Node3D, builder, origin: Vector3) -> void:
 	if corridors != null and corridors.has_method("set_district_streamed"):
 		corridors.set_district_streamed(district_id, true)
 
@@ -479,16 +705,7 @@ func _force_free_slot(district_id: String) -> void:
 	if not _streamed_slots.has(district_id):
 		return
 	var slot: Dictionary = _streamed_slots[district_id]
-	var builder = slot.get("builder", null)
-	if builder != null:
-		if "settlement_layout" in builder and builder.settlement_layout != null:
-			if builder.settlement_layout != builder and "world_builder" in builder.settlement_layout:
-				builder.settlement_layout.world_builder = null
-			builder.settlement_layout = null
-		if "tree_generator" in builder:
-			builder.tree_generator = null
-		if "foliage_system" in builder:
-			builder.foliage_system = null
+	_clear_builder_refs(slot.get("builder", null))
 	var slot_root: Node3D = slot.get("root", null)
 	if slot_root != null and is_instance_valid(slot_root):
 		slot_root.queue_free()
@@ -501,26 +718,19 @@ func _refresh_proximity_streaming(force_adjacent: bool = false) -> void:
 	var ppos: Vector3 = player.global_position
 	for did in DISTRICT_ORDER:
 		var edge_d := _distance_to_district_edge(did, ppos)
-		if did == current_district_id or edge_d <= STREAM_LOAD_DIST:
+		if did == current_district_id:
 			ensure_district_streamed(did)
+		elif edge_d <= STREAM_LOAD_DIST:
+			begin_async_district_stream(did)
+		elif edge_d <= PREWARM_GLB_DIST:
+			prewarm_district_glbs(did)
 		elif not force_adjacent and edge_d >= STREAM_UNLOAD_DIST:
+			_cancel_pending_stream_job(did)
 			unload_district(did)
 
 
 func _instantiate_district_builder(district_id: String):
-	var path := ""
-	match district_id:
-		"port_of_bruges":
-			path = BRUGES_BUILDER_PATH
-		"ghent_city":
-			path = GHENT_BUILDER_PATH
-		"brabant_fens":
-			path = BRABANT_BUILDER_PATH
-		"heverlee_valley":
-			path = HEVERLEE_BUILDER_PATH
-	if path.is_empty() or not ResourceLoader.exists(path):
-		return null
-	var ScriptRes = load(path)
+	var ScriptRes = _get_district_builder_script(district_id)
 	return ScriptRes.new() if ScriptRes != null else null
 
 
@@ -863,6 +1073,7 @@ func _populate_ghent_slot(slot: Dictionary) -> void:
 		"waterline_y": -0.45,
 		"half_extent": 134.0,
 		"push_doors": interiors.push_doors,
+		"async_bake": true,
 	})
 	slot["nav_region"] = g_nav
 
@@ -1017,6 +1228,7 @@ func _populate_brabant_slot(slot: Dictionary) -> void:
 		"waterline_y": -0.50,
 		"half_extent": 182.0,
 		"push_doors": interiors.push_doors,
+		"async_bake": true,
 	})
 	slot["nav_region"] = b_nav
 
@@ -1151,6 +1363,8 @@ func step_region(delta: float) -> void:
 		world_clock.step_clock(delta)
 	if sandbox_physics != null:
 		sandbox_physics.step_physics(delta)
+
+	_step_async_district_streams()
 
 	_stream_timer += delta
 	if _stream_timer >= STREAM_CHECK_INTERVAL:

@@ -86,6 +86,18 @@ if (Test-Path $GlbDir) {
 }
 
 if ($Changed.Count -gt 0) {
+    # 4a. Deduplicate & externalize embedded PBR PNG textures so GLBs stay lean (~0.1-2 MB) and share one texture library
+    $OptScript = Join-Path $PSScriptRoot "optimize_architecture_glbs.py"
+    if (Test-Path $OptScript) {
+        $OnlyArg = ($Changed -join ",")
+        Write-Host ("Deduplicating embedded textures for {0} changed GLB(s)..." -f $Changed.Count) -ForegroundColor Cyan
+        python $OptScript --only $OnlyArg --clean-extracted
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "GLB texture optimizer exited with code $LASTEXITCODE"
+            Pop-Location
+            exit $LASTEXITCODE
+        }
+    }
     Write-Host ("Flushing Godot import cache for {0} changed GLB(s): {1}" -f $Changed.Count, ($Changed -join ", ")) -ForegroundColor Yellow
     foreach ($stem in $Changed) {
         Get-ChildItem ".godot\imported" -Filter "$stem*" -ErrorAction SilentlyContinue | Remove-Item -Force

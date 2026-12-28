@@ -16,6 +16,7 @@ var world_root: Node3D
 var loader
 var proc_materials
 var defer_outer_districts: bool = false
+var chunk_cached_outer: bool = false
 
 var _mat_cache: Dictionary = {}
 var _layout_root: Node3D = null
@@ -36,7 +37,7 @@ func get_pending_deferred_count() -> int:
 func _should_defer(pos_xz: Vector2, glb_name: String) -> bool:
 	if not defer_outer_districts:
 		return false
-	if loader != null and loader._scene_cache.has(glb_name):
+	if not chunk_cached_outer and loader != null and loader._scene_cache.has(glb_name):
 		return false
 	return pos_xz.distance_to(SPAWN_XZ) > CORE_SYNC_RADIUS
 
@@ -82,12 +83,12 @@ func _queue_or_spawn_glb(parent: Node3D, spec: Dictionary) -> void:
 	})
 
 
-func step_deferred_loads(max_per_frame: int = 1) -> int:
+func step_deferred_loads(max_per_frame: int = 1, sync_flush: bool = false) -> int:
 	if _deferred_queue.is_empty():
 		return 0
 	var spawned := 0
 	var idx := 0
-	while idx < _deferred_queue.size() and spawned < max_per_frame:
+	while idx < _deferred_queue.size() and (sync_flush or spawned < max_per_frame):
 		var item: Dictionary = _deferred_queue[idx]
 		var parent: Node3D = item["parent"] as Node3D
 		if parent == null or not is_instance_valid(parent):
@@ -102,10 +103,10 @@ func step_deferred_loads(max_per_frame: int = 1) -> int:
 			should_spawn = true
 		elif _requested_paths.has(res_path):
 			var st := ResourceLoader.load_threaded_get_status(res_path)
-			if st == ResourceLoader.THREAD_LOAD_LOADED:
+			if st == ResourceLoader.THREAD_LOAD_LOADED or (sync_flush and st == ResourceLoader.THREAD_LOAD_IN_PROGRESS):
 				ready_packed = ResourceLoader.load_threaded_get(res_path) as PackedScene
 				should_spawn = true
-			elif st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			elif sync_flush or st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 				should_spawn = true
 		else:
 			should_spawn = true

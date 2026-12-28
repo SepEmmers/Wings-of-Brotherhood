@@ -46,6 +46,8 @@ func _ready() -> void:
 	var verify_systemic := all_args.has("--verify-systemic")
 	var verify_debug_mode := all_args.has("--verify-debug-mode")
 	var verify_fixes := all_args.has("--verify-playthrough-fixes")
+	var verify_streaming := all_args.has("--verify-streaming-perf")
+	var capture_map_ui := all_args.has("--capture-map-ui")
 	var start_debug_playthrough := all_args.has("--debug-playthrough")
 
 	if DisplayServer.get_name() != "headless":
@@ -64,7 +66,7 @@ func _ready() -> void:
 	SoundManager.set_music("mus_title_theme", 1.8)
 
 	# Load the playable 3D Kingdom region immediately for live 3D Title Screen
-	if not verify_systemic and not verify_debug_mode and not verify_fixes:
+	if not verify_systemic and not verify_debug_mode and not verify_fixes and not verify_streaming and not capture_map_ui:
 		load_region(WorldAtlas3DScript.ACTIVE_REGION_ID)
 
 	# Build medieval parchment GameUI coordinator
@@ -96,7 +98,21 @@ func _ready() -> void:
 	_sync_mouse_and_controls()
 	_boot_ready = true
 
-	if verify_fixes:
+	if capture_map_ui:
+		var mpath := "res://tools/capture_map_ui.gd"
+		if ResourceLoader.exists(mpath):
+			var MScript = load(mpath)
+			_cli_runner = MScript.new()
+			add_child(_cli_runner)
+			_cli_runner.start(self)
+	elif verify_streaming:
+		var spath := "res://tools/verify_streaming_perf.gd"
+		if ResourceLoader.exists(spath):
+			var SScript = load(spath)
+			_cli_runner = SScript.new()
+			add_child(_cli_runner)
+			_cli_runner.start(self)
+	elif verify_fixes:
 		var fpath := "res://tools/verify_playthrough_fixes.gd"
 		if ResourceLoader.exists(fpath):
 			var FScript = load(fpath)
@@ -615,7 +631,15 @@ func _open_realm_map() -> void:
 	if ui == null or active_region == null:
 		return
 	var kpos: Vector2 = active_region.get_player_kingdom_xz()
-	ui.update_world_map_state(current_region_id, kpos)
+	var map_params: Dictionary = {}
+	if active_region.player != null and is_instance_valid(active_region.player):
+		var p = active_region.player
+		if "visual_root" in p and p.visual_root != null:
+			var yaw: float = p.visual_root.rotation.y
+			map_params["facing"] = Vector2(sin(yaw), cos(yaw))
+		if "_cam_yaw" in p:
+			map_params["camera_yaw"] = float(p._cam_yaw)
+	ui.update_world_map_state(current_region_id, kpos, map_params)
 	ui.toggle_map()
 	_sync_mouse_and_controls()
 
