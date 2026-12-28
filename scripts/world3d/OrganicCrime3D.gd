@@ -8,6 +8,8 @@ extends Node3D
 signal heat_changed(new_heat: int)
 signal alarm_rung(bell_pos: Vector3)
 signal alarm_rope_cut(bell_pos: Vector3)
+signal ward_bell_disrupted_dragon(bell_pos: Vector3, label: String)
+signal ward_bell_disabled(bell_pos: Vector3, label: String)
 signal poster_torn(remaining: int)
 signal evidence_recovered(items: int, coins: int)
 signal lockup_entered(cell_pos: Vector3)
@@ -29,6 +31,7 @@ var bus = null
 
 var _posters: Array[Dictionary] = [] # {"node": Node3D, "pos": Vector3, "torn": bool}
 var _alarm_bells: Array[Dictionary] = [] # {"node": Node3D, "bell_pivot": Node3D, "rope_mesh": MeshInstance3D, "pos": Vector3, "ring_t": float, "rope_intact": bool}
+var _ward_bells: Array[Dictionary] = [] # {"node": Node3D, "bell_pivot": Node3D, "rope_mesh": MeshInstance3D, "ring_mesh": MeshInstance3D, "pos": Vector3, "radius": float, "label": String, "rope_intact": bool, "pulse_t": float, "warn_cd": float}
 var _chimes: Array[Dictionary] = [] # {"node": Node3D, "ring": MeshInstance3D, "pos": Vector3, "t": float, "pulse_cd": float}
 var _smoke_clouds: Array[Dictionary] = [] # {"node": Node3D, "puffs": Array, "pos": Vector3, "t": float, "radius": float}
 
@@ -64,6 +67,7 @@ func setup(region_cfg: Dictionary) -> void:
 
 	_posters.clear()
 	_alarm_bells.clear()
+	_ward_bells.clear()
 	_chimes.clear()
 	_smoke_clouds.clear()
 
@@ -87,6 +91,12 @@ func setup(region_cfg: Dictionary) -> void:
 	for i in range(bells.size()):
 		if bells[i] is Vector3:
 			_build_alarm_bell_post(bells[i], i)
+
+	var wards: Array = region_cfg.get("ward_bells", [])
+	for i in range(wards.size()):
+		if wards[i] is Dictionary:
+			var wd: Dictionary = wards[i]
+			_build_ward_bell_post(wd.get("pos", Vector3.ZERO), float(wd.get("radius", 40.0)), str(wd.get("label", "Acoustic Ward-Bell")), i)
 
 	if dye_tub_pos != Vector3.INF:
 		_build_dye_tub(dye_tub_pos)
@@ -231,6 +241,101 @@ func _build_alarm_bell_post(pos: Vector3, idx: int) -> void:
 
 	_props_root.add_child(root)
 	_alarm_bells.append({"node": root, "bell_pivot": bell_pivot, "rope_mesh": rope, "pos": grounded, "ring_t": 0.0, "rope_intact": true})
+
+
+func _build_ward_bell_post(pos: Vector3, radius: float, label: String, idx: int) -> void:
+	## Wave A2: Heavy Copper Acoustic Ward-Bell (forces flying dragons down until rope is cut or blasted!)
+	var grounded := _sample_ground(pos)
+	var root := StaticBody3D.new()
+	root.name = "AcousticWardBell_%d" % idx
+	root.position = grounded
+	var bcol := CollisionShape3D.new()
+	var bbs := BoxShape3D.new()
+	bbs.size = Vector3(0.68, 3.8, 0.68)
+	bcol.shape = bbs
+	bcol.position = Vector3(0.0, 1.9, 0.0)
+	root.add_child(bcol)
+
+	var stone_mat := _make_mat(Color(0.42, 0.41, 0.39), 0.90)
+	var timber_mat := _make_mat(Color(0.26, 0.18, 0.12), 0.88)
+	var copper_mat := _make_mat(Color(0.74, 0.44, 0.22), 0.34, 0.82, Color(0.66, 0.36, 0.14), 0.22)
+	var rope_mat := _make_mat(Color(0.70, 0.58, 0.36), 0.95)
+
+	var plinth := MeshInstance3D.new()
+	var pl_m := BoxMesh.new()
+	pl_m.size = Vector3(0.78, 0.55, 0.78)
+	pl_m.material = stone_mat
+	plinth.mesh = pl_m
+	plinth.position = Vector3(0.0, 0.275, 0.0)
+	root.add_child(plinth)
+
+	var post := MeshInstance3D.new()
+	var p_m := BoxMesh.new()
+	p_m.size = Vector3(0.28, 3.25, 0.28)
+	p_m.material = timber_mat
+	post.mesh = p_m
+	post.position = Vector3(0.0, 2.18, 0.0)
+	root.add_child(post)
+
+	var arm := MeshInstance3D.new()
+	var a_m := BoxMesh.new()
+	a_m.size = Vector3(0.22, 0.22, 1.26)
+	a_m.material = timber_mat
+	arm.mesh = a_m
+	arm.position = Vector3(0.0, 3.68, 0.48)
+	root.add_child(arm)
+
+	var bell_pivot := Node3D.new()
+	bell_pivot.position = Vector3(0.0, 3.55, 0.96)
+	root.add_child(bell_pivot)
+
+	var bell := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.18
+	bm.bottom_radius = 0.42
+	bm.height = 0.62
+	bm.material = copper_mat
+	bell.mesh = bm
+	bell.position = Vector3(0.0, -0.34, 0.0)
+	bell_pivot.add_child(bell)
+
+	var rope := MeshInstance3D.new()
+	var rm := CylinderMesh.new()
+	rm.top_radius = 0.028
+	rm.bottom_radius = 0.028
+	rm.height = 2.15
+	rm.material = rope_mat
+	rope.mesh = rm
+	rope.position = Vector3(0.0, -1.68, 0.0)
+	bell_pivot.add_child(rope)
+
+	var ring := MeshInstance3D.new()
+	ring.name = "WardHarmonicRing"
+	ring.set_meta("zfight_ignore", true)
+	ring.set_meta("col_audit_exempt", true)
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.72
+	tm.outer_radius = 0.84
+	var rmat := _make_mat(Color(0.92, 0.62, 0.26, 0.44), 0.25, 0.2, Color(0.96, 0.58, 0.20), 1.35)
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tm.material = rmat
+	ring.mesh = tm
+	ring.position = Vector3(0.0, 3.25, 0.96)
+	root.add_child(ring)
+
+	_props_root.add_child(root)
+	_ward_bells.append({
+		"node": root,
+		"bell_pivot": bell_pivot,
+		"rope_mesh": rope,
+		"ring_mesh": ring,
+		"pos": grounded,
+		"radius": radius,
+		"label": label,
+		"rope_intact": true,
+		"pulse_t": 0.0,
+		"warn_cd": 0.0,
+	})
 
 
 func _build_dye_tub(pos: Vector3) -> void:
@@ -486,6 +591,12 @@ func is_alarm_bell_intact(pos: Vector3) -> bool:
 
 
 func cut_alarm_bell_rope_near(pos: Vector3, radius: float = 2.8) -> bool:
+	for w in _ward_bells:
+		if not bool(w.get("rope_intact", true)):
+			continue
+		if (w["pos"] as Vector3).distance_to(pos) <= maxf(radius, 3.4):
+			_silence_ward_bell(w)
+			return true
 	for b in _alarm_bells:
 		if not bool(b.get("rope_intact", true)):
 			continue
@@ -497,6 +608,45 @@ func cut_alarm_bell_rope_near(pos: Vector3, radius: float = 2.8) -> bool:
 			if bus != null:
 				bus.register_repair_job("bell_rope_cut", b["pos"], b)
 			alarm_rope_cut.emit(b["pos"])
+			return true
+	return false
+
+
+func disable_ward_bell_near(pos: Vector3, radius: float = 7.5) -> bool:
+	var any_cut := false
+	for w in _ward_bells:
+		if not bool(w.get("rope_intact", true)):
+			continue
+		var w_node := w.get("node", null) as Node3D
+		var w_world: Vector3 = w_node.global_position if is_instance_valid(w_node) else (w["pos"] as Vector3)
+		if w_world.distance_to(pos) <= radius or (w["pos"] as Vector3).distance_to(pos) <= radius:
+			_silence_ward_bell(w)
+			any_cut = true
+	return any_cut
+
+
+func _silence_ward_bell(w: Dictionary) -> void:
+	w["rope_intact"] = false
+	var rm = w.get("rope_mesh", null)
+	if is_instance_valid(rm):
+		(rm as Node3D).visible = false
+	var ring = w.get("ring_mesh", null)
+	if is_instance_valid(ring):
+		(ring as Node3D).visible = false
+	if SoundManager != null and SoundManager.has_method("play_chime"):
+		SoundManager.play_chime()
+	var wpos: Vector3 = w["pos"]
+	alarm_rope_cut.emit(wpos)
+	ward_bell_disabled.emit(wpos, str(w.get("label", "Acoustic Ward-Bell")))
+
+
+func has_active_ward_bell_near(world_pos: Vector3) -> bool:
+	for w in _ward_bells:
+		if not bool(w.get("rope_intact", true)):
+			continue
+		var w_node := w.get("node", null) as Node3D
+		var w_world: Vector3 = w_node.global_position if is_instance_valid(w_node) else (w["pos"] as Vector3)
+		if w_world.distance_to(world_pos) <= float(w.get("radius", 40.0)):
 			return true
 	return false
 
@@ -856,7 +1006,7 @@ func _lure_guards_to(pos: Vector3, npcs: Array) -> void:
 			npc.call("lure_to_position", pos, "chime")
 
 
-func step_crime(delta: float, npcs: Array) -> void:
+func step_crime(delta: float, npcs: Array, dragon_ref = null) -> void:
 	_last_npcs_ref = npcs
 
 	# Step active chimes
@@ -908,6 +1058,40 @@ func step_crime(delta: float, npcs: Array) -> void:
 			var pivot := b["bell_pivot"] as Node3D
 			if is_instance_valid(pivot):
 				pivot.rotation.z = sin(rt * 18.0) * 0.38 * clampf(rt, 0.0, 1.0)
+
+	# Wave A2: Step Gravensteen Acoustic Ward-Bells (pulsing bronze harmonics + dragon flight disruption!)
+	for w in _ward_bells:
+		w["warn_cd"] = maxf(0.0, float(w.get("warn_cd", 0.0)) - delta)
+		if not bool(w.get("rope_intact", true)):
+			continue
+		w["pulse_t"] = float(w.get("pulse_t", 0.0)) + delta
+		var pt := float(w["pulse_t"])
+		var wpivot := w.get("bell_pivot", null) as Node3D
+		if is_instance_valid(wpivot):
+			wpivot.rotation.z = sin(pt * 4.2) * 0.14
+		var wring := w.get("ring_mesh", null) as MeshInstance3D
+		if is_instance_valid(wring):
+			var cyc := fmod(pt * 0.72, 1.0)
+			var sc := 0.85 + cyc * 4.2
+			wring.scale = Vector3(sc, 1.0, sc)
+			var tmesh := wring.mesh as TorusMesh
+			if tmesh != null and tmesh.material is StandardMaterial3D:
+				(tmesh.material as StandardMaterial3D).albedo_color.a = (1.0 - cyc) * 0.44
+		if dragon_ref != null and is_instance_valid(dragon_ref) and dragon_ref is Node3D:
+			var wnode := w.get("node", null) as Node3D
+			var bell_world: Vector3 = wnode.global_position if is_instance_valid(wnode) else (w["pos"] as Vector3)
+			var d_node := dragon_ref as Node3D
+			var flat_d := Vector2(d_node.global_position.x - bell_world.x, d_node.global_position.z - bell_world.z).length()
+			if flat_d <= float(w.get("radius", 40.0)):
+				var is_flying := bool(dragon_ref.call("is_airborne")) if dragon_ref.has_method("is_airborne") else false
+				var d_stage := int(dragon_ref.get("stage")) if "stage" in dragon_ref else 1
+				if d_stage >= 2 and dragon_ref.has_method("apply_ward_bell_disruption"):
+					dragon_ref.call("apply_ward_bell_disruption", bell_world, delta)
+					if is_flying and float(w["warn_cd"]) <= 0.0:
+						w["warn_cd"] = 6.5
+						if SoundManager != null and SoundManager.has_method("play_distant_bell"):
+							SoundManager.play_distant_bell()
+						ward_bell_disrupted_dragon.emit(bell_world, str(w.get("label", "Acoustic Ward-Bell")))
 
 	# Gentle passive heat decay when no authority is actively pursuing
 	var active_pursuit := false

@@ -28,6 +28,9 @@ var _kestrel_visual: Node3D = null
 var _kestrel_wing_l: Node3D = null
 var _kestrel_wing_r: Node3D = null
 var _kestrel_flare_t: float = 0.0
+var _grate_wyrm_glow: MeshInstance3D = null
+var _grate_pos: Vector3 = Vector3.INF
+var _grate_groan_played: bool = false
 var _elapsed: float = 0.0
 var _ash_cd: float = 0.0
 
@@ -59,6 +62,9 @@ func setup(p_region: Node, p_region_id: String, p_bus, p_sandbox_physics, sample
 	add_child(_props_root)
 	_interactables.clear()
 	_kestrel_visual = null
+	_grate_wyrm_glow = null
+	_grate_pos = Vector3.INF
+	_grate_groan_played = false
 
 	# Wire Dual-Signature Dragon Umwelt signal (cold slate-blue Master Bartel ash clues)
 	if sandbox_physics != null and sandbox_physics.has_signal("ash_clue_sensed"):
@@ -221,6 +227,40 @@ func _populate_brabant_fens() -> void:
 		"node": swing_node,
 	})
 
+	# 7. Wave A2: Stealable Social Disguise Racks (Inquisitor Tabard & City Watch Cloak)
+	var inq_rack_pos := Vector3(34.5, _sample_y(34.5, -74.0), -74.0)
+	var inq_rack := _build_disguise_rack_prop(inq_rack_pos, "inquisitor", 0.3)
+	_interactables.append({
+		"id": "disguise_brabant_inquisitor",
+		"kind": "disguise_rack",
+		"pos": inq_rack_pos,
+		"radius": 3.4,
+		"data_key": "inquisitor",
+		"node": inq_rack,
+	})
+	var watch_rack_pos := Vector3(46.0, _sample_y(46.0, 16.5), 16.5)
+	var watch_rack := _build_disguise_rack_prop(watch_rack_pos, "watch", -0.5)
+	_interactables.append({
+		"id": "disguise_brabant_watch",
+		"kind": "disguise_rack",
+		"pos": watch_rack_pos,
+		"radius": 3.4,
+		"data_key": "watch",
+		"node": watch_rack,
+	})
+
+	# 8. Wave A3: Chapter 1 Finale Set-Piece (Weir-Bastion Siege Signal Brazier)
+	var brazier_pos := Vector3(46.5, _sample_y(46.5, -86.5), -86.5)
+	var brazier_node := _build_siege_brazier_prop(brazier_pos)
+	_interactables.append({
+		"id": "ch1_finale_weir",
+		"kind": "story_scene",
+		"pos": brazier_pos,
+		"radius": 4.0,
+		"data_key": "ch1_finale_weir",
+		"node": brazier_node,
+	})
+
 
 func _populate_heverlee_valley() -> void:
 	# 1. Golden Goose Market Tax Noticeboard (-12.0, 3.0)
@@ -284,6 +324,18 @@ func _populate_heverlee_valley() -> void:
 		"radius": 3.6,
 		"data_key": "secret_windmill_haystack",
 		"node": hay_node,
+	})
+
+	# 6. Wave A2: Stealable Watch Cloak Line behind The Golden Goose yard (-18.5, -16.0)
+	var h_rack_pos := Vector3(-18.5, _sample_y(-18.5, -16.0), -16.0)
+	var h_rack := _build_disguise_rack_prop(h_rack_pos, "watch", 0.45)
+	_interactables.append({
+		"id": "disguise_heverlee_watch",
+		"kind": "disguise_rack",
+		"pos": h_rack_pos,
+		"radius": 3.4,
+		"data_key": "watch",
+		"node": h_rack,
 	})
 
 
@@ -362,6 +414,28 @@ func _populate_ghent_city() -> void:
 		"node": garg_node,
 	})
 
+	# 7. Wave A2: Stealable Social Disguise Racks in Ghent (Gravensteen Inquisitor Tabard & Bridge Watch Cloak)
+	var g_inq_pos := Vector3(-34.0, _sample_y(-34.0, -46.0), -46.0)
+	var g_inq := _build_disguise_rack_prop(g_inq_pos, "inquisitor", -0.35)
+	_interactables.append({
+		"id": "disguise_ghent_inquisitor",
+		"kind": "disguise_rack",
+		"pos": g_inq_pos,
+		"radius": 3.4,
+		"data_key": "inquisitor",
+		"node": g_inq,
+	})
+	var g_watch_pos := Vector3(-22.0, _sample_y(-22.0, 6.5), 6.5)
+	var g_watch := _build_disguise_rack_prop(g_watch_pos, "watch", 0.65)
+	_interactables.append({
+		"id": "disguise_ghent_watch",
+		"kind": "disguise_rack",
+		"pos": g_watch_pos,
+		"radius": 3.4,
+		"data_key": "watch",
+		"node": g_watch,
+	})
+
 
 func _populate_port_of_bruges() -> void:
 	# 1. UNMARKED DISCOVERY: Low-Tide Smuggler's Mermaid Figurehead (-15.5, -14.5)
@@ -408,6 +482,25 @@ func step_story(delta: float) -> void:
 			_kestrel_wing_l.rotation.z = wing_ang
 		if _kestrel_wing_r != null:
 			_kestrel_wing_r.rotation.z = -wing_ang
+	# Wave A3: Chained Ochre Gale-Wing breathing glow & proximity audio cue beneath Gravensteen grate
+	if _grate_wyrm_glow != null and is_instance_valid(_grate_wyrm_glow):
+		var breath := 0.55 + 0.45 * sin(_elapsed * 1.45)
+		var gmat := _grate_wyrm_glow.material_override as StandardMaterial3D
+		if gmat != null:
+			gmat.emission_energy_multiplier = 0.45 + breath * 1.15
+		if not _grate_groan_played and region != null and "player" in region and is_instance_valid(region.player):
+			var ppos: Vector3 = (region.player as Node3D).global_position
+			if ppos.distance_to(_grate_pos) <= 10.5:
+				_grate_groan_played = true
+				if SoundManager != null and SoundManager.has_method("play_dragon_roar"):
+					SoundManager.play_dragon_roar(2)
+				story_notice.emit("Heavy chains rattle and a low breath rumbles beneath the Gravensteen grate...")
+
+
+func trigger_chapter1_finale() -> bool:
+	if GameState.is_story_beat_complete("ch1_finale_weir"):
+		return false
+	return _trigger_story_scene("ch1_finale_weir")
 
 
 func try_interact(player_pos: Vector3) -> bool:
@@ -434,7 +527,24 @@ func try_interact(player_pos: Vector3) -> bool:
 			return _trigger_story_scene(key)
 		"discovery":
 			return _trigger_discovery(key, bool(best.get("midnight_only", false)))
+		"disguise_rack":
+			return _trigger_disguise_rack(key)
 	return false
+
+
+func _trigger_disguise_rack(disguise_kind: String) -> bool:
+	var label := "Inquisitor Tabard" if disguise_kind == "inquisitor" else "City Watch Cloak"
+	if GameState.active_disguise == disguise_kind:
+		GameState.active_disguise = ""
+		GameState.emit_signal("state_updated")
+		story_notice.emit("Doffed %s." % label)
+	else:
+		GameState.active_disguise = disguise_kind
+		GameState.emit_signal("state_updated")
+		if SoundManager != null and SoundManager.has_method("play_chime"):
+			SoundManager.play_chime()
+		story_notice.emit("Equipped %s! Keep %s out of sight near patrols." % [label, GameState.gold_dragon_name])
+	return true
 
 
 func _get_ui():
@@ -527,6 +637,9 @@ func _trigger_story_scene(scene_key: String) -> bool:
 			var next_ch := int(sdef.get("advances_chapter", 0))
 			if next_ch > GameState.story_chapter:
 				GameState.story_chapter = next_ch
+			for lid in sdef.get("unlocks_leads", []):
+				if GameState.discover_lead(str(lid)):
+					lead_discovered.emit(str(lid))
 			GameState.emit_signal("state_updated")
 			story_beat_completed.emit(scene_key, str(sdef.get("title", scene_key)))
 			story_notice.emit("%s complete! (+%d Hoard, +%d Groats)" % [str(sdef.get("title", scene_key)), hoard_r, gold_r])
@@ -972,6 +1085,131 @@ func _build_gravensteen_holding_grate(pos: Vector3) -> Node3D:
 		jug.material_override = crimson
 		jug.position = Vector3(jx, 0.24, 0.42)
 		root.add_child(jug)
+
+	# Wave A3: Breathing ochre-amber glow of the chained Ochre Gale-Wing beneath the bars
+	var wyrm_glow := MeshInstance3D.new()
+	wyrm_glow.name = "ChainedWyrmBreathGlow"
+	wyrm_glow.set_meta("col_audit_exempt", true)
+	wyrm_glow.set_meta("zfight_ignore", true)
+	var wm := SphereMesh.new()
+	wm.radius = 0.46
+	wm.height = 0.26
+	wyrm_glow.mesh = wm
+	wyrm_glow.material_override = _make_mat(Color(0.86, 0.56, 0.18), 0.35, 0.0, Color(0.95, 0.58, 0.14), 1.1)
+	wyrm_glow.position = Vector3(0.15, 0.06, -0.18)
+	root.add_child(wyrm_glow)
+	_grate_wyrm_glow = wyrm_glow
+	_grate_pos = pos
+	return root
+
+
+func _build_disguise_rack_prop(pos: Vector3, disguise_kind: String, yaw: float) -> Node3D:
+	## Wave A2: Grounded wooden laundry/uniform rack holding a stealable Inquisitor Tabard or Watch Cloak.
+	var root := StaticBody3D.new()
+	root.name = "DisguiseRack_%s" % disguise_kind
+	_props_root.add_child(root)
+	root.position = pos
+	root.rotation.y = yaw
+
+	var col := CollisionShape3D.new()
+	var cbox := BoxShape3D.new()
+	cbox.size = Vector3(1.45, 1.85, 0.45)
+	col.shape = cbox
+	col.position = Vector3(0.0, 0.92, 0.0)
+	root.add_child(col)
+
+	var oak := _make_mat(Color(0.34, 0.23, 0.14), 0.88)
+	var cloth_col := Color(0.58, 0.13, 0.14) if disguise_kind == "inquisitor" else Color(0.22, 0.34, 0.56)
+	var trim_col := Color(0.84, 0.68, 0.24) if disguise_kind == "inquisitor" else Color(0.76, 0.78, 0.82)
+	var cloth := _make_mat(cloth_col, 0.82)
+	var trim := _make_mat(trim_col, 0.55, 0.35)
+
+	for sx in [-0.64, 0.64]:
+		var post := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(0.12, 1.80, 0.12)
+		post.mesh = pm
+		post.material_override = oak
+		post.position = Vector3(sx, 0.90, 0.0)
+		root.add_child(post)
+
+	var bar := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.045
+	bm.bottom_radius = 0.045
+	bm.height = 1.40
+	bar.mesh = bm
+	bar.material_override = oak
+	bar.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+	bar.position = Vector3(0.0, 1.72, 0.0)
+	root.add_child(bar)
+
+	var cloak := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(0.76, 1.06, 0.14)
+	cloak.mesh = cm
+	cloak.material_override = cloth
+	cloak.position = Vector3(0.0, 1.12, 0.0)
+	root.add_child(cloak)
+
+	var badge := MeshInstance3D.new()
+	var bgm := BoxMesh.new()
+	bgm.size = Vector3(0.24, 0.24, 0.03)
+	badge.mesh = bgm
+	badge.material_override = trim
+	badge.position = Vector3(0.0, 1.28, 0.09)
+	root.add_child(badge)
+	return root
+
+
+func _build_siege_brazier_prop(pos: Vector3) -> Node3D:
+	## Wave A3: Chapter 1 Finale Weir-Bastion Siege Signal Brazier
+	var root := StaticBody3D.new()
+	root.name = "WeirBastionSiegeBrazier"
+	_props_root.add_child(root)
+	root.position = pos
+
+	var col := CollisionShape3D.new()
+	var csh := CylinderShape3D.new()
+	csh.radius = 0.55
+	csh.height = 1.45
+	col.shape = csh
+	col.position = Vector3(0.0, 0.72, 0.0)
+	root.add_child(col)
+
+	var iron := _make_mat(Color(0.20, 0.21, 0.24), 0.45, 0.78)
+	var ember := _make_mat(Color(0.95, 0.42, 0.12), 0.4, 0.0, Color(0.98, 0.46, 0.10), 1.4)
+
+	var stand := MeshInstance3D.new()
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.24
+	sm.bottom_radius = 0.42
+	sm.height = 1.10
+	stand.mesh = sm
+	stand.material_override = iron
+	stand.position = Vector3(0.0, 0.55, 0.0)
+	root.add_child(stand)
+
+	var bowl := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.56
+	bm.bottom_radius = 0.28
+	bm.height = 0.34
+	bowl.mesh = bm
+	bowl.material_override = iron
+	bowl.position = Vector3(0.0, 1.24, 0.0)
+	root.add_child(bowl)
+
+	var coals := MeshInstance3D.new()
+	coals.set_meta("col_audit_exempt", true)
+	coals.set_meta("zfight_ignore", true)
+	var cm := SphereMesh.new()
+	cm.radius = 0.36
+	cm.height = 0.24
+	coals.mesh = cm
+	coals.material_override = ember
+	coals.position = Vector3(0.0, 1.40, 0.0)
+	root.add_child(coals)
 	return root
 
 

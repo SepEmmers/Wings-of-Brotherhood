@@ -113,6 +113,12 @@
       "region": "ghent_city",
       "title": "Gravensteen Blood-Siphon Grate",
       "mind_voice": "Stop walking, {BOY}. Beneath those iron bars I smell fresh wyrm blood and the same cold kiln-ash from Brabant. Look down."
+    },
+    {
+      "id": "ash_corridor_b_wreck",
+      "region": "corridor_b",
+      "title": "Bartel's Crashed Ash-Cage",
+      "mind_voice": "Halt, {BOY}. Overturned iron beside the brook. Smell that frost and scorched horn? A coastal wyrm fought its way out of Master Bartel's cage right here on the Ghent road."
     }
   ],
   "discoveries": {
@@ -215,6 +221,39 @@
         {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Painted oak mermaid wedged under the north pilings beside a forgotten rum keg. That would look ridiculous bolted over our Brabant mill door."},
         {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Ridiculous? On the contrary, every respectable homestead ought to display maritime sculpture."}
       ]
+    },
+    "corridor_b_bartel_wreck": {
+      "region": "corridor_b",
+      "title": "Master Bartel's Crashed Ash-Cage",
+      "hoard_reward": 75,
+      "gold_reward": 25,
+      "item_label": "Shattered Coastal Wyrm Scale",
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_angry", "text": "Iron bars bent outward like wet tin, three cracked ash-casks, and a Bruges customs tally stamped 'M. Bartel - Ghent to Namur.' Something big broke loose on this road."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "A coastal sea-wyrm, judging by the salt-crusted scale wedged in the wheel. Those ash-casks were meant to numb its fire. Bartel is hauling live dragons east along our own Steenweg, {BOY}."}
+      ]
+    },
+    "corridor_a_toll_barrier": {
+      "region": "corridor_a",
+      "title": "Bruges-Ghent Wayside Toll-Barrier",
+      "hoard_reward": 30,
+      "gold_reward": 18,
+      "item_label": "Forged Toll-Pass Seal",
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Legate Boudewijn's polder toll-boom. Two groats a cart just to haul herring between Bruges and Ghent, and the sentry left his spare wax-pass tucked under the lantern box."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Taxing salt fish twice in ten miles is plain highway robbery dressed in red velvet. Pocket that seal, {BOY}."}
+      ]
+    },
+    "corridor_c_bounty_post": {
+      "region": "corridor_c",
+      "title": "Van Dalen's Wayside Bounty Post",
+      "hoard_reward": 25,
+      "gold_reward": 12,
+      "item_label": "Van Dalen's Waxed Warrant",
+      "lines": [
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Look at the chalk sketch nailed to the toll-post. 'Wanted: one ragged mill-boy and an oversized black mastiff with brass markings.' They drew your snout like a turnip."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "A mastiff! And look at the proportions of the wings. Tear that slander down at once, {BOY}."}
+      ]
     }
   },
   "story_scenes": {
@@ -269,6 +308,20 @@
         {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "That red wax reeks of the same cold ash we smelled in Brabant. {BOY}, your sister is not a rumor anymore."}
       ]
     },
+    "ch1_finale_weir": {
+      "title": "Chapter 1 Finale: The Weir-Bastion Reckoning",
+      "advances_chapter": 2,
+      "unlocks_leads": ["ch2_leie_toll", "chain_ghent_printer", "ch2_bruges_charter"],
+      "reward_hoard": 110,
+      "reward_gold": 60,
+      "lines": [
+        {"speaker": "Captain Anna", "portrait": "portrait_anna.png", "text": "Your mill traps work well enough, {BOY}, though you nearly singed Virelai's tail dropping oil on that pier. Boudewijn's catchpoles are already running back toward Ghent."},
+        {"speaker": "{BOY}", "portrait": "boy_angry", "text": "They came onto my weir with firebrands! And you look half-cooked yourself, Anna. What hit your sleeve?"},
+        {"speaker": "Captain Anna", "portrait": "portrait_anna.png", "text": "An iron-salt bolt out of Boudewijn's Ghent river barge. Hear me cleanly: the reliquary you cracked carried Master Bartel's mark, and the Ghent quay ledgers list Bruges Ropewalk hands shipped east."},
+        {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Bruges Ropewalk hands. Your sister's yard, {BOY}. Even if we only go to Ghent to sell our barley spirits, we cannot walk past Gravensteen blind."},
+        {"speaker": "{BOY}", "portrait": "boy_neutral", "text": "Fine. Fine! We run the still barge west to Ghent, crack Boudewijn's Leie toll-chain, and see what's actually written in that Gravensteen ledger. Don't expect me to salute."}
+      ]
+    },
     "ch2_finale_gravensteen": {
       "title": "Chapter 2 Finale: The Gravensteen Ledger Job",
       "sets_fracture": true,
@@ -285,5 +338,103 @@
         {"speaker": "{DRAGON}", "portrait": "dragon", "telepathic": true, "text": "Say that again when you are not afraid to look at the ink, {BOY}. Go back to your barley if you must. Do not ask me to pretend you are only resting."}
       ]
     }
+  },
+  "reactive_gossip": {
+    "secret_sunken_bell": [
+      [
+        "Heard the drowned parish bell ring three times out of Reed-Hollow last night.",
+        "Hush now. Old timers say that bronze only tolls when a bishop is about to lose his purse."
+      ],
+      [
+        "Swear the bog water hummed like Sunday Matins down by the south reeds.",
+        "If someone dragged that church bell up out of the peat, the abbot will burst a vein."
+      ]
+    ],
+    "prize_bull_heist": [
+      [
+        "Lord Van Dalen rode into market purple in the face. His prize red bull vanished clean over a six-foot wall.",
+        "Must have sprouted wings, then. Half the parish is drinking to it tonight."
+      ],
+      [
+        "Catchpoles are checking every barn between here and Heverlee for one Flemish bull.",
+        "Let them poke around the muck. Van Dalen owed half the weavers back wages anyway."
+      ]
+    ],
+    "copper_boiler_heist": [
+      [
+        "Someone walked straight off the Inquisition weir-barge with a forty-stone copper still.",
+        "Walked off? Sergeant Voss claims the boiler floated off the deck while his men slipped in lamp-oil."
+      ],
+      [
+        "Word is the Brabant mill is turning out cleaner jenever than the abbey cellar now.",
+        "Good. Maybe the barley price will finally stop paying for Boudewijn's velvet."
+      ]
+    ],
+    "chain_lazy_hendrik_p1": [
+      [
+        "Saw Lazy Hendrik snoring beside the Brabant mill-race with a brass ladle on his chest.",
+        "He swears the waterwheel does the stirring for him. Cheeky devil might actually be right."
+      ]
+    ],
+    "ch1_finale_weir": [
+      [
+        "Did you see green fire flash above the Brabant weir-bastion?",
+        "Catchpoles came limping back wet to the knees, swearing two dragons fought over the mill."
+      ],
+      [
+        "Bailiff Vermeer bolted his shutters after that raid went sideways at the weir.",
+        "Smart man. Anyone pushing that mill-boy around ends up smelling of burnt hops."
+      ]
+    ],
+    "chain_ghent_printer": [
+      [
+        "Caught a look at Willemijn's new woodcut on the guild door. Boudewijn drawn as a fat white swan sitting on herring casks.",
+        "Watchmen scraped off twenty sheets before noon and fifty more blew down off the gables."
+      ],
+      [
+        "Half of Vrijdagmarkt is quoting that Legate Swan broadsheet word for word.",
+        "Boudewijn can tax the river, sure, but he cannot tax a good laugh."
+      ]
+    ],
+    "ch2_bruges_charter": [
+      [
+        "Clerks at Kraanrei are tearing their sleeves out. Someone lifted the Legate's Bruges Staple-Charter straight off the wharf.",
+        "Good riddance. Maybe the ropewalk guilds can sell hemp without kissing an abbot's ring."
+      ]
+    ],
+    "ch2_finale_gravensteen": [
+      [
+        "Gravensteen guards doubled the grates before dawn. Something roared from below the moat wall.",
+        "Keep your eyes on your boots near that keep. That pale apothecary Bartel gives me the chills."
+      ],
+      [
+        "Barge left Gravensteen quay at first light loaded with iron chains and crimson jars.",
+        "Headed east up the Meuse, boatmen say. Bad business whatever it is."
+      ]
+    ],
+    "secret_fasting_cellar": [
+      [
+        "Father Thomas told the whole vestry giant rats raided his root cellar.",
+        "Funny kind of rats that drink spiced Burgundy and leave a neat wedge of aged Gouda behind."
+      ]
+    ],
+    "secret_wet_cellar": [
+      [
+        "Hear a kid with a mill-hand's knuckles stepped into the Wet Cellar ring under the bridge?",
+        "Put three dockers on the cobbles before the lanterns went out. Bookies lost their shirts."
+      ]
+    ],
+    "corridor_b_bartel_wreck": [
+      [
+        "Steenweg carters found a smashed iron cage half-buried by the meadow brook.",
+        "Cold as cellar frost around the bars, too. Even the horses shied wide of it."
+      ]
+    ],
+    "dragon_fracture_active": [
+      [
+        "Saw a dark gold-trimmed drake circling high east of town all morning, never once dropping down to the road.",
+        "Looked like it was watching the Namur barges. Even beasts pick fights with their own kin, I suppose."
+      ]
+    ]
   }
 }

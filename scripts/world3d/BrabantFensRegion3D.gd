@@ -265,6 +265,8 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 				farm_mgr_3d.farm_notice.connect(_emit_status)
 			if farm_mgr_3d.has_signal("hoard_upgraded"):
 				farm_mgr_3d.hoard_upgraded.connect(func(_v, max_s): _emit_status("Dragon Max Stage %d unlocked!" % max_s))
+			if farm_mgr_3d.has_signal("raid_repelled"):
+				farm_mgr_3d.raid_repelled.connect(_on_farm_raid_repelled)
 
 	# 12. WorldCapers3D (All 3 Canonical Open-World Capers)
 	capers_3d = WorldCapersScript.new()
@@ -658,6 +660,13 @@ func _on_dragon_flame_fired(impact_pos: Vector3, exploded_kegs: int) -> void:
 func _on_open_farm_ledger() -> void:
 	if director != null and director.ui != null and director.ui.has_method("open_farm_ledger"):
 		director.ui.open_farm_ledger(0)
+
+
+func _on_farm_raid_repelled(bonus_coins: int) -> void:
+	_emit_status("Inquisitor Tax Raid repelled! (+%d groats)" % bonus_coins)
+	if systemic_pack != null and systemic_pack.story_director != null and systemic_pack.story_director.has_method("trigger_chapter1_finale"):
+		if GameState.is_caper_complete("copper_boiler_heist") and not GameState.is_story_beat_complete("ch1_finale_weir"):
+			systemic_pack.story_director.trigger_chapter1_finale()
 
 
 func _on_parchment_letter_ready(title: String, body: String) -> void:

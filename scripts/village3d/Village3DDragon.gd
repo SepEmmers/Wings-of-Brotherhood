@@ -48,6 +48,8 @@ var _temp_vfx: Array[Dictionary] = []
 var stage: int = 2
 var move_mode: int = MoveMode.GROUND
 var force_sky_orbit: bool = false
+var _ward_disrupt_t: float = 0.0
+var _ward_disrupt_origin: Vector3 = Vector3.ZERO
 var player = null
 var _asset_loader = null
 var _stage_visuals: Dictionary = {}
@@ -320,7 +322,7 @@ func _spawn_ring_vfx(origin: Vector3, start_r: float, end_r: float, duration: fl
 
 func toggle_sky_mode() -> bool:
 	# Stage 1 Hatchling cannot fly; Stage 2+ unlocks unmounted flight & rooftop scouting!
-	if stage < 2:
+	if stage < 2 or _ward_disrupt_t > 0.0:
 		force_sky_orbit = false
 		return false
 	force_sky_orbit = not force_sky_orbit
@@ -328,6 +330,29 @@ func toggle_sky_mode() -> bool:
 		move_mode = MoveMode.FLYING
 		SoundManager.play_wing_beat(stage >= 3, stage)
 	return force_sky_orbit
+
+
+func apply_ward_bell_disruption(bell_pos: Vector3, delta: float) -> void:
+	## Wave A2: Gravensteen Acoustic Ward-Bell rattles the dragon's inner ear,
+	## cancelling sky orbit and forcing controlled descent until the bell is silenced.
+	_ward_disrupt_t = maxf(_ward_disrupt_t, 0.45)
+	_ward_disrupt_origin = bell_pos
+	force_sky_orbit = false
+	if move_mode == MoveMode.FLYING:
+		_vel.y = minf(_vel.y, -4.6)
+		var g_y := _sample_ground_y(global_position)
+		if not is_mounted:
+			global_position.y = maxf(g_y, global_position.y - 4.8 * delta)
+		if global_position.y <= g_y + 0.55:
+			global_position.y = g_y
+			_vel.y = 0.0
+			move_mode = MoveMode.GROUND
+		if visual_root != null:
+			visual_root.rotation.z = sin(Time.get_ticks_msec() * 0.022) * 0.24
+
+
+func is_ward_disrupted() -> bool:
+	return _ward_disrupt_t > 0.0
 
 
 func _sample_ground_y(world_pos: Vector3) -> float:
@@ -916,7 +941,7 @@ func control_mounted(
 	var world_space := get_world_3d().direct_space_state
 
 	if move_mode == MoveMode.GROUND:
-		if takeoff_pressed or ascend:
+		if (takeoff_pressed or ascend) and _ward_disrupt_t <= 0.0:
 			move_mode = MoveMode.FLYING
 			_vel.y = 7.2
 			_wing_flap_cd = 0.28
@@ -1178,6 +1203,7 @@ func get_downdraft_state() -> Dictionary:
 
 
 func _process(delta: float) -> void:
+	_ward_disrupt_t = maxf(0.0, _ward_disrupt_t - delta)
 	_step_transient_vfx(delta)
 	_step_downdraft(delta)
 	if player == null:

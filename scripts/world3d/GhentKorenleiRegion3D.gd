@@ -180,11 +180,16 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 		"alarm_bells": [
 			_grounded_v3(ALARM_BELL_XZ.x, ALARM_BELL_XZ.y, 0.0),
 		],
+		"ward_bells": [
+			{"pos": _grounded_v3(-40.5, -45.0, 0.0), "radius": 40.0, "label": "Gravensteen Acoustic Ward-Bell"},
+		],
 		"dye_tub_pos": _grounded_v3(DYE_TUB_XZ.x, DYE_TUB_XZ.y, 0.0),
 		"evidence_chest_pos": _grounded_v3(EVIDENCE_CHEST_XZ.x, EVIDENCE_CHEST_XZ.y, 0.78),
 		"bailiff_pos": _grounded_v3(60.0, -8.0, 0.0),
 	})
 	crime_mgr.alarm_rung.connect(func(_pos): _emit_status("Vrijdagmarkt alarm rung! Watch converging!"))
+	crime_mgr.ward_bell_disrupted_dragon.connect(_on_ward_bell_disrupted_dragon)
+	crime_mgr.ward_bell_disabled.connect(func(_pos, lbl): _emit_status("%s silenced! Skies above Gravensteen are clear." % lbl))
 	crime_mgr.poster_torn.connect(func(rem): _emit_status("Wanted poster torn! (%d remaining)" % rem))
 	crime_mgr.evidence_recovered.connect(func(items, coins): _emit_status("Recovered loot! (%d items, +%d coins)" % [items, coins]))
 
@@ -453,7 +458,7 @@ func step_region(delta: float) -> void:
 	if interior_mgr != null:
 		interior_mgr.step_interiors(delta, player)
 	if crime_mgr != null:
-		crime_mgr.step_crime(delta, npcs)
+		crime_mgr.step_crime(delta, npcs, dragon)
 	if living_world != null:
 		living_world.step_living_world(delta)
 	if diegetic_prompts != null and diegetic_prompts.has_method("step_prompts") and player != null and is_instance_valid(player):
@@ -524,8 +529,10 @@ func try_interact() -> bool:
 		return false
 	var ppos: Vector3 = player.global_position
 
-	# 1. Wanted posters
+	# 1. Wanted posters & Acoustic Ward-Bell / Alarm Bell rope cutting
 	if crime_mgr != null and crime_mgr.try_tear_nearest_poster(ppos):
+		return true
+	if crime_mgr != null and crime_mgr.cut_alarm_bell_rope_near(ppos, 3.2):
 		return true
 
 	# 2. Patershol Cloak Dye Tub
@@ -717,7 +724,20 @@ func _on_dragon_flame_fired(world_pos: Vector3, dir: Vector3) -> void:
 	var target_pos := world_pos + dir * 4.5
 	if Vector2(world_pos.x - TOLL_WINCH_XZ.x, world_pos.z - TOLL_WINCH_XZ.y).length() < 10.0 or Vector2(target_pos.x - TOLL_WINCH_XZ.x, target_pos.z - TOLL_WINCH_XZ.y).length() < 10.0:
 		_break_toll_chain("dragon flame")
+	if crime_mgr != null and crime_mgr.has_method("disable_ward_bell_near"):
+		crime_mgr.disable_ward_bell_near(target_pos, 8.0)
 	_on_disturbance_created(world_pos, "flame", 0.90)
+
+
+func _on_ward_bell_disrupted_dragon(_bell_pos: Vector3, _label: String) -> void:
+	_emit_status("Gravensteen Acoustic Ward-Bell rattles %s out of the sky!" % GameState.gold_dragon_name)
+	if director != null and director.ui != null and director.ui.has_method("show_dialogue"):
+		director.ui.show_dialogue([{
+			"speaker": GameState.gold_dragon_name,
+			"portrait": GameState.get_hatchling_portrait(),
+			"telepathic": true,
+			"text": "Copper resonance! That ward-bell on Gravensteen's wall is rattling my skull, %s. Cut its rope or blast it before I drop!" % GameState.player_name,
+		}])
 
 
 # ==============================================================================

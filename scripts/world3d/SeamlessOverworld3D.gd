@@ -197,6 +197,11 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 	sandbox_physics.loot_collected.connect(func(_id, val): _emit_status("+%d Hoard Shiny!" % val))
 	player.sandbox_physics_ref = sandbox_physics
 	dragon.set_region_config(WORLD_FLIGHT_EXTENT, Callable(self, "_is_water_at_world"), sandbox_physics)
+	if corridors != null and corridors.has_method("get_ash_clues") and "ash_clues_ref" in sandbox_physics:
+		for c_clue in corridors.get_ash_clues():
+			sandbox_physics.ash_clues_ref.append(c_clue)
+	if sandbox_physics.has_signal("ash_clue_sensed"):
+		sandbox_physics.ash_clue_sensed.connect(_on_corridor_ash_clue_sensed)
 
 	# 10. ONE shared Day/Night & Weather WorldClock3D
 	world_clock = WorldClock3DScript.new()
@@ -770,11 +775,16 @@ func _populate_ghent_slot(slot: Dictionary) -> void:
 			{"pos": _slot_grounded_local(slot, -38.0, 18.0, 1.55), "rot_y": 0.0},
 		],
 		"alarm_bells": [_slot_grounded_local(slot, 52.0, -14.0, 0.0)],
+		"ward_bells": [
+			{"pos": _slot_grounded_local(slot, -40.5, -45.0, 0.0), "radius": 40.0, "label": "Gravensteen Acoustic Ward-Bell"},
+		],
 		"dye_tub_pos": _slot_grounded_local(slot, -34.0, 20.0, 0.0),
 		"evidence_chest_pos": _slot_grounded_local(slot, 65.6, -10.8, 0.78),
 		"bailiff_pos": _slot_grounded_local(slot, 60.0, -8.0, 0.0),
 	})
 	cm.alarm_rung.connect(func(_p): _emit_status("Vrijdagmarkt alarm rung! Watch converging!"))
+	cm.ward_bell_disrupted_dragon.connect(_on_ward_bell_disrupted_dragon)
+	cm.ward_bell_disabled.connect(func(_p, lbl): _emit_status("%s silenced! Skies above Gravensteen are clear." % lbl))
 	cm.poster_torn.connect(func(rem): _emit_status("Wanted poster torn! (%d remaining)" % rem))
 	slot["crime_mgr"] = cm
 
@@ -1117,7 +1127,7 @@ func step_region(delta: float) -> void:
 			interiors.step_interiors(delta, player)
 		var cm = slot.get("crime_mgr", null)
 		if cm != null and cm.has_method("step_crime"):
-			cm.step_crime(delta, slot.get("npcs", []))
+			cm.step_crime(delta, slot.get("npcs", []), dragon)
 		var lw = slot.get("living_world", null)
 		if lw != null and lw.has_method("step_living_world"):
 			lw.step_living_world(delta)
@@ -1476,6 +1486,15 @@ func try_interact() -> bool:
 	var cm = slot.get("crime_mgr", null)
 	if cm != null and cm.try_tear_nearest_poster(local_p):
 		return true
+	if cm != null and cm.cut_alarm_bell_rope_near(local_p, 3.4):
+		return true
+
+	# Wave A2: Corridor storytelling hotspots (Bartel's Crashed Ash-Cage Wreck & Wayside Toll-Barriers)
+	if corridors != null and corridors.has_method("get_story_hotspots"):
+		for hs in corridors.get_story_hotspots():
+			var hpos: Vector3 = hs.get("pos", Vector3.ZERO)
+			if ppos.distance_to(hpos) <= float(hs.get("radius", 4.8)):
+				return _trigger_corridor_discovery(str(hs.get("id", "")))
 
 	var barge = slot.get("barge_portal", null)
 	if barge != null and is_instance_valid(barge) and barge.is_player_near(ppos, 3.0):
@@ -1622,8 +1641,89 @@ func _on_dragon_flame_fired(impact_pos: Vector3, exploded_kegs: int) -> void:
 		sandbox_physics.ignite_sphere(impact_pos, 3.4)
 	if farm_mgr_3d != null and farm_mgr_3d.has_method("on_dragon_flame_at"):
 		farm_mgr_3d.on_dragon_flame_at(impact_pos)
+	for did in _streamed_slots.keys():
+		var cm = _streamed_slots[did].get("crime_mgr", null)
+		if cm != null and cm.has_method("disable_ward_bell_near"):
+			cm.disable_ward_bell_near(impact_pos, 8.5)
 	if exploded_kegs > 0:
 		_emit_status("Powder keg chain blast!")
+
+
+func _on_ward_bell_disrupted_dragon(_bell_pos: Vector3, _label: String) -> void:
+	_emit_status("Gravensteen Acoustic Ward-Bell rattles %s out of the sky!" % GameState.gold_dragon_name)
+	if director != null and director.ui != null and director.ui.has_method("show_dialogue"):
+		director.ui.show_dialogue([{
+			"speaker": GameState.gold_dragon_name,
+			"portrait": GameState.get_hatchling_portrait(),
+			"telepathic": true,
+			"text": "Copper resonance! That ward-bell on Gravensteen's wall is rattling my skull, %s. Cut its rope or blast it before I drop!" % GameState.player_name,
+		}])
+
+
+func _on_corridor_ash_clue_sensed(clue: Dictionary) -> void:
+	var mv := str(clue.get("mind_voice", "")).replace("{BOY}", GameState.player_name).replace("{DRAGON}", GameState.gold_dragon_name)
+	if mv.is_empty():
+		return
+	if director != null and director.ui != null and director.ui.has_method("show_dialogue"):
+		director.ui.show_dialogue([{
+			"speaker": GameState.gold_dragon_name,
+			"portrait": GameState.get_hatchling_portrait(),
+			"telepathic": true,
+			"text": mv,
+		}])
+	else:
+		_emit_status("%s senses cold ash: %s" % [GameState.gold_dragon_name, str(clue.get("title", ""))])
+
+
+func _trigger_corridor_discovery(disc_id: String) -> bool:
+	if disc_id.is_empty():
+		return false
+	var StoryDirScript = load("res://scripts/world3d/StoryDirector3D.gd")
+	if StoryDirScript == null:
+		return false
+	var data: Dictionary = StoryDirScript.get_campaign_data()
+	var discs: Dictionary = data.get("discoveries", {})
+	var ddef: Dictionary = discs.get(disc_id, {})
+	if ddef.is_empty():
+		return false
+	var already := GameState.is_secret_discovered(disc_id)
+	var lines: Array = []
+	for raw in ddef.get("lines", []):
+		if raw is Dictionary:
+			var d: Dictionary = raw
+			var port_key := str(d.get("portrait", "portrait_uncle.png"))
+			var port := port_key
+			if port_key == "boy_neutral":
+				port = GameState.get_boy_portrait(false)
+			elif port_key == "boy_angry":
+				port = GameState.get_boy_portrait(true)
+			elif port_key == "dragon":
+				port = GameState.get_hatchling_portrait()
+			var item := {
+				"speaker": str(d.get("speaker", "")).replace("{BOY}", GameState.player_name).replace("{DRAGON}", GameState.gold_dragon_name),
+				"portrait": port,
+				"text": str(d.get("text", "")).replace("{BOY}", GameState.player_name).replace("{DRAGON}", GameState.gold_dragon_name),
+			}
+			if bool(d.get("telepathic", false)):
+				item["telepathic"] = true
+			lines.append(item)
+	var on_done := func():
+		if not already:
+			GameState.record_secret_discovery(disc_id)
+			var hr := int(ddef.get("hoard_reward", 35))
+			var gr := int(ddef.get("gold_reward", 15))
+			var lbl := str(ddef.get("item_label", ""))
+			GameState.farm_hoard_value += hr
+			GameState.player_coins += gr
+			if not lbl.is_empty() and not GameState.farm_hoard_items.has(lbl):
+				GameState.farm_hoard_items.append(lbl)
+			GameState.emit_signal("state_updated")
+			_emit_status("Corridor Discovery: %s! (+%d Hoard)" % [str(ddef.get("title", disc_id)), hr])
+	if director != null and director.ui != null and director.ui.has_method("show_dialogue") and not lines.is_empty():
+		director.ui.show_dialogue(lines, on_done)
+	else:
+		on_done.call()
+	return true
 
 
 func _on_open_farm_ledger() -> void:

@@ -26,6 +26,9 @@ var _terrain_shader_mat: ShaderMaterial = null
 var _water_shader_mat: ShaderMaterial = null
 var _proxies: Dictionary = {}
 var _proxy_sails: Array[Node3D] = []
+var story_hotspots: Array[Dictionary] = []
+var _corridor_ash_clues: Array[Dictionary] = []
+var _ash_ember_nodes: Array[Node3D] = []
 
 
 func build(asset_loader) -> void:
@@ -33,6 +36,9 @@ func build(asset_loader) -> void:
 	name = "OverworldCorridors3D"
 	_proxies.clear()
 	_proxy_sails.clear()
+	story_hotspots.clear()
+	_corridor_ash_clues.clear()
+	_ash_ember_nodes.clear()
 
 	_terrain_shader_mat = _make_corridor_terrain_shader()
 
@@ -93,6 +99,19 @@ func update_ambient_motion(time_sec: float) -> void:
 		var sails: Node3D = _proxy_sails[i]
 		if sails != null and is_instance_valid(sails):
 			sails.rotation.z = time_sec * (0.48 + float(i) * 0.09)
+	for i in range(_ash_ember_nodes.size()):
+		var em: Node3D = _ash_ember_nodes[i]
+		if em != null and is_instance_valid(em):
+			var pulse := 0.88 + 0.16 * sin(time_sec * 2.6 + float(i) * 1.3)
+			em.scale = Vector3(pulse, pulse, pulse)
+
+
+func get_story_hotspots() -> Array[Dictionary]:
+	return story_hotspots
+
+
+func get_ash_clues() -> Array[Dictionary]:
+	return _corridor_ash_clues
 
 
 func sample_corridor_surface(world_pos: Vector3) -> String:
@@ -505,6 +524,10 @@ func _populate_corridor_a_scenery(parent: Node3D) -> void:
 	# Wayside shrine resting at a cobbled turnout east of Bruges
 	_place_glb(grp, "wayside_shrine", "CorridorA_Shrine", Vector3(-474.0, 0.0, _corridor_a_road_z(-474.0) - 6.8), 18.0, 1.05, Vector3(2.2, 4.0, 2.2))
 
+	# Wave A2: Inquisitor Wayside Toll-Barrier + Crashed Smuggler Wine-Cart
+	_build_wayside_toll_barrier(grp, "CorridorA_TollBarrier", Vector2(-460.0, _corridor_a_road_z(-460.0)), false, "corridor_a_toll_barrier")
+	_build_crashed_smuggler_cart(grp, "CorridorA_SmugglerCart", Vector2(-392.0, _corridor_a_road_z(-392.0) + 7.4))
+
 	# Stone mileposts along Bruges-Ghent Steenweg
 	_build_stone_milepost(grp, "Milepost_A1", Vector3(-488.0, 0.0, _corridor_a_road_z(-488.0) + 4.8))
 	_build_stone_milepost(grp, "Milepost_A2", Vector3(-448.0, 0.0, _corridor_a_road_z(-448.0) - 4.8))
@@ -554,6 +577,9 @@ func _populate_corridor_b_scenery(parent: Node3D) -> void:
 	_place_glb(grp, "wayside_shrine", "CorridorB_Shrine", Vector3(-16.0, 0.0, _corridor_b_road_z(-16.0) - 6.8), -22.0, 1.05, Vector3(2.2, 4.0, 2.2))
 	_place_glb(grp, "wooden_horse_cart", "CorridorB_HorseCart", Vector3(74.0, 0.0, _corridor_b_road_z(74.0) + 6.4), 16.0, 1.0, Vector3(2.4, 1.8, 3.8))
 
+	# Wave A2: Master Bartel's Crashed Ash-Cage Wreck beside the meadow brook (Dual-Signature Umwelt clue!)
+	_build_bartel_ash_cage_wreck(grp, "CorridorB_BartelAshCageWreck", Vector2(56.0, _corridor_b_road_z(56.0) - 8.8))
+
 	# Stone mileposts
 	_build_stone_milepost(grp, "Milepost_B1", Vector3(-38.0, 0.0, _corridor_b_road_z(-38.0) + 4.8))
 	_build_stone_milepost(grp, "Milepost_B2", Vector3(8.0, 0.0, _corridor_b_road_z(8.0) - 4.8))
@@ -595,6 +621,9 @@ func _populate_corridor_c_scenery(parent: Node3D) -> void:
 	_build_stone_milepost(grp, "Milepost_C1", Vector3(548.0, 0.0, _corridor_c_road_z(548.0) + 4.8))
 	_build_stone_milepost(grp, "Milepost_C2", Vector3(632.0, 0.0, _corridor_c_road_z(632.0) - 4.8))
 	_place_glb(grp, "wooden_horse_cart", "CorridorC_HorseCart", Vector3(592.0, 0.0, _corridor_c_road_z(592.0) - 6.6), -14.0, 1.0, Vector3(2.4, 1.8, 3.8))
+
+	# Wave A2: Wayside Toll-Barrier & Van Dalen Bounty Post between Brabant and Heverlee
+	_build_wayside_toll_barrier(grp, "CorridorC_TollBarrier", Vector2(568.0, _corridor_c_road_z(568.0)), true, "corridor_c_bounty_post")
 
 	_place_fence_line(grp, "FenceC_N1", 528.0, 578.0, -8.5, 4)
 	_place_fence_line(grp, "FenceC_S1", 532.0, 646.0, 8.8, 6)
@@ -716,6 +745,146 @@ func _road_z_for_x(wx: float) -> float:
 	if wx <= 128.0:
 		return _corridor_b_road_z(wx)
 	return _corridor_c_road_z(wx)
+
+
+# ---------------------------------------------------------------------------
+# Wave A2: Seamless Corridor Storytelling Landmarks (Wrecks & Toll-Barriers)
+# ---------------------------------------------------------------------------
+
+func _build_wayside_toll_barrier(parent: Node3D, bname: String, road_xz: Vector2, with_bounty_post: bool, hotspot_id: String) -> void:
+	var wy := sample_corridor_ground_y(road_xz.x, road_xz.y)
+	var root := Node3D.new()
+	root.name = bname
+	root.position = Vector3(road_xz.x, wy, road_xz.y)
+	parent.add_child(root)
+
+	var mat_oak := _make_hd2d_pbr("TollOak", "tex_oak_planks", Color(0.64, 0.48, 0.34), 0.55, 0.88, 0.0, 0.85)
+	var mat_dark := _make_hd2d_pbr("TollDark", "tex_dark_timber", Color(0.36, 0.28, 0.22), 0.58, 0.90, 0.0, 0.88)
+	var mat_roof := _make_hd2d_pbr("TollSlate", "tex_slate_roof", Color(0.34, 0.36, 0.42), 0.48, 0.86, 0.0, 0.85)
+	var mat_red := _make_hd2d_pbr("TollCrimson", "tex_oak_planks", Color(0.68, 0.16, 0.14), 0.60, 0.82, 0.0, 0.55)
+	var mat_paper := StandardMaterial3D.new()
+	mat_paper.albedo_color = Color(0.90, 0.84, 0.68)
+	mat_paper.roughness = 0.82
+
+	# Sentry booth tucked on north shoulder (z = -5.2m so road remains wide and rideable!)
+	_add_static_box(root, "BoothBase", Vector3(2.1, 2.35, 1.9), Vector3(0.0, 1.18, -5.2), mat_oak, true)
+	_add_static_box(root, "BoothRoof", Vector3(2.45, 0.32, 2.25), Vector3(0.0, 2.52, -5.2), mat_roof, true, Vector3(0.0, 0.0, 6.0))
+	# Crimson Inquisition pennon mast beside booth
+	_add_static_cyl(root, "PennonMast", 0.06, 0.08, 4.1, Vector3(-1.35, 2.05, -4.3), mat_dark, true, Vector3.ZERO, 6)
+	_add_static_box(root, "PennonCloth", Vector3(1.15, 0.62, 0.06), Vector3(-0.72, 3.65, -4.3), mat_red, true)
+
+	# Counterweighted wooden toll-boom raised at a 34-degree angle so riders/carts can squeeze under
+	_add_static_box(root, "PivotPost", Vector3(0.28, 1.65, 0.28), Vector3(0.0, 0.82, -3.55), mat_dark, true)
+	_add_static_box(root, "TollBoom", Vector3(0.16, 0.16, 5.4), Vector3(0.0, 2.38, -1.1), mat_red, true, Vector3(-34.0, 0.0, 0.0))
+	_add_static_box(root, "CatchPost", Vector3(0.24, 1.25, 0.24), Vector3(0.0, 0.62, 3.65), mat_dark, true)
+
+	# Stacked confiscated barrels by the sentry shoulder
+	_add_static_cyl(root, "TollBarrelA", 0.34, 0.36, 0.86, Vector3(1.55, 0.43, -4.45), mat_oak, true, Vector3.ZERO, 8)
+	_add_static_cyl(root, "TollBarrelB", 0.34, 0.36, 0.86, Vector3(2.35, 0.43, -4.65), mat_oak, true, Vector3.ZERO, 8)
+
+	if with_bounty_post:
+		_add_static_box(root, "BountyPost", Vector3(0.18, 2.15, 0.18), Vector3(1.45, 1.07, 4.2), mat_dark, true)
+		_add_static_box(root, "BountyBoard", Vector3(0.92, 0.72, 0.08), Vector3(1.45, 1.62, 4.04), mat_oak, true)
+		_add_static_box(root, "BountyWrit", Vector3(0.68, 0.52, 0.03), Vector3(1.45, 1.62, 3.96), mat_paper, false)
+
+	story_hotspots.append({
+		"id": hotspot_id,
+		"kind": "discovery",
+		"pos": Vector3(road_xz.x, wy, road_xz.y + (4.0 if with_bounty_post else -4.0)),
+		"radius": 4.8,
+	})
+
+
+func _build_crashed_smuggler_cart(parent: Node3D, cname: String, xz: Vector2) -> void:
+	var wy := sample_corridor_ground_y(xz.x, xz.y)
+	var root := Node3D.new()
+	root.name = cname
+	root.position = Vector3(xz.x, wy, xz.y)
+	root.rotation_degrees = Vector3(0.0, 28.0, 0.0)
+	parent.add_child(root)
+
+	var mat_oak := _make_hd2d_pbr("SmugCartOak", "tex_oak_planks", Color(0.58, 0.42, 0.28), 0.56, 0.90, 0.0, 0.85)
+	var mat_dark := _make_hd2d_pbr("SmugCartDark", "tex_dark_timber", Color(0.32, 0.24, 0.18), 0.60, 0.92, 0.0, 0.88)
+
+	# Tilted cart bed & snapped wheel
+	_add_static_box(root, "CartBed", Vector3(2.8, 0.56, 1.45), Vector3(0.0, 0.64, 0.0), mat_oak, true, Vector3(16.0, 0.0, -12.0))
+	_add_static_cyl(root, "SnappedWheel", 0.56, 0.56, 0.14, Vector3(-1.35, 0.12, 1.32), mat_dark, true, Vector3(78.0, 22.0, 0.0), 10)
+	# Three spilled wine casks rolling down the verge
+	_add_static_cyl(root, "WineCask1", 0.34, 0.38, 0.84, Vector3(1.65, 0.36, 0.95), mat_oak, true, Vector3(0.0, 35.0, 90.0), 8)
+	_add_static_cyl(root, "WineCask2", 0.34, 0.38, 0.84, Vector3(2.35, 0.36, -0.45), mat_oak, true, Vector3(0.0, -18.0, 90.0), 8)
+	_add_static_cyl(root, "WineCask3", 0.32, 0.35, 0.78, Vector3(-0.35, 0.42, 1.65), mat_dark, true, Vector3(8.0, 0.0, 0.0), 8)
+
+
+func _build_bartel_ash_cage_wreck(parent: Node3D, wname: String, xz: Vector2) -> void:
+	var wy := sample_corridor_ground_y(xz.x, xz.y)
+	var root := Node3D.new()
+	root.name = wname
+	root.position = Vector3(xz.x, wy, xz.y)
+	root.rotation_degrees = Vector3(0.0, -24.0, 0.0)
+	parent.add_child(root)
+
+	var mat_iron := _make_hd2d_pbr("AshCageIron", "tex_weir_stone", Color(0.20, 0.22, 0.26), 0.55, 0.46, 0.78, 0.80)
+	var mat_oak := _make_hd2d_pbr("AshCageOak", "tex_dark_timber", Color(0.32, 0.24, 0.18), 0.55, 0.92, 0.0, 0.88)
+	var mat_ash := StandardMaterial3D.new()
+	mat_ash.albedo_color = Color(0.34, 0.54, 0.72)
+	mat_ash.roughness = 0.62
+	mat_ash.emission_enabled = true
+	mat_ash.emission = Color(0.30, 0.62, 0.92)
+	mat_ash.emission_energy_multiplier = 0.85
+	var mat_scale := StandardMaterial3D.new()
+	mat_scale.albedo_color = Color(0.14, 0.34, 0.40)
+	mat_scale.metallic = 0.55
+	mat_scale.roughness = 0.32
+
+	# Overturned heavy iron dragon-transport cage chassis (tilted cleanly, zero coplanar faces)
+	_add_static_box(root, "WagonChassis", Vector3(3.6, 0.32, 2.15), Vector3(0.0, 0.42, 0.0), mat_oak, true, Vector3(14.0, 0.0, -8.0))
+	_add_static_box(root, "CageTopFrame", Vector3(3.4, 0.18, 2.02), Vector3(-0.14, 2.12, 0.28), mat_iron, true, Vector3(14.0, 0.0, -8.0))
+
+	# Vertical bent iron bars (distinctly spaced along cage perimeter)
+	var bar_xs := [-1.45, -0.52, 0.52, 1.45]
+	for idx in range(bar_xs.size()):
+		var bx: float = float(bar_xs[idx])
+		var bend_z: float = 18.0 if idx == 1 else (-14.0 if idx == 2 else 0.0)
+		_add_static_cyl(root, "CageBarN_%d" % idx, 0.055, 0.055, 1.72, Vector3(bx, 1.28, -0.82), mat_iron, true, Vector3(14.0, 0.0, bend_z), 6)
+		_add_static_cyl(root, "CageBarS_%d" % idx, 0.055, 0.055, 1.72, Vector3(bx, 1.24, 0.94), mat_iron, true, Vector3(16.0, 0.0, -bend_z), 6)
+
+	# Three spilled Master Bartel cold-ash casks + cold slate-blue ember residue pools
+	_add_static_cyl(root, "AshCask1", 0.34, 0.36, 0.82, Vector3(2.35, 0.38, 0.85), mat_oak, true, Vector3(0.0, 42.0, 90.0), 8)
+	_add_static_cyl(root, "AshCask2", 0.34, 0.36, 0.82, Vector3(2.85, 0.38, -0.55), mat_oak, true, Vector3(0.0, -24.0, 90.0), 8)
+	_add_static_cyl(root, "AshCask3", 0.32, 0.34, 0.78, Vector3(-2.30, 0.42, 0.95), mat_oak, true, Vector3(12.0, 0.0, 0.0), 8)
+
+	# Cold-ash residue shimmer mounds (exempt from collision/zfight)
+	for a_idx in range(2):
+		var mound := MeshInstance3D.new()
+		mound.name = "ColdAshMound_%d" % a_idx
+		var sm := SphereMesh.new()
+		sm.radius = 0.42 if a_idx == 0 else 0.32
+		sm.height = 0.24
+		mound.mesh = sm
+		mound.material_override = mat_ash
+		mound.position = Vector3(2.45, 0.14, 1.42) if a_idx == 0 else Vector3(3.15, 0.12, -0.10)
+		mound.set_meta("col_audit_exempt", true)
+		mound.set_meta("zfight_ignore", true)
+		root.add_child(mound)
+		_ash_ember_nodes.append(mound)
+
+	# Shed sea-wyrm scale wedged beside broken axle wheel
+	_add_static_cyl(root, "BrokenAxleWheel", 0.62, 0.62, 0.14, Vector3(-1.95, 0.14, -1.25), mat_oak, true, Vector3(82.0, 14.0, 0.0), 10)
+	_add_static_box(root, "ShedWyrmScale", Vector3(0.46, 0.08, 0.34), Vector3(-1.55, 0.26, -1.05), mat_scale, true, Vector3(12.0, 32.0, -10.0))
+
+	var world_pos := Vector3(xz.x, wy, xz.y)
+	story_hotspots.append({
+		"id": "corridor_b_bartel_wreck",
+		"kind": "discovery",
+		"pos": world_pos,
+		"radius": 5.2,
+	})
+	_corridor_ash_clues.append({
+		"id": "ash_corridor_b_wreck",
+		"pos": world_pos + Vector3(0.0, 1.0, 0.0),
+		"title": "Bartel's Crashed Ash-Cage",
+		"mind_voice": "Halt, %s. Overturned iron beside the brook. Smell that frost and scorched horn? A coastal wyrm fought its way out of Master Bartel's cage right here on the Ghent road." % GameState.player_name,
+	})
 
 
 func _place_glb(parent: Node3D, asset_name: String, inst_name: String, xz_pos: Vector3, yaw_deg: float, sc: float, fallback_col: Vector3) -> void:

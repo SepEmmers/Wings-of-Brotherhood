@@ -14,6 +14,7 @@ signal encounter_resolved(encounter_id: String, outcome: String)
 signal unique_encounter_triggered(unique_id: String, title: String, pos: Vector3)
 
 const NpcAIScript := preload("res://scripts/village3d/Village3DNpcAI.gd")
+const StoryDirectorScript := preload("res://scripts/world3d/StoryDirector3D.gd")
 
 const GOSSIP_INTERVAL := 7.5
 const GOSSIP_PAIR_RADIUS := 7.0
@@ -43,7 +44,7 @@ const GOSSIP_EXCHANGES: Array = [
 	],
 	[
 		"Hendrik's been asleep behind the barley sacks since Vespers.",
-		"Wake him yourself—last time I kicked his boot he dropped two stone of malt on my foot.",
+		"Wake him yourself. Last time I kicked his boot he dropped two stone of malt on my foot.",
 	],
 	[
 		"Bailiff put three fresh locks on the guild chest after Tuesday.",
@@ -70,6 +71,7 @@ var _asset_loader = null
 var _gossip_timer: float = 4.5
 var _encounter_timer: float = 30.0
 var _last_encounter_id: String = ""
+var _last_gossip_line: String = ""
 var _pending_replies: Array[Dictionary] = []
 
 var _encounters_root: Node3D = null
@@ -493,6 +495,40 @@ func interact_active_encounter(_player_pos: Vector3) -> Dictionary:
 	return {"ok": false}
 
 
+func _pick_gossip_exchange() -> Array:
+	## Wave A3: Feed live completed story beats, capers, secrets, and dragon fracture
+	## into 2-NPC street gossip so Flanders townsfolk react out loud to your scandals!
+	var reactive_pool: Array = []
+	var campaign: Dictionary = StoryDirectorScript.get_campaign_data()
+	var rg_map: Dictionary = campaign.get("reactive_gossip", {})
+	if not rg_map.is_empty():
+		var active_keys: Array[String] = []
+		for b in GameState.completed_story_beats:
+			active_keys.append(str(b))
+		for c in GameState.completed_capers:
+			active_keys.append(str(c))
+		for s in GameState.discovered_secrets:
+			active_keys.append(str(s))
+		if GameState.dragon_fracture_active:
+			active_keys.append("dragon_fracture_active")
+		for k in active_keys:
+			if rg_map.has(k) and rg_map[k] is Array:
+				for pair in rg_map[k]:
+					if pair is Array and pair.size() >= 2:
+						reactive_pool.append(pair)
+
+	var use_reactive := (not reactive_pool.is_empty()) and (randf() < 0.75)
+	var src: Array = reactive_pool if use_reactive else GOSSIP_EXCHANGES
+	var picked: Array = src[randi() % src.size()]
+	if src.size() > 1 and str(picked[0]) == _last_gossip_line:
+		picked = src[(src.find(picked) + 1) % src.size()]
+	_last_gossip_line = str(picked[0])
+	return [
+		str(picked[0]).replace("{BOY}", GameState.player_name).replace("{DRAGON}", GameState.gold_dragon_name),
+		str(picked[1]).replace("{BOY}", GameState.player_name).replace("{DRAGON}", GameState.gold_dragon_name),
+	]
+
+
 func _try_trigger_gossip() -> void:
 	var idle_civs: Array = []
 	for npc in _npcs_ref:
@@ -515,10 +551,10 @@ func _try_trigger_gossip() -> void:
 				b.set("gossip_partner", a)
 				a.set("gossip_timer", GOSSIP_DURATION)
 				b.set("gossip_timer", GOSSIP_DURATION)
-				var ex: Array = GOSSIP_EXCHANGES[randi() % GOSSIP_EXCHANGES.size()]
+				var ex: Array = _pick_gossip_exchange()
 				if a.has_method("say"):
-					a.call("say", str(ex[0]), 3.4)
-				_pending_replies.append({"npc": b, "line": str(ex[1]), "t": 2.6})
+					a.call("say", str(ex[0]), 3.8)
+				_pending_replies.append({"npc": b, "line": str(ex[1]), "t": 2.9})
 				return
 
 

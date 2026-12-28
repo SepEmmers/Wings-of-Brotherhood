@@ -101,6 +101,8 @@ var _p_arm_l: Node3D = null
 var _p_arm_r: Node3D = null
 var _p_leg_l: Node3D = null
 var _p_leg_r: Node3D = null
+var _applied_disguise: String = ""
+var _disguise_mantle: MeshInstance3D = null
 
 var _anim_player: AnimationPlayer = null
 var _skeleton: Skeleton3D = null
@@ -1364,12 +1366,46 @@ func _step_riding(delta: float, move_input: Vector2, is_sprinting: bool, ascend:
 
 
 func _process(delta: float) -> void:
+	_sync_disguise_visual()
 	if _anim_player != null:
 		_anim_player.advance(delta)
 	if rage_bridge != null and _skeleton != null:
 		rage_bridge.apply_pose_layer(_skeleton, _last_pose_snap, _climb_ik_state)
 		if _foot_ik != null:
 			_foot_ik.apply(self, _skeleton, rage_bridge, delta, move_state == MoveState.GROUND and is_on_floor())
+
+
+func _sync_disguise_visual() -> void:
+	var target := GameState.active_disguise
+	if target == _applied_disguise:
+		return
+	_applied_disguise = target
+	if visual_root == null or not is_instance_valid(visual_root):
+		return
+	if _disguise_mantle == null or not is_instance_valid(_disguise_mantle):
+		_disguise_mantle = MeshInstance3D.new()
+		_disguise_mantle.name = "DisguiseTabardMantle"
+		_disguise_mantle.set_meta("col_audit_exempt", true)
+		_disguise_mantle.set_meta("zfight_ignore", true)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.46, 0.54, 0.28)
+		_disguise_mantle.mesh = bm
+		_disguise_mantle.position = Vector3(0.0, 1.12, 0.0)
+		visual_root.add_child(_disguise_mantle)
+	if target.is_empty():
+		_disguise_mantle.visible = false
+		return
+	var mat := StandardMaterial3D.new()
+	mat.roughness = 0.84
+	match target:
+		"inquisitor":
+			mat.albedo_color = Color(0.56, 0.12, 0.14)
+		"watch":
+			mat.albedo_color = Color(0.22, 0.34, 0.56)
+		_:
+			mat.albedo_color = Color(0.56, 0.48, 0.34)
+	_disguise_mantle.material_override = mat
+	_disguise_mantle.visible = true
 
 
 func _apply_camera_rig(delta: float = 0.016) -> void:

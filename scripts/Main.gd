@@ -786,6 +786,17 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 					active_region.player.global_position = b_off + Vector3(-48.5, 1.2, 19.2)
 				if active_region.dragon != null:
 					active_region.dragon.set_stage(2)
+			"brabant_ch1_finale_disguise":
+				active_region.teleport_player("inquisitor_camp")
+				GameState.complete_caper("copper_boiler_heist")
+				GameState.record_secret_discovery("secret_sunken_bell")
+				if active_region.player != null:
+					var bf_off := Vector3.ZERO
+					if active_region.has_method("get_district_origin"):
+						bf_off = active_region.get_district_origin("brabant_fens")
+					active_region.player.global_position = bf_off + Vector3(36.0, 1.2, -74.0)
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(2)
 		_sync_mouse_and_controls()
 		return
 	if preset_id.begins_with("ghent_"):
@@ -838,6 +849,18 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 					if active_region.has_method("get_district_origin"):
 						gm_off = active_region.get_district_origin("ghent_city")
 					active_region.player.global_position = gm_off + Vector3(-16.0, 1.0, -1.2)
+			"ghent_ward_bell_infiltration":
+				active_region.teleport_player("gravensteen")
+				GameState.set_dragon_max_stage(3)
+				GameState.complete_story_beat("chain_ghent_printer")
+				GameState.complete_story_beat("ch1_finale_weir")
+				if active_region.dragon != null:
+					active_region.dragon.set_stage(3)
+				if active_region.player != null:
+					var gw_off := Vector3.ZERO
+					if active_region.has_method("get_district_origin"):
+						gw_off = active_region.get_district_origin("ghent_city")
+					active_region.player.global_position = gw_off + Vector3(-36.0, 1.0, -45.5)
 		_sync_mouse_and_controls()
 		return
 	if preset_id.begins_with("ch1_"):

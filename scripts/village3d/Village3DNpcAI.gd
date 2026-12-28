@@ -433,10 +433,36 @@ func try_pickpocket(player_pos: Vector3, player_crouching: bool) -> Dictionary:
 func steal_disguise() -> String:
 	if not _is_incapacitated():
 		return ""
-	var d_kind := "watch" if _is_authority() else "villager"
+	var d_kind := "villager"
+	if faction == "inquisitor":
+		d_kind = "inquisitor"
+	elif _is_authority():
+		d_kind = "watch"
 	GameState.active_disguise = d_kind
 	GameState.emit_signal("state_updated")
 	return d_kind
+
+
+func _is_player_disguise_effective() -> bool:
+	var disg := GameState.active_disguise
+	if disg.is_empty():
+		return false
+	if GameState.city_heat >= 75.0:
+		return false
+	# Inquisitor tabards fool both Watch and Inquisitors; Watch cloaks fool City Watch
+	if faction == "inquisitor":
+		return disg == "inquisitor"
+	if _is_authority():
+		return disg == "inquisitor" or disg == "watch"
+	return true
+
+
+func _blow_player_disguise(callout: String) -> void:
+	if not GameState.active_disguise.is_empty():
+		GameState.active_disguise = ""
+		GameState.emit_signal("state_updated")
+	if not callout.is_empty():
+		say(callout, 3.2)
 
 
 func witness_crime(crime_pos: Vector3, kind: String, severity: float) -> void:
@@ -622,7 +648,13 @@ func on_player_social(is_greet: bool, player_pos: Vector3) -> void:
 		if SoundManager != null:
 			SoundManager.play_npc_greet(0.92 if _is_authority() else randf_range(0.94, 1.08))
 		if _is_authority():
-			say("Keep the peace in the square, lad.", 2.8)
+			if _is_player_disguise_effective():
+				if faction == "inquisitor":
+					say("Move along, brother. The Legate wants the ledger locked before vespers.", 3.0)
+				else:
+					say("Quiet watch so far, corporal. Mind the river gate.", 2.8)
+			else:
+				say("Keep the peace in the square, lad.", 2.8)
 		else:
 			var lines := [
 				"Fine afternoon by the well.",
@@ -823,7 +855,27 @@ func _step_vision_scan(delta: float) -> void:
 	if is_instance_valid(player_ref) and player_ref.has_method("is_committing_crime"):
 		player_committing = bool(player_ref.call("is_committing_crime"))
 
-	var should_react := GameState.city_heat >= 25.0 or is_hostile_zone or has_grudge or player_committing
+	# Wave A2: Social Stealth Disguise check!
+	# Wearing an Inquisitor Tabard or Watch Cloak lets the player bluff past hostile patrols
+	# UNLESS they commit an overt crime, carry a body, or bring an unhidden Stage 2+ dragon close!
+	var disguise_holds := _is_player_disguise_effective()
+	if disguise_holds and is_instance_valid(player_ref) and _can_see_player():
+		var p_carry: bool = ("_carried_npc" in player_ref and is_instance_valid(player_ref.get("_carried_npc")))
+		var drg_exposed := false
+		if "dragon_ref" in player_ref and is_instance_valid(player_ref.get("dragon_ref")):
+			var drg_chk = player_ref.get("dragon_ref")
+			var ds := int(drg_chk.get("stage")) if "stage" in drg_chk else 1
+			var dp := str(drg_chk.get("posture")) if "posture" in drg_chk else "assist"
+			if ds >= 2 and dp != "sling" and (drg_chk as Node3D).global_position.distance_to(global_position) <= 15.0:
+				drg_exposed = true
+		if player_committing or p_carry:
+			disguise_holds = false
+			_blow_player_disguise("That's no brother of ours! Drop it!")
+		elif drg_exposed:
+			disguise_holds = false
+			_blow_player_disguise("That's no Watch hound! Seize the imposter!")
+
+	var should_react := (not disguise_holds) and (GameState.city_heat >= 25.0 or is_hostile_zone or has_grudge or player_committing)
 	if should_react and _can_see_player():
 		var rate := 1.45 if (GameState.city_heat >= 55.0 or player_committing or is_hostile_zone) else 0.85
 		_suspicion = minf(1.25, _suspicion + 0.24 * rate)
