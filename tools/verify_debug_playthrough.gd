@@ -159,6 +159,29 @@ func _run_all() -> void:
 	bm.reset_categories()
 	_check(bm.get_categories().size() == bm.DEFAULT_CATEGORIES.size() and bm.get_categories().has("NPC/AI") and not bm.get_categories().has("Audio/SFX"), "Reset restores built-in default categories cleanly")
 
+	# 3c. Selective Log Context toggles + Cross-Session persistent Bug ID numbering
+	var p_spike: Dictionary = bm.default_include_for_category("Frametime Spike")
+	var p_col: Dictionary = bm.default_include_for_category("Collision/Clip")
+	var p_audio: Dictionary = bm.default_include_for_category("Audio")
+	_check(bool(p_spike.get("perf", false)) and not bool(p_spike.get("raycasts", true)), "Frametime Spike defaults to Perf ON & Raycasts OFF")
+	_check(bool(p_col.get("raycasts", false)) and not bool(p_col.get("perf", true)), "Collision/Clip defaults to Raycasts ON & Perf OFF")
+	_check(not bool(p_audio.get("raycasts", true)) and not bool(p_audio.get("perf", true)), "Audio defaults to minimal context (Raycasts OFF, Perf OFF)")
+
+	# Simulate a brand-new session starting against the existing PLAYTHROUGH_BUG_LOG_TEST.md (which already has Bug #1..#3)
+	dbg.bug_count = 0
+	dbg._bug_id_synced_path = ""
+	dbg.open_bug_report_modal("Collision/Clip")
+	bm.set_include_section("raycasts", false)
+	bm.set_include_section("perf", false)
+	bm.set_include_section("world", false)
+	bm._note_edit.text = "Minimal context bug after restart"
+	bm._submit()
+	_check(dbg.bug_count == 4, "New session resumes bug numbering from existing log (Bug #4, not #1)")
+	var md_txt3 := FileAccess.get_file_as_string(dbg.bug_log_md_path)
+	var b4_idx := md_txt3.find("Bug #4")
+	var b4_slice := md_txt3.substr(b4_idx) if b4_idx != -1 else ""
+	_check(b4_idx != -1 and b4_slice.find("- **Raycasts:**") == -1 and b4_slice.find("- **Perf:**") == -1 and b4_slice.find("- **World & State:**") == -1, "Toggled-off sections (Raycasts/Perf/World) are omitted from Markdown entry")
+
 	# 4. Triage Helpers (Unstuck, Blink, God+NoHeat, Speed Cycle)
 	player.global_position = Vector3(10.0, -40.0, 10.0)
 	player.is_hidden_in_cover = true

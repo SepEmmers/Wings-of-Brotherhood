@@ -45,6 +45,7 @@ var bug_log_md_path: String = ""
 var godot_log_path: String = ""
 
 var bug_count: int = 0
+var _bug_id_synced_path: String = ""
 var anomaly_count: int = 0
 var live_godot_error_count: int = 0
 var last_godot_error_line: String = ""
@@ -185,7 +186,31 @@ func _init_session_storage() -> void:
 
 	if profiler != null:
 		profiler.init_session(session_dir)
+	_sync_bug_counter_from_log()
 	_last_orphan_baseline = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
+
+
+func _sync_bug_counter_from_log() -> void:
+	var switched := (_bug_id_synced_path != bug_log_md_path)
+	_bug_id_synced_path = bug_log_md_path
+	if bug_log_md_path.is_empty() or not FileAccess.file_exists(bug_log_md_path):
+		if switched:
+			bug_count = 0
+		return
+	var txt := FileAccess.get_file_as_string(bug_log_md_path)
+	if txt.is_empty():
+		if switched:
+			bug_count = 0
+		return
+	var re := RegEx.new()
+	if re.compile("##\\s*\\[[^\\]]+\\]\\s*Bug\\s*#(\\d+)") != OK:
+		return
+	var max_id := 0
+	for m in re.search_all(txt):
+		var n := int(m.get_string(1))
+		if n > max_id:
+			max_id = n
+	bug_count = max_id if switched else maxi(bug_count, max_id)
 
 
 func step_frame(delta: float) -> void:
@@ -713,8 +738,8 @@ func collect_diagnostic_context(include_heavy: bool = true) -> Dictionary:
 	}
 
 
-func _on_modal_submitted(category: String, severity: String, note: String) -> void:
-	var rec := _save_bug_report(category, severity, note, _pending_shot, _pending_ctx)
+func _on_modal_submitted(category: String, severity: String, note: String, include_sections: Dictionary = {}) -> void:
+	var rec := _save_bug_report(category, severity, note, _pending_shot, _pending_ctx, include_sections)
 	_pending_shot = null
 	_pending_ctx = {}
 	if profiler != null:
@@ -735,8 +760,11 @@ func _on_modal_cancelled() -> void:
 		director._sync_mouse_and_controls()
 
 
-func _save_bug_report(category: String, severity: String, note: String, shot: Image, ctx: Dictionary) -> Dictionary:
+func _save_bug_report(category: String, severity: String, note: String, shot: Image, ctx: Dictionary, include_sections: Dictionary = {}) -> Dictionary:
+	if _bug_id_synced_path != bug_log_md_path:
+		_sync_bug_counter_from_log()
 	bug_count += 1
+	var inc: Dictionary = include_sections if not include_sections.is_empty() else BugModalScript.default_include_for_category(category)
 	var slug := category.to_lower().replace("/", "_").replace(" ", "_").replace("-", "_")
 	var img_name := "bug_%03d_%s.png" % [bug_count, slug]
 	var img_abs := session_dir.path_join(img_name)
@@ -752,17 +780,18 @@ func _save_bug_report(category: String, severity: String, note: String, shot: Im
 		"severity": severity,
 		"note": note if not note.is_empty() else "(no note)",
 		"screenshot": img_abs if saved_img else "",
+		"include_sections": inc,
 		"context": ctx,
 	}
 
 	_append_jsonl(bugs_jsonl_path, rec)
-	_append_markdown_bug_entry(rec, img_name if saved_img else "")
+	_append_markdown_bug_entry(rec, img_name if saved_img else "", inc)
 	if profiler != null:
 		profiler.write_summary_markdown()
 	return rec
 
 
-func _append_markdown_bug_entry(rec: Dictionary, img_name: String) -> void:
+func _append_markdown_bug_entry(rec: Dictionary, img_name: String, inc: Dictionary = {}) -> void:
 	if bug_log_md_path.is_empty():
 		return
 	var needs_header := not FileAccess.file_exists(bug_log_md_path)
@@ -780,7 +809,7 @@ func _append_markdown_bug_entry(rec: Dictionary, img_name: String) -> void:
 		fa.store_line("# Playthrough Bug & Frametime Log")
 		fa.store_line("")
 		fa.store_line("Generated automatically by **Debug Playthrough Mode** (`[F10]` Report Bug / `[F2]` Quick Pin).")
-		fa.store_line("Each entry includes exact teleport coordinates, collider under crosshair, active systems, performance snapshot, and screenshot.")
+		fa.store_line("Full raw telemetry is archived in `tools/debug_playthrough/<session>/bugs.jsonl`; entries below include only the sections toggled in `[F10]`.")
 		fa.store_line("")
 
 	var ctx: Dictionary = rec.get("context", {})
@@ -790,6 +819,12 @@ func _append_markdown_bug_entry(rec: Dictionary, img_name: String) -> void:
 	var look: Dictionary = ctx.get("look_hit", {})
 	var flr: Dictionary = ctx.get("floor_hit", {})
 	var dr: Dictionary = ctx.get("dragon", {})
+
+	var inc_loc: bool = bool(inc.get("location", true))
+	var inc_ray: bool = bool(inc.get("raycasts", false))
+	var inc_perf: bool = bool(inc.get("perf", false))
+	var inc_world: bool = bool(inc.get("world", false))
+	var inc_err: bool = bool(inc.get("errors", true))
 
 	fa.store_line("---")
 	fa.store_line("## [%s] Bug #%d — %s (`%s`)" % [
@@ -802,58 +837,69 @@ func _append_markdown_bug_entry(rec: Dictionary, img_name: String) -> void:
 	fa.store_line("- **Note:** %s" % str(rec.get("note", "")))
 	if not img_name.is_empty():
 		fa.store_line("- **Screenshot:** [%s](../tools/debug_playthrough/%s/%s)" % [img_name, session_id, img_name])
-	fa.store_line("- **Session Logs:** `tools/debug_playthrough/%s/frametime_spikes.jsonl` | `session_summary.md`" % session_id)
-	fa.store_line("- **Location:** region=`%s` district=`%s` script=`%s` | Player=`(%.2f, %.2f, %.2f)` | Cam=`(%.2f, %.2f, %.2f)`" % [
-		str(ctx.get("region_id", "?")), str(ctx.get("district_id", "?")), str(ctx.get("region_script", "")),
-		float(ppos[0]), float(ppos[1]), float(ppos[2]),
-		float(cpos[0]), float(cpos[1]), float(cpos[2]),
-	])
-	fa.store_line("- **Player State:** `%s` | on_floor=`%s` | hidden=`%s` | boat=`%s` | imprisoned=`%s` | drone=`%s`" % [
-		str(ctx.get("move_state", "?")), str(ctx.get("is_on_floor", false)),
-		str(ctx.get("is_hidden_in_cover", false)), str(ctx.get("driving_boat", false)),
-		str(ctx.get("is_imprisoned", false)), str(ctx.get("drone_active", false)),
-	])
-	var look_sc := str(look.get("script", ""))
-	var flr_sc := str(flr.get("script", ""))
-	var look_str := "%s%s (%.1fm, layer=%d)" % [str(look.get("node", "none")), " [%s]" % look_sc if not look_sc.is_empty() else "", float(look.get("dist", 0.0)), int(look.get("layer", 0))] if bool(look.get("hit", false)) else "none"
-	var flr_str := "%s%s (dy=%.2fm)" % [str(flr.get("node", "none")), " [%s]" % flr_sc if not flr_sc.is_empty() else "", float(flr.get("clearance", 0.0))] if bool(flr.get("hit", false)) else "AIRBORNE/NONE"
-	fa.store_line("- **Raycasts:** Look=`%s` | Floor=`%s` | HitboxVis=`%s`" % [look_str, flr_str, str(ctx.get("hitbox_mode", "OFF"))])
-	fa.store_line("- **World & Dragon:** Dragon=`S%s/%s` | NPCs=`%d` `%s` | Heat=`%.2f` | Props=`%d` | Sys=`%s`" % [
-		str(dr.get("stage", "?")), str(dr.get("posture", "?")),
-		int(ctx.get("npc_count", 0)), JSON.stringify(ctx.get("npc_states", {})),
-		float(ctx.get("city_heat", 0.0)), int(ctx.get("physics_props", 0)),
-		JSON.stringify(ctx.get("systemic_counts", {})),
-	])
-	fa.store_line("- **Perf:** `%.1f FPS` (`%.1fms`, 1%% low `%.1f`, peak5s `%.1fms`) | proc=`%.1fms` phys=`%.1fms` gpu/wait=`%.1fms` | draw=`%d` nodes=`%d` orphans=`%d` spikes=`%d`" % [
-		float(perf.get("current_fps", 0.0)), float(perf.get("current_ms", 0.0)),
-		float(perf.get("low1_fps", 0.0)), float(perf.get("peak_5s_ms", 0.0)),
-		float(perf.get("process_ms", 0.0)), float(perf.get("physics_ms", 0.0)), float(perf.get("gpu_wait_ms", 0.0)),
-		int(perf.get("draw_calls", 0)), int(perf.get("nodes", 0)), int(perf.get("orphans", 0)),
-		int(perf.get("spike_count", 0)),
-	])
-	var ls_ms := float(perf.get("last_spike_ms", 0.0))
-	if ls_ms > 0.0:
-		fa.store_line("- **Last Spike:** `%.1fms` (%s) causes=`%s`" % [
-			ls_ms,
-			str(perf.get("last_spike_sev", "?")),
-			", ".join(perf.get("last_spike_causes", [])),
+	if inc_loc:
+		fa.store_line("- **Location:** region=`%s` district=`%s` | Player=`(%.2f, %.2f, %.2f)` | Cam=`(%.2f, %.2f, %.2f)`" % [
+			str(ctx.get("region_id", "?")), str(ctx.get("district_id", "?")),
+			float(ppos[0]), float(ppos[1]), float(ppos[2]),
+			float(cpos[0]), float(cpos[1]), float(cpos[2]),
 		])
-	var evts: Array = ctx.get("recent_bus_events", [])
-	if not evts.is_empty():
-		fa.store_line("- **Recent Bus Events:** `%s`" % ", ".join(evts))
-	var near: Array = ctx.get("nearby_entities", [])
-	if not near.is_empty():
-		var near_parts: PackedStringArray = PackedStringArray()
-		for ne in near:
-			near_parts.append("%s(%.1fm,%s)" % [str(ne.get("name", "?")), float(ne.get("dist", 0.0)), str(ne.get("script", ""))])
-		fa.store_line("- **Nearby (<8m):** `%s`" % " | ".join(near_parts))
-	var gerrs: Array = ctx.get("recent_godot_errors", [])
-	if not gerrs.is_empty():
-		fa.store_line("- **Recent Godot Errors (from live log):**")
-		fa.store_line("  ```text")
-		for ge in gerrs:
-			fa.store_line("  %s" % str(ge))
-		fa.store_line("  ```")
+	if inc_ray:
+		var look_sc := str(look.get("script", ""))
+		var flr_sc := str(flr.get("script", ""))
+		var look_str := "%s%s (%.1fm, layer=%d)" % [str(look.get("node", "none")), " [%s]" % look_sc if not look_sc.is_empty() else "", float(look.get("dist", 0.0)), int(look.get("layer", 0))] if bool(look.get("hit", false)) else "none"
+		var flr_str := "%s%s (dy=%.2fm)" % [str(flr.get("node", "none")), " [%s]" % flr_sc if not flr_sc.is_empty() else "", float(flr.get("clearance", 0.0))] if bool(flr.get("hit", false)) else "AIRBORNE/NONE"
+		fa.store_line("- **Raycasts:** Look=`%s` | Floor=`%s`" % [look_str, flr_str])
+	if inc_world:
+		var flags: PackedStringArray = PackedStringArray()
+		flags.append(str(ctx.get("move_state", "?")))
+		if not bool(ctx.get("is_on_floor", true)):
+			flags.append("airborne")
+		if bool(ctx.get("is_hidden_in_cover", false)):
+			flags.append("hidden")
+		if bool(ctx.get("driving_boat", false)):
+			flags.append("boat")
+		if bool(ctx.get("is_imprisoned", false)):
+			flags.append("imprisoned")
+		if bool(ctx.get("drone_active", false)):
+			flags.append("drone")
+		fa.store_line("- **World & State:** State=`%s` | Dragon=`S%s/%s` | NPCs=`%d` | Heat=`%.2f`" % [
+			", ".join(flags),
+			str(dr.get("stage", "?")), str(dr.get("posture", "?")),
+			int(ctx.get("npc_count", 0)),
+			float(ctx.get("city_heat", 0.0)),
+		])
+		var evts: Array = ctx.get("recent_bus_events", [])
+		if not evts.is_empty():
+			fa.store_line("- **Recent Bus Events:** `%s`" % ", ".join(evts))
+		var near: Array = ctx.get("nearby_entities", [])
+		if not near.is_empty():
+			var near_parts: PackedStringArray = PackedStringArray()
+			for ne in near:
+				near_parts.append("%s(%.1fm,%s)" % [str(ne.get("name", "?")), float(ne.get("dist", 0.0)), str(ne.get("script", ""))])
+			fa.store_line("- **Nearby (<8m):** `%s`" % " | ".join(near_parts))
+	if inc_perf:
+		fa.store_line("- **Perf:** `%.1f FPS` (`%.1fms`, 1%% low `%.1f`, peak5s `%.1fms`) | proc=`%.1fms` phys=`%.1fms` | draw=`%d` nodes=`%d` spikes=`%d` (`tools/debug_playthrough/%s/session_summary.md`)" % [
+			float(perf.get("current_fps", 0.0)), float(perf.get("current_ms", 0.0)),
+			float(perf.get("low1_fps", 0.0)), float(perf.get("peak_5s_ms", 0.0)),
+			float(perf.get("process_ms", 0.0)), float(perf.get("physics_ms", 0.0)),
+			int(perf.get("draw_calls", 0)), int(perf.get("nodes", 0)),
+			int(perf.get("spike_count", 0)), session_id,
+		])
+		var ls_ms := float(perf.get("last_spike_ms", 0.0))
+		if ls_ms > 0.0:
+			fa.store_line("- **Last Spike:** `%.1fms` (%s) causes=`%s`" % [
+				ls_ms,
+				str(perf.get("last_spike_sev", "?")),
+				", ".join(perf.get("last_spike_causes", [])),
+			])
+	if inc_err:
+		var gerrs: Array = ctx.get("recent_godot_errors", [])
+		if not gerrs.is_empty():
+			fa.store_line("- **Recent Godot Errors:**")
+			fa.store_line("  ```text")
+			for ge in gerrs:
+				fa.store_line("  %s" % str(ge))
+			fa.store_line("  ```")
 	fa.store_line("")
 	fa.flush()
 	fa.close()
@@ -1362,7 +1408,16 @@ func _collect_nearby_entities(region, center: Vector3, radius: float) -> Array[D
 	return out
 
 
-func _read_recent_godot_errors(max_lines: int = 8) -> Array[String]:
+func _is_ignorable_godot_log_line(t: String) -> bool:
+	return (
+		t.find("leaked at exit") != -1
+		or t.find("still in use at exit") != -1
+		or t.find("were never freed") != -1
+		or t.find("Parameter \"m\" is null") != -1
+	)
+
+
+func _read_recent_godot_errors(max_lines: int = 5) -> Array[String]:
 	var out: Array[String] = []
 	if godot_log_path.is_empty() or not FileAccess.file_exists(godot_log_path):
 		return out
@@ -1380,6 +1435,9 @@ func _read_recent_godot_errors(max_lines: int = 8) -> Array[String]:
 	for l in lines:
 		var t := l.strip_edges()
 		if t.find("SCRIPT ERROR") != -1 or t.begins_with("ERROR:") or t.begins_with("USER SCRIPT ERROR") or t.begins_with("USER ERROR"):
+			if _is_ignorable_godot_log_line(t):
+				prev_was_err = false
+				continue
 			out.append(t)
 			prev_was_err = true
 		elif prev_was_err and t.begins_with("at:"):
@@ -1388,9 +1446,17 @@ func _read_recent_godot_errors(max_lines: int = 8) -> Array[String]:
 			prev_was_err = false
 		else:
 			prev_was_err = false
-	if out.size() > max_lines:
-		out = out.slice(out.size() - max_lines)
-	return out
+	# Deduplicate consecutive/repeated identical errors so logs stay compact
+	var dedup: Array[String] = []
+	var seen: Dictionary = {}
+	for i in range(out.size() - 1, -1, -1):
+		var item := out[i]
+		if not seen.has(item):
+			seen[item] = true
+			dedup.push_front(item)
+			if dedup.size() >= max_lines:
+				break
+	return dedup
 
 
 func _poll_godot_error_log() -> void:
@@ -1413,7 +1479,7 @@ func _poll_godot_error_log() -> void:
 	var new_errs := 0
 	for l in lines:
 		var t := l.strip_edges()
-		if t.find("SCRIPT ERROR") != -1 or t.begins_with("ERROR:") or t.begins_with("USER SCRIPT ERROR") or t.begins_with("USER ERROR"):
+		if (t.find("SCRIPT ERROR") != -1 or t.begins_with("ERROR:") or t.begins_with("USER SCRIPT ERROR") or t.begins_with("USER ERROR")) and not _is_ignorable_godot_log_line(t):
 			new_errs += 1
 			last_godot_error_line = t
 	if new_errs > 0:

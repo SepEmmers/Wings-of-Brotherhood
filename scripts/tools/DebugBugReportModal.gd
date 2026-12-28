@@ -4,7 +4,7 @@ extends PanelContainer
 ## Captures a screenshot BEFORE opening, displays auto-collected diagnostic context,
 ## and lets the tester tag category + severity + short note in seconds.
 
-signal report_submitted(category: String, severity: String, note: String)
+signal report_submitted(category: String, severity: String, note: String, include_sections: Dictionary)
 signal report_cancelled
 signal categories_changed(categories: Array[String])
 
@@ -33,15 +33,26 @@ const SEVERITIES: Array[String] = [
 	"Polish",
 ]
 
+const INCLUDE_DEFS: Array[Dictionary] = [
+	{"key": "location", "label": "Location", "tip": "Region, district & player/camera coords"},
+	{"key": "raycasts", "label": "Raycasts", "tip": "Collider under crosshair & floor clearance"},
+	{"key": "perf", "label": "Perf", "tip": "FPS, frametime, draw calls & last spike"},
+	{"key": "world", "label": "World/NPC", "tip": "Player state, dragon, NPCs & nearby entities"},
+	{"key": "errors", "label": "Errors", "tip": "Live Godot runtime errors (excludes exit leaks)"},
+]
+
 var categories: Array[String] = []
 var categories_config_path: String = ""
 var selected_category: String = "Collision/Clip"
 var selected_severity: String = "Major"
+var include_sections: Dictionary = {}
+var _user_edited_includes: bool = false
 
 var _cat_grid: GridContainer = null
 var _cat_buttons: Dictionary = {}
 var _cat_remove_buttons: Dictionary = {}
 var _sev_buttons: Dictionary = {}
+var _inc_buttons: Dictionary = {}
 var _new_cat_edit: LineEdit = null
 var _add_cat_btn: Button = null
 var _reset_cat_btn: Button = null
@@ -53,6 +64,7 @@ var _status_lbl: Label = null
 var _sb_chip_idle: StyleBoxFlat
 var _sb_chip_active: StyleBoxFlat
 var _sb_sev_active: StyleBoxFlat
+var _sb_inc_active: StyleBoxFlat
 var _sb_del_idle: StyleBoxFlat
 var _sb_del_hover: StyleBoxFlat
 var _sb_del_disabled: StyleBoxFlat
@@ -62,9 +74,9 @@ func _ready() -> void:
 	name = "DebugBugReportModal"
 	set_anchors_preset(Control.PRESET_CENTER)
 	offset_left = -400
-	offset_top = -300
+	offset_top = -315
 	offset_right = 400
-	offset_bottom = 300
+	offset_bottom = 315
 	visible = false
 
 	var panel_sb := StyleBoxFlat.new()
@@ -81,6 +93,7 @@ func _ready() -> void:
 	_sb_chip_idle = _flat_sb(Color(0.13, 0.15, 0.20, 0.95), Color(0.32, 0.37, 0.46, 0.85), 1)
 	_sb_chip_active = _flat_sb(Color(0.22, 0.34, 0.48, 0.98), Color(0.42, 0.84, 1.0, 1.0), 2)
 	_sb_sev_active = _flat_sb(Color(0.46, 0.16, 0.14, 0.98), Color(1.0, 0.48, 0.34, 1.0), 2)
+	_sb_inc_active = _flat_sb(Color(0.14, 0.32, 0.24, 0.96), Color(0.42, 0.86, 0.58, 0.96), 1, 6)
 	_sb_del_idle = _flat_sb(Color(0.18, 0.12, 0.14, 0.92), Color(0.42, 0.24, 0.26, 0.80), 1, 2)
 	_sb_del_hover = _flat_sb(Color(0.55, 0.16, 0.16, 0.98), Color(1.0, 0.44, 0.44, 1.0), 1, 2)
 	_sb_del_disabled = _flat_sb(Color(0.11, 0.12, 0.15, 0.65), Color(0.22, 0.24, 0.28, 0.55), 1, 2)
@@ -197,6 +210,29 @@ func _ready() -> void:
 		sb.pressed.connect(func(): _select_severity(s))
 		sev_row.add_child(sb)
 		_sev_buttons[s] = sb
+
+	# Selective context toggles (keeps PLAYTHROUGH_BUG_LOG.md lean & token-efficient)
+	var inc_row := HBoxContainer.new()
+	inc_row.add_theme_constant_override("separation", 6)
+	root.add_child(inc_row)
+	var inc_lbl := Label.new()
+	inc_lbl.text = "LOG DATA:"
+	inc_lbl.add_theme_font_size_override("font_size", 11)
+	inc_lbl.add_theme_color_override("font_color", Color(0.68, 0.88, 0.76))
+	inc_row.add_child(inc_lbl)
+
+	for idef in INCLUDE_DEFS:
+		var k: String = str(idef["key"])
+		var ib := Button.new()
+		ib.text = str(idef["label"])
+		ib.tooltip_text = str(idef["tip"])
+		ib.custom_minimum_size = Vector2(88, 22)
+		ib.add_theme_font_size_override("font_size", 11)
+		ib.pressed.connect(func(): _toggle_include_section(k))
+		inc_row.add_child(ib)
+		_inc_buttons[k] = ib
+
+	include_sections = default_include_for_category(selected_category)
 
 	# Note input
 	var note_lbl := Label.new()
@@ -460,6 +496,8 @@ func open_report(shot_img: Image, summary_text: String, default_category: String
 			selected_category = categories[idx]
 	if not (selected_category in categories) and not categories.is_empty():
 		selected_category = categories[0]
+	_user_edited_includes = false
+	include_sections = default_include_for_category(selected_category)
 	_ctx_label.text = summary_text
 	_note_edit.text = ""
 	if _new_cat_edit != null:
@@ -472,6 +510,41 @@ func open_report(shot_img: Image, summary_text: String, default_category: String
 	_refresh_chip_styles()
 	visible = true
 	_note_edit.grab_focus()
+
+
+static func default_include_for_category(cat: String) -> Dictionary:
+	var c := cat.strip_edges().to_lower()
+	var inc := {
+		"location": true,
+		"raycasts": false,
+		"perf": false,
+		"world": false,
+		"errors": true,
+	}
+	if c.find("spike") != -1 or c.find("perf") != -1 or c.find("fps") != -1 or c.find("lag") != -1 or c.find("stutter") != -1:
+		inc["perf"] = true
+	elif c.find("collision") != -1 or c.find("clip") != -1 or c.find("stuck") != -1 or c.find("fall") != -1 or c.find("physics") != -1 or c.find("rope") != -1:
+		inc["raycasts"] = true
+		inc["world"] = true
+	elif c.find("visual") != -1 or c.find("z-fight") != -1 or c.find("control") != -1 or c.find("cam") != -1:
+		inc["raycasts"] = true
+	elif c.find("npc") != -1 or c.find("ai") != -1 or c.find("dragon") != -1 or c.find("partner") != -1 or c.find("quest") != -1 or c.find("softlock") != -1 or c.find("story") != -1:
+		inc["world"] = true
+	return inc
+
+
+func get_include_sections() -> Dictionary:
+	return include_sections.duplicate()
+
+
+func set_include_section(key: String, enabled: bool) -> void:
+	include_sections[key] = enabled
+	_user_edited_includes = true
+	_refresh_chip_styles()
+
+
+func _toggle_include_section(key: String) -> void:
+	set_include_section(key, not bool(include_sections.get(key, false)))
 
 
 func _input(event: InputEvent) -> void:
@@ -489,6 +562,8 @@ func _input(event: InputEvent) -> void:
 
 func _select_category(cat: String) -> void:
 	selected_category = cat
+	if not _user_edited_includes:
+		include_sections = default_include_for_category(cat)
 	_refresh_chip_styles()
 
 
@@ -508,12 +583,21 @@ func _refresh_chip_styles() -> void:
 		var on := (str(s) == selected_severity)
 		sb.add_theme_stylebox_override("normal", _sb_sev_active if on else _sb_chip_idle)
 		sb.add_theme_color_override("font_color", Color(1.0, 0.95, 0.90) if on else Color(0.78, 0.84, 0.90))
+	for idef in INCLUDE_DEFS:
+		var k: String = str(idef["key"])
+		if not _inc_buttons.has(k):
+			continue
+		var ib: Button = _inc_buttons[k]
+		var on := bool(include_sections.get(k, false))
+		ib.text = ("%s %s" % ["✓" if on else "✗", str(idef["label"])])
+		ib.add_theme_stylebox_override("normal", _sb_inc_active if on else _sb_chip_idle)
+		ib.add_theme_color_override("font_color", Color(0.88, 1.0, 0.92) if on else Color(0.55, 0.60, 0.68))
 
 
 func _submit() -> void:
 	var note := _note_edit.text.strip_edges()
 	visible = false
-	report_submitted.emit(selected_category, selected_severity, note)
+	report_submitted.emit(selected_category, selected_severity, note, get_include_sections())
 
 
 func _cancel() -> void:
