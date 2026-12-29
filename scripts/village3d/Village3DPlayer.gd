@@ -1056,14 +1056,35 @@ func _step_ground(delta: float, move_input: Vector2, is_sprinting: bool, space_p
 	var pre_step_pos := global_position
 	var was_grounded_pre := is_on_floor()
 	var wish_hvel := Vector3(velocity.x, 0.0, velocity.z)
+	# Bug #13: Set generous floor_snap_length so walking DOWN stairs stays glued step-by-step instead of floating!
+	floor_snap_length = 0.44 if (was_grounded_pre and velocity.y <= 0.15) else 0.10
 	move_and_slide()
 
-	# Smooth GTA/Quake-style stair & curb step-up (up to 0.44m) so stairs, stoops, and bridge lips
+	# Bug #14: Prevent standing on top of NPCs' heads — smoothly slide off horizontally!
+	for ci in range(get_slide_collision_count()):
+		var sc := get_slide_collision(ci)
+		if sc == null:
+			continue
+		var cobj := sc.get_collider()
+		if cobj != null and ("npc_name" in cobj) and sc.get_normal().y > 0.45:
+			var away := global_position - (cobj as Node3D).global_position
+			away.y = 0.0
+			var dir := away.normalized() if away.length_squared() > 0.001 else Vector3(1.0, 0.0, 0.0)
+			velocity.x = dir.x * 3.8
+			velocity.z = dir.z * 3.8
+			velocity.y = minf(velocity.y, -0.8)
+			break
+
+	# Bug #13: Explicit downward floor snap when walking off a stair lip (not jumping)
+	if was_grounded_pre and not is_on_floor() and velocity.y <= 0.15:
+		apply_floor_snap()
+
+	# Smooth GTA/Quake-style stair & curb step-up (up to 0.48m) so stairs, stoops, and bridge lips
 	# never require jumping to climb!
-	if was_grounded_pre and velocity.y <= 0.15 and wish_hvel.length_squared() > 0.16:
+	if was_grounded_pre and velocity.y <= 0.15 and wish_hvel.length_squared() > 0.12:
 		var moved_h := Vector2(global_position.x - pre_step_pos.x, global_position.z - pre_step_pos.z).length()
 		var expected_h := wish_hvel.length() * delta
-		if moved_h < expected_h * 0.72:
+		if moved_h < expected_h * 0.78:
 			_try_stair_step_up(pre_step_pos, wish_hvel, delta)
 
 	# Surface-aware neural foley footsteps (uses SoundManager AudioStreamRandomizer banks)

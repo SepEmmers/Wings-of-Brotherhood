@@ -671,14 +671,15 @@ func _build_harbor_props_and_landmarks() -> void:
 	]:
 		_spawn_physics_prop(str(cd[0]), str(cd[1]), cd[2], float(cd[3]))
 
-	# Flemish street lanterns
+	# Flemish street lanterns (placed cleanly on cobblestone streets outside buildings;
+	# shadow-enabled with distance fade so lamp light never bleeds through brick walls — Bug #6)
 	for lp in [
 		Vector3(-9.5, 0.0, 4.0),
 		Vector3(-6.8, 0.0, -9.8),
 		Vector3(3.8, 0.0, 0.8),
 		Vector3(14.0, 0.0, -2.5),
 		Vector3(18.8, 0.0, 12.2),
-		Vector3(8.0, 0.0, 11.2),
+		Vector3(10.8, 0.0, 8.6),
 	]:
 		var ln: Node3D = loader.instantiate_glb("lantern_post")
 		ln.name = "BrugesLantern_%d_%d" % [int(lp.x), int(lp.z)]
@@ -687,9 +688,14 @@ func _build_harbor_props_and_landmarks() -> void:
 		_ensure_collider_on_glb(ln, Vector3(0.45, 3.0, 0.45))
 		var ol := OmniLight3D.new()
 		ol.light_color = Color(1.0, 0.72, 0.34)
-		ol.light_energy = 1.65
-		ol.omni_range = 9.5
-		ol.shadow_enabled = false
+		ol.light_energy = 2.2
+		ol.omni_range = 13.0
+		ol.omni_attenuation = 1.35
+		ol.shadow_enabled = true
+		ol.shadow_bias = 0.08
+		ol.distance_fade_enabled = true
+		ol.distance_fade_begin = 28.0
+		ol.distance_fade_shadow = 22.0
 		ol.position = lp + Vector3(0.0, 2.75, 0.0)
 		world_root.add_child(ol)
 		lantern_lights.append(ol)
@@ -736,15 +742,26 @@ func _build_willem_hero_cottage() -> void:
 	if wc_props != null:
 		wc_props.name = "WillemCottageProps_prop"
 		wc_props.position.y = 0.05
+		# Bug #24: player_house_hero.glb already includes furnished quilt beds; strip duplicate
+		# timber pallet beds from willem_cottage_props so beds never clip into each other!
+		for ch in wc_props.find_children("*", "Node3D", true, false):
+			var nm := ch.name.to_lower()
+			if "bed" in nm or "pallet" in nm or "pillow" in nm or "blanket" in nm or "mattress" in nm:
+				ch.visible = false
+				ch.queue_free()
 		willem_house.add_child(wc_props)
 	_ensure_collider_on_glb(willem_house, Vector3(7.4, 5.5, 5.6))
 
-	# Warm bakery oven glow
+	# Warm bakery oven glow (shadow-enabled with distance fade so it stays inside the bakery)
 	oven_light = OmniLight3D.new()
 	oven_light.light_color = Color(1.0, 0.56, 0.22)
 	oven_light.light_energy = 2.0
 	oven_light.omni_range = 7.5
-	oven_light.shadow_enabled = false
+	oven_light.shadow_enabled = true
+	oven_light.shadow_bias = 0.08
+	oven_light.distance_fade_enabled = true
+	oven_light.distance_fade_begin = 22.0
+	oven_light.distance_fade_shadow = 18.0
 	oven_light.position = Vector3(6.0, 1.4, 9.2)
 	world_root.add_child(oven_light)
 

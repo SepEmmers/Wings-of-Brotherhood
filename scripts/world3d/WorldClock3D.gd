@@ -16,21 +16,21 @@ const DEFAULT_START_HOUR: float = 16.8
 const ENV_KEYFRAMES: Array[Dictionary] = [
 	{
 		"hour": 0.0,
-		"sky_top": Color(0.03, 0.05, 0.13),
-		"sky_horizon": Color(0.11, 0.16, 0.29),
-		"ground_horizon": Color(0.05, 0.07, 0.12),
-		"ground_bottom": Color(0.03, 0.04, 0.07),
+		"sky_top": Color(0.008, 0.012, 0.032),
+		"sky_horizon": Color(0.022, 0.030, 0.062),
+		"ground_horizon": Color(0.012, 0.015, 0.026),
+		"ground_bottom": Color(0.006, 0.008, 0.014),
 		"sun_rot": Vector3(-44.0, -35.0, 0.0),
 		"sun_color": Color(0.58, 0.72, 0.98),
-		"sun_energy": 0.46,
-		"ambient_color": Color(0.28, 0.34, 0.48),
-		"ambient_energy": 0.32,
-		"fog_color": Color(0.08, 0.12, 0.22),
-		"fog_density": 0.0028,
-		"vol_albedo": Color(0.22, 0.28, 0.42),
-		"vol_density": 0.0062,
-		"vol_emission": Color(0.02, 0.03, 0.06),
-		"vol_emission_energy": 0.02,
+		"sun_energy": 0.14,
+		"ambient_color": Color(0.14, 0.18, 0.28),
+		"ambient_energy": 0.08,
+		"fog_color": Color(0.016, 0.022, 0.042),
+		"fog_density": 0.0036,
+		"vol_albedo": Color(0.08, 0.11, 0.18),
+		"vol_density": 0.0068,
+		"vol_emission": Color(0.006, 0.009, 0.018),
+		"vol_emission_energy": 0.005,
 		"lantern_gain": 1.0,
 	},
 	{
@@ -168,21 +168,21 @@ const ENV_KEYFRAMES: Array[Dictionary] = [
 	},
 	{
 		"hour": 21.2,
-		"sky_top": Color(0.03, 0.05, 0.13),
-		"sky_horizon": Color(0.11, 0.16, 0.29),
-		"ground_horizon": Color(0.05, 0.07, 0.12),
-		"ground_bottom": Color(0.03, 0.04, 0.07),
+		"sky_top": Color(0.008, 0.012, 0.032),
+		"sky_horizon": Color(0.022, 0.030, 0.062),
+		"ground_horizon": Color(0.012, 0.015, 0.026),
+		"ground_bottom": Color(0.006, 0.008, 0.014),
 		"sun_rot": Vector3(-44.0, -35.0, 0.0),
 		"sun_color": Color(0.58, 0.72, 0.98),
-		"sun_energy": 0.46,
-		"ambient_color": Color(0.28, 0.34, 0.48),
-		"ambient_energy": 0.32,
-		"fog_color": Color(0.08, 0.12, 0.22),
-		"fog_density": 0.0028,
-		"vol_albedo": Color(0.22, 0.28, 0.42),
-		"vol_density": 0.0062,
-		"vol_emission": Color(0.02, 0.03, 0.06),
-		"vol_emission_energy": 0.02,
+		"sun_energy": 0.14,
+		"ambient_color": Color(0.14, 0.18, 0.28),
+		"ambient_energy": 0.08,
+		"fog_color": Color(0.016, 0.022, 0.042),
+		"fog_density": 0.0036,
+		"vol_albedo": Color(0.08, 0.11, 0.18),
+		"vol_density": 0.0068,
+		"vol_emission": Color(0.006, 0.009, 0.018),
+		"vol_emission_energy": 0.005,
 		"lantern_gain": 1.0,
 	},
 ]
@@ -191,6 +191,7 @@ var world_builder = null
 var player = null
 var hour: float = DEFAULT_START_HOUR
 var is_raining: bool = false
+var moonless_night: bool = false
 var weather_kind: int = WorldClockWeatherScript.Weather.CLEAR
 var time_scale_hours_per_sec: float = 1.0 / 60.0  # 1 real minute = 1 in-game hour
 var organic_weather_enabled: bool = true
@@ -244,6 +245,11 @@ func cycle_time_preset() -> float:
 func toggle_rain() -> bool:
 	set_time_and_weather(hour, not is_raining)
 	return is_raining
+
+
+func set_moonless_night(enabled: bool) -> void:
+	moonless_night = enabled
+	_apply_atmosphere()
 
 
 func set_weather(w_kind: int) -> void:
@@ -455,6 +461,32 @@ func _apply_atmosphere() -> void:
 	var vol_em_e: float = float(p["vol_emission_energy"])
 	var lantern_gain: float = float(p["lantern_gain"])
 
+	# True dark nights: vary slight moonlight by day cycle, and make moonless nights pitch-dark
+	# except for street lamps, hearths, and lantern cones (Bug #25)
+	var h_norm := fposmod(hour, 24.0)
+	var night_weight := 0.0
+	if h_norm >= 20.6 or h_norm <= 4.4:
+		night_weight = 1.0
+	elif h_norm > 19.6 and h_norm < 20.6:
+		night_weight = h_norm - 19.6
+	elif h_norm > 4.4 and h_norm < 5.4:
+		night_weight = 5.4 - h_norm
+	if night_weight > 0.01:
+		var day_idx: int = int(GameState.world_clock.day) if GameState.world_clock != null else 1
+		# Natural slight-moonlight variation across nights (0.0 on moonless nights, 0.35..1.0 on moonlit nights)
+		var moon_factor: float = 0.0 if moonless_night else float([0.85, 0.35, 1.0, 0.15][day_idx % 4])
+		var eff_sun_scale := lerpf(1.0, moon_factor, night_weight)
+		sun_e *= eff_sun_scale
+		if moonless_night:
+			sky_top = sky_top.lerp(Color(0.002, 0.003, 0.008), night_weight)
+			sky_hor = sky_hor.lerp(Color(0.006, 0.008, 0.016), night_weight)
+			gnd_hor = gnd_hor.lerp(Color(0.004, 0.005, 0.008), night_weight)
+			fog_col = fog_col.lerp(Color(0.006, 0.008, 0.014), night_weight)
+			amb_e = lerpf(amb_e, 0.032, night_weight)
+			vol_em_e = lerpf(vol_em_e, 0.001, night_weight)
+		else:
+			amb_e = lerpf(amb_e, 0.045 + 0.045 * moon_factor, night_weight)
+
 	# Modulate smoothly for weather without crushing shadows or stripping warm bounce
 	match weather_kind:
 		WorldClockWeatherScript.Weather.OVERCAST:
@@ -505,6 +537,7 @@ func _apply_atmosphere() -> void:
 		env.fog_density = fog_d
 		env.ambient_light_color = amb_col
 		env.ambient_light_energy = amb_e
+		env.ambient_light_sky_contribution = lerpf(0.75, 0.10, night_weight)
 		if env.volumetric_fog_enabled:
 			env.volumetric_fog_albedo = vol_alb
 			env.volumetric_fog_density = vol_d
@@ -518,7 +551,10 @@ func _apply_atmosphere() -> void:
 	if "lantern_lights" in world_builder:
 		for ll in world_builder.lantern_lights:
 			if is_instance_valid(ll):
-				ll.light_energy = lerpf(1.15, 4.4, clampf(lantern_gain, 0.0, 1.0))
+				ll.light_energy = lerpf(0.85, 5.5, clampf(lantern_gain, 0.0, 1.0))
+				if ll is OmniLight3D:
+					(ll as OmniLight3D).omni_range = maxf((ll as OmniLight3D).omni_range, 13.0)
+					(ll as OmniLight3D).omni_attenuation = 1.35
 
 
 func run_smoke_check() -> Dictionary:

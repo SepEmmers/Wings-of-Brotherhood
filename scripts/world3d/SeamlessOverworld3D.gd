@@ -1146,6 +1146,7 @@ func _populate_bruges_slot(slot: Dictionary) -> void:
 	var ch1 = BrugesCh1Script.new()
 	root.add_child(ch1)
 	ch1.setup(self, slot)
+	ch1._sync_clara_location("ropewalk")
 	slot["bruges_ch1"] = ch1
 
 	# East Steenstraat Border Archway connecting seamlessly onto the Bruges-Ghent Polder Causeway

@@ -354,9 +354,7 @@ func _attach_supplemental_colliders(root: Node3D, asset_name: String) -> void:
 			# Flanking wrought-iron glowing brazier (Blender x=-1.82, y=-0.95 -> Godot x=-1.82, z=+0.95)
 			_add_sup_cyl(sb, 0.36, 1.82, Vector3(-1.82, 0.91, 0.95))
 		"willem_cottage_props":
-			# Boy's & Clara's timber pallet beds, hearth firewood/pot, coiled rope & stool
-			_add_sup_box(sb, Vector3(1.24, 0.46, 1.90), Vector3(-2.12, 0.82, -1.02))
-			_add_sup_box(sb, Vector3(1.24, 0.46, 1.90), Vector3(2.12, 0.82, -1.02))
+			# Hearth firewood/pot, coiled rope & stool (beds come from player_house_hero.glb — Bug #24)
 			_add_sup_box(sb, Vector3(0.86, 0.92, 0.72), Vector3(0.0, 1.04, -1.54))
 			_add_sup_cyl(sb, 0.42, 0.26, Vector3(-2.25, 0.72, 1.25))
 			_add_sup_cyl(sb, 0.26, 0.48, Vector3(2.10, 0.84, 1.10))

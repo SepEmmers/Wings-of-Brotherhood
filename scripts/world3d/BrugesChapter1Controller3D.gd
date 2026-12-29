@@ -136,6 +136,23 @@ func _set_ambush_cast_visible(vis: bool) -> void:
 			a.collision_layer = 1 if vis else 0
 
 
+func _sync_clara_location(loc: String) -> void:
+	# Bug #16: Guarantee Clara NEVER appears in two places at once (ropewalk vs cottage vs missing)
+	var st := _state()
+	var clara_rope = st.get("clara_rope", null)
+	var clara_home = st.get("clara_home", null)
+	var at_rope := (loc == "ropewalk")
+	var at_home := (loc == "cottage")
+	if clara_rope != null and is_instance_valid(clara_rope):
+		clara_rope.visible = at_rope
+		clara_rope.set_physics_process(at_rope)
+		clara_rope.collision_layer = 1 if at_rope else 0
+	if clara_home != null and is_instance_valid(clara_home):
+		clara_home.visible = at_home
+		clara_home.set_physics_process(at_home)
+		clara_home.collision_layer = 1 if at_home else 0
+
+
 func apply_beat(beat_id: String, skip_intro: bool = false, preserve_cutscene: bool = false) -> void:
 	var builder = _builder()
 	var player = _player()
@@ -178,11 +195,10 @@ func apply_beat(beat_id: String, skip_intro: bool = false, preserve_cutscene: bo
 				if builder.knot_clue_node != null:
 					builder.knot_clue_node.visible = false
 			_set_dawn_watchmen_active(false)
-			if clara_rope != null and is_instance_valid(clara_rope):
-				clara_rope.visible = true
-			if clara_home != null and is_instance_valid(clara_home):
-				clara_home.visible = true
+			_sync_clara_location("ropewalk")
 			if clock != null:
+				if clock.has_method("set_moonless_night"):
+					clock.set_moonless_night(false)
 				clock.set_time_and_weather(16.8, false)
 			if player != null and is_instance_valid(player):
 				player.global_position = origin + Vector3(-8.4, 0.15, 4.0)
@@ -203,9 +219,10 @@ func apply_beat(beat_id: String, skip_intro: bool = false, preserve_cutscene: bo
 				if builder.knot_clue_node != null:
 					builder.knot_clue_node.visible = false
 			_set_dawn_watchmen_active(false)
-			if clara_home != null and is_instance_valid(clara_home):
-				clara_home.visible = true
+			_sync_clara_location("cottage")
 			if clock != null:
+				if clock.has_method("set_moonless_night"):
+					clock.set_moonless_night(false)
 				clock.set_time_and_weather(19.2, false)
 			if player != null and is_instance_valid(player):
 				player.global_position = origin + Vector3(19.4, 0.18, 16.0)
@@ -228,17 +245,17 @@ func apply_beat(beat_id: String, skip_intro: bool = false, preserve_cutscene: bo
 				if builder.knot_clue_node != null:
 					builder.knot_clue_node.visible = true
 			_set_dawn_watchmen_active(false)
-			if clara_rope != null and is_instance_valid(clara_rope):
-				clara_rope.visible = false
-			if clara_home != null and is_instance_valid(clara_home):
-				clara_home.visible = false
+			_sync_clara_location("missing")
 			var interiors = slot.get("interiors", null)
 			if interiors != null and interiors.has_method("get_door_by_id"):
 				var door = interiors.get_door_by_id("willem_cottage")
 				if door != null and door.has_method("apply_blast_impulse"):
 					door.apply_blast_impulse(door.global_position + Vector3(-1.0, 1.0, 0.0), 8.0)
 			if clock != null:
-				clock.set_time_and_weather(6.05, false)
+				# Bug #25: True moonless dark night when Clara is taken — only lamps & Watchman cones light the streets!
+				if clock.has_method("set_moonless_night"):
+					clock.set_moonless_night(true)
+				clock.set_time_and_weather(2.4, false)
 			if player != null and is_instance_valid(player):
 				player.global_position = origin + Vector3(23.2, 0.66, 16.0)
 				player.velocity = Vector3.ZERO
@@ -257,13 +274,12 @@ func apply_beat(beat_id: String, skip_intro: bool = false, preserve_cutscene: bo
 				builder.set_gangplank_deployed(true)
 				if builder.knot_clue_node != null:
 					builder.knot_clue_node.visible = false
-			if clara_rope != null and is_instance_valid(clara_rope):
-				clara_rope.visible = false
-			if clara_home != null and is_instance_valid(clara_home):
-				clara_home.visible = false
+			_sync_clara_location("missing")
 			_set_dawn_watchmen_active(true)
 			if clock != null:
-				clock.set_time_and_weather(6.2, false)
+				if clock.has_method("set_moonless_night"):
+					clock.set_moonless_night(true)
+				clock.set_time_and_weather(3.1, false)
 			if player != null and is_instance_valid(player):
 				player.global_position = origin + Vector3(6.2, 0.15, 0.8)
 				player.velocity = Vector3.ZERO
@@ -284,11 +300,10 @@ func apply_beat(beat_id: String, skip_intro: bool = false, preserve_cutscene: bo
 					builder.knot_clue_node.visible = false
 				builder.set_gangplank_deployed(false)
 			_set_dawn_watchmen_active(false)
-			if clara_rope != null and is_instance_valid(clara_rope):
-				clara_rope.visible = true
-			if clara_home != null and is_instance_valid(clara_home):
-				clara_home.visible = true
+			_sync_clara_location("ropewalk")
 			if clock != null:
+				if clock.has_method("set_moonless_night"):
+					clock.set_moonless_night(false)
 				clock.set_time_and_weather(16.8, false)
 			if skip_intro or DisplayServer.get_name() == "headless":
 				GameState.ship_docked = true
@@ -347,6 +362,8 @@ func step_chapter1(delta: float) -> void:
 		var in_cottage: bool = (interiors.get_inside_zone_id() == "willem_cottage")
 		if in_cottage != _in_cottage_last:
 			_in_cottage_last = in_cottage
+			if in_cottage and GameState.current_step < GameState.QuestStep.DAWN_MISSING_CLARA and GameState.visited_clara:
+				_sync_clara_location("cottage")
 			var is_dawn := GameState.current_step >= GameState.QuestStep.DAWN_MISSING_CLARA
 			SoundManager.set_region_music(
 				"mus_stealth_night" if is_dawn else "mus_bruges_harbor",
@@ -585,10 +602,19 @@ func _start_sleep_cutscene() -> void:
 	_sleep_active = true
 	_sleep_stage = 0
 	_sleep_t = 0.0
+	var player = _player()
+	if player != null and is_instance_valid(player):
+		if player.has_method("reset_to_idle_pose"):
+			player.reset_to_idle_pose()
+		player.global_position = _origin() + Vector3(BED_LOCAL.x - 0.65, 0.65, BED_LOCAL.z)
 	var ui = _ui()
+	var d = _director()
 	if ui != null:
 		ui.set_cinematic_mode(true)
+		# Bug #17: Cut cleanly into darkness right as the boy gets into bed instead of standing around in daylight with black bars
 		ui.set_fade(1.0, false)
+	if d != null and d.has_method("_sync_mouse_and_controls"):
+		d._sync_mouse_and_controls()
 
 
 func _step_sleep_cutscene(delta: float) -> void:
@@ -728,44 +754,69 @@ func _step_ambush_virelai(delta: float) -> void:
 					d._sync_mouse_and_controls()
 
 
+func _is_looking_toward(target_world: Vector3, player, max_dist: float) -> Dictionary:
+	var ppos: Vector3 = player.global_position
+	var to_t := target_world - ppos
+	var dist := to_t.length()
+	if dist > max_dist:
+		return {"ok": false, "dist": dist, "dot": -1.0}
+	# Headless tests or point-blank touching (< 1.15m) always succeed cleanly
+	if DisplayServer.get_name() == "headless" or dist < 1.15:
+		return {"ok": true, "dist": dist, "dot": 1.0}
+	var fwd := Vector3.ZERO
+	if "camera" in player and player.camera != null and is_instance_valid(player.camera):
+		fwd = -(player.camera as Camera3D).global_transform.basis.z
+	elif "visual_root" in player and player.visual_root != null:
+		fwd = (player.visual_root as Node3D).global_transform.basis.z
+	fwd.y = 0.0
+	var flat_to := Vector3(to_t.x, 0.0, to_t.z)
+	if fwd.length_squared() < 0.001 or flat_to.length_squared() < 0.001:
+		return {"ok": true, "dist": dist, "dot": 1.0}
+	var dot := fwd.normalized().dot(flat_to.normalized())
+	return {"ok": dot >= 0.35, "dist": dist, "dot": dot}
+
+
 func _get_nearest_interactable() -> Dictionary:
 	var player = _player()
 	if player == null or not is_instance_valid(player):
 		return {}
-	var ppos: Vector3 = player.global_position
-	var local_p: Vector3 = ppos - _origin()
+	var origin := _origin()
 	var st := _state()
 	var candidates: Array[Dictionary] = []
 
+	# Bug #11: Tight realistic interact ranges + forward camera look-cone check
 	if not GameState.ship_moored:
-		var d_cleat := local_p.distance_to(CLEAT_LOCAL)
-		var d_bollard := local_p.distance_to(BOLLARD_LOCAL)
-		var d_moor := minf(d_cleat, d_bollard)
-		if d_cleat < 3.4 or d_bollard < 3.2:
-			candidates.append({"id": "moor", "label": "Moor De Zwaan", "score": d_moor - 0.8, "npc": null})
+		var r_cleat := _is_looking_toward(origin + CLEAT_LOCAL, player, 2.75)
+		var r_bollard := _is_looking_toward(origin + BOLLARD_LOCAL, player, 2.75)
+		if bool(r_cleat["ok"]) or bool(r_bollard["ok"]):
+			var dm := minf(float(r_cleat["dist"]), float(r_bollard["dist"]))
+			var dot_m := maxf(float(r_cleat["dot"]), float(r_bollard["dot"]))
+			candidates.append({"id": "moor", "label": "Moor De Zwaan", "score": dm - 0.5 + (1.0 - dot_m) * 0.8, "npc": null})
 
-	var d_board := local_p.distance_to(NOTICEBOARD_LOCAL)
-	if d_board < 3.4:
-		candidates.append({"id": "noticeboard", "label": "Read Harbor Ordinance", "score": d_board - 0.2, "npc": null})
+	var r_board := _is_looking_toward(origin + NOTICEBOARD_LOCAL, player, 2.35)
+	if bool(r_board["ok"]):
+		candidates.append({"id": "noticeboard", "label": "Read Harbor Ordinance", "score": float(r_board["dist"]) + (1.0 - float(r_board["dot"])) * 0.8, "npc": null})
 
 	if GameState.current_step == GameState.QuestStep.DAWN_MISSING_CLARA and not GameState.inspected_knot_clue:
-		var d_clue := local_p.distance_to(KNOT_CLUE_LOCAL)
-		if d_clue < 3.2:
-			candidates.append({"id": "knot_clue", "label": "Inspect Torn Leather Strap", "score": d_clue - 0.9, "npc": null})
+		var r_clue := _is_looking_toward(origin + KNOT_CLUE_LOCAL, player, 2.35)
+		if bool(r_clue["ok"]):
+			candidates.append({"id": "knot_clue", "label": "Inspect Torn Leather Strap", "score": float(r_clue["dist"]) - 0.6 + (1.0 - float(r_clue["dot"])) * 0.6, "npc": null})
 
 	if GameState.current_step < GameState.QuestStep.DAWN_MISSING_CLARA:
-		var d_bed := local_p.distance_to(BED_LOCAL)
-		if d_bed < 3.0:
-			candidates.append({"id": "bed", "label": "Rest on Straw Pallet", "score": d_bed - 0.4, "npc": null})
+		var r_bed := _is_looking_toward(origin + BED_LOCAL, player, 2.35)
+		if bool(r_bed["ok"]):
+			candidates.append({"id": "bed", "label": "Rest on Straw Pallet", "score": float(r_bed["dist"]) - 0.2 + (1.0 - float(r_bed["dot"])) * 0.7, "npc": null})
 
 	if not GameState.shuttle_pouch_recovered:
-		var d_shuttle := local_p.distance_to(SHUTTLE_POUCH_LOCAL)
-		if d_shuttle < 3.0:
-			candidates.append({"id": "shuttle", "label": "Recover Brass Shuttle", "score": d_shuttle - 0.6, "npc": null})
+		var r_shut := _is_looking_toward(origin + SHUTTLE_POUCH_LOCAL, player, 2.35)
+		if bool(r_shut["ok"]):
+			candidates.append({"id": "shuttle", "label": "Recover Brass Shuttle", "score": float(r_shut["dist"]) - 0.3, "npc": null})
 
 	var barge = slot.get("barge_portal", null)
-	if barge != null and is_instance_valid(barge) and barge.is_player_near(ppos, 3.6):
-		candidates.append({"id": "barge", "label": "Hail Zwin Canal Barge", "score": ppos.distance_to(barge.global_position) - 0.1, "npc": null})
+	if barge != null and is_instance_valid(barge):
+		var r_barge := _is_looking_toward(barge.global_position, player, 3.0)
+		if bool(r_barge["ok"]):
+			candidates.append({"id": "barge", "label": "Hail Zwin Canal Barge", "score": float(r_barge["dist"]) + (1.0 - float(r_barge["dot"])) * 0.8, "npc": null})
 
 	for pair in [
 		[st.get("hendrick", null), "hendrick", "Speak — Shipmaster Hendrik"],
@@ -780,9 +831,9 @@ func _get_nearest_interactable() -> Dictionary:
 	]:
 		var n = pair[0]
 		if n != null and is_instance_valid(n) and n.visible:
-			var dn: float = ppos.distance_to((n as Node3D).global_position)
-			if dn < 3.4:
-				candidates.append({"id": str(pair[1]), "label": str(pair[2]), "score": dn, "npc": n})
+			var rn := _is_looking_toward((n as Node3D).global_position, player, 2.45)
+			if bool(rn["ok"]):
+				candidates.append({"id": str(pair[1]), "label": str(pair[2]), "score": float(rn["dist"]) + (1.0 - float(rn["dot"])) * 0.9, "npc": n})
 
 	if candidates.is_empty():
 		return {}
