@@ -34,6 +34,9 @@ var _ambush_active: bool = false
 var _ambush_stage: int = 0
 var _ambush_t: float = 0.0
 var _in_cottage_last: bool = false
+var _unmoored_away_t: float = 0.0
+var _unmoored_warn_stage: int = 0
+var _mission_failed_shown: bool = false
 
 
 func setup(overworld_ref, slot_ref: Dictionary) -> void:
@@ -133,16 +136,28 @@ func _set_ambush_cast_visible(vis: bool) -> void:
 			a.collision_layer = 1 if vis else 0
 
 
-func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
+func apply_beat(beat_id: String, skip_intro: bool = false, preserve_cutscene: bool = false) -> void:
 	var builder = _builder()
 	var player = _player()
 	var st := _state()
 	var origin := _origin()
+	var ui = _ui()
 
 	_ship_intro_active = false
-	_sleep_active = false
+	if not preserve_cutscene:
+		_sleep_active = false
+		if ui != null:
+			if ui.has_method("set_cinematic_mode"):
+				ui.set_cinematic_mode(false)
+			if ui.has_method("set_fade"):
+				ui.set_fade(0.0, false)
 	_ambush_active = false
+	_unmoored_away_t = 0.0
+	_unmoored_warn_stage = 0
+	_mission_failed_shown = false
 	_set_ambush_cast_visible(false)
+	if overworld != null and overworld.has_method("set_dragon_awakened"):
+		overworld.set_dragon_awakened(false)
 
 	var vir = st.get("virelai", null)
 	if vir != null and is_instance_valid(vir):
@@ -257,7 +272,7 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			SoundManager.clear_dynamic_music_state()
 			SoundManager.set_region_music("mus_stealth_night", "amb_dawn_tension", 1.6)
 			SoundManager.notify_combat_activity(16.0)
-			_trigger_brotherhood_ambush(true)
+			_trigger_brotherhood_ambush(DisplayServer.get_name() == "headless")
 
 		_: # ch1_ship_arrival
 			GameState.current_step = GameState.QuestStep.ON_THE_SHIP
@@ -276,6 +291,7 @@ func apply_beat(beat_id: String, skip_intro: bool = false) -> void:
 			if clock != null:
 				clock.set_time_and_weather(16.8, false)
 			if skip_intro or DisplayServer.get_name() == "headless":
+				GameState.ship_docked = true
 				if builder != null:
 					builder.set_ship_arrival_progress(1.0)
 					if builder.herring_crate != null and is_instance_valid(builder.herring_crate):
@@ -367,6 +383,11 @@ func step_chapter1(delta: float) -> void:
 			GameState.current_step = GameState.QuestStep.EXPLORE_BRUGES
 			GameState.emit_signal("state_updated")
 
+		# BLOCKER #15: Zero invisible walls — player CAN jump off De Zwaan before mooring,
+		# but Hendrik shouts escalating call-backs and straying too far / too long triggers GTA-style Mission Failed.
+		if GameState.current_step == GameState.QuestStep.ON_THE_SHIP and GameState.ship_docked and not GameState.ship_moored and not _ship_intro_active and not _mission_failed_shown:
+			_step_unmoored_abandon_check(delta, local_p)
+
 		# Auto-trigger Brotherhood Ambush when slipping toward Church Pulpit during Dawn
 		var ui = _ui()
 		if (
@@ -399,11 +420,74 @@ func _finish_ship_arrival() -> void:
 			d._sync_mouse_and_controls()
 
 
+func _step_unmoored_abandon_check(delta: float, local_p: Vector3) -> void:
+	var ui = _ui()
+	if ui != null and ui.is_blocking_gameplay():
+		return
+	var ship_anchor := Vector3(-15.5, 0.7, 3.5)
+	var dist := Vector2(local_p.x - ship_anchor.x, local_p.z - ship_anchor.z).length()
+	var left_ship := (local_p.x > -12.6) or (dist > 6.5)
+	if not left_ship:
+		_unmoored_away_t = 0.0
+		return
+
+	_unmoored_away_t += delta
+	var hendrick = _state().get("hendrick", null)
+
+	if _unmoored_warn_stage == 0:
+		_unmoored_warn_stage = 1
+		var line1 := "You might be young and able to get off without the plank, boy, but not this old body! Tie that bow line!"
+		if hendrick != null and is_instance_valid(hendrick) and hendrick.has_method("say"):
+			hendrick.say(line1, 4.5)
+		_emit_status("Hendrik: \"%s\"" % line1)
+	elif _unmoored_warn_stage == 1 and (_unmoored_away_t >= 4.0 or dist >= 12.0):
+		_unmoored_warn_stage = 2
+		var line2 := "Don't forget to unload the salt-herring crate!"
+		if hendrick != null and is_instance_valid(hendrick) and hendrick.has_method("say"):
+			hendrick.say(line2, 4.2)
+		_emit_status("Hendrik: \"%s\"" % line2)
+	elif _unmoored_warn_stage == 2 and (_unmoored_away_t >= 8.0 or dist >= 18.0):
+		_unmoored_warn_stage = 3
+		var line3 := "Boy, get back here! Moor De Zwaan before she drifts!"
+		if hendrick != null and is_instance_valid(hendrick) and hendrick.has_method("say"):
+			hendrick.say(line3, 4.5)
+		_emit_status("Hendrik: \"%s\"" % line3)
+
+	if _unmoored_away_t >= 14.0 or dist >= 25.0:
+		_trigger_unmoored_mission_failed()
+
+
+func _trigger_unmoored_mission_failed() -> void:
+	if _mission_failed_shown:
+		return
+	_mission_failed_shown = true
+	var ui = _ui()
+	var d = _director()
+	if ui != null and ui.has_method("show_chapter_checkpoint"):
+		ui.show_chapter_checkpoint(
+			"MISSION FAILED",
+			"You went too far from De Zwaan before mooring the ship and unloading the salt-herring crate.",
+			"Retry From Deck",
+			func():
+				apply_beat("ch1_ship_arrival", true)
+				if ui != null:
+					ui.hide_all_overlays()
+					ui.set_hud_visible(true)
+				if d != null and d.has_method("_sync_mouse_and_controls"):
+					d._sync_mouse_and_controls()
+		)
+		if d != null and d.has_method("_sync_mouse_and_controls"):
+			d._sync_mouse_and_controls()
+
+
 func complete_mooring() -> void:
 	if GameState.ship_moored:
 		return
 	GameState.ship_docked = true
 	GameState.ship_moored = true
+	_unmoored_away_t = 0.0
+	_unmoored_warn_stage = 0
+	_mission_failed_shown = false
 	var builder = _builder()
 	if builder != null and builder.has_method("set_gangplank_deployed"):
 		builder.set_gangplank_deployed(true)
@@ -501,7 +585,7 @@ func _step_sleep_cutscene(delta: float) -> void:
 	elif _sleep_stage == 2 and _sleep_t >= 2.25:
 		_sleep_stage = 3
 		SoundManager.play_door()
-		apply_beat("ch1_dawn_missing_clara", true)
+		apply_beat("ch1_dawn_missing_clara", true, true)
 		if ui != null:
 			ui.set_fade(0.0, false)
 	elif _sleep_stage == 3 and _sleep_t >= 3.05:
@@ -564,17 +648,20 @@ func _step_ambush_virelai(delta: float) -> void:
 			if ui != null:
 				ui.show_chapter_checkpoint(
 					"Chapter I Complete — Smoke Over Flanders",
-					"Bound for the Brotherhood Sanctuary atop Virelai.",
-					"Continue to Heverlee Valley (3D Sandbox)",
+					"Bound for the Brotherhood Sanctuary atop Virelai. Months later, you and your bonded Golden Dragon begin your stand in the Brabant Fens.",
+					"Continue to Brabant Fens (3D Sandbox)",
 					func():
 						if d != null:
-							d.load_region("heverlee_valley")
+							GameState.init_brabant_sandbox()
+							d.load_region("brabant_fens", {"skip_intro": true})
 							if d.ui != null:
 								d.ui.hide_all_overlays()
 								d.ui.set_hud_visible(true)
 							if d.has_method("_sync_mouse_and_controls"):
 								d._sync_mouse_and_controls()
 				)
+				if d != null and d.has_method("_sync_mouse_and_controls"):
+					d._sync_mouse_and_controls()
 
 
 func _get_nearest_interactable() -> Dictionary:

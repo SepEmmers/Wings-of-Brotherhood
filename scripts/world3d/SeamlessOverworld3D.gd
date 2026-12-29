@@ -1743,6 +1743,8 @@ func teleport_to_district(district_id: String, spawn_id: String = "default", opt
 		_dragon_awakened = true
 	elif district_id == "heverlee_valley":
 		_dragon_awakened = true
+	elif district_id == "port_of_bruges" and (opts.get("show_dragon", false) != true):
+		_dragon_awakened = false
 	_sync_dragon_visibility()
 
 	var b_title := str(opts.get("banner_title", ""))
@@ -1829,11 +1831,24 @@ func _get_local_spawn_xz(district_id: String, spawn_id: String) -> Vector2:
 # CONTROLS, CAMERA, TIME/WEATHER & PLAYTEST HELPERS
 # ==============================================================================
 
+func set_dragon_awakened(awakened: bool) -> void:
+	_dragon_awakened = awakened
+	_sync_dragon_visibility()
+
+
 func _sync_dragon_visibility() -> void:
 	if dragon == null or not is_instance_valid(dragon):
 		return
+	if not _dragon_awakened and ("is_mounted" in dragon) and dragon.is_mounted:
+		if dragon.has_method("set_mounted"):
+			dragon.set_mounted(false)
+		else:
+			dragon.is_mounted = false
+		if player != null and is_instance_valid(player) and ("riding_dragon" in player):
+			player.riding_dragon = false
 	dragon.visible = _dragon_awakened
 	dragon.set_physics_process(_dragon_awakened)
+	dragon.set_process(_dragon_awakened)
 
 
 func set_time_of_day(hour: float) -> void:

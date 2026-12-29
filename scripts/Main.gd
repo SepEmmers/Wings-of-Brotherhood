@@ -703,8 +703,11 @@ func embark_from_title(boy_name: String = "Bram") -> void:
 	if active_region != null and active_region.player != null and active_region.player.camera != null:
 		active_region.player.camera.current = true
 	if current_region_id == "port_of_bruges":
+		GameState.reset_prologue(GameState.player_name)
 		SoundManager.clear_dynamic_music_state()
 		SoundManager.set_region_music("mus_bruges_harbor", "amb_harbor", 2.2)
+		if active_region != null and active_region.has_method("set_dragon_awakened"):
+			active_region.set_dragon_awakened(false)
 		if active_region != null and active_region.has_method("apply_beat"):
 			active_region.apply_beat("ch1_ship_arrival", false)
 	elif current_region_id == "brabant_fens":
@@ -731,13 +734,22 @@ func _on_start_game_requested(boy_name: String) -> void:
 
 func _on_playtest_jump_requested(preset_id: String) -> void:
 	if ui != null:
+		if ui.has_method("set_cinematic_mode"):
+			ui.set_cinematic_mode(false)
+		if ui.has_method("set_fade"):
+			ui.set_fade(0.0, false)
 		ui.hide_all_overlays()
 		ui.set_hud_visible(true)
 	_drone_active = false
+	GameState.city_heat = 0.0
+	GameState.is_imprisoned = false
+	GameState.boy_hp = GameState.boy_max_hp
 	if preset_id.begins_with("brabant_"):
 		GameState.init_brabant_sandbox()
 		if current_region_id != "brabant_fens":
 			load_region("brabant_fens", {"skip_intro": true})
+		if active_region != null and active_region.has_method("set_dragon_awakened"):
+			active_region.set_dragon_awakened(true)
 		SoundManager.clear_dynamic_music_state()
 		SoundManager.set_region_music("mus_heverlee_valley", "amb_wilds", 1.8)
 		if active_region == null:
@@ -888,9 +900,12 @@ func _on_playtest_jump_requested(preset_id: String) -> void:
 		_sync_mouse_and_controls()
 		return
 	if preset_id.begins_with("ch1_"):
+		GameState.reset_prologue(GameState.player_name)
 		if current_region_id != "port_of_bruges":
-			load_region("port_of_bruges", {"beat": preset_id, "skip_intro": true})
-		elif active_region != null and active_region.has_method("apply_beat"):
+			load_region("port_of_bruges", {"beat": preset_id, "skip_intro": true, "show_dragon": false})
+		if active_region != null and active_region.has_method("set_dragon_awakened"):
+			active_region.set_dragon_awakened(false)
+		if active_region != null and active_region.has_method("apply_beat"):
 			active_region.apply_beat(preset_id, preset_id != "ch1_ship_arrival")
 		_sync_mouse_and_controls()
 		return

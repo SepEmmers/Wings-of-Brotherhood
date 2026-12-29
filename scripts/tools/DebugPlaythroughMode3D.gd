@@ -193,24 +193,29 @@ func _init_session_storage() -> void:
 func _sync_bug_counter_from_log() -> void:
 	var switched := (_bug_id_synced_path != bug_log_md_path)
 	_bug_id_synced_path = bug_log_md_path
-	if bug_log_md_path.is_empty() or not FileAccess.file_exists(bug_log_md_path):
-		if switched:
-			bug_count = 0
-		return
-	var txt := FileAccess.get_file_as_string(bug_log_md_path)
+	var max_id := _scan_max_bug_id_in_file(bug_log_md_path)
+	# Also scan archive when using the real repo log so archived IDs are never reused
+	if bug_log_md_path.ends_with("PLAYTHROUGH_BUG_LOG.md"):
+		var arch_path := bug_log_md_path.get_base_dir().path_join("archive").path_join("PLAYTHROUGH_BUG_LOG_ARCHIVE.md")
+		max_id = maxi(max_id, _scan_max_bug_id_in_file(arch_path))
+	bug_count = max_id if switched else maxi(bug_count, max_id)
+
+
+func _scan_max_bug_id_in_file(path: String) -> int:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return 0
+	var txt := FileAccess.get_file_as_string(path)
 	if txt.is_empty():
-		if switched:
-			bug_count = 0
-		return
+		return 0
 	var re := RegEx.new()
 	if re.compile("##\\s*\\[[^\\]]+\\]\\s*Bug\\s*#(\\d+)") != OK:
-		return
+		return 0
 	var max_id := 0
 	for m in re.search_all(txt):
 		var n := int(m.get_string(1))
 		if n > max_id:
 			max_id = n
-	bug_count = max_id if switched else maxi(bug_count, max_id)
+	return max_id
 
 
 func step_frame(delta: float) -> void:
