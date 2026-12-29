@@ -25,12 +25,14 @@ const CATEGORIES: Array[String] = DEFAULT_CATEGORIES
 
 const MAX_CATEGORY_NAME_LEN: int = 32
 const DEFAULT_STATUS_TEXT: String = "Appends to docs/PLAYTHROUGH_BUG_LOG.md + tools/debug_playthrough/<session>/"
+const VISUALS_STATUS_TEXT: String = "Appends to docs/PLAYTHROUGH_VISUALS_LOG.md (separate non-bug visuals log)"
 
 const SEVERITIES: Array[String] = [
 	"Blocker",
 	"Major",
 	"Minor",
 	"Polish",
+	"Visuals",
 ]
 
 const INCLUDE_DEFS: Array[Dictionary] = [
@@ -64,6 +66,7 @@ var _status_lbl: Label = null
 var _sb_chip_idle: StyleBoxFlat
 var _sb_chip_active: StyleBoxFlat
 var _sb_sev_active: StyleBoxFlat
+var _sb_vis_active: StyleBoxFlat
 var _sb_inc_active: StyleBoxFlat
 var _sb_del_idle: StyleBoxFlat
 var _sb_del_hover: StyleBoxFlat
@@ -93,6 +96,7 @@ func _ready() -> void:
 	_sb_chip_idle = _flat_sb(Color(0.13, 0.15, 0.20, 0.95), Color(0.32, 0.37, 0.46, 0.85), 1)
 	_sb_chip_active = _flat_sb(Color(0.22, 0.34, 0.48, 0.98), Color(0.42, 0.84, 1.0, 1.0), 2)
 	_sb_sev_active = _flat_sb(Color(0.46, 0.16, 0.14, 0.98), Color(1.0, 0.48, 0.34, 1.0), 2)
+	_sb_vis_active = _flat_sb(Color(0.32, 0.18, 0.46, 0.98), Color(0.78, 0.56, 1.0, 1.0), 2)
 	_sb_inc_active = _flat_sb(Color(0.14, 0.32, 0.24, 0.96), Color(0.42, 0.86, 0.58, 0.96), 1, 6)
 	_sb_del_idle = _flat_sb(Color(0.18, 0.12, 0.14, 0.92), Color(0.42, 0.24, 0.26, 0.80), 1, 2)
 	_sb_del_hover = _flat_sb(Color(0.55, 0.16, 0.16, 0.98), Color(1.0, 0.44, 0.44, 1.0), 1, 2)
@@ -207,6 +211,8 @@ func _ready() -> void:
 		sb.text = s
 		sb.custom_minimum_size = Vector2(92, 24)
 		sb.add_theme_font_size_override("font_size", 11)
+		if s == "Visuals":
+			sb.tooltip_text = "Non-bug visual polish (looks bad / art tweak) — appends to docs/PLAYTHROUGH_VISUALS_LOG.md"
 		sb.pressed.connect(func(): _select_severity(s))
 		sev_row.add_child(sb)
 		_sev_buttons[s] = sb
@@ -502,7 +508,10 @@ func open_report(shot_img: Image, summary_text: String, default_category: String
 	_note_edit.text = ""
 	if _new_cat_edit != null:
 		_new_cat_edit.text = ""
-	_set_status(DEFAULT_STATUS_TEXT)
+	if selected_severity == "Visuals":
+		_set_status(VISUALS_STATUS_TEXT, Color(0.80, 0.68, 0.98))
+	else:
+		_set_status(DEFAULT_STATUS_TEXT)
 	if shot_img != null and not shot_img.is_empty():
 		_preview_tex.texture = ImageTexture.create_from_image(shot_img)
 	else:
@@ -569,6 +578,20 @@ func _select_category(cat: String) -> void:
 
 func _select_severity(sev: String) -> void:
 	selected_severity = sev
+	if sev == "Visuals":
+		if not _user_edited_includes:
+			include_sections = {
+				"location": true,
+				"raycasts": true,
+				"perf": false,
+				"world": false,
+				"errors": false,
+			}
+		_set_status(VISUALS_STATUS_TEXT, Color(0.80, 0.68, 0.98))
+	else:
+		if not _user_edited_includes:
+			include_sections = default_include_for_category(selected_category)
+		_set_status(DEFAULT_STATUS_TEXT)
 	_refresh_chip_styles()
 
 
@@ -581,7 +604,8 @@ func _refresh_chip_styles() -> void:
 	for s in _sev_buttons.keys():
 		var sb: Button = _sev_buttons[s]
 		var on := (str(s) == selected_severity)
-		sb.add_theme_stylebox_override("normal", _sb_sev_active if on else _sb_chip_idle)
+		var active_sb := _sb_vis_active if str(s) == "Visuals" else _sb_sev_active
+		sb.add_theme_stylebox_override("normal", active_sb if on else _sb_chip_idle)
 		sb.add_theme_color_override("font_color", Color(1.0, 0.95, 0.90) if on else Color(0.78, 0.84, 0.90))
 	for idef in INCLUDE_DEFS:
 		var k: String = str(idef["key"])

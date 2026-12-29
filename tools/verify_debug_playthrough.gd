@@ -42,7 +42,7 @@ func _run_all() -> void:
 	# Route test logs to a clean temporary directory so we don't pollute docs/PLAYTHROUGH_BUG_LOG.md
 	var tmp_dir := ProjectSettings.globalize_path("user://verify_debug_playthrough_tmp")
 	DirAccess.make_dir_recursive_absolute(tmp_dir)
-	for old_f in ["frametime_spikes.jsonl", "bugs.jsonl", "anomalies.jsonl", "session_summary.md", "PLAYTHROUGH_BUG_LOG_TEST.md", "bug_categories.json"]:
+	for old_f in ["frametime_spikes.jsonl", "bugs.jsonl", "anomalies.jsonl", "session_summary.md", "PLAYTHROUGH_BUG_LOG_TEST.md", "PLAYTHROUGH_VISUALS_LOG_TEST.md", "bug_categories.json"]:
 		var old_p := tmp_dir.path_join(old_f)
 		if FileAccess.file_exists(old_p):
 			DirAccess.remove_absolute(old_p)
@@ -52,6 +52,7 @@ func _run_all() -> void:
 	dbg.bugs_jsonl_path = tmp_dir.path_join("bugs.jsonl")
 	dbg.anomalies_jsonl_path = tmp_dir.path_join("anomalies.jsonl")
 	dbg.bug_log_md_path = tmp_dir.path_join("PLAYTHROUGH_BUG_LOG_TEST.md")
+	dbg.visuals_log_md_path = tmp_dir.path_join("PLAYTHROUGH_VISUALS_LOG_TEST.md")
 	if dbg.bug_modal != null:
 		dbg.bug_modal.load_categories(tmp_dir.path_join("bug_categories.json"))
 	dbg.profiler.init_session(tmp_dir)
@@ -181,6 +182,25 @@ func _run_all() -> void:
 	var b4_idx := md_txt3.find("Bug #4")
 	var b4_slice := md_txt3.substr(b4_idx) if b4_idx != -1 else ""
 	_check(b4_idx != -1 and b4_slice.find("- **Raycasts:**") == -1 and b4_slice.find("- **Perf:**") == -1 and b4_slice.find("- **World & State:**") == -1, "Toggled-off sections (Raycasts/Perf/World) are omitted from Markdown entry")
+
+	# 3d. Separate 'Visuals' severity writes to PLAYTHROUGH_VISUALS_LOG.md with its own counter
+	var bug_count_before_vis: int = int(dbg.bug_count)
+	dbg.open_bug_report_modal("Visual/Z-Fight")
+	bm._select_severity("Visuals")
+	bm._note_edit.text = "Roof thatch looks too flat in afternoon light"
+	bm._submit()
+	_check(dbg.bug_count == bug_count_before_vis and dbg.visuals_count == 1, "Visuals severity uses separate visuals_count (1) without bumping bug_count")
+	_check(FileAccess.file_exists(dbg.visuals_log_md_path), "Separate PLAYTHROUGH_VISUALS_LOG_TEST.md created")
+	var vis_txt := FileAccess.get_file_as_string(dbg.visuals_log_md_path)
+	_check(vis_txt.find("## [VISUALS] Visual #1") != -1 and vis_txt.find("Roof thatch looks too flat") != -1, "Visuals log records Visual #1 cleanly")
+	# Simulate restart against existing visuals log -> next visual is Visual #2
+	dbg.visuals_count = 0
+	dbg._visuals_id_synced_path = ""
+	dbg.open_bug_report_modal("Visual/Z-Fight")
+	bm._select_severity("Visuals")
+	bm._note_edit.text = "Lantern glow feels slightly dim"
+	bm._submit()
+	_check(dbg.visuals_count == 2, "New session resumes visuals numbering at Visual #2")
 
 	# 4. Triage Helpers (Unstuck, Blink, God+NoHeat, Speed Cycle)
 	player.global_position = Vector3(10.0, -40.0, 10.0)

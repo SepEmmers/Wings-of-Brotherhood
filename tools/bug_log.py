@@ -23,9 +23,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_LOG = REPO_ROOT / "docs" / "PLAYTHROUGH_BUG_LOG.md"
 DEFAULT_ARCHIVE = REPO_ROOT / "docs" / "archive" / "PLAYTHROUGH_BUG_LOG_ARCHIVE.md"
+DEFAULT_VISUALS_LOG = REPO_ROOT / "docs" / "PLAYTHROUGH_VISUALS_LOG.md"
+DEFAULT_VISUALS_ARCHIVE = REPO_ROOT / "docs" / "archive" / "PLAYTHROUGH_VISUALS_LOG_ARCHIVE.md"
 
 HEADER_RE = re.compile(
-    r"^##\s*\[(?P<sev>[^\]]+)\]\s*Bug\s*#(?P<id>\d+)\s*(?:—|--|-)\s*(?P<cat>.+?)\s*\(`(?P<ts>[^`]+)`\)\s*$"
+    r"^##\s*\[(?P<sev>[^\]]+)\]\s*(?P<kind>Bug|Visual)\s*#(?P<id>\d+)\s*(?:—|--|-)\s*(?P<cat>.+?)\s*\(`(?P<ts>[^`]+)`\)\s*$"
 )
 NOTE_RE = re.compile(r"^-\s*\*\*Note:\*\*\s*(.*)$")
 
@@ -38,9 +40,10 @@ class BugEntry:
     timestamp: str
     note: str
     body_lines: list[str]
+    kind: str = "Bug"
 
     def render(self) -> str:
-        hdr = f"## [{self.severity}] Bug #{self.bug_id} — {self.category} (`{self.timestamp}`)"
+        hdr = f"## [{self.severity}] {self.kind} #{self.bug_id} — {self.category} (`{self.timestamp}`)"
         body = "\n".join(self.body_lines).rstrip()
         return f"---\n{hdr}\n{body}\n"
 
@@ -77,6 +80,7 @@ def parse_log(path: Path) -> tuple[str, list[BugEntry]]:
                 timestamp=cur_header.group("ts").strip(),
                 note=note,
                 body_lines=cur_body,
+                kind=cur_header.group("kind").strip(),
             )
         )
         cur_header = None
@@ -300,9 +304,10 @@ def cmd_archive(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Filter, renumber, and archive PLAYTHROUGH_BUG_LOG.md")
-    ap.add_argument("--log", default=str(DEFAULT_LOG), help="Path to open bug log")
-    ap.add_argument("--archive", default=str(DEFAULT_ARCHIVE), help="Path to archived bug log")
+    ap = argparse.ArgumentParser(description="Filter, renumber, and archive PLAYTHROUGH_BUG_LOG.md / PLAYTHROUGH_VISUALS_LOG.md")
+    ap.add_argument("--visuals", action="store_true", help="Operate on docs/PLAYTHROUGH_VISUALS_LOG.md and its archive")
+    ap.add_argument("--log", default=None, help="Path to open log")
+    ap.add_argument("--archive", default=None, help="Path to archived log")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p_stats = sub.add_parser("stats", help="Show bug counts and duplicate ID warnings")
@@ -330,6 +335,10 @@ def main() -> int:
     p_arch.set_defaults(func=cmd_archive)
 
     args = ap.parse_args()
+    if args.log is None:
+        args.log = str(DEFAULT_VISUALS_LOG if args.visuals else DEFAULT_LOG)
+    if args.archive is None:
+        args.archive = str(DEFAULT_VISUALS_ARCHIVE if args.visuals else DEFAULT_ARCHIVE)
     return int(args.func(args))
 
 

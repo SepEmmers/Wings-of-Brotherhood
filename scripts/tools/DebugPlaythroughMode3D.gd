@@ -42,10 +42,13 @@ var session_dir: String = ""
 var bugs_jsonl_path: String = ""
 var anomalies_jsonl_path: String = ""
 var bug_log_md_path: String = ""
+var visuals_log_md_path: String = ""
 var godot_log_path: String = ""
 
 var bug_count: int = 0
 var _bug_id_synced_path: String = ""
+var visuals_count: int = 0
+var _visuals_id_synced_path: String = ""
 var anomaly_count: int = 0
 var live_godot_error_count: int = 0
 var last_godot_error_line: String = ""
@@ -176,8 +179,10 @@ func _init_session_storage() -> void:
 	var docs_dir := ProjectSettings.globalize_path("res://docs")
 	if DirAccess.dir_exists_absolute(docs_dir):
 		bug_log_md_path = docs_dir.path_join("PLAYTHROUGH_BUG_LOG.md")
+		visuals_log_md_path = docs_dir.path_join("PLAYTHROUGH_VISUALS_LOG.md")
 	else:
 		bug_log_md_path = session_dir.path_join("PLAYTHROUGH_BUG_LOG.md")
+		visuals_log_md_path = session_dir.path_join("PLAYTHROUGH_VISUALS_LOG.md")
 
 	godot_log_path = ProjectSettings.globalize_path("res://tools/debug_playthrough/latest_godot.log")
 	live_godot_error_count = 0
@@ -187,28 +192,39 @@ func _init_session_storage() -> void:
 	if profiler != null:
 		profiler.init_session(session_dir)
 	_sync_bug_counter_from_log()
+	_sync_visuals_counter_from_log()
 	_last_orphan_baseline = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
 
 
 func _sync_bug_counter_from_log() -> void:
 	var switched := (_bug_id_synced_path != bug_log_md_path)
 	_bug_id_synced_path = bug_log_md_path
-	var max_id := _scan_max_bug_id_in_file(bug_log_md_path)
+	var max_id := _scan_max_entry_id_in_file(bug_log_md_path, "Bug")
 	# Also scan archive when using the real repo log so archived IDs are never reused
 	if bug_log_md_path.ends_with("PLAYTHROUGH_BUG_LOG.md"):
 		var arch_path := bug_log_md_path.get_base_dir().path_join("archive").path_join("PLAYTHROUGH_BUG_LOG_ARCHIVE.md")
-		max_id = maxi(max_id, _scan_max_bug_id_in_file(arch_path))
+		max_id = maxi(max_id, _scan_max_entry_id_in_file(arch_path, "Bug"))
 	bug_count = max_id if switched else maxi(bug_count, max_id)
 
 
-func _scan_max_bug_id_in_file(path: String) -> int:
+func _sync_visuals_counter_from_log() -> void:
+	var switched := (_visuals_id_synced_path != visuals_log_md_path)
+	_visuals_id_synced_path = visuals_log_md_path
+	var max_id := _scan_max_entry_id_in_file(visuals_log_md_path, "Visual")
+	if visuals_log_md_path.ends_with("PLAYTHROUGH_VISUALS_LOG.md"):
+		var arch_path := visuals_log_md_path.get_base_dir().path_join("archive").path_join("PLAYTHROUGH_VISUALS_LOG_ARCHIVE.md")
+		max_id = maxi(max_id, _scan_max_entry_id_in_file(arch_path, "Visual"))
+	visuals_count = max_id if switched else maxi(visuals_count, max_id)
+
+
+func _scan_max_entry_id_in_file(path: String, kind: String = "Bug") -> int:
 	if path.is_empty() or not FileAccess.file_exists(path):
 		return 0
 	var txt := FileAccess.get_file_as_string(path)
 	if txt.is_empty():
 		return 0
 	var re := RegEx.new()
-	if re.compile("##\\s*\\[[^\\]]+\\]\\s*Bug\\s*#(\\d+)") != OK:
+	if re.compile("##\\s*\\[[^\\]]+\\]\\s*" + kind + "\\s*#(\\d+)") != OK:
 		return 0
 	var max_id := 0
 	for m in re.search_all(txt):
@@ -753,7 +769,11 @@ func _on_modal_submitted(category: String, severity: String, note: String, inclu
 		if director.has_method("_sync_mouse_and_controls"):
 			director._sync_mouse_and_controls()
 		if director.has_method("show_toast"):
-			director.show_toast("Saved Bug #%d [%s] -> docs/PLAYTHROUGH_BUG_LOG.md" % [int(rec.get("bug_id", bug_count)), category])
+			var is_vis: bool = (severity.strip_edges().to_lower() == "visuals")
+			if is_vis:
+				director.show_toast("Saved Visual #%d [%s] -> docs/PLAYTHROUGH_VISUALS_LOG.md" % [int(rec.get("bug_id", visuals_count)), category])
+			else:
+				director.show_toast("Saved Bug #%d [%s] -> docs/PLAYTHROUGH_BUG_LOG.md" % [int(rec.get("bug_id", bug_count)), category])
 
 
 func _on_modal_cancelled() -> void:
@@ -766,19 +786,33 @@ func _on_modal_cancelled() -> void:
 
 
 func _save_bug_report(category: String, severity: String, note: String, shot: Image, ctx: Dictionary, include_sections: Dictionary = {}) -> Dictionary:
-	if _bug_id_synced_path != bug_log_md_path:
-		_sync_bug_counter_from_log()
-	bug_count += 1
+	var is_visuals: bool = (severity.strip_edges().to_lower() == "visuals")
+	var entry_id: int = 0
+	var entry_kind: String = "Visual" if is_visuals else "Bug"
+	var target_md_path: String = visuals_log_md_path if is_visuals else bug_log_md_path
+	if is_visuals:
+		if _visuals_id_synced_path != visuals_log_md_path:
+			_sync_visuals_counter_from_log()
+		visuals_count += 1
+		entry_id = visuals_count
+	else:
+		if _bug_id_synced_path != bug_log_md_path:
+			_sync_bug_counter_from_log()
+		bug_count += 1
+		entry_id = bug_count
+
 	var inc: Dictionary = include_sections if not include_sections.is_empty() else BugModalScript.default_include_for_category(category)
 	var slug := category.to_lower().replace("/", "_").replace(" ", "_").replace("-", "_")
-	var img_name := "bug_%03d_%s.png" % [bug_count, slug]
+	var prefix := "vis" if is_visuals else "bug"
+	var img_name := "%s_%03d_%s.png" % [prefix, entry_id, slug]
 	var img_abs := session_dir.path_join(img_name)
 	var saved_img := false
 	if shot != null and not shot.is_empty():
 		saved_img = (shot.save_png(img_abs) == OK)
 
 	var rec := {
-		"bug_id": bug_count,
+		"bug_id": entry_id,
+		"entry_kind": entry_kind,
 		"session_id": session_id,
 		"utc_time": Time.get_datetime_string_from_system(false, true),
 		"category": category,
@@ -790,32 +824,40 @@ func _save_bug_report(category: String, severity: String, note: String, shot: Im
 	}
 
 	_append_jsonl(bugs_jsonl_path, rec)
-	_append_markdown_bug_entry(rec, img_name if saved_img else "", inc)
+	_append_markdown_bug_entry(rec, img_name if saved_img else "", inc, target_md_path, entry_kind)
 	if profiler != null:
 		profiler.write_summary_markdown()
 	return rec
 
 
-func _append_markdown_bug_entry(rec: Dictionary, img_name: String, inc: Dictionary = {}) -> void:
-	if bug_log_md_path.is_empty():
+func _append_markdown_bug_entry(rec: Dictionary, img_name: String, inc: Dictionary = {}, target_path: String = "", entry_kind: String = "Bug") -> void:
+	var md_path := target_path if not target_path.is_empty() else bug_log_md_path
+	if md_path.is_empty():
 		return
-	var needs_header := not FileAccess.file_exists(bug_log_md_path)
+	var needs_header := not FileAccess.file_exists(md_path)
 	var fa: FileAccess = null
 	if needs_header:
-		fa = FileAccess.open(bug_log_md_path, FileAccess.WRITE)
+		fa = FileAccess.open(md_path, FileAccess.WRITE)
 	else:
-		fa = FileAccess.open(bug_log_md_path, FileAccess.READ_WRITE)
+		fa = FileAccess.open(md_path, FileAccess.READ_WRITE)
 		if fa != null:
 			fa.seek_end()
 	if fa == null:
 		return
 
 	if needs_header:
-		fa.store_line("# Playthrough Bug & Frametime Log")
-		fa.store_line("")
-		fa.store_line("Generated automatically by **Debug Playthrough Mode** (`[F10]` Report Bug / `[F2]` Quick Pin).")
-		fa.store_line("Full raw telemetry is archived in `tools/debug_playthrough/<session>/bugs.jsonl`; entries below include only the sections toggled in `[F10]`.")
-		fa.store_line("")
+		if entry_kind == "Visual":
+			fa.store_line("# Playthrough Visuals & Art Polish Log")
+			fa.store_line("")
+			fa.store_line("Non-bug visual polish notes logged via **Debug Playthrough Mode** (`[F10]` with Severity = `Visuals`).")
+			fa.store_line("Manage with `python tools/bug_log.py --visuals list|stats|renumber|archive`.")
+			fa.store_line("")
+		else:
+			fa.store_line("# Playthrough Bug & Frametime Log")
+			fa.store_line("")
+			fa.store_line("Generated automatically by **Debug Playthrough Mode** (`[F10]` Report Bug / `[F2]` Quick Pin).")
+			fa.store_line("Full raw telemetry is archived in `tools/debug_playthrough/<session>/bugs.jsonl`; entries below include only the sections toggled in `[F10]`.")
+			fa.store_line("")
 
 	var ctx: Dictionary = rec.get("context", {})
 	var ppos: Array = ctx.get("player_pos", [0.0, 0.0, 0.0])
@@ -832,8 +874,9 @@ func _append_markdown_bug_entry(rec: Dictionary, img_name: String, inc: Dictiona
 	var inc_err: bool = bool(inc.get("errors", true))
 
 	fa.store_line("---")
-	fa.store_line("## [%s] Bug #%d — %s (`%s`)" % [
+	fa.store_line("## [%s] %s #%d — %s (`%s`)" % [
 		str(rec.get("severity", "Major")).to_upper(),
+		entry_kind,
 		int(rec.get("bug_id", 0)),
 		str(rec.get("category", "Other")),
 		str(rec.get("utc_time", "")),
