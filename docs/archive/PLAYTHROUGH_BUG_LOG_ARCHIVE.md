@@ -409,3 +409,55 @@ Resolved playtest bugs moved out of `docs/PLAYTHROUGH_BUG_LOG.md` via `tools/bug
   USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
   USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
   ```
+
+---
+## [POLISH] Bug #5 — Visuals (`2026-12-28 16:48:56`)
+
+- **Note:** Window texture doesnt line up
+- **Fixed (2026-12-29 12:32):** Added per-pane [0..1] planar UV fitting (fit_framed_panel_uvs) inside uv_box_project() in tools/blender/blender_kit_utils.py, centered the horizontal 3D mullion in kit_architecture_parts.py, and rebuilt/deduplicated all 29 building and ship GLBs so leaded window panes and Gothic stained glass align cleanly across every structure. | **Commit:** `ef3f10f`
+- **Screenshot:** [bug_005_visuals.png](../tools/debug_playthrough/session_20261228_164308/bug_005_visuals.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_164308/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-550.65, 0.00, 8.45)` | Cam=`(-551.60, 1.95, 8.00)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`true`
+- **Raycasts:** Look=`District_port_of_bruges/BakerPieterBakery/village_bakery_proxy [SeamlessOverworld3D.gd] (1.6m, layer=1)` | Floor=`SeamlessWorldRoot/District_port_of_bruges/Terrain_BrugesQuay [SeamlessOverworld3D.gd] (dy=0.00m)` | HitboxVis=`OFF`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`11` `{"0":11}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `26.2 FPS` (`38.1ms`, 1% low `21.0`, peak5s `49.5ms`) | proc=`34.3ms` phys=`4.2ms` gpu/wait=`0.0ms` | draw=`1333` nodes=`3465` orphans=`0` spikes=`409`
+- **Last Spike:** `40.5ms` (WARN) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Nearby (<8m):** `Baker Pieter[0](3.2m,Village3DNpcAI.gd) | Prop_Grain_Crate(4.4m,) | Prop_Herring_Cask(5.9m,)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
+
+---
+## [POLISH] Bug #9 — Collision/Clip (`2026-12-28 16:55:06`)
+
+- **Note:** Feet clip int the boat
+- **Fixed (2026-12-29 12:32):** Opened _make_hull_loft() interior trough in tools/blender/build_bruges_ch1_assets.py so the dark-oak hull no longer seals across the ship 16-26cm above the z=0.65m planked deck, lowered the midship gunwale flush with the gangplank/bulwarks, added a matched flush-proud cargo hatch + cog_hatch collider, and aligned forecastle (1.89m) and sterncastle (2.41m) deck colliders. | **Commit:** `ef3f10f`
+- **Screenshot:** [bug_009_collision_clip.png](../tools/debug_playthrough/session_20261228_164308/bug_009_collision_clip.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_164308/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-575.95, 0.65, 4.50)` | Cam=`(-572.15, 2.85, 5.20)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`false`
+- **Raycasts:** Look=`DeZwaanCog/CogDeZwaanGLB/cog_rail_port (7.5m, layer=1)` | Floor=`DeZwaanCog/CogDeZwaanGLB/cog_deck (dy=0.00m)` | HitboxVis=`COLLIDERS`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`11` `{"0":11}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `31.3 FPS` (`31.9ms`, 1% low `26.2`, peak5s `39.7ms`) | proc=`31.8ms` phys=`4.0ms` gpu/wait=`0.0ms` | draw=`1742` nodes=`3465` orphans=`0` spikes=`1215`
+- **Last Spike:** `40.8ms` (WARN) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Nearby (<8m):** `Prop_Salt-Herring_Crate(1.7m,) | Shipmaster Hendrik[0](3.3m,Village3DNpcAI.gd)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
