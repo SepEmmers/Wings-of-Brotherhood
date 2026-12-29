@@ -79,3 +79,180 @@ Resolved playtest bugs moved out of `docs/PLAYTHROUGH_BUG_LOG.md` via `tools/bug
   USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
   USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
   ```
+
+---
+## [MINOR] Bug #7 — Dragon/Partner (`2026-12-28 16:51:46`)
+
+- **Note:** Dragon showwing up in the hud ui, also it think the weird sound might be a dragon flapping wings (invisible?)
+- **Fixed (2026-12-29 11:57):** Fixed GameState boot & reset_prologue dragon defaults (stage=0, active_companion_stage=0) and disabled dragon _process/_physics_process in Ch1 | **Commit:** `bf66933`
+- **Screenshot:** [bug_007_dragon_partner.png](../tools/debug_playthrough/session_20261228_164308/bug_007_dragon_partner.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_164308/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-556.40, 0.00, -0.75)` | Cam=`(-552.50, 1.80, -0.25)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`false`
+- **Raycasts:** Look=`SeamlessWorldRoot/District_port_of_bruges/Terrain_BrugesQuay [SeamlessOverworld3D.gd] (18.0m, layer=1)` | Floor=`SeamlessWorldRoot/District_port_of_bruges/Terrain_BrugesQuay [SeamlessOverworld3D.gd] (dy=0.00m)` | HitboxVis=`OFF`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`11` `{"0":11}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `14.7 FPS` (`68.1ms`, 1% low `10.2`, peak5s `105.3ms`) | proc=`58.9ms` phys=`8.6ms` gpu/wait=`0.5ms` | draw=`2091` nodes=`3465` orphans=`0` spikes=`879`
+- **Last Spike:** `75.8ms` (SEVERE) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Nearby (<8m):** `Church Inquisitor[0](5.8m,Village3DNpcAI.gd) | Prop_Herring_Cask(8.0m,)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
+
+---
+## [MINOR] Bug #10 — Story (`2026-12-28 17:09:48`)
+
+- **Note:** After "giving" the crate to master vos i still hold the crate
+- **Fixed (2026-12-29 11:57):** Fixed Village3DPlayer carried_prop release helper and called it inside deliver_herring_crate() | **Commit:** `bf66933`
+- **Screenshot:** [bug_001_story.png](../tools/debug_playthrough/session_20261228_170918/bug_001_story.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_170918/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-561.10, 0.00, -8.20)` | Cam=`(-560.80, 3.45, -4.85)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`false`
+- **Raycasts:** Look=`none` | Floor=`AIRBORNE/NONE` | HitboxVis=`OFF`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`15` `{"0":15}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `364.2 FPS` (`2.7ms`, 1% low `364.2`, peak5s `16.7ms`) | proc=`32.7ms` phys=`3.0ms` gpu/wait=`0.0ms` | draw=`1338` nodes=`3584` orphans=`0` spikes=`0`
+- **Nearby (<8m):** `Prop_Salt-Herring_Crate(1.4m,) | Quartermaster Vos[0](2.9m,Village3DNpcAI.gd) | Church Watchman[0](6.2m,Village3DNpcAI.gd)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
+
+---
+## [MINOR] Bug #12 — Controls/Cam (`2026-12-28 17:11:59`)
+
+- **Note:** When pressing space to go trough dialogue on the last press i also jump
+- **Fixed (2026-12-29 11:57):** Added jump-suppress cooldown + _space_was_down sync on control re-enable so closing dialogue/modals with Space never triggers a jump | **Commit:** `bf66933`
+- **Screenshot:** [bug_003_controls_cam.png](../tools/debug_playthrough/session_20261228_170918/bug_003_controls_cam.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_170918/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-551.80, 0.00, 0.20)` | Cam=`(-549.20, 3.35, -1.95)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`false`
+- **Raycasts:** Look=`SeamlessWorldRoot/District_port_of_bruges/Terrain_BrugesQuay [SeamlessOverworld3D.gd] (6.7m, layer=1)` | Floor=`SeamlessWorldRoot/District_port_of_bruges/Terrain_BrugesQuay [SeamlessOverworld3D.gd] (dy=0.00m)` | HitboxVis=`OFF`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`15` `{"0":13,"1":1,"2":1}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `26.7 FPS` (`37.4ms`, 1% low `21.4`, peak5s `49.1ms`) | proc=`35.1ms` phys=`3.0ms` gpu/wait=`0.0ms` | draw=`1724` nodes=`3584` orphans=`0` spikes=`103`
+- **Last Spike:** `40.3ms` (WARN) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Nearby (<8m):** `Brotherhood Rider[0](1.2m,Village3DNpcAI.gd) | Captain Anna[2](2.4m,Village3DNpcAI.gd) | Church Inquisitor[0](2.9m,Village3DNpcAI.gd) | Brotherhood Rider[0](4.0m,Village3DNpcAI.gd) | Church Watchman[0](7.9m,Village3DNpcAI.gd)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
+
+---
+## [MAJOR] Bug #19 — UI (`2026-12-28 20:50:12`)
+
+- **Note:** the F1 menu says im in chapter 2 B1 but im clearly not
+- **Fixed (2026-12-29 11:57):** Replaced hardcoded brabant_3d/brabant_crossroads in PlaytestPresets.get_active_chapter_id/preset_id with dynamic region & quest step lookup | **Commit:** `bf66933`
+- **Screenshot:** [bug_014_ui.png](../tools/debug_playthrough/session_20261228_203408/bug_014_ui.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-536.80, 0.65, 16.00)` | Cam=`(-533.50, 2.80, 15.50)`
+- **Perf:** `23.6 FPS` (`42.3ms`, 1% low `22.3`, peak5s `46.9ms`) | proc=`33.3ms` phys=`5.4ms` | draw=`4915` nodes=`3591` spikes=`390` (`tools/debug_playthrough/session_20261228_203408/session_summary.md`)
+- **Last Spike:** `40.2ms` (WARN) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
+
+---
+## [MINOR] Bug #21 — UI (`2026-12-29 11:35:52`)
+
+- **Note:** When the mision fails it should play a sound just like when you fail in gta5a different sound though) also the boy just keeps running here, also the ui is not centered at all
+- **Fixed (2026-12-29 11:57):** Routed Mission Failed to centered FailureScreenPanel with defeat/horn stinger sound and Idle pose reset | **Commit:** `bf66933`
+- **Screenshot:** [bug_021_ui.png](../tools/debug_playthrough/session_20261229_113448/bug_021_ui.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-552.80, 0.00, -7.20)` | Cam=`(-556.35, 2.05, -5.60)`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
+
+---
+## [MINOR] Bug #22 — Quest/Softlock (`2026-12-29 11:36:54`)
+
+- **Note:** Pressing try agian on the fail screen spawns me here instead of on the ship.
+- **Fixed (2026-12-29 11:57):** Fixed WorldAtlas3D default Bruges spawn to De Zwaan deck (-16.2, 0.85, 4.6) and wired FailureScreenPanel retry callback to deck | **Commit:** `bf66933`
+- **Screenshot:** [bug_022_quest_softlock.png](../tools/debug_playthrough/session_20261229_113448/bug_022_quest_softlock.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-567.00, 0.00, 2.50)` | Cam=`(-565.95, 2.60, 6.10)`
+- **World & State:** State=`GROUND` | Dragon=`S2/assist` | NPCs=`15` | Heat=`0.00`
+- **Nearby (<8m):** `Dockhand Piet[0](2.1m,Village3DNpcAI.gd) | Prop_Tar_Barrel(3.1m,) | Prop_Dock_Crate(4.5m,) | Prop_Rope_Crate(5.1m,) | Church Watchman[0](6.1m,Village3DNpcAI.gd)`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
+
+---
+## [MAJOR] Bug #23 — Quest/Softlock (`2026-12-29 11:40:22`)
+
+- **Note:** After i jumped from the ship without mooring the ship and quiqly spoke to master vos, the failstate didnt truigger
+- **Fixed (2026-12-29 11:57):** Guarded deliver_herring_crate() to require ship_moored so speaking to Vos before mooring never skips ON_THE_SHIP or cancels failstate | **Commit:** `bf66933`
+- **Screenshot:** [bug_023_quest_softlock.png](../tools/debug_playthrough/session_20261229_113939/bug_023_quest_softlock.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-556.40, 0.00, -6.80)` | Cam=`(-553.75, 2.00, -4.00)`
+- **World & State:** State=`GROUND` | Dragon=`S2/assist` | NPCs=`15` | Heat=`0.00`
+- **Nearby (<8m):** `Captain Anna[0](6.0m,Village3DNpcAI.gd) | Church Inquisitor[0](7.0m,Village3DNpcAI.gd) | Brotherhood Rider[0](7.0m,Village3DNpcAI.gd) | Quartermaster Vos[0](7.2m,Village3DNpcAI.gd)`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
+
+---
+## [MAJOR] Bug #26 — Story (`2026-12-29 11:44:19`)
+
+- **Note:** THe npcs that come to abduct me just walk past, also the boy running animation gets stuck
+- **Fixed (2026-12-29 11:57):** Positioned Brotherhood ambush cast in close semicircle facing player with wandering AI halted, and reset player to Idle pose on control lock | **Commit:** `bf66933`
+- **Screenshot:** [bug_026_story.png](../tools/debug_playthrough/session_20261229_113939/bug_026_story.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-546.50, 0.00, 2.55)` | Cam=`(-543.00, 1.90, 4.25)`
+- **World & State:** State=`GROUND` | Dragon=`S2/assist` | NPCs=`15` | Heat=`0.00`
+- **Nearby (<8m):** `Brotherhood Rider[0](2.5m,Village3DNpcAI.gd) | Brotherhood Rider[0](3.3m,Village3DNpcAI.gd) | Prop_Ale_Barrel(5.0m,) | Church Inquisitor[0](6.8m,Village3DNpcAI.gd) | Captain Anna[0](7.1m,Village3DNpcAI.gd) | Prop_Grain_Crate(7.2m,)`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
+
+---
+## [BLOCKER] Bug #27 — Quest/Softlock (`2026-12-29 11:45:35`)
+
+- **Note:** After i get ambushed i dont get taken to the next part of the story, i just get stuck here with unreadeble ui
+- **Fixed (2026-12-29 11:57):** Fixed GameUI checkpoint_panel & fade_overlay using set_anchors_and_offsets_preset(PRESET_FULL_RECT) + CenterContainer so checkpoint & Continue button center cleanly on screen | **Commit:** `bf66933`
+- **Screenshot:** [bug_027_quest_softlock.png](../tools/debug_playthrough/session_20261229_113939/bug_027_quest_softlock.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-546.70, 0.00, 2.45)` | Cam=`(-546.50, 1.70, 6.35)`
+- **World & State:** State=`GROUND` | Dragon=`S2/assist` | NPCs=`15` | Heat=`0.00`
+- **Nearby (<8m):** `Prop_Ale_Barrel(5.2m,) | Church Inquisitor[0](6.6m,Village3DNpcAI.gd) | Captain Anna[0](6.9m,Village3DNpcAI.gd) | Church Watchman[0](7.3m,Village3DNpcAI.gd) | Prop_Grain_Crate(7.4m,)`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
