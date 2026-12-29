@@ -407,7 +407,7 @@ func toggle_hide_ui_in_screenshots() -> bool:
 	hide_ui_in_screenshots = not hide_ui_in_screenshots
 	_refresh_button_labels()
 	if director != null and director.has_method("show_toast"):
-		director.show_toast("Hide UI in Screenshots: %s" % ("ON" if hide_ui_in_screenshots else "OFF"))
+		director.show_toast("Hide Debug Overlay in Screenshots: %s" % ("ON" if hide_ui_in_screenshots else "OFF"))
 	return hide_ui_in_screenshots
 
 
@@ -1066,29 +1066,17 @@ func _capture_clean_viewport_image_async() -> Image:
 	if DisplayServer.get_name() == "headless":
 		return null
 	_capturing_shot = true
+	# Hide ONLY the Debug Playthrough overlay so Game UI (HUD, menus, dialogue, prompts)
+	# stays visible in bug screenshots for reporting UI bugs!
 	var prev_root_vis := _root_ctrl.visible if _root_ctrl != null else false
-	var prev_game_ui_vis := true
-	var prev_hud_layer_vis := true
 	if _root_ctrl != null:
 		_root_ctrl.visible = false
-	if director != null and is_instance_valid(director):
-		if "ui" in director and director.ui != null and is_instance_valid(director.ui):
-			prev_game_ui_vis = director.ui.visible
-			director.ui.visible = false
-		if "_hud_layer" in director and director._hud_layer != null and is_instance_valid(director._hud_layer):
-			prev_hud_layer_vis = director._hud_layer.visible
-			director._hud_layer.visible = false
 
 	await RenderingServer.frame_post_draw
 	var img := _capture_viewport_image()
 
 	if _root_ctrl != null:
 		_root_ctrl.visible = prev_root_vis and not ui_hidden
-	if director != null and is_instance_valid(director):
-		if "ui" in director and director.ui != null and is_instance_valid(director.ui):
-			director.ui.visible = prev_game_ui_vis
-		if "_hud_layer" in director and director._hud_layer != null and is_instance_valid(director._hud_layer):
-			director._hud_layer.visible = prev_hud_layer_vis and not ui_hidden
 	if profiler != null:
 		profiler.reset_tick_clock()
 	_capturing_shot = false
@@ -1264,7 +1252,7 @@ func _build_ui() -> void:
 	_btn_cursor = _make_btn(g, "Lock Mouse [Alt+M]", func(): toggle_cursor_unlock())
 
 	_btn_hide_ui = _make_btn(g, "Hide UI [Alt+U]", func(): toggle_ui_hidden())
-	_btn_clean_shot = _make_btn(g, "Clean Shots: ON [Alt+S]", func(): toggle_hide_ui_in_screenshots())
+	_btn_clean_shot = _make_btn(g, "Hide Debug in Shots: ON [Alt+S]", func(): toggle_hide_ui_in_screenshots())
 
 	var bar_row := HBoxContainer.new()
 	bar_row.add_theme_constant_override("separation", 6)
@@ -1315,7 +1303,7 @@ func _refresh_button_labels() -> void:
 	if _btn_hide_ui != null:
 		_btn_hide_ui.text = "Show UI [Alt+U]" if ui_hidden else "Hide UI [Alt+U]"
 	if _btn_clean_shot != null:
-		_btn_clean_shot.text = "Clean Shots: %s [Alt+S]" % ("ON" if hide_ui_in_screenshots else "OFF")
+		_btn_clean_shot.text = "Hide Debug in Shots: %s [Alt+S]" % ("ON" if hide_ui_in_screenshots else "OFF")
 
 
 func _refresh_hud_text() -> void:
