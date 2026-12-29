@@ -256,3 +256,156 @@ Resolved playtest bugs moved out of `docs/PLAYTHROUGH_BUG_LOG.md` via `tools/bug
   USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
   USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
   ```
+
+---
+## [MINOR] Bug #6 — Frametime Spike (`2026-12-28 16:49:49`)
+
+- **Note:** Lamp in house, also the lmps light goes trough walls
+- **Fixed (2026-12-29 12:02):** Moved misplaced street lantern out of BakerPieterBakery onto cobblestone corner (10.8, 0, 8.6) and enabled shadow_enabled + distance_fade on Bruges lanterns & oven light | **Commit:** `d027f84`
+- **Screenshot:** [bug_006_frametime_spike.png](../tools/debug_playthrough/session_20261228_164308/bug_006_frametime_spike.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_164308/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-554.55, 0.45, 9.15)` | Cam=`(-558.20, 2.80, 10.40)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`false`
+- **Raycasts:** Look=`District_port_of_bruges/BakerPieterBakery/village_bakery_proxy [SeamlessOverworld3D.gd] (4.6m, layer=1)` | Floor=`District_port_of_bruges/BakerPieterBakery/SupplementalColliders [SeamlessOverworld3D.gd] (dy=0.00m)` | HitboxVis=`OFF`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`11` `{"0":11}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `16.7 FPS` (`60.0ms`, 1% low `12.7`, peak5s `77.1ms`) | proc=`59.3ms` phys=`5.2ms` gpu/wait=`0.0ms` | draw=`2292` nodes=`3465` orphans=`0` spikes=`573`
+- **Last Spike:** `72.5ms` (SEVERE) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Nearby (<8m):** `Baker Pieter[0](1.0m,Village3DNpcAI.gd) | Prop_Herring_Cask(2.7m,)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
+
+---
+## [MINOR] Bug #11 — Controls/Cam (`2026-12-28 17:10:56`)
+
+- **Note:** The range for interacting with people and props like notice boards is way to big, it should only be when i look at them and am close enough
+- **Fixed (2026-12-29 12:02):** Tightened Bruges interaction radii (2.35-2.75m) and added camera forward look-cone check (dot >= 0.35) | **Commit:** `d027f84`
+- **Screenshot:** [bug_002_controls_cam.png](../tools/debug_playthrough/session_20261228_170918/bug_002_controls_cam.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_170918/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-543.25, 0.00, -8.30)` | Cam=`(-546.20, 1.95, -5.80)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`false`
+- **Raycasts:** Look=`SeamlessWorldRoot/District_port_of_bruges/Terrain_BrugesQuay [SeamlessOverworld3D.gd] (13.5m, layer=1)` | Floor=`SeamlessWorldRoot/District_port_of_bruges/Terrain_BrugesQuay [SeamlessOverworld3D.gd] (dy=0.00m)` | HitboxVis=`OFF`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`15` `{"0":13,"1":1,"2":1}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `26.0 FPS` (`38.5ms`, 1% low `22.6`, peak5s `47.6ms`) | proc=`37.3ms` phys=`2.8ms` gpu/wait=`0.0ms` | draw=`1831` nodes=`3584` orphans=`0` spikes=`31`
+- **Last Spike:** `40.8ms` (WARN) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Nearby (<8m):** `Clara[0](3.2m,Village3DNpcAI.gd) | Church Watchman[0](3.3m,Village3DNpcAI.gd) | Prop_Salt-Herring_Crate(7.5m,)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
+
+---
+## [POLISH] Bug #13 — Visuals (`2026-12-28 17:14:05`)
+
+- **Note:** Stairs are still kinda buggy going up is almost fine( still abit of clipping or not being able to go up without jumping) but when going down is just float the enire length of the stairs
+- **Fixed (2026-12-29 12:02):** Increased CharacterBody3D floor_snap_length to 0.44 and added explicit apply_floor_snap() on descent so walking down stairs stays glued instead of floating | **Commit:** `d027f84`
+- **Screenshot:** [bug_004_visuals.png](../tools/debug_playthrough/session_20261228_170918/bug_004_visuals.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_170918/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-540.15, 0.45, 15.80)` | Cam=`(-539.10, 1.35, 19.60)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`false`
+- **Raycasts:** Look=`none` | Floor=`District_port_of_bruges/Hero_WillemCottage/SupplementalColliders [SeamlessOverworld3D.gd] (dy=0.00m)` | HitboxVis=`OFF`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`15` `{"0":13,"1":1,"2":1}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `22.3 FPS` (`44.8ms`, 1% low `23.9`, peak5s `44.8ms`) | proc=`36.4ms` phys=`3.2ms` gpu/wait=`5.1ms` | draw=`2164` nodes=`3584` orphans=`0` spikes=`165`
+- **Last Spike:** `40.7ms` (WARN) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Nearby (<8m):** `Clara[0](4.5m,Village3DNpcAI.gd) | Uncle Willem[0](4.8m,Village3DNpcAI.gd)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
+
+---
+## [MINOR] Bug #14 — Collision/Clip (`2026-12-28 17:14:48`)
+
+- **Note:** I can stand on people
+- **Fixed (2026-12-29 12:02):** Added system-wide NPC head slide-off in Village3DPlayer after move_and_slide() so player slides off NPC shoulders instead of standing on heads | **Commit:** `d027f84`
+- **Screenshot:** [bug_005_collision_clip.png](../tools/debug_playthrough/session_20261228_170918/bug_005_collision_clip.png)
+- **Session Logs:** `tools/debug_playthrough/session_20261228_170918/frametime_spikes.jsonl` | `session_summary.md`
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` script=`SeamlessOverworld3D.gd` | Player=`(-535.35, 2.30, 15.15)` | Cam=`(-538.45, 3.45, 13.80)`
+- **Player State:** `GROUND` | on_floor=`true` | hidden=`false` | boat=`false` | imprisoned=`false` | drone=`false`
+- **Raycasts:** Look=`District_port_of_bruges/Hero_WillemCottage/player_house_hero_proxy [SeamlessOverworld3D.gd] (5.9m, layer=1)` | Floor=`SeamlessWorldRoot/District_port_of_bruges/NPC_Uncle_Willem [Village3DNpcAI.gd] (dy=0.00m)` | HitboxVis=`OFF`
+- **World & Dragon:** Dragon=`S2/assist` | NPCs=`15` `{"0":13,"1":1,"2":1}` | Heat=`0.00` | Props=`7` | Sys=`{}`
+- **Perf:** `27.7 FPS` (`36.0ms`, 1% low `27.5`, peak5s `38.0ms`) | proc=`30.1ms` phys=`3.3ms` gpu/wait=`2.7ms` | draw=`1499` nodes=`3615` orphans=`0` spikes=`172`
+- **Last Spike:** `44.0ms` (WARN) causes=`GDSCRIPT_PROCESS_SPIKE, HIGH_DRAW_CALLS_OR_TRIS`
+- **Nearby (<8m):** `Uncle Willem[0](1.7m,Village3DNpcAI.gd) | Clara[0](2.7m,Village3DNpcAI.gd)`
+- **Recent Godot Errors (from live log):**
+  ```text
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ERROR: 46 RID allocations of type 'P12GodotShape3D' were leaked at exit.
+  USER ERROR: 14 shaders of type SceneForwardClusteredShaderRD were never freed  (at: ~ShaderRD (servers/rendering/renderer_rd/shader_rd.cpp:845))
+  ERROR: 125 RID allocations of type 'N10RendererRD11MeshStorage4MeshE' were leaked at exit.
+  ERROR: 442 RID allocations of type 'N10RendererRD15MaterialStorage8MaterialE' were leaked at exit.
+  ERROR: 14 RID allocations of type 'N10RendererRD15MaterialStorage6ShaderE' were leaked at exit.
+  ERROR: 690 RID allocations of type 'N10RendererRD14TextureStorage7TextureE' were leaked at exit.
+  USER ERROR: 1378 resources still in use at exit (run with --verbose for details).  (at: clear (core/io/resource.cpp:604))
+  ```
+
+---
+## [MAJOR] Bug #17 — Visuals (`2026-12-28 20:42:13`)
+
+- **Note:** The cutscene is not realy enough to be called a cutscene it just brings the cinematic black bars but nothing else, this is worse then just cutting to black after getting in the bed, the boy is just standing there
+- **Fixed (2026-12-29 12:02):** Fixed full-screen fade_overlay (in bf66933) and polished sleep cutscene to position boy at bed, fade cleanly to pitch black for midnight struggle audio, and wake into moonless night | **Commit:** `d027f84`
+- **Screenshot:** [bug_012_visuals.png](../tools/debug_playthrough/session_20261228_203408/bug_012_visuals.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-536.80, 0.65, 16.00)` | Cam=`(-533.50, 2.80, 15.50)`
+- **World & State:** State=`GROUND` | Dragon=`S2/assist` | NPCs=`15` | Heat=`0.00`
+- **Nearby (<8m):** `Uncle Willem[0](3.0m,Village3DNpcAI.gd) | Clara[0](3.1m,Village3DNpcAI.gd)`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
+
+---
+## [POLISH] Bug #24 — Visuals (`2026-12-29 11:41:44`)
+
+- **Note:** The beds clip into eachother
+- **Fixed (2026-12-29 12:02):** Stripped duplicate timber pallet bed meshes & supplemental colliders from willem_cottage_props so player_house_hero built-in quilt beds never clip | **Commit:** `d027f84`
+- **Screenshot:** [bug_024_visuals.png](../tools/debug_playthrough/session_20261229_113939/bug_024_visuals.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-536.80, 0.90, 13.55)` | Cam=`(-538.45, 3.45, 14.55)`
+- **Raycasts:** Look=`Hero_WillemCottage/WillemCottageProps_prop/SupplementalColliders (4.5m, layer=1)` | Floor=`District_port_of_bruges/Hero_WillemCottage/player_house_hero_proxy [SeamlessOverworld3D.gd] (dy=0.33m)`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
+
+---
+## [MAJOR] Bug #25 — Visuals (`2026-12-29 11:43:31`)
+
+- **Note:** It should be night and actualy be dark except for slight moonlight on some nights(not this night) and the light of the lamps
+- **Fixed (2026-12-29 12:02):** Overhauled WorldClock3D nights to true dark ambient with day-varying subtle moonlight, added moonless_night mode (sun=0, amb=0.032) for Missing Clara/Ambush, and boosted night lantern range & energy | **Commit:** `d027f84`
+- **Screenshot:** [bug_025_visuals.png](../tools/debug_playthrough/session_20261229_113939/bug_025_visuals.png)
+- **Location:** region=`port_of_bruges` district=`port_of_bruges` | Player=`(-543.05, 0.00, 14.10)` | Cam=`(-543.35, 1.40, 18.00)`
+- **Raycasts:** Look=`District_port_of_bruges/BrugesGuildhall/guildhall_bailiff_proxy [SeamlessOverworld3D.gd] (43.8m, layer=1)` | Floor=`SeamlessWorldRoot/District_port_of_bruges/Terrain_BrugesQuay [SeamlessOverworld3D.gd] (dy=0.00m)`
+- **Recent Godot Errors:**
+  ```text
+  USER SCRIPT ERROR: Invalid type in function '_spawn_slot_npc' in base 'Node3D (SeamlessOverworld3D)'. The array of argument 4 (Array) does not have the same element type as the expected typed array argument.  (at: SeamlessOverworld3D._populate_bruges_slot (res://scripts/world3d/SeamlessOverworld3D.gd:674))
+  USER SCRIPT ERROR: Invalid call. Nonexistent function 'reload_from_json' in base 'RefCounted (BrabantFensBuilder3D)'.  (at: SeamlessOverworld3D.reload_layout_json (res://scripts/world3d/SeamlessOverworld3D.gd:1308))
+  USER ERROR: Can't change this state while flushing queries. Use call_deferred() or set_deferred() to change monitoring state instead.  (at: body_set_shape_disabled (servers/physics_3d/godot_physics_server_3d.cpp:540))
+  USER SCRIPT ERROR: Invalid operands 'String' and 'bool' in operator '=='.  (at: SeamlessOverworld3D.try_interact (res://scripts/world3d/SeamlessOverworld3D.gd:1412))
+  ```
