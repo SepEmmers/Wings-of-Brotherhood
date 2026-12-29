@@ -656,7 +656,7 @@ def part_window_assembly(
             rz = (up * math.cos(ang) - tx * math.sin(ang)).normalized()
             _oriented_box_bm(bm, c, rx, out_n, rz, w * 0.64, 0.20, 0.14, mat_stone)
     else:
-        _box(0.0, -recess + 0.045, z_sill + h * 0.52, w - 0.10, 0.06, 0.055, f_mat)
+        _box(0.0, -recess + 0.045, zc, w - 0.10, 0.06, 0.055, f_mat)
         # Proud top lintel bar
         _box(0.0, 0.035, z_sill + h + 0.05, w + 0.22, 0.18, 0.11, mat_timber)
 

@@ -265,7 +265,7 @@
     "Mat_Oak_Timber": {
       "albedo": "oak_timber_albedo.png",
       "normal": "oak_timber_normal.png",
-      "normal_scale": 0.95
+      "normal_scale": 1.05
     },
     "Mat_Oak_TimberDark": {
       "albedo": "timber_dark_albedo.png",
@@ -388,7 +388,7 @@
     "Mat_Wrought_Iron": {
       "albedo": "iron_dark_albedo.png",
       "normal": "iron_dark_normal.png",
-      "normal_scale": 0.85
+      "normal_scale": 0.9
     }
   }
 }

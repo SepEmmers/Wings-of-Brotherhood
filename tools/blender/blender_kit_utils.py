@@ -258,7 +258,122 @@ def bm_add_leaf_card(
     return faces
 
 
-def uv_box_project(obj: bpy.types.Object, tex_scale: float = 0.5) -> None:
+_FRAMED_WINDOW_MAT_TOKENS = (
+    "window",
+    "stainedglass",
+    "stained_glass",
+    "leadedglass",
+    "leaded_glass",
+    "cabinwindow",
+)
+
+
+def fit_framed_panel_uvs(obj: bpy.types.Object) -> int:
+    """Fit [0..1] planar UVs per connected pane island for framed window/glass materials.
+
+    World-space `uv_box_project` slices framed textures like `window_leaded` and
+    `stained_glass_church` at arbitrary offsets across each opening (Bug #5). Grouping
+    connected polygons per window material and normalizing each flat pane island to
+    [0..1] aligns the painted frame, center mullions, and diamond lattice cleanly to
+    every window opening across all recipe houses, landmarks, and ship cabins.
+    """
+    mesh = obj.data
+    if not isinstance(mesh, bpy.types.Mesh) or not mesh.uv_layers or not mesh.materials:
+        return 0
+
+    window_slots: dict[int, bool] = {}
+    for idx, mat in enumerate(mesh.materials):
+        if mat is None:
+            continue
+        lname = mat.name.lower()
+        if any(tok in lname for tok in _FRAMED_WINDOW_MAT_TOKENS):
+            window_slots[idx] = ("stained" in lname)
+
+    if not window_slots:
+        return 0
+
+    uv_layer = mesh.uv_layers.active.data
+    verts = mesh.vertices
+    loops = mesh.loops
+    polys = mesh.polygons
+    fitted_islands = 0
+
+    for mat_idx, tile_vertical in window_slots.items():
+        mat_polys = [p.index for p in polys if p.material_index == mat_idx]
+        if not mat_polys:
+            continue
+
+        # Build vertex -> polygon adjacency strictly within this material slot
+        vert_to_polys: dict[int, list[int]] = {}
+        for pi in mat_polys:
+            for vi in polys[pi].vertices:
+                vert_to_polys.setdefault(vi, []).append(pi)
+
+        visited: set[int] = set()
+        for start_pi in mat_polys:
+            if start_pi in visited:
+                continue
+            island: list[int] = []
+            stack = [start_pi]
+            visited.add(start_pi)
+            while stack:
+                cur = stack.pop()
+                island.append(cur)
+                for vi in polys[cur].vertices:
+                    for nxt in vert_to_polys.get(vi, ()):
+                        if nxt not in visited:
+                            visited.add(nxt)
+                            stack.append(nxt)
+
+            # Determine dominant glass face normal (skip non-flat radial lanterns)
+            dom_pi = max(island, key=lambda i: polys[i].area)
+            n = polys[dom_pi].normal.copy()
+            if n.length_squared < 1e-8:
+                continue
+            n.normalize()
+
+            total_area = sum(polys[i].area for i in island)
+            planar_area = sum(polys[i].area for i in island if abs(polys[i].normal.dot(n)) > 0.85)
+            if total_area <= 1e-8 or (planar_area / total_area) < 0.55:
+                continue
+
+            # Deterministic upright plane basis (u = horizontal across pane, v = vertical up pane)
+            if abs(n.z) < 0.90:
+                v_axis = Vector((0.0, 0.0, 1.0)) - n * n.z
+                v_axis.normalize()
+                u_axis = v_axis.cross(n).normalized()
+            else:
+                u_axis = Vector((1.0, 0.0, 0.0))
+                v_axis = Vector((0.0, 1.0, 0.0))
+
+            u_vals: list[float] = []
+            v_vals: list[float] = []
+            for pi in island:
+                for vi in polys[pi].vertices:
+                    co = verts[vi].co
+                    u_vals.append(co.dot(u_axis))
+                    v_vals.append(co.dot(v_axis))
+
+            u_min, u_max = min(u_vals), max(u_vals)
+            v_min, v_max = min(v_vals), max(v_vals)
+            span_u = max(u_max - u_min, 1e-5)
+            span_v = max(v_max - v_min, 1e-5)
+
+            # Gothic lancet stained glass keeps horizontal [0..1] framing while tiling square diamonds vertically
+            v_scale = (span_v / span_u) if tile_vertical else 1.0
+
+            for pi in island:
+                for li in polys[pi].loop_indices:
+                    co = verts[loops[li].vertex_index].co
+                    u = (co.dot(u_axis) - u_min) / span_u
+                    v = ((co.dot(v_axis) - v_min) / span_v) * v_scale
+                    uv_layer[li].uv = (u, v)
+            fitted_islands += 1
+
+    return fitted_islands
+
+
+def uv_box_project(obj: bpy.types.Object, tex_scale: float = 0.5, fit_windows: bool = True) -> None:
     """Assign clean world-proportion triplanar/box UVs directly on mesh data without bpy.ops."""
     mesh = obj.data
     if not isinstance(mesh, bpy.types.Mesh):
@@ -278,6 +393,8 @@ def uv_box_project(obj: bpy.types.Object, tex_scale: float = 0.5) -> None:
             else:
                 u, w = v.x * tex_scale, v.z * tex_scale
             uv_layer[loop_idx].uv = (u, w)
+    if fit_windows:
+        fit_framed_panel_uvs(obj)
 
 
 def apply_bevel_and_normals(obj: bpy.types.Object, width: float = 0.015, segments: int = 2, angle_deg: float = 30.0) -> None:

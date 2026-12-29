@@ -252,15 +252,21 @@ def _add_col_box(col: bpy.types.Collection, name: str, size: tuple[float, float,
 
 
 def _make_hull_loft(bm: bmesh.types.BMesh, mat_idx: int, z_offset: float = 0.0) -> None:
-    """True curved Hanseatic clinker merchant cog hull along Y (-7.2 bow .. +7.2 stern)."""
+    """True curved Hanseatic clinker merchant cog hull along Y (-7.2 bow .. +7.2 stern).
+
+    Bug #9 fix: The inner hull cross-section steps DOWN to `z_in <= 0.50m` (below the
+    `z = 0.65m` planked main deck & `cog_deck` collider) instead of bridging flat across
+    at gunwale height `zr` (`0.81..0.91m`), which previously buried the planked deck and
+    sank character feet 16-26cm into dark-oak hull geometry.
+    """
     # Stations: (y, half_beam_bot, half_beam_mid, half_beam_top, z_keel, z_rail)
     stations = [
         (-7.4, 0.06, 0.22, 0.42, -0.30, 1.38),
         (-6.2, 0.52, 1.28, 1.56, -0.92, 1.18),
-        (-4.4, 1.18, 2.15, 2.38, -1.16, 0.96),
-        (-1.6, 1.48, 2.52, 2.66, -1.24, 0.86),
-        (1.6,  1.48, 2.52, 2.66, -1.24, 0.86),
-        (4.4,  1.16, 2.10, 2.34, -1.14, 0.96),
+        (-4.4, 1.18, 2.15, 2.38, -1.16, 0.84),
+        (-1.6, 1.48, 2.52, 2.66, -1.24, 0.72),
+        (1.6,  1.48, 2.52, 2.66, -1.24, 0.72),
+        (4.4,  1.16, 2.10, 2.34, -1.14, 0.84),
         (6.4,  0.58, 1.46, 1.82, -0.84, 1.22),
         (7.4,  0.18, 0.95, 1.46, -0.38, 1.38),
     ]
@@ -268,15 +274,20 @@ def _make_hull_loft(bm: bmesh.types.BMesh, mat_idx: int, z_offset: float = 0.0) 
     for y, hb0, hb1, hb2, zk, zr in stations:
         zm1 = zk + (zr - zk) * 0.34
         zm2 = zk + (zr - zk) * 0.72
-        # Cross-section CCW around ship axis: keel -> stbd -> top -> port
+        z_rail = zr + z_offset
+        # Keep the open hull trough cleanly below the z=0.65m planked main deck
+        z_in = min(z_rail - 0.14, 0.50)
+        # Cross-section CCW around ship axis: keel -> stbd -> gunwale -> recessed bilge trough -> port
         ring = [
             bm.verts.new((0.0, y, zk + z_offset)),
             bm.verts.new((hb0, y, zm1 + z_offset)),
             bm.verts.new((hb1, y, zm2 + z_offset)),
-            bm.verts.new((hb2, y, zr + z_offset)),
-            bm.verts.new((hb2 * 0.90, y, zr + z_offset)),
-            bm.verts.new((-hb2 * 0.90, y, zr + z_offset)),
-            bm.verts.new((-hb2, y, zr + z_offset)),
+            bm.verts.new((hb2, y, z_rail)),
+            bm.verts.new((hb2 * 0.92, y, z_rail)),
+            bm.verts.new((hb2 * 0.88, y, z_in)),
+            bm.verts.new((-hb2 * 0.88, y, z_in)),
+            bm.verts.new((-hb2 * 0.92, y, z_rail)),
+            bm.verts.new((-hb2, y, z_rail)),
             bm.verts.new((-hb1, y, zm2 + z_offset)),
             bm.verts.new((-hb0, y, zm1 + z_offset)),
         ]
@@ -327,13 +338,13 @@ def build_cog_de_zwaan(tex_paths: dict[str, tuple[str, str, str]], tex_dir: str)
         for sx in (-1.0, 1.0):
             bm_add_box(bm, (0.12, 9.6, 0.14), center=(sx * 2.54, 0.0, sz), mat_idx=2)
 
-    # 2. Planked main deck flush at z = 0.65m (wide & crisp) + central cargo hatch grate
-    bm_add_box(bm, (4.76, 13.1, 0.22), center=(0.0, 0.0, 0.54), mat_idx=1)
-    # Recessed hatch frame
-    bm_add_box(bm, (2.1, 2.6, 0.18), center=(0.0, 1.65, 0.72), mat_idx=2)
-    bm_add_box(bm, (1.76, 2.26, 0.08), center=(0.0, 1.65, 0.80), mat_idx=0)
+    # 2. Planked main deck flush at z = 0.65m (wide & crisp, spanning between forecastle & sterncastle) + low walkable cargo hatch grate
+    bm_add_box(bm, (4.72, 8.2, 0.22), center=(0.0, 0.0, 0.54), mat_idx=1)
+    # Low flush-proud hatch coaming & grate (top = 0.695m -> matched by cog_hatch collider so feet never sink!)
+    bm_add_box(bm, (2.1, 2.6, 0.06), center=(0.0, 1.65, 0.66), mat_idx=2)
+    bm_add_box(bm, (1.76, 2.26, 0.04), center=(0.0, 1.65, 0.67), mat_idx=0)
     for gy in (-0.8, -0.4, 0.0, 0.4, 0.8):
-        bm_add_box(bm, (1.70, 0.08, 0.06), center=(0.0, 1.65 + gy, 0.84), mat_idx=2)
+        bm_add_box(bm, (1.70, 0.08, 0.03), center=(0.0, 1.65 + gy, 0.68), mat_idx=2)
 
     # 3. Port & Starboard bulwark rails (starboard gap at y = -1.2 .. +1.2 for gangplank!)
     bm_add_box(bm, (0.24, 13.0, 0.82), center=(-2.52, 0.0, 1.08), mat_idx=0)
@@ -440,13 +451,14 @@ def build_cog_de_zwaan(tex_paths: dict[str, tuple[str, str, str]], tex_dir: str)
     uv_box_project(obj, 0.55)
     bake_collection_vertex_ao(col, samples=10, max_dist=1.4, min_ao=0.58, apply_mods=False)
 
-    # Crisp -colonly collision proxies matching deck & bulwarks (no player falling into hull!)
+    # Crisp -colonly collision proxies matched to exact visual deck heights (main=0.65m, hatch=0.695m, fore=1.89m, stern=2.41m)
     _add_col_box(col, "cog_deck", (4.8, 13.4, 1.4), (0.0, 0.0, -0.05))
+    _add_col_box(col, "cog_hatch", (2.1, 2.6, 0.09), (0.0, 1.65, 0.65))
     _add_col_box(col, "cog_rail_port", (0.3, 13.2, 1.1), (-2.52, 0.0, 1.15))
     _add_col_box(col, "cog_rail_stbd_fwd", (0.3, 5.2, 1.1), (2.52, -3.95, 1.15))
     _add_col_box(col, "cog_rail_stbd_aft", (0.3, 5.2, 1.1), (2.52, 3.95, 1.15))
-    _add_col_box(col, "cog_forecastle", (4.1, 3.1, 1.5), (0.0, -5.05, 1.35))
-    _add_col_box(col, "cog_sterncastle", (4.3, 3.4, 1.9), (0.0, 5.10, 1.55))
+    _add_col_box(col, "cog_forecastle", (4.18, 3.18, 1.36), (0.0, -5.05, 1.21))
+    _add_col_box(col, "cog_sterncastle", (4.44, 3.48, 1.86), (0.0, 5.10, 1.48))
     return col
 
 
