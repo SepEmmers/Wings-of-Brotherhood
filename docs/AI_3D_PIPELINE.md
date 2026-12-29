@@ -135,3 +135,42 @@ Run `tools/ai_3d_pipeline/blender_optimize_glb.py` on either the **Desktop** or 
 - `project.godot` keeps `renderer/rendering_method="gl_compatibility"` as the workspace default so the 2D game modes (`Main.tscn`) and `tools\smoke_test.ps1` remain 100% compatible.
 - `project.godot` enables `anti_aliasing/quality/msaa_3d=2` (4x MSAA for 3D viewports only; zero impact on 2D `CanvasItem` pixel art).
 - `run_village_3d_poc.bat` and `tools\verify_village_3d_poc.ps1` launch `Village3DPoC.tscn` with `--rendering-method forward_plus`, activating `GoldenHourEnvironment`'s **SDFGI**, **Volumetric Fog**, **SSAO**, **SSIL**, **ACES Tonemapping**, and **Forward+ PBR** shaders.
+
+
+---
+
+## 5. Proven Hero-Human 6-Stage Pipeline (`build_hero_human.py`)
+
+Raw 1-view TRELLIS.2 character meshes rebaked in Cycles produce blurry faces, dark ray-miss smudges, and noisy geometry. The **Boy Protagonist** (`88/100` live in-Godot) succeeded because it used the full **6-stage pipeline**, now automated via `data/ai_3d_humans.json` + `tools/ai_3d_pipeline/build_hero_human.py`:
+
+1. **4-View Neutral A-Pose Turnaround Refs** (`front`, `left`, `right`, `back` on `#FFFFFF`, even studio lighting).
+2. **TRELLIS.2 Coarse Base** (`run_desktop_trellis2.py` using native `birefnet_v2_dis5k_bf16` + `ImageCropToMask`).
+3. **Direct3D-V3 3-Stage Voxel Sculpt** (`run_desktop_direct3d_v3.py`, `512 -> 1024 -> 1536`) for clean Pixar eyelids, lips, hair locks, and 5-finger hands.
+4. **Detail-Preserving `2.2mm` Watertight UV Prep** (`blender_prep_d3d_for_ultratex.py --fine-voxel 0.0022 --target-tris 32000` — **never** `--swap-hands` or coarse 6mm remesh!).
+5. **4-View Multi-View UltraTex 2K Re-Texturing** (`run_desktop_ultratex.py` with Front/Left/Right/Back views -> crisp 2K Albedo + Roughness/Metallic directly on clean UVs, zero Cycles ray-miss spots).
+6. **World-Harmonized Cycles-AO PBR + UV-Welded 100% Bone-Heat Rig** (`polish_character_pbr.py --profile <role> --bake-ao` + `blender_rig_ai_character.py --skip-retopo`): bakes real Cycles Ambient Occlusion into the ORM Red channel, grounds studio brightness into our Flemish golden-hour gamut, activates ORM AO + warm rim in `scripts/3d/character_rig_wrapper.gd`, and binds 100% Bone-Heat weights with relaxed asymmetric `Idle` arms.
+
+```powershell
+# Inspect stage readiness for all humans:
+python tools/ai_3d_pipeline/build_hero_human.py --status
+
+# Upgrade all supporting NPCs to Boy quality once gpu-desktop tunnel (127.0.0.1:8188) is live:
+python tools/ai_3d_pipeline/build_hero_human.py --slug villager_mentor town_woman town_guard
+
+# Re-run local Cycles-AO lookdev + rig only (no GPU required):
+python tools/ai_3d_pipeline/build_hero_human.py --slug boy_protagonist --local-only --force-local
+```
+
+---
+
+## 6. Hybrid / Procedural 4-Stage Golden Dragons (`build_village_dragon_4stages.py`)
+
+Pure AI 3D meshes struggle with thin bat-wing membranes, quadruped articulation, and style consistency across 4 growth stages. Instead, `tools/blender/build_village_dragon_4stages.py` builds all 4 canonical growth stages (`dragon_stage1_hatchling.glb` .. `dragon_stage4_sovereign.glb`) with clean, hole-free, subdivision-smoothed obsidian-black + royal-gold anatomy, 37-bone `DragonRig`, articulated `Jaw`, and 7 smooth NLA clips — plus an optional `--ai-head <sculpted_head.glb>` hybrid grafting hook:
+
+```powershell
+# Rebuild all 4 stylized growth stages locally (zero GPU needed):
+& "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe" --background --python tools\blender\build_village_dragon_4stages.py -- --stage 0 --out-dir assets/3d/dragons --qa-dir tools/ai_3d_pipeline/qa/hybrid_dragons
+
+# Optional hybrid mode: graft a Direct3D-V3 + UltraTex sculpted dragon head onto Stage 4's clean procedural body:
+& "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe" --background --python tools\blender\build_village_dragon_4stages.py -- --stage 4 --ai-head tools/ai_3d_pipeline/textured/dragon_s4_head_utx.glb --out-dir assets/3d/dragons
+```

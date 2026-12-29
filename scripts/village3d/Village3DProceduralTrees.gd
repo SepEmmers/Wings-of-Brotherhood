@@ -634,8 +634,8 @@ func _build_oak_variant(seed_val: int) -> Dictionary:
 		var b_end := b_start + dir * b_len + Vector3(0.0, b_rise, 0.0)
 		_append_tapered_tube(st_b0, [b_start, b_mid, b_end], [r_base * 0.42, r_base * 0.28, r_base * 0.14], 5, bark_bot.lerp(bark_top, 0.4), bark_top, 0.45)
 
-		_append_leaf_card_cluster(st_l0, b_end, crown_center, crown_r, rng.randf_range(1.65, 2.20), 16, rng, c_in, c_out, 1.65)
-		_append_leaf_card_cluster(st_l1, b_end, crown_center, crown_r, rng.randf_range(2.15, 2.65), 7, rng, c_in, c_out, 2.35)
+		_append_leaf_card_cluster(st_l0, b_end, crown_center, crown_r, rng.randf_range(0.92, 1.24), 16, rng, c_in, c_out, 1.56)
+		_append_leaf_card_cluster(st_l1, b_end, crown_center, crown_r, rng.randf_range(1.25, 1.62), 7, rng, c_in, c_out, 2.15)
 
 		# Secondary sub-limbs for airy multi-tiered silhouette
 		for si in range(2):
@@ -643,13 +643,13 @@ func _build_oak_variant(seed_val: int) -> Dictionary:
 			var s_dir := Vector3(cos(s_ang), 0.0, sin(s_ang))
 			var s_end := b_mid + s_dir * rng.randf_range(1.05, 1.55) + Vector3(0.0, rng.randf_range(0.65, 1.35), 0.0)
 			_append_tapered_tube(st_b0, [b_mid, s_end], [r_base * 0.22, r_base * 0.09], 4, bark_top, bark_top, 0.5)
-			_append_leaf_card_cluster(st_l0, s_end, crown_center, crown_r, rng.randf_range(1.35, 1.80), 10, rng, c_in, c_out, 1.50)
+			_append_leaf_card_cluster(st_l0, s_end, crown_center, crown_r, rng.randf_range(0.76, 1.04), 10, rng, c_in, c_out, 1.42)
 
 	# Upper central crown dome
 	var top_end := trunk_pts[3] + Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(2.4, 3.0), rng.randf_range(-0.25, 0.25))
 	_append_tapered_tube(st_b0, [trunk_pts[3], trunk_pts[3].lerp(top_end, 0.55) + Vector3(0.18, 0.0, -0.14), top_end], [r_base * 0.44, r_base * 0.26, r_base * 0.12], 5, bark_top, bark_top, 0.45)
-	_append_leaf_card_cluster(st_l0, top_end, crown_center, crown_r, 2.10, 20, rng, c_in, c_out, 1.75)
-	_append_leaf_card_cluster(st_l1, top_end, crown_center, crown_r, 2.75, 10, rng, c_in, c_out, 2.45)
+	_append_leaf_card_cluster(st_l0, top_end, crown_center, crown_r, 1.24, 20, rng, c_in, c_out, 1.62)
+	_append_leaf_card_cluster(st_l1, top_end, crown_center, crown_r, 1.68, 10, rng, c_in, c_out, 2.20)
 
 	return {
 		"lod0_bark": st_b0.commit(),

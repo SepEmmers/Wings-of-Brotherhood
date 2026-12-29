@@ -159,6 +159,23 @@ func _polish_dragon_materials(node: Node) -> void:
 					var smat := mat as StandardMaterial3D
 					smat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 					smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+					if mi.mesh is ArrayMesh:
+						var fmt := (mi.mesh as ArrayMesh).surface_get_format(si)
+						if (fmt & Mesh.ARRAY_FORMAT_COLOR) != 0:
+							smat.vertex_color_use_as_albedo = true
+							smat.vertex_color_is_srgb = true
+					var mname := smat.resource_name.to_lower()
+					if mname.find("wing") != -1 or mname.find("membrane") != -1:
+						smat.metallic_specular = minf(smat.metallic_specular, 0.16)
+						smat.roughness = maxf(smat.roughness, 0.78)
+						smat.rim_enabled = true
+						smat.rim = 0.22
+						smat.rim_tint = 0.50
+						smat.backlight_enabled = true
+						smat.backlight = Color(0.24, 0.15, 0.08)
+					elif mname.find("obsidian") != -1 or mname.find("ventral") != -1:
+						smat.metallic_specular = minf(smat.metallic_specular, 0.22)
+						smat.roughness = maxf(smat.roughness, 0.50)
 	for ch in node.get_children():
 		_polish_dragon_materials(ch)
 

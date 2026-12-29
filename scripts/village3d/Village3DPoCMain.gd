@@ -153,13 +153,13 @@ func _spawn_npcs() -> void:
 			"role": "Merchant",
 			"watch": false,
 			"tint": Color(0.22, 0.30, 0.44),
-			"route": [Vector3(1.8, 0.1, 2.5), Vector3(3.2, 0.1, 1.6), Vector3(2.4, 0.1, -2.8)],
+			"route": [Vector3(3.8, 0.1, 3.8), Vector3(5.2, 0.1, 2.2), Vector3(4.4, 0.1, 4.6)],
 		},
 		{
 			"role": "Townswoman",
 			"watch": false,
 			"tint": Color(0.45, 0.18, 0.23),
-			"route": [Vector3(3.6, 0.1, -3.0), Vector3(2.6, 0.1, -1.8), Vector3(4.2, 0.1, -4.0)],
+			"route": [Vector3(3.6, 0.1, -3.4), Vector3(5.2, 0.1, -2.4), Vector3(2.8, 0.1, -4.4)],
 		},
 		{
 			"role": "Orchardist",
@@ -207,7 +207,7 @@ func _spawn_npcs() -> void:
 			"role": "Watchman Pieter",
 			"watch": true,
 			"tint": Color.WHITE,
-			"route": [Vector3(6.2, 0.1, 4.6), Vector3(4.6, 0.1, -2.5), Vector3(-4.2, 0.1, -2.5), Vector3(-4.2, 0.1, 3.8)],
+			"route": [Vector3(-4.8, 0.1, -4.2), Vector3(-1.8, 0.1, -4.6), Vector3(1.8, 0.1, -4.2), Vector3(-3.8, 0.1, -3.0)],
 		},
 		{
 			"role": "Watchman Hendrik",
@@ -219,7 +219,7 @@ func _spawn_npcs() -> void:
 			"role": "Watchman Jan",
 			"watch": true,
 			"tint": Color.WHITE,
-			"route": [Vector3(-2.0, 0.1, -56.0), Vector3(-2.0, 0.1, -42.5), Vector3(-2.0, 0.1, -29.0), Vector3(-2.0, 0.1, -46.0)],
+			"route": [Vector3(3.6, 0.1, -56.0), Vector3(3.6, 0.1, -42.5), Vector3(3.6, 0.1, -29.0), Vector3(3.6, 0.1, -46.0)],
 		},
 	]
 	for s in specs:
@@ -617,6 +617,10 @@ func _step_smoke_test(_delta: float) -> void:
 		if drone_cam != null and drone_cam.active and is_finite(drone_cam.global_position.x):
 			_drone_smoke_ok = true
 		_toggle_drone_mode()
+	elif _test_frame == 11:
+		for npc in npcs:
+			if is_instance_valid(npc) and npc.get("speech_label") != null:
+				npc.speech_label.visible = false
 	elif _test_frame == 12:
 		dragon.cycle_stage()
 	elif _test_frame == 18:
@@ -867,12 +871,13 @@ func _setup_capture_shots() -> void:
 			"name": "village_poc_square_hero.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(10.2, 3.8, 5.2),
-			"target": Vector3(-3.6, 1.9, -2.5),
-			"player_pos": Vector3(-1.3, 0.0, 3.1),
-			"player_yaw": 0.45,
-			"dragon_pos": Vector3(-3.8, 0.0, 2.2),
-			"dragon_yaw": 0.92,
+			"pos": Vector3(9.0, 3.7, 5.2),
+			"target": Vector3(-2.6, 1.65, -1.2),
+			"player_pos": Vector3(1.1, 0.0, 3.8),
+			"player_yaw": -0.45,
+			"dragon_pos": Vector3(-2.6, 0.0, 3.3),
+			"dragon_yaw": 1.05,
+			"pose_square_npcs": true,
 		},
 		{
 			"name": "village_poc_player_pov_canal.png",
@@ -886,12 +891,13 @@ func _setup_capture_shots() -> void:
 			"name": "village_poc_player_pov_square.png",
 			"mood": "afternoon",
 			"stage": 2,
-			"pos": Vector3(1.2, 1.72, 6.2),
-			"target": Vector3(-5.2, 1.65, -4.5),
-			"player_pos": Vector3(-1.0, 0.0, 2.8),
-			"player_yaw": -0.20,
-			"dragon_pos": Vector3(-4.2, 0.0, 1.8),
-			"dragon_yaw": 0.85,
+			"pos": Vector3(1.85, 1.80, 6.9),
+			"target": Vector3(-2.1, 1.45, -1.2),
+			"player_pos": Vector3(0.55, 0.0, 3.65),
+			"player_yaw": -0.48,
+			"dragon_pos": Vector3(-2.15, 0.0, 1.45),
+			"dragon_yaw": 1.08,
+			"pose_square_npcs": true,
 		},
 		{
 			"name": "village_poc_sunset_dragon.png",
@@ -913,7 +919,7 @@ func _setup_capture_shots() -> void:
 			"player_pos": Vector3(-2.3, 0.0, -36.6),
 			"player_yaw": -0.45,
 			"dragon_pos": Vector3(-4.0, 0.0, -36.8),
-			"dragon_yaw": 0.85,
+			"dragon_yaw": 0.58,
 		},
 		{
 			"name": "village_poc_dragon_stage2.png",
@@ -1016,6 +1022,10 @@ func _step_capture_mode() -> void:
 		return
 	var shot := _capture_shots[_capture_idx]
 	if _test_frame == 2:
+		# Hide floating 3D NPC speech barks during showcase screenshots so overlapping text never blocks characters!
+		for npc in npcs:
+			if is_instance_valid(npc) and npc.get("speech_label") != null:
+				npc.speech_label.visible = false
 		world_builder.set_time_mood(shot["mood"])
 		dragon.set_stage(int(shot["stage"]))
 		if shot.has("dragon_pos"):
@@ -1042,6 +1052,31 @@ func _step_capture_mode() -> void:
 			if shot.has("player_yaw") and player.visual_root != null:
 				player.visual_root.rotation.y = float(shot["player_yaw"])
 			player.force_update_transform()
+			var p_ap: AnimationPlayer = player.get_anim_player()
+			if p_ap != null and p_ap.has_animation("Idle"):
+				p_ap.play("Idle", 0.0)
+				p_ap.seek(0.60, true)
+		if bool(shot.get("pose_square_npcs", false)):
+			# Place square NPCs cleanly spaced with zero overlap/clipping for showcase framing
+			var npc_poses := {
+				"Merchant": [Vector3(4.3, 0.0, 2.6), -1.15],
+				"Townswoman": [Vector3(4.4, 0.0, -1.6), -1.85],
+				"Watchman Pieter": [Vector3(-4.8, 0.0, -4.4), 0.65],
+			}
+			for npc in npcs:
+				if is_instance_valid(npc) and npc_poses.has(npc.role_name):
+					var entry: Array = npc_poses[npc.role_name]
+					var npos: Vector3 = entry[0]
+					var ngy: float = world_builder.sample_ground_y(npos.x, npos.z)
+					npc.global_position = Vector3(npos.x, ngy, npos.z)
+					npc.velocity = Vector3.ZERO
+					if npc.get("visual_root") != null:
+						npc.visual_root.rotation.y = float(entry[1])
+					npc.force_update_transform()
+	elif _test_frame == 11:
+		for npc in npcs:
+			if is_instance_valid(npc) and npc.get("speech_label") != null:
+				npc.speech_label.visible = false
 	elif _test_frame == 12:
 		var out_dir := ProjectSettings.globalize_path("res://tools/audit_shots")
 		DirAccess.make_dir_recursive_absolute(out_dir)

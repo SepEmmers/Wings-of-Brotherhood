@@ -724,22 +724,22 @@ def generate_all_textures(
     sg_h = np.where(sg_lead, 0.88, 0.26 + sg_n * 0.12)
     specs["stained_glass_church"] = (sg_alb, sg_rgh, _height_to_normal(sg_h, 2.4))
 
-    # 14. dragon_obsidian: Upgraded high-contrast overlapping armored obsidian dragon scales
-    sc_r, sc_c = 34.0, 30.0
+    # 14. dragon_obsidian: Bold, readable stylized overlapping obsidian dragon scales (matte-satin, ZERO black latex!)
+    sc_r, sc_c = 14.0, 12.0
     scy = (yy * sc_r) % 1.0
     scri = np.floor(yy * sc_r).astype(np.int32)
     scx = (xx * sc_c + (scri % 2) * 0.5) % 1.0
     dx_sc = np.abs(scx - 0.5) * 2.0
-    dy_sc = (scy - 0.14) * 1.18
-    diamond = np.clip(1.0 - (dx_sc * 0.84 + np.abs(dy_sc - 0.44) * 0.96), 0.0, 1.0)
-    ridge_center = np.exp(-((dx_sc * 4.2) ** 2)) * diamond * 0.30
-    scale_lip = np.exp(-(((scy - 0.78) * 9.0) ** 2)) * diamond * 0.18
-    dr_n = _tileable_fbm(size, 1101, [(10, 0.45), (36, 0.35), (96, 0.20)])
-    scale_h = np.clip(diamond * 0.76 + ridge_center + scale_lip + dr_n * 0.12, 0.0, 1.0)
-    # Rich matte-satin obsidian-slate scales with crisp specular ridge catchlights (matches ref_dragon_evolved.jpg!)
-    dr_alb = _lerp_color((0.038, 0.042, 0.056), (0.19, 0.205, 0.245), np.clip(scale_h * 0.84 + dr_n * 0.16, 0.0, 1.0))
-    dr_rgh = np.clip((0.24 + (1.0 - scale_h) * 0.36) * 255.0, 0, 255).astype(np.uint8)
-    specs["dragon_obsidian"] = (dr_alb, dr_rgh, _height_to_normal(scale_h, 4.4))
+    dy_sc = (scy - 0.12) * 1.16
+    diamond = np.clip(1.0 - (dx_sc * 0.80 + np.abs(dy_sc - 0.44) * 0.92), 0.0, 1.0)
+    ridge_center = np.exp(-((dx_sc * 3.8) ** 2)) * diamond * 0.28
+    scale_lip = np.exp(-(((scy - 0.80) * 8.5) ** 2)) * diamond * 0.22
+    dr_n = _tileable_fbm(size, 1101, [(8, 0.45), (24, 0.35), (64, 0.20)])
+    scale_h = np.clip(diamond * 0.74 + ridge_center + scale_lip + dr_n * 0.14, 0.0, 1.0)
+    # Matte-satin charcoal-obsidian scales (roughness 0.60-0.86 — zero rubber/vinyl shine!)
+    dr_alb = _lerp_color((0.052, 0.056, 0.072), (0.215, 0.225, 0.265), np.clip(scale_h * 0.82 + dr_n * 0.18, 0.0, 1.0))
+    dr_rgh = np.clip((0.60 + (1.0 - scale_h) * 0.26) * 255.0, 0, 255).astype(np.uint8)
+    specs["dragon_obsidian"] = (dr_alb, dr_rgh, _height_to_normal(scale_h, 5.2))
 
     # 14b. dragon_wing_leather: Veined dark smoky charcoal-umber bat-wing membrane with organic stretch wrinkles!
     wl_macro = _tileable_fbm(size, 1121, [(4, 0.45), (12, 0.35), (32, 0.20)])

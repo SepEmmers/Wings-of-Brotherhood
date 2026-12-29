@@ -107,7 +107,7 @@ func build(parent_root: Node3D) -> void:
 	sun_light.light_color = Color(1.0, 0.82, 0.54)
 	sun_light.light_energy = 2.65
 	sun_light.shadow_enabled = true
-	sun_light.shadow_opacity = 0.84
+	sun_light.shadow_opacity = 0.94
 	sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun_light.directional_shadow_blend_splits = true
 	sun_light.directional_shadow_split_1 = 0.14
@@ -116,8 +116,8 @@ func build(parent_root: Node3D) -> void:
 	sun_light.directional_shadow_max_distance = 66.0
 	sun_light.directional_shadow_fade_start = 0.84
 	sun_light.directional_shadow_pancake_size = 16.0
-	sun_light.shadow_bias = 0.024
-	sun_light.shadow_normal_bias = 0.85
+	sun_light.shadow_bias = 0.018
+	sun_light.shadow_normal_bias = 0.22
 	sun_light.shadow_blur = 1.50
 	parent_root.add_child(sun_light)
 
@@ -189,18 +189,20 @@ func apply_mood(mood: String) -> void:
 			sky_mat.sun_angle_max = 38.0
 			sky_mat.sun_curve = 0.14
 			sky_mat.sky_energy_multiplier = 0.85
-			# 26-deg golden-hour raking sun casting crisp, long grounded diagonal shadows across sunlit cobbles
-			sun_light.rotation_degrees = Vector3(-26.0, 34.0, 0.0)
-			sun_light.light_color = Color(1.0, 0.82, 0.54)
-			sun_light.light_energy = 2.65
-			sun_light.shadow_opacity = 0.84
+			# 28-deg golden-hour raking cross-sun from East-Northeast (across the open canal) casting
+			# long, dramatic diagonal shadows forward-left across the sunlit cobblestones (matching reference!)
+			sun_light.rotation_degrees = Vector3(-28.0, 112.0, 0.0)
+			sun_light.light_color = Color(1.0, 0.83, 0.55)
+			sun_light.light_energy = 2.85
+			sun_light.shadow_opacity = 0.90
 			if bounce_light != null:
-				bounce_light.rotation_degrees = Vector3(-12.0, -146.0, 0.0)
-				bounce_light.light_color = Color(1.0, 0.86, 0.68)
-				bounce_light.light_energy = 0.56
-			environment.ambient_light_color = Color(0.78, 0.82, 0.92)
-			environment.ambient_light_sky_contribution = 0.36
-			environment.ambient_light_energy = 0.82
+				bounce_light.rotation_degrees = Vector3(-12.0, -68.0, 0.0)
+				bounce_light.light_color = Color(1.0, 0.85, 0.66)
+				bounce_light.light_energy = 0.32
+			# Cool slate-blue sky ambient paired with balanced bounce fill keeps shadows crisp without crushing darks
+			environment.ambient_light_color = Color(0.62, 0.72, 0.90)
+			environment.ambient_light_sky_contribution = 0.34
+			environment.ambient_light_energy = 0.56
 			environment.fog_light_color = Color(0.99, 0.84, 0.60)
 			environment.fog_density = 0.0018
 			if has_rd:

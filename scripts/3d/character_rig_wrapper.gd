@@ -175,9 +175,21 @@ func _upgrade_character_materials(root: Node) -> void:
 					var smat := mat as StandardMaterial3D
 					smat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 					if using_external_glb:
-						smat.metallic_specular = minf(smat.metallic_specular, 0.28)
-						if smat.roughness_texture == null:
-							smat.roughness = maxf(smat.roughness, 0.72)
+						# World-harmonized stylized PBR integration: match Flemish golden-hour gamut,
+						# low world specular budget (0.16), baked Cycles ORM-Red AO, and subtle warm rim wrap
+						# so hero characters sit natively inside the town lighting instead of popping like stickers!
+						smat.metallic_specular = minf(smat.metallic_specular, 0.16)
+						if smat.roughness_texture != null:
+							smat.ao_enabled = true
+							smat.ao_texture = smat.roughness_texture
+							smat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+							smat.ao_light_affect = 0.58
+						else:
+							smat.roughness = maxf(smat.roughness, 0.78)
+						smat.albedo_color = smat.albedo_color * Color(0.90, 0.87, 0.82)
+						smat.rim_enabled = true
+						smat.rim = 0.08
+						smat.rim_tint = 0.60
 						continue
 					var mname := smat.resource_name.to_lower()
 					if mname.find("skin") != -1 or mname.find("face") != -1 or mname.find("head") != -1:

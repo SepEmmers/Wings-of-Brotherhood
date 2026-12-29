@@ -36,6 +36,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--input", required=True, help="Input UltraTex 2K .glb")
     p.add_argument("--output", required=True, help="Output lookdev-calibrated .glb")
     p.add_argument("--height", type=float, default=1.50, help="Target character height in meters")
+    p.add_argument("--profile", choices=["boy", "mentor", "woman", "guard", "generic"], default="boy", help="Costume PBR calibration profile")
+    p.add_argument("--bake-ao", action="store_true", default=True, help="Bake real Cycles Ambient Occlusion into ORM Red channel (grounds character into world lighting)")
+    p.add_argument("--no-bake-ao", dest="bake_ao", action="store_false", help="Disable Cycles AO bake")
     p.add_argument("--debug-dir", default="", help="Optional folder for 5 diagnostic QA PNGs")
     p.add_argument("--samples", type=int, default=24, help="Cycles samples for QA renders (default: 24)")
     return p.parse_args(argv)
@@ -145,11 +148,64 @@ def collect_uv_mask_for_z_range(
     return mask
 
 
+def bake_cycles_ao_map(obj: bpy.types.Object, w: int, h: int, samples: int = 24) -> "np.ndarray":
+    """Bake real Cycles Ambient Occlusion on `obj`'s UVs so collars, straps, belts, hair & cuffs
+    have soft grounded contact crevices matching the world's baked Vertex AO!"""
+    import numpy as np
+
+    ao_size = min(1024, w, h)
+    sc = bpy.context.scene
+    prev_engine = sc.render.engine
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = samples
+    sc.cycles.use_denoising = False
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new("AOBakeWorld")
+    sc.world.use_nodes = True
+    sc.world.light_settings.distance = 0.28
+
+    ao_img = bpy.data.images.new("_Temp_CharAO", width=ao_size, height=ao_size, alpha=False)
+    ao_img.colorspace_settings.name = "Non-Color"
+
+    mat = obj.data.materials[0]
+    nt = mat.node_tree
+    tex_ao = nt.nodes.new("ShaderNodeTexImage")
+    tex_ao.image = ao_img
+    nt.nodes.active = tex_ao
+
+    select_only(obj)
+    bpy.ops.object.bake(type="AO", margin=12)
+
+    buf = np.empty(ao_size * ao_size * 4, dtype=np.float32)
+    ao_img.pixels.foreach_get(buf)
+    ao_small = buf.reshape((ao_size, ao_size, 4))[:, :, 0].copy()
+
+    nt.nodes.remove(tex_ao)
+    bpy.data.images.remove(ao_img)
+    sc.render.engine = prev_engine
+
+    # Upsample cleanly to (h, w) if needed (bilinear via numpy index repeat/zoom)
+    if ao_size != w or ao_size != h:
+        ys = np.linspace(0, ao_size - 1, h).astype(np.int32)
+        xs = np.linspace(0, ao_size - 1, w).astype(np.int32)
+        ao_full = ao_small[np.ix_(ys, xs)]
+    else:
+        ao_full = ao_small
+
+    # Soft stylized AO curve [0.42 .. 1.0]: rich crevice grounding without muddy black armpits
+    ao_cal = np.clip(0.42 + 0.58 * (np.clip(ao_full, 0.0, 1.0) ** 0.85), 0.42, 1.0).astype(np.float32)
+    print(f"[LOOKDEV] Baked real Cycles AO ({ao_size}px -> {w}x{h}): mean={float(ao_cal.mean()):.3f}, min={float(ao_cal.min()):.3f}")
+    return ao_cal
+
+
 def polish_albedo_and_calibrate_orm(
     obj: bpy.types.Object,
     alb_img: bpy.types.Image,
     mr_img: bpy.types.Image | None,
     height: float,
+    profile: str = "boy",
+    bake_ao: bool = True,
 ) -> tuple[bpy.types.Image, bpy.types.Image]:
     """Clean UltraTex white-bleed/underarm occlusion artifacts in 2K Albedo & calibrate 2K ORM."""
     import numpy as np
@@ -210,47 +266,75 @@ def polish_albedo_and_calibrate_orm(
         if x1 > x0 and y1 > y0:
             eye_mask[y0:y1, x0:x1] = True
 
-    white_bleed_head = head_zone & (~eye_mask) & (lum > 0.62) & (sat < 0.22)
-    if white_bleed_head.any():
-        # Replace white/pale projection bleed on eyebrow ridge/hairline/ear rim with warm chestnut-brown blend
-        alb[:, :, 0] = np.where(white_bleed_head, 0.34, alb[:, :, 0])
-        alb[:, :, 1] = np.where(white_bleed_head, 0.19, alb[:, :, 1])
-        alb[:, :, 2] = np.where(white_bleed_head, 0.12, alb[:, :, 2])
-        print(f"[LOOKDEV] Cleaned {int(white_bleed_head.sum())} white-bleed pixels on head/eyebrow/hairline.")
+    if profile == "boy":
+        white_bleed_head = head_zone & (~eye_mask) & (lum > 0.62) & (sat < 0.22)
+        if white_bleed_head.any():
+            # Replace white/pale projection bleed on boy's eyebrow ridge/hairline/ear rim with warm chestnut-brown blend
+            alb[:, :, 0] = np.where(white_bleed_head, 0.34, alb[:, :, 0])
+            alb[:, :, 1] = np.where(white_bleed_head, 0.19, alb[:, :, 1])
+            alb[:, :, 2] = np.where(white_bleed_head, 0.12, alb[:, :, 2])
+            print(f"[LOOKDEV] Cleaned {int(white_bleed_head.sum())} white-bleed pixels on head/eyebrow/hairline.")
 
-    # --- Albedo Cleanup B: Clean grey/silver occlusion striping under armpit on green coat ribs & side belt ---
-    armpit_coat_mask = np.zeros((h, w), dtype=bool)
-    side_belt_mask = np.zeros((h, w), dtype=bool)
-    uv_layer = obj.data.uv_layers.active
-    if uv_layer is not None:
-        for poly in obj.data.polygons:
-            c = poly.center
-            if (0.46 * height <= c.z <= 0.78 * height) and (0.065 * height <= abs(c.x) <= 0.185 * height) and (abs(poly.normal.x) > 0.35):
-                us = [uv_layer.data[li].uv.x for li in poly.loop_indices]
-                vs = [uv_layer.data[li].uv.y for li in poly.loop_indices]
-                x0 = max(0, int(min(us) * w) - 1)
-                x1 = min(w, int(math.ceil(max(us) * w)) + 2)
-                y0 = max(0, int(min(vs) * h) - 1)
-                y1 = min(h, int(math.ceil(max(vs) * h)) + 2)
-                if x1 > x0 and y1 > y0:
-                    if 0.545 * height <= c.z <= 0.605 * height:
-                        side_belt_mask[y0:y1, x0:x1] = True
-                    else:
-                        armpit_coat_mask[y0:y1, x0:x1] = True
-    grey_coat_stripe = armpit_coat_mask & (sat < 0.20) & (lum > 0.14) & (lum < 0.80)
-    if grey_coat_stripe.any():
-        alb[:, :, 0] = np.where(grey_coat_stripe, 0.11, alb[:, :, 0])
-        alb[:, :, 1] = np.where(grey_coat_stripe, 0.23, alb[:, :, 1])
-        alb[:, :, 2] = np.where(grey_coat_stripe, 0.10, alb[:, :, 2])
-        print(f"[LOOKDEV] Cleaned {int(grey_coat_stripe.sum())} grey underarm occlusion-stripe pixels on coat.")
-    grey_belt_smear = side_belt_mask & (sat < 0.22) & (lum > 0.16) & (lum < 0.82)
-    if grey_belt_smear.any():
-        alb[:, :, 0] = np.where(grey_belt_smear, 0.24, alb[:, :, 0])
-        alb[:, :, 1] = np.where(grey_belt_smear, 0.13, alb[:, :, 1])
-        alb[:, :, 2] = np.where(grey_belt_smear, 0.08, alb[:, :, 2])
-        print(f"[LOOKDEV] Restored {int(grey_belt_smear.sum())} silvery-smeared side-belt pixels to warm brown leather.")
+    # --- Albedo Cleanup B (Boy-specific underarm coat/belt occlusion cleanup) ---
+    if profile == "boy":
+        armpit_coat_mask = np.zeros((h, w), dtype=bool)
+        side_belt_mask = np.zeros((h, w), dtype=bool)
+        uv_layer = obj.data.uv_layers.active
+        if uv_layer is not None:
+            for poly in obj.data.polygons:
+                c = poly.center
+                if (0.46 * height <= c.z <= 0.78 * height) and (0.065 * height <= abs(c.x) <= 0.185 * height) and (abs(poly.normal.x) > 0.35):
+                    us = [uv_layer.data[li].uv.x for li in poly.loop_indices]
+                    vs = [uv_layer.data[li].uv.y for li in poly.loop_indices]
+                    x0 = max(0, int(min(us) * w) - 1)
+                    x1 = min(w, int(math.ceil(max(us) * w)) + 2)
+                    y0 = max(0, int(min(vs) * h) - 1)
+                    y1 = min(h, int(math.ceil(max(vs) * h)) + 2)
+                    if x1 > x0 and y1 > y0:
+                        if 0.545 * height <= c.z <= 0.605 * height:
+                            side_belt_mask[y0:y1, x0:x1] = True
+                        else:
+                            armpit_coat_mask[y0:y1, x0:x1] = True
+        grey_coat_stripe = armpit_coat_mask & (sat < 0.20) & (lum > 0.14) & (lum < 0.80)
+        if grey_coat_stripe.any():
+            alb[:, :, 0] = np.where(grey_coat_stripe, 0.11, alb[:, :, 0])
+            alb[:, :, 1] = np.where(grey_coat_stripe, 0.23, alb[:, :, 1])
+            alb[:, :, 2] = np.where(grey_coat_stripe, 0.10, alb[:, :, 2])
+            print(f"[LOOKDEV] Cleaned {int(grey_coat_stripe.sum())} grey underarm occlusion-stripe pixels on coat.")
+        grey_belt_smear = side_belt_mask & (sat < 0.22) & (lum > 0.16) & (lum < 0.82)
+        if grey_belt_smear.any():
+            alb[:, :, 0] = np.where(grey_belt_smear, 0.24, alb[:, :, 0])
+            alb[:, :, 1] = np.where(grey_belt_smear, 0.13, alb[:, :, 1])
+            alb[:, :, 2] = np.where(grey_belt_smear, 0.08, alb[:, :, 2])
+            print(f"[LOOKDEV] Restored {int(grey_belt_smear.sum())} silvery-smeared side-belt pixels to warm brown leather.")
 
-    # --- Albedo Cleanup C: Subtle warm rosy life on cheek/nose/ear skin (avoids chalky look) ---
+    if profile == "woman":
+        # Clean rare rear center-fold apron/skin projection bleed on the back of the slate-blue skirt
+        rear_skirt_mask = np.zeros((h, w), dtype=bool)
+        uv_layer = obj.data.uv_layers.active
+        if uv_layer is not None:
+            for poly in obj.data.polygons:
+                c = poly.center
+                if (0.08 * height <= c.z <= 0.56 * height) and (abs(c.x) <= 0.12 * height) and (c.y > 0.04 * height) and (poly.normal.y > 0.25):
+                    us = [uv_layer.data[li].uv.x for li in poly.loop_indices]
+                    vs = [uv_layer.data[li].uv.y for li in poly.loop_indices]
+                    x0 = max(0, int(min(us) * w) - 1)
+                    x1 = min(w, int(math.ceil(max(us) * w)) + 2)
+                    y0 = max(0, int(min(vs) * h) - 1)
+                    y1 = min(h, int(math.ceil(max(vs) * h)) + 2)
+                    if x1 > x0 and y1 > y0:
+                        rear_skirt_mask[y0:y1, x0:x1] = True
+        skirt_bleed = rear_skirt_mask & (r > b * 0.98) & (lum > 0.14)
+        if skirt_bleed.any():
+            alb[:, :, 0] = np.where(skirt_bleed, 0.115, alb[:, :, 0])
+            alb[:, :, 1] = np.where(skirt_bleed, 0.165, alb[:, :, 1])
+            alb[:, :, 2] = np.where(skirt_bleed, 0.210, alb[:, :, 2])
+            print(f"[LOOKDEV] Cleaned {int(skirt_bleed.sum())} rear-skirt center-seam bleed pixels on town_woman.")
+
+    # --- Albedo World-Gamut Harmonization & Real Cycles AO Crevice Grounding ---
+    # Prevents smooth Pixar characters from looking too bright/pastel/"pasted on" inside our warm Flemish world!
+    ao_map = bake_cycles_ao_map(obj, w, h, samples=24) if bake_ao else np.ones((h, w), dtype=np.float32)
+
     r = alb[:, :, 0]
     g = alb[:, :, 1]
     b = alb[:, :, 2]
@@ -259,28 +343,91 @@ def polish_albedo_and_calibrate_orm(
     mn = np.minimum(np.minimum(r, g), b)
     sat = (mx - mn) / np.maximum(mx, 1e-4)
     is_skin = (r > 0.42) & (g > 0.25) & (b > 0.16) & (r > g * 1.10) & (g > b * 1.05) & (sat < 0.55)
+    is_green = (g > r * 1.12) & (g > b * 1.12) & (sat > 0.15)
     face_skin = head_zone & is_skin
-    alb[:, :, 0] = np.where(face_skin, np.clip(alb[:, :, 0] * 1.03, 0.0, 1.0), alb[:, :, 0])
-    alb[:, :, 2] = np.where(face_skin, np.clip(alb[:, :, 2] * 0.95, 0.0, 1.0), alb[:, :, 2])
+
+    # Warm golden-hour skin tone (prevents chalky pale studio face under bright outdoor fill!)
+    alb[:, :, 0] = np.where(face_skin, np.clip(alb[:, :, 0] * 0.96, 0.0, 1.0), alb[:, :, 0])
+    alb[:, :, 1] = np.where(face_skin, np.clip(alb[:, :, 1] * 0.91, 0.0, 1.0), alb[:, :, 1])
+    alb[:, :, 2] = np.where(face_skin, np.clip(alb[:, :, 2] * 0.84, 0.0, 1.0), alb[:, :, 2])
+
+    # Deepen overly bright Kelly-green wool slightly toward rich warm medieval pine-green (matches reference coat!)
+    # and calm overly saturated carrot-orange boy hair toward warm muted chestnut-auburn!
+    if profile == "boy":
+        alb[:, :, 0] = np.where(is_green, np.clip(alb[:, :, 0] * 0.90, 0.0, 1.0), alb[:, :, 0])
+        alb[:, :, 1] = np.where(is_green, np.clip(alb[:, :, 1] * 0.82, 0.0, 1.0), alb[:, :, 1])
+        alb[:, :, 2] = np.where(is_green, np.clip(alb[:, :, 2] * 0.78, 0.0, 1.0), alb[:, :, 2])
+        boy_hair_pre = head_zone & (~is_skin) & (~eye_mask) & (r > b * 1.25)
+        alb[:, :, 0] = np.where(boy_hair_pre, np.clip(alb[:, :, 0] * 0.78, 0.0, 1.0), alb[:, :, 0])
+        alb[:, :, 1] = np.where(boy_hair_pre, np.clip(alb[:, :, 1] * 0.74, 0.0, 1.0), alb[:, :, 1])
+        alb[:, :, 2] = np.where(boy_hair_pre, np.clip(alb[:, :, 2] * 0.72, 0.0, 1.0), alb[:, :, 2])
+
+    # Gently ground bright whites (cravats/aprons/shirts) & bake subtle warm painterly AO crevice shading into Albedo
+    is_bright_cloth = (~eye_mask) & (~is_skin) & (lum > 0.58) & (sat < 0.24)
+    alb[:, :, 0] = np.where(is_bright_cloth, alb[:, :, 0] * 0.91, alb[:, :, 0])
+    alb[:, :, 1] = np.where(is_bright_cloth, alb[:, :, 1] * 0.89, alb[:, :, 1])
+    alb[:, :, 2] = np.where(is_bright_cloth, alb[:, :, 2] * 0.83, alb[:, :, 2])
+
+    # --- Tactile Stylized Flemish Micro-Craft Pass (Cloth Weave & Worn Leather — ZERO grain on Skin/Eyes!) ---
+    # Bridges smooth AI Pixar clay into the hand-crafted painterly Flemish town palette!
+    yy, xx = np.meshgrid(np.linspace(0.0, 1.0, h, endpoint=False), np.linspace(0.0, 1.0, w, endpoint=False), indexing="ij")
+    tau = 2.0 * math.pi
+    weave_u = 0.5 + 0.5 * np.sin(xx * tau * 140.0)
+    weave_v = 0.5 + 0.5 * np.sin(yy * tau * 140.0 + ((np.floor(xx * 140.0) % 2.0) * math.pi))
+    slub = (
+        0.55 * np.sin(xx * tau * 23.0 + yy * tau * 17.0)
+        + 0.45 * np.cos(xx * tau * 41.0 - yy * tau * 31.0)
+    ) * 0.5 + 0.5
+    wool_h = np.clip((weave_u * 0.35 + weave_v * 0.35) * 0.55 + slub * 0.45, 0.0, 1.0).astype(np.float32)
+
+    is_brown_pre = (r > g * 1.15) & (g >= b * 1.05) & (r < 0.55) & (r > 0.08) & (sat > 0.22) & (~head_zone)
+    is_cloth_tactile = (~is_skin) & (~eye_mask) & (~head_zone) & (~is_brown_pre)
+    # Subtle +/-3.8% painterly woven value breakup on medieval fabrics + +/-2.5% grain on leather
+    grain_mul = np.ones((h, w), dtype=np.float32)
+    grain_mul = np.where(is_cloth_tactile, 0.962 + 0.076 * wool_h, grain_mul)
+    grain_mul = np.where(is_brown_pre, 0.975 + 0.050 * slub, grain_mul)
+
+    # Subtle warm crevice shadow multiplier from real Cycles AO (keeps eyes bright!)
+    ao_albedo_mul = np.where(eye_mask, 1.0, 0.78 + 0.22 * ao_map) * grain_mul
+    alb[:, :, 0] = np.clip(alb[:, :, 0] * (ao_albedo_mul * 1.01), 0.0, 1.0)
+    alb[:, :, 1] = np.clip(alb[:, :, 1] * ao_albedo_mul, 0.0, 1.0)
+    alb[:, :, 2] = np.clip(alb[:, :, 2] * (ao_albedo_mul * 0.97), 0.0, 1.0)
 
     clean_alb_img = bpy.data.images.new("Character_Clean_Albedo", width=w, height=h, alpha=False)
     clean_alb_img.colorspace_settings.name = "sRGB"
     clean_alb_img.pixels.foreach_set(np.ascontiguousarray(alb.ravel(), dtype=np.float32))
     clean_alb_img.pack()
 
-    # Start from warm matte stylized cloth/wool baseline (0.80 - 0.88)
-    out_rough = np.clip(0.80 + (orig_rough - 0.5) * 0.18, 0.80, 0.90)
+    # Build clean 2K Tangent-Space Stylized Cloth/Leather Normal Map (100% flat on skin, face, hair, eyes!)
+    tactile_h = np.where(is_cloth_tactile, wool_h * 0.55, np.where(is_brown_pre, slub * 0.35, 0.0)).astype(np.float32)
+    gx = np.roll(tactile_h, -1, axis=1) - np.roll(tactile_h, 1, axis=1)
+    gy = np.roll(tactile_h, -1, axis=0) - np.roll(tactile_h, 1, axis=0)
+    n_strength = 1.65
+    nx = -gx * n_strength
+    ny = -gy * n_strength
+    nz = np.ones_like(nx)
+    nlen = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6
+    nrm_rgba = np.ones((h, w, 4), dtype=np.float32)
+    nrm_rgba[:, :, 0] = np.clip((nx / nlen) * 0.5 + 0.5, 0.0, 1.0)
+    nrm_rgba[:, :, 1] = np.clip((ny / nlen) * 0.5 + 0.5, 0.0, 1.0)
+    nrm_rgba[:, :, 2] = np.clip((nz / nlen) * 0.5 + 0.5, 0.0, 1.0)
+    nrm_img = bpy.data.images.new("Character_Style_Normal", width=w, height=h, alpha=False)
+    nrm_img.colorspace_settings.name = "Non-Color"
+    nrm_img.pixels.foreach_set(np.ascontiguousarray(nrm_rgba.ravel(), dtype=np.float32))
+    nrm_img.pack()
+
+    # Start from warm matte stylized cloth/wool baseline (0.82 - 0.90 matching world fabric roughness!)
+    out_rough = np.clip(0.83 + (orig_rough - 0.5) * 0.16, 0.80, 0.92)
     out_metal = np.zeros((h, w), dtype=np.float32)
 
-    # 1. Skin (warm peach/tan flesh): soft stylized roughness 0.58-0.66
-    out_rough = np.where(is_skin, np.clip(0.61 + (orig_rough - 0.5) * 0.10, 0.58, 0.67), out_rough)
+    # 1. Skin (warm peach/tan flesh): soft stylized roughness 0.62-0.70 (zero waxy glare!)
+    out_rough = np.where(is_skin, np.clip(0.66 + (orig_rough - 0.5) * 0.08, 0.62, 0.72), out_rough)
 
-    # 2. Leather (warm medium/dark browns): satin roughness 0.48-0.58
+    # 2. Leather (warm medium/dark browns): satin roughness 0.50-0.60
     is_brown = (r > g * 1.15) & (g >= b * 1.05) & (r < 0.55) & (r > 0.08) & (sat > 0.22)
-    out_rough = np.where(is_brown, np.clip(0.50 + (orig_rough - 0.5) * 0.16, 0.46, 0.60), out_rough)
+    out_rough = np.where(is_brown, np.clip(0.54 + (orig_rough - 0.5) * 0.14, 0.48, 0.64), out_rough)
 
-    # 3. Brass buckles & buttons (strictly restricted to torso/belt/cuff height 0.42..0.80*H
-    #    and true yellow-gold hue g/r > 0.65 so copper-auburn hair & brown boots NEVER turn metallic!)
+    # 3. Brass buckles & buttons (strictly restricted to torso/belt/cuff height 0.42..0.80*H)
     hardware_zone = collect_uv_mask_for_z_range(obj, height, w, h, 0.42, 0.80)
     is_brass_hue = (
         (r > 0.34) & (g > 0.25) & (b < 0.22)
@@ -289,28 +436,35 @@ def polish_albedo_and_calibrate_orm(
     is_brass = hardware_zone & (
         (orig_metal > 0.48) | (is_brass_hue & (orig_metal > 0.14)) | (is_brass_hue & (sat > 0.48) & (lum > 0.30))
     )
-    out_metal = np.where(is_brass, 0.86, out_metal)
-    out_rough = np.where(is_brass, 0.28, out_rough)
+    out_metal = np.where(is_brass, 0.84, out_metal)
+    out_rough = np.where(is_brass, 0.30, out_rough)
 
-    # 3b. Hair zone (above chin z > 0.83*H, non-skin, non-eye) -> soft matte stylized hair (0.70, ZERO wet caramel plastic!)
+    # 3a. Guard steel helmet & pauldrons (low-sat cool grey in upper armor zone z > 0.68*H)
+    if profile == "guard":
+        armor_zone = collect_uv_mask_for_z_range(obj, height, w, h, 0.68, 1.02)
+        is_steel = armor_zone & (~is_skin) & (sat < 0.18) & (lum > 0.14) & (lum < 0.68)
+        out_metal = np.where(is_steel, 0.72, out_metal)
+        out_rough = np.where(is_steel, 0.40, out_rough)
+
+    # 3b. Hair zone (above chin z > 0.83*H, non-skin, non-eye) -> soft matte stylized hair (0.74, ZERO wet plastic!)
     is_hair = head_zone & (~is_skin) & (~eye_mask)
-    out_metal = np.where(is_hair, 0.0, out_metal)
-    out_rough = np.where(is_hair, 0.70, out_rough)
+    if profile != "guard":
+        out_metal = np.where(is_hair, 0.0, out_metal)
+        out_rough = np.where(is_hair, 0.74, out_rough)
 
-    # 4. Forest-green wool coat: explicitly lock matte wool roughness (eliminates wet elbow glare 100%!)
-    is_green = (g > r * 1.12) & (g > b * 1.12) & (sat > 0.15)
+    # 4. Forest-green wool coat: explicitly lock matte wool roughness
     out_metal = np.where(is_green, 0.0, out_metal)
-    out_rough = np.where(is_green, np.clip(0.84 + (orig_rough - 0.5) * 0.12, 0.80, 0.90), out_rough)
+    out_rough = np.where(is_green, np.clip(0.86 + (orig_rough - 0.5) * 0.10, 0.82, 0.92), out_rough)
 
-    # 5. Glossy eye corneas inside front-face eye polygon UV regions (instant Pixar life!)
+    # 5. Glossy eye corneas inside front-face eye polygon UV regions
     if eye_boxes:
         is_eye_pixel = eye_mask & (~is_skin) & ((lum < 0.38) | (sat < 0.22) | (lum > 0.72))
-        out_rough = np.where(is_eye_pixel, 0.06, out_rough)
+        out_rough = np.where(is_eye_pixel, 0.08, out_rough)
         out_metal = np.where(is_eye_pixel, 0.0, out_metal)
         print(f"[LOOKDEV] Applied wet cornea gloss to {int(is_eye_pixel.sum())} eye pixels across {len(eye_boxes)} eye faces.")
 
     orm = np.ones((h, w, 4), dtype=np.float32)
-    orm[:, :, 0] = 1.0  # R = AO
+    orm[:, :, 0] = ao_map  # R = Real Baked Cycles AO!
     orm[:, :, 1] = out_rough
     orm[:, :, 2] = out_metal
     orm[:, :, 3] = 1.0
@@ -320,13 +474,18 @@ def polish_albedo_and_calibrate_orm(
     out_img.pixels.foreach_set(np.ascontiguousarray(orm.ravel(), dtype=np.float32))
     out_img.pack()
     print(
-        f"[LOOKDEV] Calibrated {w}x{h} ORM map: brass_px={int(is_brass.sum())}, "
+        f"[LOOKDEV] Calibrated {w}x{h} ORM + Style Normal: brass_px={int(is_brass.sum())}, "
         f"leather_px={int(is_brown.sum())}, green_wool_px={int(is_green.sum())}, skin_px={int(is_skin.sum())}"
     )
-    return clean_alb_img, out_img
+    return clean_alb_img, out_img, nrm_img
 
 
-def wire_calibrated_material(mat: bpy.types.Material, alb_img: bpy.types.Image, orm_img: bpy.types.Image) -> None:
+def wire_calibrated_material(
+    mat: bpy.types.Material,
+    alb_img: bpy.types.Image,
+    orm_img: bpy.types.Image,
+    nrm_img: bpy.types.Image | None = None,
+) -> None:
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
@@ -353,6 +512,26 @@ def wire_calibrated_material(mat: bpy.types.Material, alb_img: bpy.types.Image, 
     nt.links.new(tex_orm.outputs["Color"], sep.inputs["Color"])
     nt.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
     nt.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+
+    # Wire ORM Red channel to standard glTF Material Output -> Occlusion so glTF 2.0 packs real Cycles AO!
+    gltf_ng = bpy.data.node_groups.get("glTF Material Output")
+    if gltf_ng is None:
+        gltf_ng = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+        gltf_ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    ao_out = nt.nodes.new("ShaderNodeGroup")
+    ao_out.node_tree = gltf_ng
+    ao_out.location = (120, -260)
+    nt.links.new(sep.outputs["Red"], ao_out.inputs["Occlusion"])
+
+    if nrm_img is not None:
+        tex_nrm = nt.nodes.new("ShaderNodeTexImage")
+        tex_nrm.image = nrm_img
+        tex_nrm.location = (-360, -400)
+        nrm_map = nt.nodes.new("ShaderNodeNormalMap")
+        nrm_map.inputs["Strength"].default_value = 0.28
+        nrm_map.location = (-100, -400)
+        nt.links.new(tex_nrm.outputs["Color"], nrm_map.inputs["Color"])
+        nt.links.new(nrm_map.outputs["Normal"], bsdf.inputs["Normal"])
 
 
 def render_5_qa_views(obj: bpy.types.Object, debug_dir: str, samples: int) -> list[str]:
@@ -487,15 +666,17 @@ def main() -> None:
     obj.data.polygons.foreach_set("use_smooth", [True] * len(obj.data.polygons))
     obj.data.validate(verbose=False)
 
-    # Calibrate PBR ORM map + clean white-bleed/underarm occlusion stripes
+    # Calibrate PBR ORM map + real Cycles AO + world-gamut harmonization
     if obj.data.materials:
         mat = obj.data.materials[0]
         alb_img, mr_img, _bsdf = find_albedo_and_mr_images(mat)
         if alb_img is not None:
             if alb_img.packed_file is None:
                 alb_img.pack()
-            clean_alb, orm_img = polish_albedo_and_calibrate_orm(obj, alb_img, mr_img, args.height)
-            wire_calibrated_material(mat, clean_alb, orm_img)
+            clean_alb, orm_img, nrm_img = polish_albedo_and_calibrate_orm(
+                obj, alb_img, mr_img, args.height, profile=args.profile, bake_ao=args.bake_ao
+            )
+            wire_calibrated_material(mat, clean_alb, orm_img, nrm_img)
 
     bm = bmesh.new()
     bm.from_mesh(obj.data)

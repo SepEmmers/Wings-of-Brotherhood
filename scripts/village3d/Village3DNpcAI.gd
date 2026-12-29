@@ -193,13 +193,13 @@ func setup(
 				dress_mesh.set_surface_override_material(0, dup)
 
 	speech_label = Label3D.new()
-	speech_label.position = Vector3(0.0, 2.28, 0.0)
+	speech_label.position = Vector3(0.0, 2.22, 0.0)
 	speech_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	speech_label.pixel_size = 0.006
-	speech_label.font_size = 34
-	speech_label.outline_size = 6
+	speech_label.pixel_size = 0.0040
+	speech_label.font_size = 26
+	speech_label.outline_size = 5
 	speech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	speech_label.width = 460.0
+	speech_label.width = 420.0
 	speech_label.modulate = Color(1.0, 0.94, 0.78)
 	speech_label.outline_modulate = Color(0.08, 0.06, 0.05)
 	speech_label.visible = false

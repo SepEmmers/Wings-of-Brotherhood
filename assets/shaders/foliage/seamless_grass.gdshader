@@ -23,7 +23,7 @@ uniform vec4 world_bounds = vec4(-162.0, -162.0, 0.00308642, 0.00308642);
 
 group_uniforms shading_and_color;
 uniform vec3 fallback_ground_color : source_color = vec3(0.24, 0.34, 0.14);
-uniform vec3 tip_tint : source_color = vec3(1.16, 1.22, 0.78);
+uniform vec3 tip_tint : source_color = vec3(1.02, 1.06, 0.72);
 uniform float biome_tip_mix : hint_range(0.0, 1.0) = 0.55;
 uniform float root_ao_darkness : hint_range(0.1, 1.0) = 0.54;
 uniform float curve_normal_strength : hint_range(0.0, 1.0) = 0.30;
@@ -34,7 +34,7 @@ uniform bool is_clover_layer = false;
 
 group_uniforms translucency;
 uniform float backlight_strength : hint_range(0.0, 2.0) = 0.54;
-uniform vec3 backlight_tint : source_color = vec3(0.95, 1.0, 0.42);
+uniform vec3 backlight_tint : source_color = vec3(0.92, 0.90, 0.44);
 uniform float backlight_power : hint_range(0.5, 4.0) = 1.5;
 
 group_uniforms wind_and_flutter;
@@ -279,13 +279,13 @@ void fragment() {
 	final_col = mix(final_col, mix(horizon_ground, final_col, 0.35), v_color_blend);
 
 	ALBEDO = final_col;
-	ROUGHNESS = mix(mix(base_roughness, tip_roughness, h_t), 0.90, v_color_blend);
-	SPECULAR = specular_amount * (1.0 - v_color_blend * 0.75);
+	ROUGHNESS = mix(mix(max(base_roughness, 0.72), max(tip_roughness, 0.68), h_t), 0.92, v_color_blend);
+	SPECULAR = specular_amount * 0.35 * (1.0 - v_color_blend * 0.75);
 	METALLIC = 0.0;
 
-	// Warm backlit translucency concentrated toward near tips & petals, tapering smoothly into distance
+	// Warm backlit translucency concentrated toward near tips & petals (capped to prevent white sun-glare blowout!)
 	float tip_glow = pow(h_t, backlight_power);
-	float petal_boost = mix(1.0, 1.45, is_petal);
+	float petal_boost = mix(1.0, 1.35, is_petal);
 	float dist_bl_atten = 1.0 - v_color_blend * 0.78;
-	BACKLIGHT = final_col * backlight_tint * backlight_strength * tip_glow * petal_boost * dist_bl_atten;
+	BACKLIGHT = min(final_col * backlight_tint * (backlight_strength * 0.52) * tip_glow * petal_boost * dist_bl_atten, vec3(0.42));
 }

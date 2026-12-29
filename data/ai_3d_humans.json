@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "pipeline_notes": "Exact 6-stage Boy Protagonist recipe (88/100 live in-Godot): (1) 4-view white-bg A-pose turnaround refs -> (2) TRELLIS.2 BiRefNet v2 coarse base -> (3) Direct3D-V3 3-stage sculpt -> (4) 2.2mm watertight UV prep (NO hand swap!) -> (5) 4-view UltraTex 2K PBR -> (6) Cycles-AO world-gamut PBR polish + UV-welded 100% Bone-Heat rig.",
+  "artifact_dir": "C:/Users/seppi/.gemini/antigravity/brain/f14e04f5-d75c-4fae-8f59-8c6e03c39f02",
+  "blender_exe": "C:/Program Files/Blender Foundation/Blender 4.5/blender.exe",
+  "characters": {
+    "boy_protagonist": {
+      "role": "boy",
+      "profile": "boy",
+      "height": 1.50,
+      "fine_voxel": 0.0022,
+      "target_tris": 32000,
+      "refs": {
+        "front": "boy_apose_ref_1798214089212.jpg",
+        "left": "boy_turnaround_left_1798371925144.jpg",
+        "right": "boy_turnaround_right_1798371894822.jpg",
+        "back": "boy_turnaround_back_1798372152468.jpg"
+      },
+      "outputs": {
+        "raw": "tools/ai_3d_pipeline/raw/boy_protagonist_raw.glb",
+        "d3d": "tools/ai_3d_pipeline/refined/boy_protagonist_d3d.glb",
+        "uv": "tools/ai_3d_pipeline/cleaned/boy_protagonist_d3d_uv.glb",
+        "utx": "tools/ai_3d_pipeline/textured/boy_protagonist_utx_v2.glb",
+        "lookdev": "tools/ai_3d_pipeline/cleaned/boy_protagonist_v2_lookdev.glb",
+        "rigged": "assets/3d/characters/boy_protagonist.glb"
+      }
+    },
+    "villager_mentor": {
+      "role": "villager_mentor",
+      "profile": "mentor",
+      "height": 1.84,
+      "fine_voxel": 0.0024,
+      "target_tris": 30000,
+      "refs": {
+        "front": "villager_mentor_apose_ref_1798214191453.jpg",
+        "left": "mentor_turnaround_left_1798543516984.jpg",
+        "right": "mentor_turnaround_right_1798543535339.jpg",
+        "back": "mentor_turnaround_back_1798543548191.jpg"
+      },
+      "outputs": {
+        "raw": "tools/ai_3d_pipeline/raw/villager_mentor_raw.glb",
+        "d3d": "tools/ai_3d_pipeline/refined/villager_mentor_d3d.glb",
+        "uv": "tools/ai_3d_pipeline/cleaned/villager_mentor_d3d_uv.glb",
+        "utx": "tools/ai_3d_pipeline/textured/villager_mentor_utx_v2.glb",
+        "lookdev": "tools/ai_3d_pipeline/cleaned/villager_mentor_v2_lookdev.glb",
+        "rigged": "assets/3d/characters/villager_mentor.glb"
+      }
+    },
+    "town_woman": {
+      "role": "town_woman",
+      "profile": "woman",
+      "height": 1.66,
+      "fine_voxel": 0.0024,
+      "target_tris": 30000,
+      "refs": {
+        "front": "town_woman_apose_ref_1798233173831.jpg",
+        "left": "woman_turnaround_left_1798543392822.jpg",
+        "right": "woman_turnaround_right_1798541778204.jpg",
+        "back": "woman_turnaround_back_1798541789592.jpg"
+      },
+      "outputs": {
+        "raw": "tools/ai_3d_pipeline/raw/town_woman_raw.glb",
+        "d3d": "tools/ai_3d_pipeline/refined/town_woman_d3d.glb",
+        "uv": "tools/ai_3d_pipeline/cleaned/town_woman_d3d_uv.glb",
+        "utx": "tools/ai_3d_pipeline/textured/town_woman_utx_v2.glb",
+        "lookdev": "tools/ai_3d_pipeline/cleaned/town_woman_v2_lookdev.glb",
+        "rigged": "assets/3d/characters/town_woman.glb"
+      }
+    },
+    "town_guard": {
+      "role": "town_guard",
+      "profile": "guard",
+      "height": 1.84,
+      "fine_voxel": 0.0024,
+      "target_tris": 30000,
+      "refs": {
+        "front": "town_guard_apose_ref_jpg_1798233179896.jpg",
+        "left": "guard_turnaround_left_1798543479758.jpg",
+        "right": "guard_turnaround_right_1798543700819.jpg",
+        "back": "guard_turnaround_back_1798543761779.jpg"
+      },
+      "outputs": {
+        "raw": "tools/ai_3d_pipeline/raw/town_guard_raw.glb",
+        "d3d": "tools/ai_3d_pipeline/refined/town_guard_d3d.glb",
+        "uv": "tools/ai_3d_pipeline/cleaned/town_guard_d3d_uv.glb",
+        "utx": "tools/ai_3d_pipeline/textured/town_guard_utx_v2.glb",
+        "lookdev": "tools/ai_3d_pipeline/cleaned/town_guard_v2_lookdev.glb",
+        "rigged": "assets/3d/characters/town_guard.glb"
+      }
+    }
+  }
+}
