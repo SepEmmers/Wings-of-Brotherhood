@@ -654,7 +654,7 @@ func _build_cinematic_curtains() -> void:
 	add_child(border_banner)
 
 	fade_overlay = _make_c_rect(Color(0.02, 0.02, 0.04, 0.0), Vector2.ZERO, Vector2.ZERO, self)
-	fade_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fade_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fade_overlay.visible = false
 
@@ -783,22 +783,30 @@ func open_inventory_to_item(item_name: String) -> void:
 
 
 func _build_checkpoint_panel(seal_tex: Texture2D) -> void:
-	checkpoint_panel = _make_c_rect(Color(0, 0, 0, 0), Vector2.ZERO, Vector2.ZERO, self)
-	checkpoint_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	checkpoint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	checkpoint_panel = _make_c_rect(Color(0.02, 0.03, 0.06, 0.72), Vector2.ZERO, Vector2.ZERO, self)
+	checkpoint_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	checkpoint_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	checkpoint_panel.z_index = 62
 	checkpoint_panel.visible = false
+
+	var cp_center := CenterContainer.new()
+	cp_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cp_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	checkpoint_panel.add_child(cp_center)
+
 	var cp_banner := PanelContainer.new()
-	cp_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	cp_banner.offset_left = -380; cp_banner.offset_right = 380; cp_banner.offset_top = 18; cp_banner.offset_bottom = 148
+	cp_banner.custom_minimum_size = Vector2(680, 190)
 	cp_banner.mouse_filter = Control.MOUSE_FILTER_STOP
 	var cp_sb := StyleBoxFlat.new()
-	cp_sb.bg_color = Color(0.05, 0.06, 0.11, 0.88); cp_sb.border_color = Color(0.86, 0.70, 0.36, 0.94)
-	cp_sb.set_border_width_all(2); cp_sb.set_corner_radius_all(6)
-	cp_sb.content_margin_left = 18; cp_sb.content_margin_right = 18; cp_sb.content_margin_top = 10; cp_sb.content_margin_bottom = 12
+	cp_sb.bg_color = Color(0.05, 0.06, 0.11, 0.96); cp_sb.border_color = Color(0.86, 0.70, 0.36, 0.96)
+	cp_sb.set_border_width_all(2); cp_sb.set_corner_radius_all(8)
+	cp_sb.content_margin_left = 24; cp_sb.content_margin_right = 24; cp_sb.content_margin_top = 18; cp_sb.content_margin_bottom = 18
 	cp_banner.add_theme_stylebox_override("panel", cp_sb)
-	checkpoint_panel.add_child(cp_banner)
+	cp_center.add_child(cp_banner)
+
 	var cp_box := VBoxContainer.new()
-	cp_box.add_theme_constant_override("separation", 8)
+	cp_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	cp_box.add_theme_constant_override("separation", 12)
 	cp_banner.add_child(cp_box)
 	var title_row := HBoxContainer.new()
 	title_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -807,11 +815,12 @@ func _build_checkpoint_panel(seal_tex: Texture2D) -> void:
 	var cp_crest: Texture2D = assets.get_tex("ui_brotherhood_emblem.png") if assets != null else null
 	if cp_crest == null: cp_crest = seal_tex
 	if cp_crest != null: title_row.add_child(_make_icon_rect(cp_crest, Vector2(44, 44)))
-	checkpoint_label = _make_lbl("", 19, Color(0.96, 0.84, 0.48), HORIZONTAL_ALIGNMENT_CENTER)
+	checkpoint_label = _make_lbl("", 22, Color(0.96, 0.84, 0.48), HORIZONTAL_ALIGNMENT_CENTER)
 	title_row.add_child(checkpoint_label)
 
-	checkpoint_sub_label = _make_lbl("", 13, Color(0.86, 0.86, 0.90), HORIZONTAL_ALIGNMENT_CENTER)
+	checkpoint_sub_label = _make_lbl("", 14, Color(0.88, 0.88, 0.92), HORIZONTAL_ALIGNMENT_CENTER)
 	checkpoint_sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	checkpoint_sub_label.custom_minimum_size = Vector2(600, 36)
 	checkpoint_sub_label.visible = false
 	cp_box.add_child(checkpoint_sub_label)
 

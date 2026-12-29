@@ -109,6 +109,7 @@ var _skeleton: Skeleton3D = null
 var _cur_anim: String = ""
 var _action_anim_timer: float = 0.0
 var _action_anim_name: String = ""
+var _jump_suppress_timer: float = 0.0
 var _was_on_floor: bool = true
 var _land_squash: float = 0.0
 var _turn_bank: float = 0.0
@@ -387,6 +388,33 @@ func _play_anim(clip: String, blend: float = 0.16, speed: float = 1.0, force_res
 		_cur_anim = clip
 		_anim_player.play(clip, blend)
 	_anim_player.speed_scale = speed
+
+
+func reset_to_idle_pose() -> void:
+	velocity = Vector3.ZERO
+	_action_anim_timer = 0.0
+	_action_anim_name = ""
+	_jump_suppress_timer = 0.22
+	_space_was_down = true
+	if move_state == MoveState.RIDING:
+		_play_anim("RideIdle", 0.08, 1.0)
+	elif move_state == MoveState.SWIM:
+		_play_anim("SwimIdle", 0.08, 1.0)
+	elif is_instance_valid(carried_prop) or is_instance_valid(_carried_npc):
+		_play_anim("CarryIdle", 0.08, 1.0)
+	elif is_crouching:
+		_play_anim("CrouchIdle", 0.08, 1.0)
+	else:
+		_play_anim("Idle", 0.08, 1.0)
+
+
+func release_carried_prop() -> void:
+	if is_instance_valid(carried_prop):
+		carried_prop.freeze = false
+		carried_prop.collision_layer = 1
+		carried_prop.collision_mask = 1
+		carried_prop = null
+		prop_grab_changed.emit("")
 
 
 func trigger_action_anim(clip: String, duration: float, speed: float = 1.0) -> void:
@@ -919,7 +947,9 @@ func _physics_process(delta: float) -> void:
 		is_sprinting = Input.is_physical_key_pressed(KEY_SHIFT)
 		space_down = Input.is_physical_key_pressed(KEY_SPACE)
 		descend_down = Input.is_physical_key_pressed(KEY_C) or Input.is_physical_key_pressed(KEY_CTRL)
-	var space_pressed := space_down and not _space_was_down
+	if _jump_suppress_timer > 0.0:
+		_jump_suppress_timer = maxf(0.0, _jump_suppress_timer - delta)
+	var space_pressed := space_down and not _space_was_down and _jump_suppress_timer <= 0.0
 	_space_was_down = space_down
 	_is_sprinting_cached = is_sprinting
 

@@ -1874,11 +1874,16 @@ func set_controls_enabled(enabled: bool) -> void:
 	_controls_enabled = enabled
 	if player != null and is_instance_valid(player):
 		player.input_enabled = enabled
+		if not enabled and player.has_method("reset_to_idle_pose"):
+			player.reset_to_idle_pose()
+		elif enabled and ("_jump_suppress_timer" in player):
+			player._jump_suppress_timer = maxf(float(player._jump_suppress_timer), 0.20)
 		player.set_physics_process(enabled)
 		player.set_process_unhandled_input(enabled)
 		player.set_process_input(enabled)
 	if dragon != null and is_instance_valid(dragon):
 		dragon.set_physics_process(_dragon_awakened)
+		dragon.set_process(_dragon_awakened)
 
 
 func get_camera_orbit_target() -> Vector3:

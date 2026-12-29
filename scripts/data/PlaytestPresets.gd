@@ -524,8 +524,40 @@ static func get_preset(preset_id: String) -> Dictionary:
 
 
 static func get_active_chapter_id() -> String:
-	return "brabant_3d"
+	var reg := str(GameState.current_region_id if not GameState.current_region_id.is_empty() else GameState.active_region_id)
+	match reg:
+		"port_of_bruges":
+			return "ch1_bruges"
+		"ghent_city":
+			return "ghent_3d"
+		"heverlee_valley":
+			return "heverlee"
+		"brabant_fens":
+			return "brabant_3d"
+		_:
+			return "ch1_bruges"
 
 
 static func get_active_preset_id() -> String:
-	return "brabant_crossroads"
+	var reg := str(GameState.current_region_id if not GameState.current_region_id.is_empty() else GameState.active_region_id)
+	match reg:
+		"port_of_bruges":
+			match GameState.current_step:
+				GameState.QuestStep.ON_THE_SHIP:
+					return "ch1_ship_arrival"
+				GameState.QuestStep.EXPLORE_BRUGES:
+					return "ch1_harbor_errands"
+				GameState.QuestStep.EVENING_HOME:
+					return "ch1_willem_cottage"
+				GameState.QuestStep.DAWN_MISSING_CLARA, GameState.QuestStep.SNITCH_TO_CHURCH:
+					return "ch1_dawn_missing_clara"
+				GameState.QuestStep.BROTHERHOOD_AMBUSH:
+					return "ch1_brotherhood_ambush"
+				_:
+					return "ch1_ship_arrival"
+		"ghent_city":
+			return "ghent_korenlei"
+		"heverlee_valley":
+			return "heverlee_square"
+		_:
+			return "brabant_crossroads"

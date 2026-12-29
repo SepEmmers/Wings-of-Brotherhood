@@ -53,8 +53,8 @@ var current_region_id: String = "brabant_fens"
 var active_region_id: String = "brabant_fens"
 var active_saved_pos: Vector3 = Vector3.ZERO
 var has_saved_pos: bool = false
-var dragon_stage: int = 2
-var dragon_max_stage: int = 3
+var dragon_stage: int = 0
+var dragon_max_stage: int = 1
 var dragon_stage_swap_unlocked: bool = false
 var dragon_hoard_value: int = 0
 var dragon_posture: String = "assist"
@@ -150,7 +150,7 @@ var act4_kestrel_escaped: bool = false
 
 # Book II ("The Golden Heir") Companion, Heat, Campfire & Dual-Perspective State
 var active_perspective: String = "boy" # "boy" | "anna"
-var active_companion_stage: int = 2 # 0=Egg, 1=Hatchling, 2=Fledgling, 3=Young Drake, 4=Awakened Golden
+var active_companion_stage: int = 0 # 0=None/Egg, 1=Hatchling, 2=Fledgling, 3=Young Drake, 4=Awakened Golden
 var max_companion_stage: int = 3
 var _pre_sling_stage: int = 1
 var companion_posture: String = "assist" # "assist" | "stay" | "sling"
@@ -396,9 +396,10 @@ func reset_prologue(chosen_name: String) -> void:
 	farm_total_earned = 0
 	farm_crows_roasted = 0
 	farm_crops_harvested = 0
-	max_companion_stage = 1
-	dragon_max_stage = 1
+	max_companion_stage = 0
+	dragon_max_stage = 0
 	dragon_stage = 0
+	dragon_stage_swap_unlocked = false
 	_pre_sling_stage = 1
 	farm_livestock.clear()
 	farm_produce.clear()

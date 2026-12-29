@@ -463,21 +463,30 @@ func _trigger_unmoored_mission_failed() -> void:
 	_mission_failed_shown = true
 	var ui = _ui()
 	var d = _director()
-	if ui != null and ui.has_method("show_chapter_checkpoint"):
+	var player = _player()
+	if player != null and is_instance_valid(player) and player.has_method("reset_to_idle_pose"):
+		player.reset_to_idle_pose()
+	var retry_cb := func():
+		apply_beat("ch1_ship_arrival", true)
+		if ui != null:
+			ui.hide_all_overlays()
+			ui.set_hud_visible(true)
+		if d != null and d.has_method("_sync_mouse_and_controls"):
+			d._sync_mouse_and_controls()
+	if ui != null and ui.has_method("show_mission_failed_screen"):
+		ui.show_mission_failed_screen(
+			"You went too far from De Zwaan before mooring the ship and unloading the salt-herring crate.",
+			retry_cb
+		)
+	elif ui != null and ui.has_method("show_chapter_checkpoint"):
 		ui.show_chapter_checkpoint(
 			"MISSION FAILED",
 			"You went too far from De Zwaan before mooring the ship and unloading the salt-herring crate.",
 			"Retry From Deck",
-			func():
-				apply_beat("ch1_ship_arrival", true)
-				if ui != null:
-					ui.hide_all_overlays()
-					ui.set_hud_visible(true)
-				if d != null and d.has_method("_sync_mouse_and_controls"):
-					d._sync_mouse_and_controls()
+			retry_cb
 		)
-		if d != null and d.has_method("_sync_mouse_and_controls"):
-			d._sync_mouse_and_controls()
+	if d != null and d.has_method("_sync_mouse_and_controls"):
+		d._sync_mouse_and_controls()
 
 
 func complete_mooring() -> void:
@@ -498,6 +507,16 @@ func complete_mooring() -> void:
 func deliver_herring_crate() -> void:
 	if GameState.cargo_delivered:
 		return
+	if not GameState.ship_moored:
+		var ui_warn = _ui()
+		var d_warn = _director()
+		if ui_warn != null:
+			ui_warn.show_dialogue([
+				{"speaker": "Quartermaster Vos", "portrait": "portrait_quartermaster.png", "text": "Hold on—where's the plank and where's my salt-herring crate? Get back and moor De Zwaan first, %s!" % GameState.player_name}
+			])
+			if d_warn != null and d_warn.has_method("_sync_mouse_and_controls"):
+				d_warn._sync_mouse_and_controls()
+		return
 	GameState.cargo_delivered = true
 	GameState.carrying_crate = false
 	GameState.player_coins += 12
@@ -507,11 +526,11 @@ func deliver_herring_crate() -> void:
 	var builder = _builder()
 	var player = _player()
 	if builder != null and builder.herring_crate != null and is_instance_valid(builder.herring_crate):
-		if player != null and is_instance_valid(player) and ("grabbed_prop" in player) and player.grabbed_prop == builder.herring_crate:
-			if player.has_method("release_grabbed_prop"):
-				player.release_grabbed_prop()
+		if player != null and is_instance_valid(player) and ("carried_prop" in player) and player.carried_prop == builder.herring_crate:
+			if player.has_method("release_carried_prop"):
+				player.release_carried_prop()
 			else:
-				player.grabbed_prop = null
+				player.carried_prop = null
 		builder.herring_crate.global_position = _origin() + Vector3(-1.4, 0.45, -11.4)
 		builder.herring_crate.freeze = true
 	_emit_status("Salt-herring crate delivered to Vos (+12 Groats).")
@@ -599,12 +618,57 @@ func _step_sleep_cutscene(delta: float) -> void:
 				d._sync_mouse_and_controls()
 
 
+func _position_ambush_cast_around_player() -> void:
+	var player = _player()
+	if player == null or not is_instance_valid(player):
+		return
+	var ppos: Vector3 = player.global_position
+	var origin := _origin()
+	# Face toward the Church Pulpit / square center so the ambush frames dramatically
+	var to_sq := (origin + PULPIT_LOCAL) - ppos
+	to_sq.y = 0.0
+	var fwd := to_sq.normalized() if to_sq.length_squared() > 0.25 else Vector3(0.0, 0.0, -1.0)
+	var right := Vector3(-fwd.z, 0.0, fwd.x)
+
+	var st := _state()
+	var placements := [
+		[st.get("anna", null), ppos + fwd * 3.1],
+		[st.get("rider_l", null), ppos + fwd * 1.9 - right * 2.1],
+		[st.get("rider_r", null), ppos + fwd * 1.9 + right * 2.1],
+	]
+	for item in placements:
+		var npc = item[0]
+		var target_w: Vector3 = item[1]
+		if npc == null or not is_instance_valid(npc):
+			continue
+		var gy := origin.y + 0.08
+		if overworld != null and overworld.has_method("sample_ground_y"):
+			gy = float(overworld.sample_ground_y(target_w.x, target_w.z)) + 0.08
+		npc.visible = true
+		npc.patrol_enabled = false
+		npc.set_physics_process(false)
+		npc.collision_layer = 1
+		if "velocity" in npc:
+			npc.velocity = Vector3.ZERO
+		npc.global_position = Vector3(target_w.x, gy, target_w.z)
+		var look_dir: Vector3 = ppos - (npc as Node3D).global_position
+		look_dir.y = 0.0
+		if look_dir.length_squared() > 0.01 and "visual_root" in npc and npc.visual_root != null:
+			npc.visual_root.rotation.y = atan2(look_dir.x, look_dir.z)
+
+	# Turn the boy toward Captain Anna and force clean Idle pose (never stuck mid-run!)
+	if player.has_method("reset_to_idle_pose"):
+		player.reset_to_idle_pose()
+	if "visual_root" in player and player.visual_root != null:
+		player.visual_root.rotation.y = atan2(fwd.x, fwd.z)
+
+
 func _trigger_brotherhood_ambush(instant_pose: bool = false) -> void:
 	_ambush_active = true
 	_ambush_stage = 0
 	_ambush_t = 0.0
 	GameState.current_step = GameState.QuestStep.BROTHERHOOD_AMBUSH
-	_set_ambush_cast_visible(true)
+	_position_ambush_cast_around_player()
 	var vir = _state().get("virelai", null)
 	if vir != null and is_instance_valid(vir):
 		vir.visible = true

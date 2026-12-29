@@ -26,18 +26,18 @@ func setup(assets_ref, playtest_cb: Callable, modal_cb: Callable) -> void:
 	assets = assets_ref
 	on_open_playtest_cb = playtest_cb
 	on_modal_changed_cb = modal_cb
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 60
 	visible = false
 
 	bg_rect = ColorRect.new()
-	bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg_rect.color = Color(0.14, 0.02, 0.03, 0.88)
 	add_child(bg_rect)
 
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
 	card_panel = PanelContainer.new()
