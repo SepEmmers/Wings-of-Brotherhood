@@ -27,6 +27,7 @@ var chemistry = null
 var crime_mgr_ref = null
 
 var water_check_cb: Callable = Callable()
+var water_current_cb: Callable = Callable()
 var waterline_y: float = -0.46
 var winches_ref: Array = []
 var livestock_ref: Array = []
@@ -82,9 +83,10 @@ func bind_systemic_bus(p_bus, p_crime_mgr = null) -> void:
 	chemistry.setup(self, bus)
 
 
-func set_water_config(water_y: float, water_cb: Callable = Callable()) -> void:
+func set_water_config(water_y: float, water_cb: Callable = Callable(), current_cb: Callable = Callable()) -> void:
 	waterline_y = water_y
 	water_check_cb = water_cb
+	water_current_cb = current_cb
 
 
 func _is_in_water_3d(pos: Vector3) -> bool:
@@ -755,6 +757,29 @@ func step_physics(delta: float) -> void:
 			pt.y -= sin(u * PI) * sag
 			im.surface_add_vertex(pt)
 		im.surface_end()
+
+	# 1b. Buoyancy & downstream river current drift on floating wooden props (barrels, crates, kegs)
+	if water_current_cb.is_valid() and region != null and "physics_props" in region:
+		var p_ref_pos: Vector3 = player.global_position if (player != null and is_instance_valid(player)) else Vector3.ZERO
+		for prop in region.physics_props:
+			if not is_instance_valid(prop) or not (prop is RigidBody3D):
+				continue
+			var rb := prop as RigidBody3D
+			if rb.freeze:
+				continue
+			var rpos := rb.global_position
+			if rpos.y > waterline_y + 0.35:
+				continue
+			if rpos.distance_squared_to(p_ref_pos) > 14400.0:
+				continue
+			if _is_in_water_3d(rpos):
+				var sub_depth := clampf((waterline_y + 0.16) - rpos.y, 0.0, 1.2)
+				# Gentle wooden buoyancy + vertical damping
+				rb.apply_central_force(Vector3(0.0, sub_depth * rb.mass * 24.0 - rb.linear_velocity.y * rb.mass * 4.5, 0.0))
+				var cur: Vector3 = water_current_cb.call(rpos)
+				if cur.length_squared() > 0.0001:
+					var diff_v := Vector3(cur.x - rb.linear_velocity.x, 0.0, cur.z - rb.linear_velocity.z)
+					rb.apply_central_force(diff_v * rb.mass * 2.2)
 
 	# 2. Update fire zones, organic spread, NPC/player burn & water dousing
 	_step_fire_zones(delta)

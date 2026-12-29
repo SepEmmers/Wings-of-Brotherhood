@@ -606,7 +606,7 @@ func _place_core_polished_assets() -> void:
 	world_builder._place_static("market_stall", Vector3(4.2, 0.0, -5.8), -32.0, 1.0, Vector3(3.2, 2.5, 1.2))
 	world_builder._place_static("market_stall", Vector3(-6.2, 0.0, 0.8), 86.0, 1.0, Vector3(3.2, 2.5, 1.2))
 	world_builder._place_static("wooden_horse_cart", Vector3(6.2, 0.0, 3.6), 52.0, 1.0, Vector3(1.8, 1.6, 3.0))
-	world_builder._place_static("wooden_horse_cart", Vector3(11.3, 0.0, 18.4), 10.0, 1.0, Vector3(1.8, 1.6, 3.0))
+	world_builder._place_static("wooden_horse_cart", Vector3(11.8, 0.0, 15.8), 10.0, 1.0, Vector3(1.8, 1.6, 3.0))
 	world_builder._place_static("bunting_garland", Vector3(-2.6, 4.65, -10.8), 4.0, 1.05)
 	world_builder._place_static("bunting_garland", Vector3(-16.2, 4.45, -7.2), -56.0, 0.95)
 

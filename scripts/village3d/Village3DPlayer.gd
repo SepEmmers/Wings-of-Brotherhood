@@ -66,6 +66,7 @@ var partner_ctrl_ref = null
 var is_hidden_in_cover: bool = false
 var driving_boat: bool = false
 var surface_check_cb: Callable = Callable()
+var water_current_cb: Callable = Callable()
 var combat_helper: CombatScript = null
 var _foot_ik = FootIKScript.new()
 var dragon_ref = null
@@ -179,7 +180,7 @@ func setup(asset_loader, spawn_pos: Vector3) -> void:
 	rig_wrapper = RigWrapperScript.new()
 	visual_root = rig_wrapper.load_character(loader, "boy_protagonist", "char_boy_3d")
 	add_child(visual_root)
-	loader.attach_contact_shadow(self, 0.92, 0.52)
+	loader.attach_contact_shadow(self, 0.96, 0.66)
 	_cache_rig_parts()
 
 	combat_helper = CombatScript.new()
@@ -1330,10 +1331,15 @@ func _step_swim(delta: float, move_input: Vector2, is_sprinting: bool, space_pre
 			velocity.x = 0.0
 			velocity.z = 0.0
 
-	# Subtle downstream canal current (+Z matches CanalWater shader flow) when floating inside the canal
-	if global_position.x > 12.65 and global_position.x < 19.35:
-		var current_z := 0.22
-		velocity.z = lerpf(velocity.z, velocity.z + current_z, minf(1.0, delta * 0.65))
+	# Physical downstream river & canal current drift (region-agnostic via water_current_cb)
+	if water_current_cb.is_valid():
+		var cur: Vector3 = water_current_cb.call(global_position)
+		if cur.length_squared() > 0.0001:
+			velocity.x = lerpf(velocity.x, velocity.x + cur.x, minf(1.0, delta * 1.35))
+			velocity.z = lerpf(velocity.z, velocity.z + cur.z, minf(1.0, delta * 1.35))
+	elif global_position.x > 12.65 and global_position.x < 19.35:
+		var current_z := 0.65
+		velocity.z = lerpf(velocity.z, velocity.z + current_z, minf(1.0, delta * 1.10))
 
 	# Second-order spring-damped buoyancy: smooth plunge recovery + gentle treading bob
 	var actual_h_speed := Vector2(velocity.x, velocity.z).length()

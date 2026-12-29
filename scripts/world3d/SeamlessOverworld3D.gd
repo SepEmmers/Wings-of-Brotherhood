@@ -35,6 +35,8 @@ const BurnoutDialogueDataScript := preload("res://scripts/data/BurnoutDialogueDa
 const BrabantFarmScript := preload("res://scripts/world3d/BrabantFarm3D.gd")
 const BrabantTerrainMathScript := preload("res://scripts/world3d/BrabantTerrainMath3D.gd")
 const BrugesCh1Script := preload("res://scripts/world3d/BrugesChapter1Controller3D.gd")
+const CorridorTrafficScript := preload("res://scripts/world3d/CorridorTraffic3D.gd")
+const RiverBargeVoyageScript := preload("res://scripts/world3d/RiverBargeVoyage3D.gd")
 const CORRIDORS_SCRIPT_PATH := "res://scripts/world3d/OverworldCorridors3D.gd"
 const BRUGES_BUILDER_PATH := "res://scripts/world3d/PortOfBrugesBuilder3D.gd"
 const GHENT_BUILDER_PATH := "res://scripts/world3d/GhentKorenleiBuilder3D.gd"
@@ -81,6 +83,8 @@ var physics_props: Array[RigidBody3D] = []
 var loader = null
 var world_root: Node3D = null
 var corridors = null
+var corridor_traffic = null
+var river_barge = null
 var rage_bridge = null
 var warhorse: Node3D = null
 var sandbox_physics = null
@@ -173,6 +177,7 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 	player.region_half_extent = WORLD_FLIGHT_EXTENT
 	player.water_check_cb = Callable(self, "_is_water_at_world")
 	player.surface_check_cb = Callable(self, "sample_surface_type")
+	player.water_current_cb = Callable(self, "sample_water_current")
 	player.setup(loader, spawn_world)
 	player.set_camera_angles(deg_to_rad(-18.0), -0.22)
 	add_child(player)
@@ -201,8 +206,20 @@ func enter_region(main_director, opts: Dictionary = {}) -> void:
 	sandbox_physics = SandboxPhysicsScript.new()
 	add_child(sandbox_physics)
 	sandbox_physics.setup(self, player, self, null, false)
-	sandbox_physics.set_water_config(DEFAULT_WATERLINE_Y, Callable(self, "_is_water_at_world"))
+	sandbox_physics.set_water_config(DEFAULT_WATERLINE_Y, Callable(self, "_is_water_at_world"), Callable(self, "sample_water_current"))
 	sandbox_physics.loot_collected.connect(func(_id, val): _emit_status("+%d Hoard Shiny!" % val))
+
+	# 9b. Traveling Steenweg Caravans, Wandering Friars & Inquisitor Tax Patrols on Corridors A/B/C
+	corridor_traffic = CorridorTrafficScript.new()
+	add_child(corridor_traffic)
+	corridor_traffic.setup(self, corridors, loader)
+	corridor_traffic.traffic_notice.connect(_emit_status)
+
+	# 9c. Real-Time Physical RDR-Style Flemish River Barge Voyage System
+	river_barge = RiverBargeVoyageScript.new()
+	add_child(river_barge)
+	river_barge.setup(self, loader)
+	river_barge.voyage_notice.connect(_emit_status)
 	player.sandbox_physics_ref = sandbox_physics
 	dragon.set_region_config(WORLD_FLIGHT_EXTENT, Callable(self, "_is_water_at_world"), sandbox_physics)
 	if corridors != null and corridors.has_method("get_ash_clues") and "ash_clues_ref" in sandbox_physics:
@@ -419,6 +436,32 @@ func _is_water_at_world(pos: Vector3) -> bool:
 	if pos.y >= DEFAULT_WATERLINE_Y + 0.14:
 		return false
 	return is_water_at(pos.x, pos.z)
+
+
+func sample_water_current(wpos: Vector3) -> Vector3:
+	var did := _get_seamless_district_at(wpos)
+	if not did.is_empty():
+		var origin := _get_seamless_origin(did)
+		var lx := wpos.x - origin.x
+		var lz := wpos.z - origin.z
+		match did:
+			"brabant_fens":
+				# Stronger current below the Weir sluice and inside the curving millrace
+				var weir_boost := 1.0 + 0.55 * exp(-pow((lz + 76.0) / 22.0, 2.0))
+				return Vector3(-0.46, 0.0, 1.12) * weir_boost
+			"ghent_city":
+				return Vector3(0.0, 0.0, 0.92)
+			"heverlee_valley":
+				if lx > 11.5 and lx < 20.5:
+					return Vector3(0.0, 0.0, 0.72)
+				return Vector3.ZERO
+			"port_of_bruges":
+				if lx < -12.0:
+					return Vector3(-0.40, 0.0, -0.32)
+				return Vector3.ZERO
+	if corridors != null and corridors.has_method("sample_corridor_water_current"):
+		return corridors.sample_corridor_water_current(wpos)
+	return Vector3.ZERO
 
 
 # ==============================================================================
@@ -1361,7 +1404,7 @@ func _step_populate_brabant_slot(slot: Dictionary, pop_state: Dictionary, budget
 						_slot_grounded_local(slot, 58.0, -80.0, 0.0),
 					],
 					"dye_tub_pos": _slot_grounded_local(slot, 44.0, 22.0, 0.0),
-					"evidence_chest_pos": _slot_grounded_local(slot, 55.0, 5.5, 0.56),
+					"evidence_chest_pos": _slot_grounded_local(slot, 55.0, 5.5, 0.52),
 					"bailiff_pos": _slot_grounded_local(slot, 54.5, 9.2, 0.0),
 				})
 				cm.alarm_rung.connect(func(_p): _emit_status("Alarm bell rung! Watchmen converging!"))
@@ -1596,6 +1639,20 @@ func step_region(delta: float) -> void:
 	var dpos: Vector3 = dragon.global_position if (dragon != null and is_instance_valid(dragon)) else ppos
 	var dscale: float = float(dragon.scale.x) if (dragon != null and is_instance_valid(dragon)) else 1.0
 
+	if corridors != null and corridors.has_method("update_foliage_actors"):
+		corridors.update_foliage_actors(ppos, dpos, dscale)
+
+	if river_barge != null and is_instance_valid(river_barge):
+		river_barge.step_voyage(delta)
+	if corridors != null and corridors.has_method("update_water_wake") and (river_barge == null or not river_barge.is_voyaging):
+		var p_in_water: bool = (player != null and is_instance_valid(player) and int(player.move_state) == int(PlayerScript.MoveState.SWIM))
+		var p_vel: Vector3 = player.velocity if (player != null and is_instance_valid(player)) else Vector3.ZERO
+		corridors.update_water_wake(ppos, p_vel, p_in_water, 0.0)
+
+	if corridor_traffic != null and is_instance_valid(corridor_traffic):
+		var d_stage: int = int(GameState.dragon_stage) if GameState != null else 1
+		corridor_traffic.step_traffic(delta, player, dragon, d_stage)
+
 	for did in _streamed_slots.keys():
 		var slot: Dictionary = _streamed_slots[did]
 		var origin: Vector3 = slot["origin"]
@@ -1727,6 +1784,8 @@ func _on_portal_triggered(target_region: String, target_spawn: String, banner_ti
 func teleport_to_district(district_id: String, spawn_id: String = "default", opts: Dictionary = {}) -> void:
 	if not FALLBACK_DISTRICTS.has(district_id):
 		return
+	if river_barge != null and is_instance_valid(river_barge) and river_barge.is_voyaging:
+		river_barge._end_voyage_state()
 	ensure_district_streamed(district_id)
 	var dest := _resolve_spawn_world(district_id, spawn_id)
 	if player != null and is_instance_valid(player):
@@ -2012,6 +2071,15 @@ func inspect_knot_clue() -> void:
 func try_interact() -> bool:
 	if player == null or not is_instance_valid(player):
 		return false
+	if river_barge != null and is_instance_valid(river_barge) and river_barge.is_voyaging:
+		return true
+	var ppos: Vector3 = player.global_position
+
+	# Open-corridor traveling Steenweg caravans & wandering friars work anywhere on the 1.6km map
+	if corridor_traffic != null and is_instance_valid(corridor_traffic):
+		if corridor_traffic.try_interact(ppos, director):
+			return true
+
 	var slot: Dictionary = _streamed_slots.get(current_district_id, {})
 	if slot.is_empty():
 		return false
@@ -2019,7 +2087,6 @@ func try_interact() -> bool:
 		var ch1 = slot.get("bruges_ch1", null)
 		if ch1 != null and ch1.has_method("try_interact") and ch1.try_interact():
 			return true
-	var ppos: Vector3 = player.global_position
 	var local_p := ppos - (slot["origin"] as Vector3)
 
 	var cm = slot.get("crime_mgr", null)
@@ -2036,25 +2103,10 @@ func try_interact() -> bool:
 				return _trigger_corridor_discovery(str(hs.get("id", "")))
 
 	var barge = slot.get("barge_portal", null)
-	if barge != null and is_instance_valid(barge) and barge.is_player_near(ppos, 3.0):
-		if director != null and director.ui != null and director.ui.has_method("show_dialogue_with_choices"):
-			var dest_name: String = WorldAtlas3DScript.get_region_name(str(barge.target_region))
-			var on_board := func():
-				if is_instance_valid(barge):
-					barge.trigger_now()
-			var on_stay := func():
-				pass
-			director.ui.show_dialogue_with_choices(
-				"Ferryman",
-				"portrait_uncle.png",
-				"Cast off down the canal for %s?" % dest_name,
-				[
-					{"label": "Board barge to %s" % dest_name, "callback": on_board},
-					{"label": "Stay on the quay", "callback": on_stay},
-				]
-			)
-		else:
-			barge.trigger_now()
+	if barge != null and is_instance_valid(barge) and barge.is_player_near(ppos, 3.6):
+		if river_barge != null and is_instance_valid(river_barge):
+			return river_barge.open_barge_menu(current_district_id, director)
+		barge.trigger_now()
 		return true
 
 	var lw = slot.get("living_world", null)
@@ -2276,6 +2328,8 @@ func _on_parchment_letter_ready(title: String, body: String) -> void:
 
 
 func _on_drone_teleport_player(pos: Vector3) -> void:
+	if river_barge != null and river_barge.is_voyaging:
+		river_barge._end_voyage_state()
 	if player != null and is_instance_valid(player):
 		player.global_position = pos + Vector3(0.0, 0.25, 0.0)
 		player.velocity = Vector3.ZERO

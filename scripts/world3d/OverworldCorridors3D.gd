@@ -10,9 +10,28 @@ extends Node3D
 
 const GhentMath := preload("res://scripts/world3d/GhentTerrainMath3D.gd")
 const BrabantMath := preload("res://scripts/world3d/BrabantTerrainMath3D.gd")
+const SeamlessGrassShader := preload("res://assets/shaders/foliage/seamless_grass.gdshader")
 
 const WATER_Y := -0.48
 const WORLD_Z_HALF := 220.0
+const VAART_HALF_WIDTH := 9.2
+
+# Continuous navigable Flanders Shipping Canal ("Vaart") polyline across south aprons & corridors
+# Links Bruges Zwin (-576, 38) -> Corridor A Canal (-428, 164) -> Ghent Leie (-200, 142) ->
+# Corridor B Brook (+35, 174) -> Brabant Reed-Fens River (+235, 192)
+const VAART_MAIN_PTS: Array[Vector2] = [
+	Vector2(-576.0, 36.0),
+	Vector2(-570.0, 96.0),
+	Vector2(-548.0, 144.0),
+	Vector2(-504.0, 162.0),
+	Vector2(-428.0, 164.0),
+	Vector2(-320.0, 164.0),
+	Vector2(-200.0, 164.0),
+	Vector2(-68.0, 166.0),
+	Vector2(35.0, 176.0),
+	Vector2(138.0, 206.0),
+	Vector2(235.0, 207.0),
+]
 
 # District world footprints
 const BRUGES_ORIGIN := Vector3(-560.0, 0.0, 0.0)
@@ -24,6 +43,7 @@ var _loader = null
 var _mat_cache: Dictionary = {}
 var _terrain_shader_mat: ShaderMaterial = null
 var _water_shader_mat: ShaderMaterial = null
+var _reed_shader_mat: ShaderMaterial = null
 var _proxies: Dictionary = {}
 var _proxy_sails: Array[Node3D] = []
 var story_hotspots: Array[Dictionary] = []
@@ -53,18 +73,21 @@ func build(asset_loader) -> void:
 
 	# Continuous meadow aprons flanking Bruges, Ghent, Brabant, and Heverlee to ±220m Z
 	_build_corridor_mesh(terrain_root, "BrugesApron_North", -584.0, -514.0, -WORLD_Z_HALF, -38.0, 18, 28)
-	_build_corridor_mesh(terrain_root, "BrugesApron_South", -584.0, -514.0, 38.0, WORLD_Z_HALF, 18, 28)
+	_build_corridor_mesh(terrain_root, "BrugesApron_South", -584.0, -514.0, 38.0, WORLD_Z_HALF, 24, 34)
 	_build_corridor_mesh(terrain_root, "GhentApron_North", -342.0, -58.0, -WORLD_Z_HALF, -142.0, 36, 16)
-	_build_corridor_mesh(terrain_root, "GhentApron_South", -342.0, -58.0, 142.0, WORLD_Z_HALF, 36, 16)
+	_build_corridor_mesh(terrain_root, "GhentApron_South", -342.0, -58.0, 142.0, WORLD_Z_HALF, 44, 24)
 	_build_corridor_mesh(terrain_root, "BrabantApron_North", 122.0, 518.0, -WORLD_Z_HALF, -198.0, 40, 10)
-	_build_corridor_mesh(terrain_root, "BrabantApron_South", 122.0, 518.0, 198.0, WORLD_Z_HALF, 40, 10)
+	_build_corridor_mesh(terrain_root, "BrabantApron_South", 122.0, 518.0, 198.0, WORLD_Z_HALF, 44, 14)
 	_build_corridor_mesh(terrain_root, "HeverleeApron_North", 658.0, 982.0, -WORLD_Z_HALF, -162.0, 32, 16)
 	_build_corridor_mesh(terrain_root, "HeverleeApron_South", 658.0, 982.0, 162.0, WORLD_Z_HALF, 32, 16)
 	# Subtle east border meadow closing Heverlee to world bound x = +995
 	_build_corridor_mesh(terrain_root, "HeverleeApron_East", 982.0, 1004.0, -WORLD_Z_HALF, WORLD_Z_HALF, 10, 40)
 
-	# 2. Unified North Sea & Flanders drainage-canal water planes (strictly outside district footprints!)
+	# 2. Unified North Sea, Flanders drainage-canal & Shipping Vaart animated water planes
 	_build_overworld_water()
+
+	# 2b. Swaying bankside reed/cattail clusters & water lilies along Corridor A/B canals & Shipping Vaart
+	_build_corridor_water_reeds_and_lilies()
 
 	# 3. Scenic corridor landmarks, culvert bridges, trees, shrines, carts, fences & mileposts
 	var props_root := Node3D.new()
@@ -95,6 +118,8 @@ func set_district_streamed(region_id: String, is_streamed: bool) -> void:
 func update_ambient_motion(time_sec: float) -> void:
 	if _water_shader_mat != null:
 		_water_shader_mat.set_shader_parameter("time_sec", time_sec)
+	if _mat_cache.has("vaart_water_mat"):
+		(_mat_cache["vaart_water_mat"] as ShaderMaterial).set_shader_parameter("time_sec", time_sec)
 	for i in range(_proxy_sails.size()):
 		var sails: Node3D = _proxy_sails[i]
 		if sails != null and is_instance_valid(sails):
@@ -104,6 +129,74 @@ func update_ambient_motion(time_sec: float) -> void:
 		if em != null and is_instance_valid(em):
 			var pulse := 0.88 + 0.16 * sin(time_sec * 2.6 + float(i) * 1.3)
 			em.scale = Vector3(pulse, pulse, pulse)
+
+
+func update_water_wake(pos: Vector3, vel: Vector3, active: bool, splash_pulse: float = 0.0) -> void:
+	var mats: Array[ShaderMaterial] = []
+	if _water_shader_mat != null:
+		mats.append(_water_shader_mat)
+	if _mat_cache.has("vaart_water_mat"):
+		mats.append(_mat_cache["vaart_water_mat"] as ShaderMaterial)
+	for sm in mats:
+		sm.set_shader_parameter("swimmer_pos", pos)
+		sm.set_shader_parameter("swimmer_vel", Vector2(vel.x, vel.z))
+		sm.set_shader_parameter("swimmer_in_water", 1.0 if active else 0.0)
+		sm.set_shader_parameter("swimmer_splash_t", clampf(splash_pulse, 0.0, 1.0))
+
+
+func sample_corridor_water_current(world_pos: Vector3) -> Vector3:
+	var wx := world_pos.x
+	var wz := world_pos.z
+	if vaart_signed_dist(wx, wz) < 2.5:
+		# Flanders Shipping Canal flows steadily westward toward Bruges Zwin Estuary
+		if wx < -550.0 and wz < 130.0:
+			return Vector3(-0.22, 0.0, -0.78)
+		return Vector3(-0.82, 0.0, 0.0)
+	# Corridor A Drainage Canal flows south into the Vaart
+	if absf(wx - (-428.0 + 5.5 * sin(wz * 0.018))) < 10.5:
+		return Vector3(0.08 * cos(wz * 0.018), 0.0, 0.95)
+	# Corridor B Meadow Brook flows south into the Vaart
+	if absf(wx - (35.0 + 6.5 * cos(wz * 0.015))) < 8.5:
+		return Vector3(-0.08 * sin(wz * 0.015), 0.0, 1.05)
+	return Vector3.ZERO
+
+
+func update_foliage_actors(player_pos: Vector3, dragon_pos: Vector3, dragon_scale: float) -> void:
+	if _reed_shader_mat == null:
+		return
+	_reed_shader_mat.set_shader_parameter("u_player_pos", player_pos)
+	_reed_shader_mat.set_shader_parameter("u_dragon_pos", dragon_pos)
+	_reed_shader_mat.set_shader_parameter("u_dragon_radius", clampf(1.85 * dragon_scale, 1.8, 5.5))
+
+
+static func _sd_seg_2d(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var pa := p - a
+	var ba := b - a
+	var h := clampf(pa.dot(ba) / maxf(ba.dot(ba), 0.0001), 0.0, 1.0)
+	return (pa - ba * h).length()
+
+
+func vaart_signed_dist(wx: float, wz: float) -> float:
+	if wz < 24.0 or wx < -592.0 or wx > 260.0:
+		return 999.0
+	var p := Vector2(wx, wz)
+	var best := 999.0
+	for i in range(VAART_MAIN_PTS.size() - 1):
+		var d := _sd_seg_2d(p, VAART_MAIN_PTS[i], VAART_MAIN_PTS[i + 1])
+		if d < best:
+			best = d
+	# Short north feeder spurs linking Ghent River Leie (-200, 140..164) & Brabant River (+235, 190..207)
+	best = minf(best, _sd_seg_2d(p, Vector2(-200.0, 140.0), Vector2(-200.0, 164.0)))
+	best = minf(best, _sd_seg_2d(p, Vector2(234.6, 190.0), Vector2(235.0, 207.0)))
+	return best - VAART_HALF_WIDTH
+
+
+func _carve_vaart(wx: float, wz: float, h: float) -> float:
+	var vd := vaart_signed_dist(wx, wz)
+	if vd < 4.8:
+		var vt := smoothstep(-1.4, 4.8, vd)
+		return lerpf(-1.95, h, vt)
+	return h
 
 
 func get_story_hotspots() -> Array[Dictionary]:
@@ -148,7 +241,7 @@ func sample_corridor_ground_y(wx: float, wz: float) -> float:
 		if canal_d < 4.5:
 			var ct := smoothstep(-1.5, 4.5, canal_d)
 			h = lerpf(-1.85, h, ct)
-		return h
+		return _carve_vaart(wx, wz, h)
 
 	# Corridor B: Ghent (-58) <-> Brabant (+122)
 	if wx >= -58.0 and wx <= 122.0:
@@ -167,7 +260,7 @@ func sample_corridor_ground_y(wx: float, wz: float) -> float:
 		if brook_d < 4.0:
 			var bt := smoothstep(-1.2, 4.0, brook_d)
 			h = lerpf(-1.55, h, bt)
-		return h
+		return _carve_vaart(wx, wz, h)
 
 	# Corridor C: Brabant (+518) <-> Heverlee (+668)
 	if wx >= 518.0 and wx <= 668.0:
@@ -189,21 +282,21 @@ func sample_corridor_ground_y(wx: float, wz: float) -> float:
 		var z_dist := maxf(0.0, absf(wz) - 38.0)
 		var apron_blend := smoothstep(0.0, 26.0, z_dist)
 		var polder_h := (0.28 + 1.85 * apron_blend + _flanders_pasture_hills(wx, wz) * 0.55 * apron_blend)
-		return lerpf(-1.15, polder_h, coast_t)
+		return _carve_vaart(wx, wz, lerpf(-1.15, polder_h, coast_t))
 
 	# Ghent North/South skirts
 	if wx >= -342.0 and wx <= -58.0:
 		var edge_z := -142.0 if wz < 0.0 else 142.0
 		var seam_y := _sample_ghent_seam_y(wx + 200.0, edge_z)
 		var out_t := smoothstep(0.0, 32.0, maxf(0.0, absf(wz) - 142.0))
-		return seam_y + _flanders_pasture_hills(wx, wz) * 0.65 * out_t
+		return _carve_vaart(wx, wz, seam_y + _flanders_pasture_hills(wx, wz) * 0.65 * out_t)
 
 	# Brabant North/South skirts
 	if wx >= 122.0 and wx <= 518.0:
 		var edge_z := -198.0 if wz < 0.0 else 198.0
 		var seam_y := _sample_brabant_seam_y(wx - 320.0, edge_z)
 		var out_t := smoothstep(0.0, 22.0, maxf(0.0, absf(wz) - 198.0))
-		return seam_y + _flanders_pasture_hills(wx, wz) * 0.55 * out_t
+		return _carve_vaart(wx, wz, seam_y + _flanders_pasture_hills(wx, wz) * 0.55 * out_t)
 
 	# Heverlee North/South/East skirts
 	if wx >= 668.0:
@@ -444,49 +537,155 @@ func _build_overworld_water() -> void:
 	wroot.set_meta("zfight_ignore", true)
 	add_child(wroot)
 
+	# Upgraded River-Leie-grade Forward+ animated water shader: dual-layer anisotropic wave normals,
+	# Reverse-Z depth shore-foam reconstruction, warm golden-hour sky Fresnel reflections, and
+	# live interactive swimmer / river-barge wake ripples!
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_disabled;
 
+uniform sampler2D depth_texture : hint_depth_texture, filter_linear_mipmap;
 uniform float time_sec = 0.0;
-uniform vec3 shallow_col : source_color = vec3(0.06, 0.17, 0.18);
-uniform vec3 deep_col : source_color = vec3(0.02, 0.08, 0.13);
-uniform vec3 sky_col : source_color = vec3(0.58, 0.45, 0.30);
+uniform vec2 flow_dir = vec2(0.0, 1.0);
+uniform float flow_speed = 1.05;
+uniform vec3 shallow_col : source_color = vec3(0.055, 0.138, 0.128);
+uniform vec3 mid_col : source_color = vec3(0.022, 0.078, 0.095);
+uniform vec3 deep_col : source_color = vec3(0.010, 0.042, 0.062);
+uniform vec3 sky_warm_col : source_color = vec3(0.56, 0.42, 0.26);
+uniform vec3 foam_col : source_color = vec3(0.76, 0.72, 0.62);
+
+uniform vec3 swimmer_pos = vec3(0.0, -99.0, 0.0);
+uniform vec2 swimmer_vel = vec2(0.0, 0.0);
+uniform float swimmer_in_water = 0.0;
+uniform float swimmer_splash_t = 0.0;
 
 varying vec3 v_wp;
+
+float h21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float snoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
+		mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x),
+		u.y
+	);
+}
+
+float wave_h(vec2 p, float t, vec2 fdir) {
+	vec2 fperp = vec2(-fdir.y, fdir.x);
+	// Project into flow-aligned coordinates, then rotate octaves +/-16 deg so ripples interweave naturally (zero parallel striping!)
+	vec2 fp = vec2(dot(p, fperp), dot(p, fdir));
+	vec2 r1 = mat2(vec2(0.96, -0.28), vec2(0.28, 0.96)) * fp;
+	vec2 r2 = mat2(vec2(0.95, 0.31), vec2(-0.31, 0.95)) * fp;
+	float w1 = snoise(r1 * vec2(1.45, 0.48) - vec2(0.0, t * 0.92));
+	float w2 = snoise(r2 * vec2(2.35, 0.82) - vec2(t * 0.10, t * 1.38) + 11.7);
+	float w3 = snoise(fp * vec2(3.80, 1.45) + vec2(t * 0.08, -t * 1.85) + 27.4);
+	return w1 * 0.50 + w2 * 0.32 + w3 * 0.18;
+}
 
 void vertex() {
 	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
 void fragment() {
+	float t = (time_sec > 0.01 ? time_sec : TIME) * flow_speed;
 	vec2 p = v_wp.xz;
-	float w1 = sin(p.x * 0.28 + time_sec * 0.72 + cos(p.y * 0.22) * 1.4);
-	float w2 = cos(p.y * 0.34 - time_sec * 0.58 + sin(p.x * 0.19) * 1.1);
-	float h = (w1 + w2) * 0.5;
-	vec3 vn = normalize(NORMAL + vec3(w1 * 0.08, 0.0, w2 * 0.08));
-	float fres = pow(1.0 - clamp(dot(vn, normalize(VIEW)), 0.0, 1.0), 3.4);
-	vec3 col = mix(deep_col, shallow_col, smoothstep(-1.0, 1.0, h) * 0.55 + 0.20);
-	col = mix(col, sky_col, clamp(fres * 0.42, 0.0, 0.36));
+	vec2 fdir = normalize(flow_dir + vec2(0.0001, 0.0));
+	vec2 fperp = vec2(-fdir.y, fdir.x);
+
+	float raw_d = textureLod(depth_texture, SCREEN_UV, 0.0).r;
+	vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_d, 1.0);
+	vp.xyz /= max(vp.w, 0.0001);
+	vec4 w_behind = INV_VIEW_MATRIX * vec4(vp.xyz, 1.0);
+	float water_depth = clamp(v_wp.y - w_behind.y, 0.0, 4.0);
+
+	float eps = 0.20;
+	float h0 = wave_h(p, t, fdir);
+	float nx = (h0 - wave_h(p + vec2(eps, 0.0), t, fdir)) * 0.22;
+	float nz = (h0 - wave_h(p + vec2(0.0, eps), t, fdir)) * 0.22;
+
+	// Subtle organic downstream current glints (broken up across two crossed noise angles — no harsh bands!)
+	vec2 fp = vec2(dot(p, fperp), dot(p, fdir));
+	float streak_a = snoise(fp * vec2(0.95, 0.34) - vec2(0.0, t * 1.12));
+	float streak_b = snoise(fp * vec2(2.15, 0.72) + vec2(sin(fp.y * 0.18) * 0.6, -t * 1.55) + 19.3);
+	float current_ribbon = smoothstep(0.68, 0.92, streak_a * 0.58 + streak_b * 0.42) * smoothstep(0.18, 0.75, water_depth);
+
+	float wake_foam = 0.0;
+	if (swimmer_in_water > 0.01) {
+		vec2 d_sw = p - swimmer_pos.xz;
+		float r_sw = length(d_sw);
+		if (r_sw < 7.5) {
+			vec2 rdir = d_sw / max(r_sw, 0.001);
+			float ring = sin(r_sw * 7.5 - t * 8.5) * exp(-r_sw * 0.65) * swimmer_in_water;
+			nx += rdir.x * ring * 0.34;
+			nz += rdir.y * ring * 0.34;
+			wake_foam = smoothstep(1.35, 0.25, r_sw) * 0.52 * swimmer_in_water;
+			float sw_spd = length(swimmer_vel);
+			if (sw_spd > 0.6) {
+				vec2 fwd = swimmer_vel / sw_spd;
+				float behind = -dot(d_sw, fwd);
+				float side = abs(dot(d_sw, vec2(-fwd.y, fwd.x)));
+				if (behind > 0.3 && behind < 7.0) {
+					float v_band = exp(-pow((side - behind * 0.32) / 0.55, 2.0)) * smoothstep(7.0, 0.5, behind);
+					wake_foam = max(wake_foam, v_band * 0.60 * swimmer_in_water);
+				}
+			}
+		}
+	}
+
+	float depth_t = clamp(water_depth / 1.5, 0.0, 1.0);
+	vec3 col = mix(shallow_col, mid_col, smoothstep(0.08, 0.42, depth_t));
+	col = mix(col, deep_col, smoothstep(0.42, 0.90, depth_t));
+	col += vec3(0.024, 0.042, 0.038) * current_ribbon;
+
+	vec3 vn = normalize(NORMAL + TANGENT * nx + BINORMAL * nz);
+	float fresnel = pow(1.0 - clamp(dot(vn, normalize(VIEW)), 0.0, 1.0), 4.0);
+	col = mix(col, sky_warm_col, clamp(fresnel * 0.28, 0.0, 0.24));
+
+	float shore_foam = (1.0 - smoothstep(0.02, 0.20, water_depth)) * smoothstep(0.56, 0.84, h0);
+	float flow_foam = current_ribbon * 0.14;
+	float total_foam = clamp(max(max(shore_foam * 0.52, wake_foam), flow_foam), 0.0, 0.82);
+	col = mix(col, foam_col, total_foam);
+
 	ALBEDO = col;
 	NORMAL = vn;
-	ROUGHNESS = 0.20;
-	SPECULAR = 0.32;
+	ROUGHNESS = 0.22;
+	SPECULAR = 0.28;
 	METALLIC = 0.0;
-	ALPHA = 0.94;
+	ALPHA = clamp(mix(0.86, 0.97, smoothstep(0.0, 0.26, water_depth)), 0.0, 1.0);
 }
 """
 	_water_shader_mat = ShaderMaterial.new()
 	_water_shader_mat.shader = sh
+	_water_shader_mat.set_shader_parameter("flow_dir", Vector2(0.0, 1.0))
+	_water_shader_mat.set_shader_parameter("flow_speed", 1.05)
 
-	# Strictly outside all 4 district footprints (Y = -0.48m):
+	var vaart_water_mat: ShaderMaterial = _water_shader_mat.duplicate() as ShaderMaterial
+	vaart_water_mat.set_shader_parameter("flow_dir", Vector2(-1.0, 0.0))
+	vaart_water_mat.set_shader_parameter("flow_speed", 0.92)
+	_mat_cache["vaart_water_mat"] = vaart_water_mat
+
+	# Strictly outside all 4 district footprints (Y = -0.48m): [name, center, size, use_west_flow]
 	var slabs := [
-		["NorthSea_West", Vector2(-820.0, 0.0), Vector2(470.0, 960.0)],
-		["NorthSea_NW", Vector2(-578.0, -260.0), Vector2(12.0, 442.0)],
-		["NorthSea_SW", Vector2(-578.0, 260.0), Vector2(12.0, 442.0)],
-		["CorridorA_CanalWater", Vector2(-428.0, 0.0), Vector2(36.0, 440.0)],
-		["CorridorB_BrookWater", Vector2(35.0, 0.0), Vector2(32.0, 440.0)],
+		["NorthSea_West", Vector2(-820.0, 0.0), Vector2(470.0, 960.0), true],
+		["NorthSea_NW", Vector2(-578.0, -260.0), Vector2(12.0, 442.0), false],
+		["NorthSea_SW", Vector2(-578.0, 260.0), Vector2(12.0, 442.0), false],
+		["CorridorA_CanalWater", Vector2(-428.0, 0.0), Vector2(36.0, 440.0), false],
+		["CorridorB_BrookWater", Vector2(35.0, 0.0), Vector2(32.0, 440.0), false],
+		# Navigable South-Skirt Flanders Shipping Canal ("Vaart") slabs — zero overlap with districts!
+		["BrugesSouth_VaartWater", Vector2(-548.0, 129.0), Vector2(68.0, 180.0), true],
+		["CorridorA_VaartWater", Vector2(-428.0, 164.0), Vector2(174.0, 42.0), true],
+		["GhentSouth_VaartWater", Vector2(-200.0, 166.0), Vector2(284.0, 46.0), true],
+		["CorridorB_VaartWater", Vector2(32.0, 186.0), Vector2(180.0, 62.0), true],
+		["BrabantSouth_VaartWater", Vector2(190.0, 209.0), Vector2(138.0, 22.0), true],
 	]
 	for s in slabs:
 		var wname: String = str(s[0])
@@ -500,11 +699,320 @@ void fragment() {
 		mi.name = wname
 		mi.mesh = pm
 		mi.position = Vector3(center.x, WATER_Y, center.y)
-		mi.material_override = _water_shader_mat
+		mi.material_override = vaart_water_mat if bool(s[3]) else _water_shader_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.set_meta("col_audit_exempt", true)
 		mi.set_meta("zfight_ignore", true)
 		wroot.add_child(mi)
+
+
+# ---------------------------------------------------------------------------
+# Corridor Bankside Reed/Cattail Clusters & Floating Water Lilies
+# ---------------------------------------------------------------------------
+
+func _build_corridor_water_reeds_and_lilies() -> void:
+	var froot := Node3D.new()
+	froot.name = "CorridorWaterFoliage"
+	froot.set_meta("col_audit_exempt", true)
+	froot.set_meta("zfight_ignore", true)
+	add_child(froot)
+
+	var reed_mesh := _build_corridor_reed_mesh()
+	_reed_shader_mat = ShaderMaterial.new()
+	_reed_shader_mat.shader = SeamlessGrassShader
+	_reed_shader_mat.set_shader_parameter("use_variant_collapse", false)
+	_reed_shader_mat.set_shader_parameter("use_terrain_albedo_map", false)
+	_reed_shader_mat.set_shader_parameter("use_terrain_normal_map", false)
+	_reed_shader_mat.set_shader_parameter("use_biome_map", false)
+	_reed_shader_mat.set_shader_parameter("fallback_ground_color", Color(0.16, 0.26, 0.10))
+	_reed_shader_mat.set_shader_parameter("fade_start", 88.0)
+	_reed_shader_mat.set_shader_parameter("fade_end", 120.0)
+	_reed_shader_mat.set_shader_parameter("wind_strength", 0.19)
+	_reed_shader_mat.set_shader_parameter("wind_speed", 1.25)
+	_reed_shader_mat.set_shader_parameter("tip_tint", Color(0.46, 0.56, 0.22))
+	_reed_shader_mat.set_shader_parameter("backlight_strength", 0.34)
+	_reed_shader_mat.set_shader_parameter("biome_tip_mix", 0.55)
+	_reed_shader_mat.set_shader_parameter("enable_uv_flutter", false)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 904411
+
+	var reed_tfs: Array[Transform3D] = []
+	var reed_cols: Array[Color] = []
+	var lily_tfs: Array[Transform3D] = []
+	var bloom_tfs: Array[Transform3D] = []
+
+	# 1. Corridor A Drainage Canal banks (wx = -428 + 5.5*sin(wz*0.018), half-width 7.5m)
+	var canal_a_bridge_z := _corridor_a_road_z(-428.0)
+	for iz in range(260):
+		var wz := lerpf(-185.0, 195.0, float(iz) / 259.0) + rng.randf_range(-0.7, 0.7)
+		if absf(wz - canal_a_bridge_z) < 5.4:
+			continue
+		var cx := -428.0 + 5.5 * sin(wz * 0.018)
+		for side in [-1.0, 1.0]:
+			var bank_x := cx + float(side) * rng.randf_range(6.8, 9.2)
+			if vaart_signed_dist(bank_x, wz) < 1.2:
+				continue
+			var ty := sample_corridor_ground_y(bank_x, wz)
+			# Strictly hug the wet waterline bank (no open-water mid-channel stalks, no high dry hill stalks!)
+			if ty < WATER_Y - 0.50 or ty > WATER_Y + 0.62:
+				continue
+			var ry := maxf(WATER_Y - 0.14, ty - 0.08)
+			var rs := rng.randf_range(0.92, 1.48)
+			reed_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(rs, rs * rng.randf_range(0.92, 1.30), rs)), Vector3(bank_x, ry, wz)))
+			var rt := rng.randf_range(0.84, 1.12)
+			reed_cols.append(Color(rt, rt * 1.02, rt * 0.88))
+		if rng.randf() < 0.72:
+			var side_l := -1.0 if rng.randf() < 0.5 else 1.0
+			var base_lx := cx + side_l * rng.randf_range(4.8, 6.4)
+			var cluster_n := rng.randi_range(2, 3)
+			for ci in range(cluster_n):
+				var lx := base_lx + rng.randf_range(-0.65, 0.65)
+				var lz := wz + rng.randf_range(-0.75, 0.75)
+				if absf(lz - canal_a_bridge_z) < 5.0:
+					continue
+				if sample_corridor_ground_y(lx, lz) > WATER_Y - 0.06:
+					continue
+				var ls := rng.randf_range(0.95, 1.55)
+				lily_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(ls, 1.0, ls)), Vector3(lx, WATER_Y + 0.04, lz)))
+				if ci == 0 and rng.randf() < 0.42:
+					bloom_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.95, 1.32)), Vector3(lx, WATER_Y + 0.08, lz)))
+
+	# 2. Corridor B Meadow Brook banks (wx = +35 + 6.5*cos(wz*0.015), half-width 5.5m)
+	var brook_b_bridge_z := _corridor_b_road_z(35.0)
+	for iz in range(210):
+		var wz := lerpf(-185.0, 195.0, float(iz) / 209.0) + rng.randf_range(-0.7, 0.7)
+		if absf(wz - brook_b_bridge_z) < 5.6:
+			continue
+		var cx := 35.0 + 6.5 * cos(wz * 0.015)
+		for side in [-1.0, 1.0]:
+			var bank_x := cx + float(side) * rng.randf_range(5.0, 7.4)
+			if vaart_signed_dist(bank_x, wz) < 1.2:
+				continue
+			var ty := sample_corridor_ground_y(bank_x, wz)
+			if ty < WATER_Y - 0.50 or ty > WATER_Y + 0.62:
+				continue
+			var ry := maxf(WATER_Y - 0.14, ty - 0.08)
+			var rs := rng.randf_range(0.88, 1.44)
+			reed_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(rs, rs * rng.randf_range(0.92, 1.28), rs)), Vector3(bank_x, ry, wz)))
+			var rt := rng.randf_range(0.84, 1.12)
+			reed_cols.append(Color(rt, rt * 1.02, rt * 0.88))
+		if rng.randf() < 0.62:
+			var side_l := -1.0 if rng.randf() < 0.5 else 1.0
+			var lx := cx + side_l * rng.randf_range(3.3, 4.7)
+			if sample_corridor_ground_y(lx, wz) <= WATER_Y - 0.06:
+				var ls := rng.randf_range(0.90, 1.50)
+				lily_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(ls, 1.0, ls)), Vector3(lx, WATER_Y + 0.04, wz)))
+				if rng.randf() < 0.34:
+					bloom_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.90, 1.26)), Vector3(lx, WATER_Y + 0.08, wz)))
+
+	# 3. Navigable South-Skirt Flanders Shipping Canal ("Vaart") lush waterline reed banks
+	for si in range(VAART_MAIN_PTS.size() - 1):
+		var a: Vector2 = VAART_MAIN_PTS[si]
+		var b: Vector2 = VAART_MAIN_PTS[si + 1]
+		var seg_len := a.distance_to(b)
+		var steps := maxi(10, int(seg_len / 2.2))
+		var dir := (b - a).normalized()
+		var perp := Vector2(-dir.y, dir.x)
+		for k in range(steps):
+			var frac := (float(k) + rng.randf_range(0.1, 0.9)) / float(steps)
+			var mid := a.lerp(b, frac)
+			for side in [-1.0, 1.0]:
+				var pos2 := mid + perp * float(side) * rng.randf_range(VAART_HALF_WIDTH - 0.8, VAART_HALF_WIDTH + 1.4)
+				if absf(pos2.x - (-428.0 + 5.5 * sin(pos2.y * 0.018))) < 8.5:
+					continue
+				if absf(pos2.x - (-200.0)) < 11.0 and pos2.y < 166.0:
+					continue
+				if absf(pos2.x - (35.0 + 6.5 * cos(pos2.y * 0.015))) < 7.0:
+					continue
+				if absf(pos2.x - 235.0) < 12.0 and pos2.y < 208.0:
+					continue
+				var ty := sample_corridor_ground_y(pos2.x, pos2.y)
+				if ty < WATER_Y - 0.48 or ty > WATER_Y + 0.56:
+					continue
+				var ry := maxf(WATER_Y - 0.14, ty - 0.08)
+				var rs := rng.randf_range(0.98, 1.56)
+				reed_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(rs, rs * rng.randf_range(0.95, 1.32), rs)), Vector3(pos2.x, ry, pos2.y)))
+				var rt := rng.randf_range(0.84, 1.12)
+				reed_cols.append(Color(rt, rt * 1.02, rt * 0.88))
+			if rng.randf() < 0.48:
+				var side_l := -1.0 if rng.randf() < 0.5 else 1.0
+				var lp := mid + perp * side_l * rng.randf_range(6.2, 8.2)
+				if sample_corridor_ground_y(lp.x, lp.y) <= WATER_Y - 0.06:
+					var ls := rng.randf_range(0.95, 1.60)
+					lily_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3(ls, 1.0, ls)), Vector3(lp.x, WATER_Y + 0.04, lp.y)))
+					if rng.randf() < 0.30:
+						bloom_tfs.append(Transform3D(Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * rng.randf_range(0.90, 1.26)), Vector3(lp.x, WATER_Y + 0.08, lp.y)))
+
+	# Chunk reeds into spatial 96m X-bands for crisp frustum culling across the 1.6km kingdom
+	var reed_buckets: Dictionary = {}
+	var col_buckets: Dictionary = {}
+	for i in range(reed_tfs.size()):
+		var xf: Transform3D = reed_tfs[i]
+		var bkey := Vector2i(int(floor(xf.origin.x / 96.0)), int(floor(xf.origin.z / 96.0)))
+		if not reed_buckets.has(bkey):
+			reed_buckets[bkey] = []
+			col_buckets[bkey] = []
+		(reed_buckets[bkey] as Array).append(xf)
+		(col_buckets[bkey] as Array).append(reed_cols[i])
+
+	for bk in reed_buckets.keys():
+		var bv: Vector2i = bk
+		var tfs: Array = reed_buckets[bk]
+		var cols: Array = col_buckets[bk]
+		var sum_p := Vector3.ZERO
+		for xf_v in tfs:
+			sum_p += (xf_v as Transform3D).origin
+		var origin := sum_p / float(tfs.size())
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = reed_mesh
+		mm.instance_count = tfs.size()
+		for k in range(tfs.size()):
+			var w_xf: Transform3D = tfs[k]
+			mm.set_instance_transform(k, Transform3D(w_xf.basis, w_xf.origin - origin))
+			mm.set_instance_color(k, cols[k])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "CorridorReeds_%d_%d" % [bv.x, bv.y]
+		mmi.position = origin
+		mmi.multimesh = mm
+		mmi.material_override = _reed_shader_mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 132.0
+		mmi.set_meta("col_audit_exempt", true)
+		mmi.set_meta("zfight_ignore", true)
+		froot.add_child(mmi)
+
+	# Spatially chunk floating lily pads & cream blossoms into 2D 96m x 96m tiles so
+	# visibility_range_end evaluates per local centroid across both E-W and N-S corridors!
+	if not lily_tfs.is_empty():
+		var lm := CylinderMesh.new()
+		lm.top_radius = 0.36
+		lm.bottom_radius = 0.36
+		lm.height = 0.028
+		lm.radial_segments = 10
+		var lmat := StandardMaterial3D.new()
+		lmat.albedo_color = Color(0.18, 0.34, 0.13)
+		lmat.roughness = 0.64
+		lm.material = lmat
+		var lily_buckets: Dictionary = {}
+		for xf_l in lily_tfs:
+			var lo := (xf_l as Transform3D).origin
+			var lk := Vector2i(int(floor(lo.x / 96.0)), int(floor(lo.z / 96.0)))
+			if not lily_buckets.has(lk):
+				lily_buckets[lk] = []
+			(lily_buckets[lk] as Array).append(xf_l)
+		for lkey in lily_buckets.keys():
+			var lv: Vector2i = lkey
+			var ltfs: Array = lily_buckets[lkey]
+			var lsum := Vector3.ZERO
+			for xf_v in ltfs:
+				lsum += (xf_v as Transform3D).origin
+			var lorig := lsum / float(ltfs.size())
+			var mm_l := MultiMesh.new()
+			mm_l.transform_format = MultiMesh.TRANSFORM_3D
+			mm_l.mesh = lm
+			mm_l.instance_count = ltfs.size()
+			for k in range(ltfs.size()):
+				var w_xf: Transform3D = ltfs[k]
+				mm_l.set_instance_transform(k, Transform3D(w_xf.basis, w_xf.origin - lorig))
+			var mmi_l := MultiMeshInstance3D.new()
+			mmi_l.name = "CorridorLilyPads_%d_%d" % [lv.x, lv.y]
+			mmi_l.position = lorig
+			mmi_l.multimesh = mm_l
+			mmi_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi_l.visibility_range_end = 135.0
+			mmi_l.set_meta("col_audit_exempt", true)
+			mmi_l.set_meta("zfight_ignore", true)
+			froot.add_child(mmi_l)
+
+	if not bloom_tfs.is_empty():
+		var bm := SphereMesh.new()
+		bm.radius = 0.095
+		bm.height = 0.08
+		bm.radial_segments = 6
+		bm.rings = 3
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.96, 0.92, 0.80)
+		bmat.roughness = 0.62
+		bm.material = bmat
+		var bloom_buckets: Dictionary = {}
+		for xf_b in bloom_tfs:
+			var bo := (xf_b as Transform3D).origin
+			var bbk := Vector2i(int(floor(bo.x / 96.0)), int(floor(bo.z / 96.0)))
+			if not bloom_buckets.has(bbk):
+				bloom_buckets[bbk] = []
+			(bloom_buckets[bbk] as Array).append(xf_b)
+		for bkey in bloom_buckets.keys():
+			var bv2: Vector2i = bkey
+			var btfs: Array = bloom_buckets[bkey]
+			var bsum := Vector3.ZERO
+			for xf_v in btfs:
+				bsum += (xf_v as Transform3D).origin
+			var borig := bsum / float(btfs.size())
+			var mm_b := MultiMesh.new()
+			mm_b.transform_format = MultiMesh.TRANSFORM_3D
+			mm_b.mesh = bm
+			mm_b.instance_count = btfs.size()
+			for k in range(btfs.size()):
+				var w_xf: Transform3D = btfs[k]
+				mm_b.set_instance_transform(k, Transform3D(w_xf.basis, w_xf.origin - borig))
+			var mmi_b := MultiMeshInstance3D.new()
+			mmi_b.name = "CorridorLilyBlooms_%d_%d" % [bv2.x, bv2.y]
+			mmi_b.position = borig
+			mmi_b.multimesh = mm_b
+			mmi_b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi_b.visibility_range_end = 115.0
+			mmi_b.set_meta("col_audit_exempt", true)
+			mmi_b.set_meta("zfight_ignore", true)
+			froot.add_child(mmi_b)
+
+
+func _build_corridor_reed_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c_base := Color(0.14, 0.22, 0.09)
+	var c_mid := Color(0.28, 0.39, 0.16)
+	var c_tip := Color(0.46, 0.50, 0.22)
+	var c_cat := Color(0.26, 0.15, 0.08)
+	for i in range(5):
+		var ang := (float(i) / 5.0) * TAU + 0.12
+		var dir := Vector2(cos(ang), sin(ang))
+		var base := Vector3(dir.x * 0.09, 0.0, dir.y * 0.09)
+		var h := 0.90 + float(i % 3) * 0.18
+		var splay := 0.14 + float(i % 2) * 0.10
+		var perp := Vector3(-dir.y, 0.0, dir.x)
+		var fwd := Vector3(dir.x, 0.0, dir.y)
+		var p0 := base - perp * 0.036
+		var p1 := base + perp * 0.036
+		var p2 := base + perp * 0.020 + fwd * (splay * 0.48) + Vector3(0.0, h * 0.58, 0.0)
+		var p3 := base - perp * 0.020 + fwd * (splay * 0.48) + Vector3(0.0, h * 0.58, 0.0)
+		var tip := base + fwd * splay + Vector3(0.0, h, 0.0)
+		for tri in [
+			[p0, c_base, Vector2(0.0, 0.0)], [p1, c_base, Vector2(1.0, 0.0)], [p2, c_mid, Vector2(1.0, 0.58)],
+			[p0, c_base, Vector2(0.0, 0.0)], [p2, c_mid, Vector2(1.0, 0.58)], [p3, c_mid, Vector2(0.0, 0.58)],
+			[p3, c_mid, Vector2(0.0, 0.58)], [p2, c_mid, Vector2(1.0, 0.58)], [tip, c_tip, Vector2(0.5, 1.0)],
+		]:
+			st.set_normal(perp)
+			st.set_uv(tri[2])
+			st.set_uv2(Vector2.ZERO)
+			st.set_color(tri[1])
+			st.add_vertex(tri[0])
+		if i < 2:
+			var cb := base + Vector3(dir.x * splay * 0.72, h * 0.72, dir.y * splay * 0.72)
+			var ct := base + Vector3(dir.x * splay * 0.90, h * 0.92, dir.y * splay * 0.90)
+			var cp := perp * 0.044
+			for tri in [
+				[cb - cp, c_cat, Vector2(0.0, 0.75)], [cb + cp, c_cat, Vector2(1.0, 0.75)], [ct + cp, c_cat, Vector2(1.0, 0.95)],
+				[cb - cp, c_cat, Vector2(0.0, 0.75)], [ct + cp, c_cat, Vector2(1.0, 0.95)], [ct - cp, c_cat, Vector2(0.0, 0.95)],
+			]:
+				st.set_normal(perp)
+				st.set_uv(tri[2])
+				st.set_uv2(Vector2(0.0, 1.0))
+				st.set_color(tri[1])
+				st.add_vertex(tri[0])
+	return st.commit()
 
 
 # ---------------------------------------------------------------------------

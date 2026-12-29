@@ -1095,11 +1095,13 @@ float snoise(vec2 p) {
 }
 
 float wave_h(vec2 p, float t) {
-	vec2 r1 = mat2(vec2(0.94, -0.34), vec2(0.34, 0.94)) * p;
-	vec2 r2 = mat2(vec2(0.92, 0.39), vec2(-0.39, 0.92)) * p;
-	float w1 = snoise(r1 * vec2(1.7, 0.44) + vec2(t * 0.12, -t * 0.32));
-	float w2 = snoise(r2 * vec2(3.0, 0.75) + vec2(-t * 0.08, -t * 0.24) + 11.7);
-	return w1 * 0.62 + w2 * 0.38;
+	// Downstream River Leie flow (+Z) with rotated multi-octave ripples to prevent parallel banding
+	vec2 p1 = vec2(p.x * 0.96 + p.y * 0.28, -p.x * 0.28 + p.y * 0.96);
+	vec2 p2 = vec2(p.x * 0.96 - p.y * 0.28, p.x * 0.28 + p.y * 0.96);
+	float w1 = snoise(p1 * vec2(1.45, 0.56) - vec2(0.0, t * 1.05));
+	float w2 = snoise(p2 * vec2(2.60, 0.95) + vec2(t * 0.12, -t * 1.55) + 11.7);
+	float w3 = snoise(p * vec2(4.20, 1.40) - vec2(t * 0.08, t * 2.05) + 29.1);
+	return w1 * 0.50 + w2 * 0.32 + w3 * 0.18;
 }
 
 void vertex() {
@@ -1107,7 +1109,7 @@ void vertex() {
 }
 
 void fragment() {
-	float t = TIME * 0.62;
+	float t = TIME * 0.92;
 	vec2 p = v_wp.xz;
 
 	float raw_d = textureLod(depth_texture, SCREEN_UV, 0.0).r;
@@ -1118,32 +1120,38 @@ void fragment() {
 
 	float eps = 0.16;
 	float h0 = wave_h(p, t);
-	float nx = (h0 - wave_h(p + vec2(eps, 0.0), t)) * 0.36;
-	float nz = (h0 - wave_h(p + vec2(0.0, eps), t)) * 0.26;
+	float nx = (h0 - wave_h(p + vec2(eps, 0.0), t)) * 0.42;
+	float nz = (h0 - wave_h(p + vec2(0.0, eps), t)) * 0.38;
+
+	// Organic flowing River Leie downstream current glints & foam ribbons
+	float s1 = snoise(p * vec2(1.15, 0.34) - vec2(0.0, t * 1.25));
+	float s2 = snoise(p * vec2(2.35, 0.62) - vec2(0.0, t * 1.85) + 17.4);
+	float current_ribbon = smoothstep(0.68, 0.92, s1 * 0.58 + s2 * 0.42) * smoothstep(0.10, 0.55, water_depth);
 
 	float wake_foam = 0.0;
 	if (swimmer_in_water > 0.01) {
 		vec2 d_sw = p - swimmer_pos.xz;
 		float r_sw = length(d_sw);
-		if (r_sw < 5.0) {
+		if (r_sw < 7.0) {
 			vec2 rdir = d_sw / max(r_sw, 0.001);
-			float ring = sin(r_sw * 9.0 - TIME * 5.6) * exp(-r_sw * 0.9) * swimmer_in_water;
-			nx += rdir.x * ring * 0.35;
-			nz += rdir.y * ring * 0.35;
-			wake_foam = smoothstep(0.85, 0.22, r_sw) * 0.50 * swimmer_in_water;
+			float ring = sin(r_sw * 8.0 - TIME * 5.6) * exp(-r_sw * 0.72) * swimmer_in_water;
+			nx += rdir.x * ring * 0.38;
+			nz += rdir.y * ring * 0.38;
+			wake_foam = smoothstep(1.25, 0.22, r_sw) * 0.52 * swimmer_in_water;
 		}
 	}
 
 	float depth_t = clamp(water_depth / 1.5, 0.0, 1.0);
 	vec3 col = mix(shallow_col, mid_col, smoothstep(0.08, 0.42, depth_t));
 	col = mix(col, deep_col, smoothstep(0.42, 0.90, depth_t));
+	col += vec3(0.032, 0.050, 0.050) * current_ribbon;
 
 	vec3 vn = normalize(NORMAL + TANGENT * nx + BINORMAL * nz);
 	float fresnel = pow(1.0 - clamp(dot(vn, normalize(VIEW)), 0.0, 1.0), 3.6);
 	col = mix(col, sky_warm_col, clamp(fresnel * 0.36, 0.0, 0.32));
 
-	float shore_foam = (1.0 - smoothstep(0.02, 0.20, water_depth)) * smoothstep(0.56, 0.84, h0);
-	float total_foam = clamp(max(shore_foam * 0.58, wake_foam), 0.0, 0.85);
+	float shore_foam = (1.0 - smoothstep(0.02, 0.22, water_depth)) * smoothstep(0.52, 0.84, h0);
+	float total_foam = clamp(max(max(shore_foam * 0.60, wake_foam), current_ribbon * 0.16), 0.0, 0.86);
 	col = mix(col, foam_col, total_foam);
 
 	ALBEDO = col;

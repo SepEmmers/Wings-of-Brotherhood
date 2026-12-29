@@ -47,6 +47,7 @@ func _ready() -> void:
 	var verify_debug_mode := all_args.has("--verify-debug-mode")
 	var verify_fixes := all_args.has("--verify-playthrough-fixes")
 	var verify_streaming := all_args.has("--verify-streaming-perf")
+	var verify_corridors_barge := all_args.has("--verify-corridors-barge")
 	var capture_map_ui := all_args.has("--capture-map-ui")
 	var start_debug_playthrough := all_args.has("--debug-playthrough")
 
@@ -66,7 +67,7 @@ func _ready() -> void:
 	SoundManager.set_music("mus_title_theme", 1.8)
 
 	# Load the playable 3D Kingdom region immediately for live 3D Title Screen
-	if not verify_systemic and not verify_debug_mode and not verify_fixes and not verify_streaming and not capture_map_ui:
+	if not verify_systemic and not verify_debug_mode and not verify_fixes and not verify_streaming and not verify_corridors_barge and not capture_map_ui:
 		load_region(WorldAtlas3DScript.ACTIVE_REGION_ID)
 
 	# Build medieval parchment GameUI coordinator
@@ -103,6 +104,13 @@ func _ready() -> void:
 		if ResourceLoader.exists(mpath):
 			var MScript = load(mpath)
 			_cli_runner = MScript.new()
+			add_child(_cli_runner)
+			_cli_runner.start(self)
+	elif verify_corridors_barge:
+		var cbpath := "res://tools/verify_corridors_barge.gd"
+		if ResourceLoader.exists(cbpath):
+			var CBScript = load(cbpath)
+			_cli_runner = CBScript.new()
 			add_child(_cli_runner)
 			_cli_runner.start(self)
 	elif verify_streaming:

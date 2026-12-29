@@ -1115,11 +1115,15 @@ float snoise(vec2 p) {
 }
 
 float wave_h(vec2 p, float t) {
-	vec2 r1 = mat2(vec2(0.92, -0.39), vec2(0.39, 0.92)) * p;
-	vec2 r2 = mat2(vec2(0.94, 0.34), vec2(-0.34, 0.94)) * p;
-	float w1 = snoise(r1 * vec2(1.8, 0.42) + vec2(t * 0.14, -t * 0.38));
-	float w2 = snoise(r2 * vec2(3.1, 0.78) + vec2(-t * 0.10, -t * 0.29) + 14.3);
-	float w3 = snoise(r1 * vec2(5.4, 1.30) + vec2(t * 0.08, -t * 0.46) + 33.7);
+	// Brabant River & Millrace flow south-southwest with rotated multi-octave ripples
+	vec2 fdir = normalize(vec2(-0.36, 0.93));
+	vec2 fperp = vec2(-fdir.y, fdir.x);
+	vec2 fp = vec2(dot(p, fperp), dot(p, fdir));
+	vec2 fp1 = vec2(fp.x * 0.96 + fp.y * 0.28, -fp.x * 0.28 + fp.y * 0.96);
+	vec2 fp2 = vec2(fp.x * 0.96 - fp.y * 0.28, fp.x * 0.28 + fp.y * 0.96);
+	float w1 = snoise(fp1 * vec2(1.45, 0.56) - vec2(0.0, t * 1.15));
+	float w2 = snoise(fp2 * vec2(2.60, 0.96) + vec2(t * 0.12, -t * 1.65) + 14.3);
+	float w3 = snoise(fp * vec2(4.40, 1.45) - vec2(t * 0.08, t * 2.25) + 33.7);
 	return w1 * 0.50 + w2 * 0.32 + w3 * 0.18;
 }
 
@@ -1128,7 +1132,7 @@ void vertex() {
 }
 
 void fragment() {
-	float t = TIME * 0.65;
+	float t = TIME * 0.98;
 	vec2 p = v_wp.xz;
 
 	// Reverse-Z depth softness at shores & piers
@@ -1140,20 +1144,28 @@ void fragment() {
 
 	float eps = 0.16;
 	float h0 = wave_h(p, t);
-	float nx = (h0 - wave_h(p + vec2(eps, 0.0), t)) * 0.38;
-	float nz = (h0 - wave_h(p + vec2(0.0, eps), t)) * 0.26;
+	float nx = (h0 - wave_h(p + vec2(eps, 0.0), t)) * 0.42;
+	float nz = (h0 - wave_h(p + vec2(0.0, eps), t)) * 0.38;
 
-	// Interactive swimmer ripple rings
+	// Organic flowing downstream current glints & foam ribbons
+	vec2 fdir = normalize(vec2(-0.36, 0.93));
+	vec2 fperp = vec2(-fdir.y, fdir.x);
+	vec2 fp = vec2(dot(p, fperp), dot(p, fdir));
+	float s1 = snoise(fp * vec2(1.15, 0.34) - vec2(0.0, t * 1.38));
+	float s2 = snoise(fp * vec2(2.40, 0.62) - vec2(0.0, t * 1.98) + 21.3);
+	float current_ribbon = smoothstep(0.66, 0.90, s1 * 0.58 + s2 * 0.42) * smoothstep(0.10, 0.55, water_depth);
+
+	// Interactive swimmer / barge ripple rings
 	float wake_foam = 0.0;
 	if (swimmer_in_water > 0.01) {
 		vec2 d_sw = p - swimmer_pos.xz;
 		float r_sw = length(d_sw);
-		if (r_sw < 5.0) {
+		if (r_sw < 7.0) {
 			vec2 rdir = d_sw / max(r_sw, 0.001);
-			float ring = sin(r_sw * 9.0 - TIME * 5.6) * exp(-r_sw * 0.9) * swimmer_in_water;
-			nx += rdir.x * ring * 0.35;
-			nz += rdir.y * ring * 0.35;
-			wake_foam = smoothstep(0.85, 0.22, r_sw) * 0.50 * swimmer_in_water;
+			float ring = sin(r_sw * 8.0 - TIME * 5.6) * exp(-r_sw * 0.72) * swimmer_in_water;
+			nx += rdir.x * ring * 0.38;
+			nz += rdir.y * ring * 0.38;
+			wake_foam = smoothstep(1.25, 0.22, r_sw) * 0.52 * swimmer_in_water;
 			if (swimmer_splash_t > 0.01) {
 				float srad = 0.28 + (1.0 - swimmer_splash_t) * 2.8;
 				float band = exp(-pow((r_sw - srad) / 0.24, 2.0)) * swimmer_splash_t;
@@ -1165,20 +1177,21 @@ void fragment() {
 	float depth_t = clamp(water_depth / 1.6, 0.0, 1.0);
 	vec3 col = mix(shallow_col, mid_col, smoothstep(0.10, 0.42, depth_t));
 	col = mix(col, deep_col, smoothstep(0.45, 0.88, depth_t));
+	col += vec3(0.032, 0.052, 0.048) * current_ribbon;
 
 	vec3 vn = normalize(NORMAL + TANGENT * nx + BINORMAL * nz);
-	float fresnel = pow(1.0 - clamp(dot(vn, normalize(VIEW)), 0.0, 1.0), 4.2);
-	col = mix(col, sky_warm_col, clamp(fresnel * 0.22, 0.0, 0.20));
+	float fresnel = pow(1.0 - clamp(dot(vn, normalize(VIEW)), 0.0, 1.0), 4.0);
+	col = mix(col, sky_warm_col, clamp(fresnel * 0.28, 0.0, 0.24));
 
-	// Gentle shoreline foam + dramatic white Weir-Sluice churn near z = -84
-	float shore_foam = (1.0 - smoothstep(0.02, 0.22, water_depth)) * smoothstep(0.55, 0.82, h0);
-	float weir_d = length(p - vec2(23.5, -84.0));
-	float weir_foam = (1.0 - smoothstep(3.0, 13.5, weir_d)) * smoothstep(0.32, 0.72, snoise(p * 1.45 + vec2(0.0, -TIME * 1.8))) * 0.82;
-	// Subtle churn right beside the watermill wheel at (-45.5, 14.0)
-	float mill_d = length(p - vec2(-45.5, 14.0));
-	float mill_foam = (1.0 - smoothstep(1.2, 5.5, mill_d)) * smoothstep(0.38, 0.72, snoise(p * 1.9 + vec2(0.0, -TIME * 2.1))) * 0.72;
+	// Gentle shoreline foam + dramatic white Weir-Sluice churn + flowing river ribbons
+	float shore_foam = (1.0 - smoothstep(0.02, 0.22, water_depth)) * smoothstep(0.54, 0.82, h0);
+	vec2 lp = (inverse(MODEL_MATRIX) * vec4(v_wp, 1.0)).xz;
+	float weir_d = length(lp - vec2(23.5, -84.0));
+	float weir_foam = (1.0 - smoothstep(3.0, 13.5, weir_d)) * smoothstep(0.32, 0.72, snoise(p * 1.45 - vec2(0.0, TIME * 2.2))) * 0.84;
+	float mill_d = length(lp - vec2(-45.5, 14.0));
+	float mill_foam = (1.0 - smoothstep(1.2, 5.5, mill_d)) * smoothstep(0.38, 0.72, snoise(p * 1.9 - vec2(0.0, TIME * 2.4))) * 0.74;
 
-	float total_foam = clamp(max(max(shore_foam * 0.65, wake_foam), max(weir_foam, mill_foam)), 0.0, 0.90);
+	float total_foam = clamp(max(max(shore_foam * 0.65, wake_foam), max(max(weir_foam, mill_foam), current_ribbon * 0.18)), 0.0, 0.90);
 	col = mix(col, foam_col, total_foam);
 
 	ALBEDO = col;
